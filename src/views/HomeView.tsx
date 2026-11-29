@@ -21,9 +21,10 @@ const MODE_TILES: ModeTile[] = [
   { route: 'guessing', title: 'Taboo & Charades', subtitle: 'Hilarious party word guessing', icon: '🎭', accentBg: 'var(--purple-soft)' },
   { route: 'puzzles', title: 'Word Forge', subtitle: 'Brain-teaser puzzles & matches', icon: '🧩', accentBg: 'var(--sky-soft)' },
   { route: 'roleplay', title: 'Roleplay Stage', subtitle: 'Act out plots & voice coach', icon: '🎙️', accentBg: 'var(--blue-soft)' },
+  { route: 'speaking', title: 'Speaking Clash', subtitle: 'Player vs. player random topic duels', icon: '🗣️', accentBg: 'var(--accent-soft)' },
   { route: 'curriculum', title: 'Weekly 200 Words', subtitle: '400 curated words & story quests', icon: '📅', accentBg: 'var(--tertiary-soft)' },
   { route: 'cards', title: 'Flashcard Studio', subtitle: '3D flip decks & custom builder', icon: '🃏', accentBg: 'var(--accent-soft)' },
-  { route: 'audiobooks', title: 'Bilingual Stories', subtitle: 'Listen & read EN + AR tales', icon: '🎧', accentBg: 'var(--tertiary-soft)' },
+  { route: 'audiobooks', title: 'Bilingual Stories', subtitle: '8 EN + AR stories · 24 chapters', icon: '🎧', accentBg: 'var(--tertiary-soft)' },
   { route: 'dictionary', title: '18.6K Dictionary', subtitle: 'Instant EN ↔ AR word lookup', icon: '📖', accentBg: 'var(--primary-soft)' },
   { route: 'chat', title: 'Club Lounge', subtitle: 'WhatsApp stickers & tap-to-translate', icon: '💬', accentBg: 'var(--sky-soft)' },
   { route: 'leaderboard', title: 'Hall of Fame', subtitle: 'Top players & host team standings', icon: '🏆', accentBg: 'var(--secondary-soft)' },
@@ -241,7 +242,7 @@ export const HomeView: React.FC = () => {
           <h2 className="section-title" style={{ margin: 0 }}>
             Explore All Studios
           </h2>
-          <span className="xs muted">11 interactive modes</span>
+          <span className="xs muted">12 interactive modes</span>
         </div>
 
         <div className="grid-modes">

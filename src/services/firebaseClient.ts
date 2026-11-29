@@ -97,9 +97,38 @@ class FirebaseClient {
   }
 
   async signInWithGoogle(): Promise<User> {
-    const cred = await signInWithPopup(auth, googleProvider);
-    this.currentUser = cred.user;
-    return cred.user;
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      this.currentUser = cred.user;
+      return cred.user;
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      if (code === 'auth/popup-blocked') {
+        throw new Error(
+          'Your browser blocked the Google Sign-In popup. Allow popups for this site and try again.'
+        );
+      }
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        throw new Error(
+          'Google Sign-In popup was closed before completing. Please try again or use Instant Offline Club below.'
+        );
+      }
+      if (code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        throw new Error(
+          `Domain "${host}" is not authorized for Google Sign-In. Open the app from your AI Studio preview URL or authorize "${host}" in Firebase Auth.`
+        );
+      }
+      if (code === 'auth/network-request-failed') {
+        throw new Error(
+          'Network error reaching Google Sign-In. Check your connection and try again.'
+        );
+      }
+      throw err instanceof Error ? err : new Error('Google Sign-In could not be completed.');
+    }
   }
 
   async signOut(): Promise<void> {
@@ -1014,25 +1043,39 @@ class FirebaseClient {
   async ensureDefaultClubLounge(displayName = 'Club Lounge'): Promise<void> {
     const uid = this.requireUid();
     const hubRef = doc(db, 'teams', DEFAULT_CLUB_LOUNGE_ID);
+    const path = `teams/${DEFAULT_CLUB_LOUNGE_ID}`;
+    let snap: DocumentSnapshot<DocumentData>;
     try {
-      const snap = await getDoc(hubRef);
-      if (!snap.exists()) {
-        await setDoc(hubRef, {
-          visibility: 'CLUB',
-          name: 'Club Lounge — All Players',
-          cefrLevel: CefrLevel.B1,
-          motto: 'Party rooms, word challenges, stickers & hangout chat!',
-          accentColor: 'INDIGO',
-          leaderUid: uid,
-          leaderName: String(displayName || 'Club Host').trim().slice(0, 50) || 'Club Host',
-          channelKind: 'CLUB',
-          memberCount: 1,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
+      snap = await getDoc(hubRef);
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, `teams/${DEFAULT_CLUB_LOUNGE_ID}`);
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+    if (snap.exists()) return;
+
+    try {
+      await setDoc(hubRef, {
+        visibility: 'CLUB',
+        name: 'Club Lounge — All Players',
+        cefrLevel: CefrLevel.B1,
+        motto: 'Party rooms, word challenges, stickers & hangout chat!',
+        accentColor: 'INDIGO',
+        leaderUid: uid,
+        leaderName: String(displayName || 'Club Host').trim().slice(0, 50) || 'Club Host',
+        channelKind: 'CLUB',
+        memberCount: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      // If another player created the lounge concurrently between getDoc and setDoc,
+      // treat it as resolved cleanly instead of raising a write permission error.
+      try {
+        const retrySnap = await getDoc(hubRef);
+        if (retrySnap.exists()) return;
+      } catch {
+        // Fall through to structured error handler below
+      }
+      handleFirestoreError(err, OperationType.CREATE, path);
     }
   }
 
@@ -1146,6 +1189,7 @@ class FirebaseClient {
     try {
       const targetRef = doc(db, 'teams', team.id);
       const snap = await getDoc(targetRef);
+      if (!snap.exists()) return;
       const curCount = Number(snap.data()?.memberCount || team.memberCount || 0);
       await updateDoc(targetRef, {
         memberCount: Math.min(curCount + 1, 10000),

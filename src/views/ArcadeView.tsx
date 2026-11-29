@@ -7,6 +7,7 @@ import {
 } from '../types';
 import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
+import { useSoundEffects } from '../hooks/useSoundEffects';
 import {
   ARABIC_ARCADE_WORDS,
   ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS,
@@ -34,6 +35,11 @@ import {
   resolveTextDirection,
   VaultCellState,
 } from '../utils/gameLogic';
+import {
+  generateSolvableMazeTraps,
+  shuffleAvoidingFirst,
+  shuffleWithRng,
+} from '../utils/randomization';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { SpinWheelCanvas, WordStageCanvas } from '../components/Canvas3D';
@@ -425,6 +431,7 @@ export const ArcadeView: React.FC = () => {
     teamContributions,
   } = useApp();
   const { play: playGameSound } = useSound();
+  const { playEvent: playSoundEffect, muted: sfxMuted } = useSoundEffects();
 
   const [activeMode, setActiveMode] = useState<ArcadeModeId | null>(null);
   const [hubLang, setHubLang] = useState<'ALL' | 'EN' | 'ROBLOX' | 'AR'>('ALL');
@@ -509,6 +516,7 @@ export const ArcadeView: React.FC = () => {
   const [showCaseTip, setShowCaseTip] = useState(false);
 
   // Evidence Board state
+  const [evidenceOrder, setEvidenceOrder] = useState(CURATED_EVIDENCE_CARDS);
   const [selectedEvidenceId, setSelectedEvidenceId] = useState(CURATED_EVIDENCE_CARDS[0].id);
   const [evidenceScanned, setEvidenceScanned] = useState(false);
   const [evidenceSolvedIds, setEvidenceSolvedIds] = useState<string[]>([]);
@@ -545,15 +553,19 @@ export const ArcadeView: React.FC = () => {
   const [memLocked, setMemLocked] = useState(false);
 
   // Spin Wheel state
+  const [wheelSlices, setWheelSlices] = useState<WheelSliceItem[]>(() => shuffleWithRng(WHEEL_SLICES));
   const [wheelRot, setWheelRot] = useState(0);
   const [wheelSpinning, setWheelSpinning] = useState(false);
   const [wheelSlice, setWheelSlice] = useState<WheelSliceItem | null>(null);
+  const [wheelTwistNote, setWheelTwistNote] = useState<string>('');
 
   // Arabic Space Runner + Treasure Maze state
   const [runnerLane, setRunnerLane] = useState(1);
   const [mazePos, setMazePos] = useState({ r: 0, c: 0 });
   const [mazeVisited, setMazeVisited] = useState<string[]>(['0,0']);
   const [mazeAwaitingMove, setMazeAwaitingMove] = useState(false);
+  const [mazeTraps, setMazeTraps] = useState<string[]>(() => generateSolvableMazeTraps(5, 4));
+  const lastOpenerRef = useRef<Record<string, string>>({});
 
   const diffCfg = DIFFICULTY_CONFIG[difficulty];
   const wordsPool = useMemo(() => buildWordsPool(), []);
@@ -628,7 +640,7 @@ export const ArcadeView: React.FC = () => {
   const completeArcadeRun = useCallback(
     async (modeTitle: string, finalScore: number, accuracyPct: number, practiced: number, bestStreak: number) => {
       setFinished(true);
-      playGameSound('team-win');
+      if (!sfxMuted) playSoundEffect('game-win');
       triggerConfetti();
       const xp = Math.round(Math.max(18, Math.round(finalScore / 14)) * diffCfg.xpMultiplier);
       const roomTeam = hostArcadeRoom?.teams.find((t) => t.id === myRoomTeamId);
@@ -649,7 +661,7 @@ export const ArcadeView: React.FC = () => {
         teamName: roomTeam?.name || profile.teamName,
       });
     },
-    [awardActivity, diffCfg.xpMultiplier, hostArcadeRoom, myRoomTeamId, playGameSound, profile.learningLevel, profile.teamId, profile.teamName, triggerConfetti]
+    [awardActivity, diffCfg.xpMultiplier, hostArcadeRoom, myRoomTeamId, playSoundEffect, profile.learningLevel, profile.teamId, profile.teamName, sfxMuted, triggerConfetti]
   );
 
   const startMode = useCallback(
@@ -672,10 +684,11 @@ export const ArcadeView: React.FC = () => {
       setFrozenUntilMs(0);
       playGameSound('button-click');
 
-      const enPool = shuffle(wordsPool);
-      const arPool = shuffle(ARABIC_ARCADE_WORDS);
+      const enPool = shuffleAvoidingFirst(wordsPool, lastOpenerRef.current[modeId], (w) => w.english);
+      const arPool = shuffleAvoidingFirst(ARABIC_ARCADE_WORDS, lastOpenerRef.current[modeId], (w) => w.word);
 
       if (modeId === 'DASH' || modeId === 'BALLOON' || modeId === 'METEOR' || modeId === 'ROCKET') {
+        if (enPool[0]) lastOpenerRef.current[modeId] = enPool[0].english;
         const count = modeId === 'DASH' ? 30 : modeId === 'ROCKET' ? 24 : 10;
         const built: CanvasWave[] = Array.from({ length: count }, (_, idx) => {
           const target = enPool[idx % enPool.length];
@@ -711,10 +724,11 @@ export const ArcadeView: React.FC = () => {
           setRocketWinner('');
         }
       } else if (modeId === 'AR_BLITZ' || modeId === 'AR_METEOR') {
+        if (arPool[0]) lastOpenerRef.current[modeId] = arPool[0].word;
         const count = modeId === 'AR_BLITZ' ? 24 : 10;
         const built: CanvasWave[] = Array.from({ length: count }, (_, idx) => {
           const target = arPool[idx % arPool.length];
-          const askAntonym = idx % 2 === 1;
+          const askAntonym = Math.random() > 0.5;
           const answer = askAntonym ? target.antonym : target.synonym;
           const distractors = shuffle(
             arPool
@@ -735,7 +749,15 @@ export const ArcadeView: React.FC = () => {
         progressNormRef.current = 0.12;
         setProgressNorm(0.12);
       } else if (modeId === 'AR_RUNNER') {
-        const built: CanvasWave[] = shuffle(ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS)
+        const shuffledRounds = shuffleAvoidingFirst(
+          ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS,
+          lastOpenerRef.current.AR_RUNNER,
+          (r) => r.scenarioTitle || r.scenarioPrompt
+        );
+        if (shuffledRounds[0]) {
+          lastOpenerRef.current.AR_RUNNER = shuffledRounds[0].scenarioTitle || shuffledRounds[0].scenarioPrompt;
+        }
+        const built: CanvasWave[] = shuffledRounds
           .slice(0, 8)
           .map((r) => {
             const answer = r.options[Number(r.oddIndex || 0)];
@@ -757,7 +779,15 @@ export const ArcadeView: React.FC = () => {
         progressNormRef.current = 0.88;
         setProgressNorm(0.88);
       } else if (modeId === 'AR_MAZE') {
-        const built: CanvasWave[] = shuffle(ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS).map((r) => ({
+        const shuffledRounds = shuffleAvoidingFirst(
+          ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS,
+          lastOpenerRef.current.AR_MAZE,
+          (r) => r.scenarioTitle || r.scenarioPrompt
+        );
+        if (shuffledRounds[0]) {
+          lastOpenerRef.current.AR_MAZE = shuffledRounds[0].scenarioTitle || shuffledRounds[0].scenarioPrompt;
+        }
+        const built: CanvasWave[] = shuffledRounds.map((r) => ({
           scenarioTitle: r.scenarioTitle,
           caseLocation: r.caseLocation,
           caseTime: r.caseTime,
@@ -772,14 +802,21 @@ export const ArcadeView: React.FC = () => {
         setMazePos({ r: 0, c: 0 });
         setMazeVisited(['0,0']);
         setMazeAwaitingMove(false);
+        setMazeTraps(generateSolvableMazeTraps(5, difficulty === DifficultyLevel.HARD ? 5 : 4));
         setHearts(difficulty === DifficultyLevel.HARD ? 2 : 3);
       } else if (modeId === 'DETECTIVE') {
-        const picked = enPool.find((w) => /^[a-zA-Z]{4,9}$/.test(w.english)) || {
+        const detectiveCandidates = shuffleAvoidingFirst(
+          enPool.filter((w) => /^[a-zA-Z]{4,9}$/.test(w.english)),
+          lastOpenerRef.current.DETECTIVE,
+          (w) => w.english
+        );
+        const picked = detectiveCandidates[0] || {
           english: 'EVIDENCE',
           arabic: 'دليل',
           exampleSentence: 'The detective found a key piece of evidence.',
           cefrLevel: 'B1',
         };
+        lastOpenerRef.current.DETECTIVE = picked.english;
         const upper = picked.english.toUpperCase();
         setDetectiveTarget(upper);
         setDetectiveMeaning(picked.arabic);
@@ -790,6 +827,7 @@ export const ArcadeView: React.FC = () => {
         setDetectiveHintUsed(false);
       } else if (modeId === 'AR_DETECTIVE') {
         const picked = arPool[0];
+        if (picked) lastOpenerRef.current.AR_DETECTIVE = picked.word;
         setDetectiveTarget(picked.word.trim());
         setDetectiveMeaning(picked.synonym);
         setDetectiveClue(picked.clue);
@@ -798,18 +836,39 @@ export const ArcadeView: React.FC = () => {
         setDetectiveWrong(0);
         setDetectiveHintUsed(false);
       } else if (modeId === 'CRIME') {
-        setCasesPool(shuffle(CRIME_MYSTERY_CASES));
+        const shuffledCases = shuffleAvoidingFirst(
+          CRIME_MYSTERY_CASES,
+          lastOpenerRef.current.CRIME,
+          (c) => c.id
+        ).map((c) => ({
+          ...c,
+          suspects: shuffleWithRng(c.suspects),
+        }));
+        if (shuffledCases[0]) lastOpenerRef.current.CRIME = shuffledCases[0].id;
+        setCasesPool(shuffledCases);
         setCaseIdx(0);
         setInterrogatedIds([]);
         setPickedSuspectId(null);
         setShowCaseTip(false);
       } else if (modeId === 'EVIDENCE') {
-        setSelectedEvidenceId(CURATED_EVIDENCE_CARDS[0].id);
+        const shuffledEvidence = shuffleAvoidingFirst(
+          CURATED_EVIDENCE_CARDS,
+          lastOpenerRef.current.EVIDENCE,
+          (c) => c.id
+        );
+        if (shuffledEvidence[0]) lastOpenerRef.current.EVIDENCE = shuffledEvidence[0].id;
+        setEvidenceOrder(shuffledEvidence);
+        setSelectedEvidenceId(shuffledEvidence[0].id);
         setEvidenceScanned(false);
         setEvidenceSolvedIds([]);
         setPickedEvidenceCulprit(null);
       } else if (modeId === 'VAULT') {
-        const c = shuffle(CURATED_HEIST_CIPHERS)[0];
+        const c = shuffleAvoidingFirst(
+          CURATED_HEIST_CIPHERS,
+          lastOpenerRef.current.VAULT,
+          (item) => item.word
+        )[0];
+        if (c) lastOpenerRef.current.VAULT = c.word;
         setVaultWord(c.word.toUpperCase());
         setVaultClue(c.clue);
         setVaultArabicHint(c.arabic);
@@ -817,7 +876,12 @@ export const ArcadeView: React.FC = () => {
         setVaultInput('');
         setVaultHintUsed(false);
       } else if (modeId === 'AR_VAULT') {
-        const c = shuffle(ARABIC_VAULT_WORDS)[0];
+        const c = shuffleAvoidingFirst(
+          ARABIC_VAULT_WORDS,
+          lastOpenerRef.current.AR_VAULT,
+          (item) => item.word
+        )[0];
+        if (c) lastOpenerRef.current.AR_VAULT = c.word;
         setVaultWord(c.word.trim());
         setVaultClue(c.arabicClue);
         setVaultArabicHint('');
@@ -826,21 +890,33 @@ export const ArcadeView: React.FC = () => {
         setVaultHintUsed(false);
       } else if (modeId === 'DUEL' || modeId === 'AR_DUEL') {
         const raw = modeId === 'DUEL' ? CURATED_ODD_CLUE_ROUNDS : ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS;
+        const shuffledRounds = shuffleAvoidingFirst(
+          raw,
+          lastOpenerRef.current[modeId],
+          (r) => r.scenarioTitle || r.scenarioPrompt
+        );
+        if (shuffledRounds[0]) {
+          lastOpenerRef.current[modeId] = shuffledRounds[0].scenarioTitle || shuffledRounds[0].scenarioPrompt;
+        }
         setDuelRounds(
-          shuffle(raw).map((r) => ({
-            scenarioTitle: r.scenarioTitle,
-            caseLocation: r.caseLocation,
-            caseTime: r.caseTime,
-            missionObjective: r.missionObjective,
-            prompt: r.scenarioPrompt,
-            opts: r.options,
-            oddIndex: r.oddIndex,
-            explanation: r.explanation,
-          }))
+          shuffledRounds.map((r) => {
+            const indexed = shuffleWithRng(r.options.map((opt, idx) => ({ opt, idx })));
+            return {
+              scenarioTitle: r.scenarioTitle,
+              caseLocation: r.caseLocation,
+              caseTime: r.caseTime,
+              missionObjective: r.missionObjective,
+              prompt: r.scenarioPrompt,
+              opts: indexed.map((entry) => entry.opt),
+              oddIndex: Math.max(0, indexed.findIndex((entry) => entry.idx === Number(r.oddIndex))),
+              explanation: r.explanation,
+            };
+          })
         );
         setDuelIdx(0);
         setTimeLeft(diffCfg.duelDurationSec);
       } else if (modeId === 'MEMORY') {
+        if (enPool[0]) lastOpenerRef.current.MEMORY = enPool[0].english;
         const picked = enPool.slice(0, 6);
         const tiles = shuffle(
           picked.flatMap((w, i) => [
@@ -854,7 +930,9 @@ export const ArcadeView: React.FC = () => {
         setMemMoves(0);
         setMemLocked(false);
       } else if (modeId === 'WHEEL') {
+        setWheelSlices(shuffleWithRng(WHEEL_SLICES));
         setWheelSlice(null);
+        setWheelTwistNote('');
         setWheelSpinning(false);
       }
     },
@@ -1205,14 +1283,15 @@ export const ArcadeView: React.FC = () => {
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() =>
+              onClick={() => {
+                playSoundEffect('buzzer-press');
                 openTeamBuzzer({
                   contextKey: `arcade_host_${hostArcadeRoom.roomCode}`,
                   title: hostArcadeRoom.gameTitle || 'Host Arcade Buzzer',
                   prompt: waves[waveIdx]?.targetLabel || 'Fastest team to buzz wins +100 pts!',
                   teams: buzzerTeamsFromRoom,
-                })
-              }
+                });
+              }}
             >
               🚨 Buzzer (5s)
             </button>
@@ -1359,7 +1438,7 @@ export const ArcadeView: React.FC = () => {
                     if (usedFreeze) return;
                     setFrozenUntilMs(Date.now() + 5000);
                     setUsedFreeze(true);
-                    sfx.playReveal();
+                    playSoundEffect('answer-reveal');
                     toast('❄️ Clock frozen for 5s!', 'info');
                   }}
                 >
@@ -1555,7 +1634,7 @@ export const ArcadeView: React.FC = () => {
                     if (unguessed) {
                       setDetectiveGuessed((prev) => [...prev, unguessed]);
                       setDetectiveHintUsed(true);
-                      sfx.playReveal();
+                      playSoundEffect('answer-reveal');
                     }
                   }}
                 >
@@ -1847,9 +1926,9 @@ export const ArcadeView: React.FC = () => {
 
       // 5) Evidence Board (with Structured Forensic Scenario Briefing)
       if (activeMode === 'EVIDENCE') {
-        const selected = CURATED_EVIDENCE_CARDS.find((c) => c.id === selectedEvidenceId) || CURATED_EVIDENCE_CARDS[0];
+        const selected = evidenceOrder.find((c) => c.id === selectedEvidenceId) || evidenceOrder[0];
         const linkedIdx = CURATED_EVIDENCE_CARDS.findIndex((c) => c.id === selected.id);
-        const linkedCase = CRIME_MYSTERY_CASES[linkedIdx % CRIME_MYSTERY_CASES.length];
+        const linkedCase = CRIME_MYSTERY_CASES[Math.max(0, linkedIdx) % CRIME_MYSTERY_CASES.length];
         const culprit = linkedCase.suspects.find((s) => s.isGuilty)?.name || linkedCase.suspects[0].name;
         const isPinned = profile.pinnedEvidenceIds.includes(selected.id);
         const isSolved = evidenceSolvedIds.includes(selected.id);
@@ -1857,7 +1936,7 @@ export const ArcadeView: React.FC = () => {
         return (
           <div className="stack-md">
             <div className="scroll-x">
-              {CURATED_EVIDENCE_CARDS.map((card) => (
+              {evidenceOrder.map((card) => (
                 <button
                   key={card.id}
                   type="button"
@@ -1933,7 +2012,7 @@ export const ArcadeView: React.FC = () => {
                   className="btn btn-secondary"
                   onClick={() => {
                     setEvidenceScanned(true);
-                    sfx.playReveal();
+                    playSoundEffect('answer-reveal');
                   }}
                 >
                   🔬 Run Forensic Lab Scan
@@ -2081,7 +2160,7 @@ export const ArcadeView: React.FC = () => {
                   if (idx < targetChars.length) {
                     setVaultInput((v) => v + targetChars[idx]);
                     setVaultHintUsed(true);
-                    sfx.playReveal();
+                    playSoundEffect('answer-reveal');
                   }
                 }}
               >
@@ -2344,9 +2423,15 @@ export const ArcadeView: React.FC = () => {
 
       // 9) Spin Wheel
       if (activeMode === 'WHEEL') {
+        const wheelTwists = [
+          'Bonus Twist: Answer using a full English sentence in under 10 seconds!',
+          'Bonus Twist: Challenge the teammate sitting next to you to beat your streak!',
+          'Bonus Twist: Add one Arabic translation after completing the prompt!',
+          'Bonus Twist: Speak with dramatic detective energy for extra club cheers!',
+        ];
         return (
           <div className="stack-md" style={{ alignItems: 'center' }}>
-            <SpinWheelCanvas slices={WHEEL_SLICES} rotationDeg={wheelRot} size={280} />
+            <SpinWheelCanvas slices={wheelSlices} rotationDeg={wheelRot} size={280} />
             <button
               type="button"
               className="btn btn-primary btn-lg"
@@ -2354,16 +2439,20 @@ export const ArcadeView: React.FC = () => {
               onClick={() => {
                 setWheelSpinning(true);
                 sfx.playClick();
-                const pickedIdx = Math.floor(Math.random() * WHEEL_SLICES.length);
-                const sliceDeg = 360 / WHEEL_SLICES.length;
+                let pickedIdx = Math.floor(Math.random() * wheelSlices.length);
+                if (wheelSlices.length > 1 && wheelSlice && wheelSlices[pickedIdx]?.title === wheelSlice.title) {
+                  pickedIdx = (pickedIdx + 1) % wheelSlices.length;
+                }
+                const sliceDeg = 360 / wheelSlices.length;
                 const extra = 720 + (360 - pickedIdx * sliceDeg - sliceDeg / 2);
                 const targetRot = wheelRot + extra;
                 setWheelRot(targetRot);
                 arcadeTimerRef.current = window.setTimeout(() => {
                   setWheelSpinning(false);
-                  const chosen = WHEEL_SLICES[pickedIdx];
+                  const chosen = wheelSlices[pickedIdx];
                   setWheelSlice(chosen);
-                  sfx.playFanfare();
+                  setWheelTwistNote(wheelTwists[Math.floor(Math.random() * wheelTwists.length)]);
+                  playSoundEffect('game-win');
                   triggerConfetti();
                   setScore((s) => s + chosen.bonusXp * 5);
                   recordArcadeOutcome(true, chosen.bonusXp * 5, 1, `Wheel: ${chosen.title}`);
@@ -2389,16 +2478,21 @@ export const ArcadeView: React.FC = () => {
                 <p className="small" style={{ margin: 0 }}>
                   {wheelSlice.challengePrompt}
                 </p>
+                {wheelTwistNote ? (
+                  <span className="xs muted" style={{ fontWeight: 700 }}>
+                    🎲 {wheelTwistNote}
+                  </span>
+                ) : null}
               </div>
             ) : null}
           </div>
         );
       }
 
-      // 10) Arabic Treasure Maze (5x5 grid with Scenario Briefing)
+      // 10) Arabic Treasure Maze (5x5 grid with Dynamic Solvable Traps & Scenario Briefing)
       if (activeMode === 'AR_MAZE') {
         const curQ = waves[waveIdx % Math.max(1, waves.length)];
-        const traps = new Set(['1,0', '3,1', '1,3', '3,3']);
+        const traps = new Set(mazeTraps);
         const tryMove = (dr: number, dc: number) => {
           if (!mazeAwaitingMove) return;
           const nr = mazePos.r + dr;
@@ -2537,15 +2631,24 @@ export const ArcadeView: React.FC = () => {
           <div className="row">
             <button
               type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => startMode(activeMode)}
+              data-testid="arcade-reroll-btn"
+            >
+              🎲 New Round
+            </button>
+            <button
+              type="button"
               className="btn btn-soft btn-sm"
-              onClick={() =>
+              onClick={() => {
+                playSoundEffect('buzzer-press');
                 openTeamBuzzer({
                   contextKey: `arcade_${activeMode}`,
                   title: activeDef?.title || 'Arcade Buzzer',
                   prompt: 'Buzz in first to win +100 team points!',
                   teams: buzzerTeamsFromRoom,
-                })
-              }
+                });
+              }}
             >
               🚨 Buzzer
             </button>
@@ -2590,14 +2693,15 @@ export const ArcadeView: React.FC = () => {
           <button
             type="button"
             className="btn btn-soft btn-sm"
-            onClick={() =>
+            onClick={() => {
+              playSoundEffect('buzzer-press');
               openTeamBuzzer({
                 contextKey: 'arcade_hub',
                 title: 'Arcade Team Buzzer',
                 prompt: 'Fastest team to buzz wins the turn!',
                 teams: buzzerTeamsFromRoom,
-              })
-            }
+              });
+            }}
           >
             🚨 Team Buzzer
           </button>
@@ -2697,14 +2801,14 @@ export const ArcadeView: React.FC = () => {
           </div>
 
           {isHostOfRoom ? (
-            <div className="row-wrap">
+            <div className="select-row">
               <label className="xs muted" htmlFor="host-lobby-game-select" style={{ fontWeight: 700 }}>
                 Switch Lobby Game:
               </label>
               <select
                 id="host-lobby-game-select"
-                className="field"
-                style={{ width: 'auto', minHeight: 40, padding: '6px 12px' }}
+                className="field field-compact"
+                style={{ minWidth: 210 }}
                 value={hostArcadeRoom.gameMode}
                 onChange={(e) => {
                   const found = cards.find((c) => c.id === e.target.value);

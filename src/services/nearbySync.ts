@@ -49,10 +49,53 @@ export interface LocalQuizRoomState extends QuizRoom {
   updatedAtMs: number;
 }
 
+export interface LocalSpeakingPlayer {
+  playerUid: string;
+  nickname: string;
+  avatarColor: string;
+  totalScore: number;
+  turnsPlayed: number;
+  bestTurnScore: number;
+  bonusWordsMatched: number;
+}
+
+export interface LocalSpeakingTurn {
+  id: string;
+  roundNumber: number;
+  playerUid: string;
+  playerName: string;
+  challengeId: string;
+  challengeTitle: string;
+  transcript: string;
+  totalScore: number;
+  clarityScore: number;
+  scenarioScore: number;
+  vocabBonusScore: number;
+  matchedTargetWords: string[];
+  createdAtMs: number;
+}
+
+export interface LocalSpeakingRoom {
+  roomCode: string;
+  hostUid: string;
+  hostName: string;
+  status: 'LOBBY' | 'ACTIVE' | 'FINISHED';
+  roundNumber: number;
+  totalRounds: number;
+  turnDurationSec: number;
+  cefrFilter: string;
+  categoryFilter: string;
+  challengeId: string;
+  players: Record<string, LocalSpeakingPlayer>;
+  turns: LocalSpeakingTurn[];
+  updatedAtMs: number;
+}
+
 interface HubStorageState {
   rooms: Record<string, LocalQuizRoomState>;
   arcadeRooms: Record<string, LocalArcadeRoom>;
   hostArcadeRooms: Record<string, HostArcadeRoom>;
+  speakingRooms: Record<string, LocalSpeakingRoom>;
   buzzer: LocalBuzzerPacket | null;
 }
 
@@ -60,6 +103,7 @@ export interface HubSnapshot {
   rooms: Record<string, LocalQuizRoomState>;
   arcadeRooms: Record<string, LocalArcadeRoom>;
   hostArcadeRooms: Record<string, HostArcadeRoom>;
+  speakingRooms: Record<string, LocalSpeakingRoom>;
   buzzer: LocalBuzzerPacket | null;
 }
 
@@ -82,16 +126,17 @@ export interface NearbyEvent {
 function readHubState(): HubStorageState {
   try {
     const raw = localStorage.getItem(STATE_KEY);
-    if (!raw) return { rooms: {}, arcadeRooms: {}, hostArcadeRooms: {}, buzzer: null };
+    if (!raw) return { rooms: {}, arcadeRooms: {}, hostArcadeRooms: {}, speakingRooms: {}, buzzer: null };
     const parsed = JSON.parse(raw) as Partial<HubStorageState>;
     return {
       rooms: parsed.rooms || {},
       arcadeRooms: parsed.arcadeRooms || {},
       hostArcadeRooms: parsed.hostArcadeRooms || {},
+      speakingRooms: parsed.speakingRooms || {},
       buzzer: parsed.buzzer || null,
     };
   } catch {
-    return { rooms: {}, arcadeRooms: {}, hostArcadeRooms: {}, buzzer: null };
+    return { rooms: {}, arcadeRooms: {}, hostArcadeRooms: {}, speakingRooms: {}, buzzer: null };
   }
 }
 
@@ -107,6 +152,9 @@ function writeHubState(state: HubStorageState): void {
     }
     for (const [hcode, hr] of Object.entries(state.hostArcadeRooms || {})) {
       if ((hr.updatedAtMs || 0) < cutoff) delete state.hostArcadeRooms[hcode];
+    }
+    for (const [scode, sr] of Object.entries(state.speakingRooms || {})) {
+      if ((sr.updatedAtMs || 0) < cutoff) delete state.speakingRooms[scode];
     }
     if (state.buzzer && (state.buzzer.updatedAtMs || 0) < Date.now() - 5 * 60 * 1000) {
       state.buzzer = null;
@@ -214,6 +262,7 @@ class NearbySyncService {
       rooms: state.rooms || {},
       arcadeRooms: state.arcadeRooms || {},
       hostArcadeRooms: state.hostArcadeRooms || {},
+      speakingRooms: state.speakingRooms || {},
       buzzer: state.buzzer || null,
     };
   }
@@ -914,6 +963,184 @@ class NearbySyncService {
     writeHubState(state);
     this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
     return room;
+  }
+
+  createSpeakingRoom({
+    hostUid,
+    hostName,
+    avatarColor,
+    challengeId,
+    cefrFilter = 'ALL',
+    categoryFilter = 'ALL',
+    totalRounds = 2,
+    turnDurationSec = 45,
+  }: {
+    hostUid: string;
+    hostName: string;
+    avatarColor: string;
+    challengeId: string;
+    cefrFilter?: string;
+    categoryFilter?: string;
+    totalRounds?: number;
+    turnDurationSec?: number;
+  }): LocalSpeakingRoom {
+    const state = readHubState();
+    let code = generatePin6();
+    while (state.speakingRooms[code]) code = generatePin6();
+
+    const room: LocalSpeakingRoom = {
+      roomCode: code,
+      hostUid,
+      hostName: hostName || 'Host',
+      status: 'ACTIVE',
+      roundNumber: 1,
+      totalRounds: Math.min(3, Math.max(1, totalRounds)),
+      turnDurationSec: Math.min(90, Math.max(20, turnDurationSec)),
+      cefrFilter,
+      categoryFilter,
+      challengeId,
+      players: {
+        [hostUid]: {
+          playerUid: hostUid,
+          nickname: hostName || 'Host',
+          avatarColor: avatarColor || 'INDIGO',
+          totalScore: 0,
+          turnsPlayed: 0,
+          bestTurnScore: 0,
+          bonusWordsMatched: 0,
+        },
+      },
+      turns: [],
+      updatedAtMs: Date.now(),
+    };
+
+    state.speakingRooms[code] = room;
+    writeHubState(state);
+    this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: code });
+    return room;
+  }
+
+  getSpeakingRoom(roomCode: string): LocalSpeakingRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    return readHubState().speakingRooms[clean] || null;
+  }
+
+  joinSpeakingRoom({
+    roomCode,
+    playerUid,
+    nickname,
+    avatarColor,
+  }: {
+    roomCode: string;
+    playerUid: string;
+    nickname: string;
+    avatarColor: string;
+  }): LocalSpeakingRoom {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.speakingRooms[clean];
+    if (!room) throw new Error(`No Speaking Competition room found for PIN ${clean}.`);
+    if (!room.players[playerUid]) {
+      room.players[playerUid] = {
+        playerUid,
+        nickname: nickname || 'Speaker',
+        avatarColor: avatarColor || 'CORAL',
+        totalScore: 0,
+        turnsPlayed: 0,
+        bestTurnScore: 0,
+        bonusWordsMatched: 0,
+      };
+    } else {
+      room.players[playerUid].nickname = nickname || room.players[playerUid].nickname;
+      room.players[playerUid].avatarColor = avatarColor || room.players[playerUid].avatarColor;
+    }
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  rollSpeakingRoomChallenge({
+    roomCode,
+    challengeId,
+    nextRound,
+    status,
+  }: {
+    roomCode: string;
+    challengeId: string;
+    nextRound?: number;
+    status?: 'LOBBY' | 'ACTIVE' | 'FINISHED';
+  }): LocalSpeakingRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.speakingRooms[clean];
+    if (!room) return null;
+    room.challengeId = challengeId;
+    if (typeof nextRound === 'number') room.roundNumber = nextRound;
+    if (status) room.status = status;
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  submitSpeakingRoomTurn({
+    roomCode,
+    turn,
+  }: {
+    roomCode: string;
+    turn: LocalSpeakingTurn;
+  }): LocalSpeakingRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.speakingRooms[clean];
+    if (!room) return null;
+    if (!room.players[turn.playerUid]) {
+      room.players[turn.playerUid] = {
+        playerUid: turn.playerUid,
+        nickname: turn.playerName,
+        avatarColor: 'INDIGO',
+        totalScore: 0,
+        turnsPlayed: 0,
+        bestTurnScore: 0,
+        bonusWordsMatched: 0,
+      };
+    }
+    room.turns = [...room.turns, turn].slice(-60);
+    const p = room.players[turn.playerUid];
+    const playerTurns = room.turns.filter((t) => t.playerUid === turn.playerUid);
+    p.totalScore = playerTurns.reduce((s, t) => s + Number(t.totalScore || 0), 0);
+    p.turnsPlayed = playerTurns.length;
+    p.bestTurnScore = playerTurns.reduce((mx, t) => Math.max(mx, Number(t.totalScore || 0)), 0);
+    p.bonusWordsMatched = playerTurns.reduce(
+      (s, t) => s + (t.matchedTargetWords?.length || 0),
+      0
+    );
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  leaveSpeakingRoom({
+    roomCode,
+    playerUid,
+  }: {
+    roomCode: string;
+    playerUid: string;
+  }): void {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.speakingRooms[clean];
+    if (!room) return;
+    if (room.hostUid === playerUid) {
+      delete state.speakingRooms[clean];
+    } else if (room.players[playerUid]) {
+      delete room.players[playerUid];
+      room.updatedAtMs = Date.now();
+    }
+    writeHubState(state);
+    this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: clean });
   }
 }
 

@@ -42,6 +42,7 @@ const ROUTE_TITLES: Record<AppRoute, string> = {
   cards: 'Flashcard Studio',
   guessing: 'Taboo & Charades',
   roleplay: 'Roleplay Stage',
+  speaking: 'Speaking Clash Arena',
   dictionary: '18.6K Bilingual Dictionary',
 };
 
@@ -180,7 +181,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   >
                     {ROUTE_TITLES[route]}
                   </span>
-                  <span className="xs muted" style={{ fontWeight: 600 }}>
+                  <span
+                    className="xs muted"
+                    style={{
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
                     {isOfflineMode ? 'Offline Explorer' : 'Cloud Synced'} · {profile.xp.toLocaleString()} XP
                   </span>
                 </div>
@@ -192,17 +201,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </label>
                 <select
                   id="header-cefr-select"
-                  className="field"
+                  className="field field-compact"
                   value={profile.learningLevel}
                   onChange={(e) => void setLearningLevel(e.target.value)}
                   aria-label="Active CEFR level"
-                  style={{
-                    width: 'auto',
-                    minHeight: 38,
-                    padding: '6px 10px',
-                    fontSize: '0.82rem',
-                    fontWeight: 800,
-                  }}
+                  style={{ minWidth: 74, fontWeight: 800 }}
                 >
                   {CEFR_LEVELS.map((lvl) => (
                     <option key={lvl} value={lvl}>
@@ -243,7 +246,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <button
                   type="button"
                   className="btn-icon"
+                  data-testid="theme-toggle"
                   aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+                  title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
                   onClick={toggleTheme}
                 >
                   {theme === 'dark' ? '☀️' : '🌙'}

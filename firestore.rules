@@ -422,7 +422,7 @@ service cloud.firestore {
     }
 
     match /teams/{teamId} {
-      allow get: if isValidId(teamId) && isSignedIn() && existing().visibility == 'CLUB';
+      allow get: if isValidId(teamId) && isSignedIn() && (resource == null || existing().visibility == 'CLUB');
       allow list: if isSignedIn() && existing().visibility == 'CLUB';
 
       allow create: if isValidId(teamId) &&
@@ -456,7 +456,7 @@ service cloud.firestore {
         allow get: if isValidId(teamId) &&
                       isValidId(messageId) &&
                       isSignedIn() &&
-                      existing().teamId == teamId;
+                      (resource == null || existing().teamId == teamId);
 
         allow list: if isSignedIn() && existing().teamId == teamId;
 
@@ -495,7 +495,7 @@ service cloud.firestore {
         allow get: if isValidId(teamId) &&
                       isValidId(memberId) &&
                       isSignedIn() &&
-                      existing().teamId == teamId;
+                      (resource == null || existing().teamId == teamId);
 
         allow list: if isSignedIn() && existing().teamId == teamId;
 
@@ -531,7 +531,7 @@ service cloud.firestore {
     }
 
     match /club_content/{contentId} {
-      allow get: if isValidId(contentId) && isSignedIn() && existing().visibility == 'CLUB';
+      allow get: if isValidId(contentId) && isSignedIn() && (resource == null || existing().visibility == 'CLUB');
       allow list: if isSignedIn() && existing().visibility == 'CLUB';
 
       allow create: if isValidId(contentId) &&
@@ -583,7 +583,7 @@ service cloud.firestore {
         allow get: if isValidRoomCode(roomCode) &&
                       isValidId(playerId) &&
                       isSignedIn() &&
-                      (request.auth.uid == playerId || existing().hostUid == request.auth.uid);
+                      (request.auth.uid == playerId || (resource != null && existing().hostUid == request.auth.uid));
 
         allow list: if isValidRoomCode(roomCode) &&
                        isSignedIn() &&
@@ -628,7 +628,7 @@ service cloud.firestore {
         allow get: if isValidRoomCode(roomCode) &&
                       isValidId(messageId) &&
                       isSignedIn() &&
-                      existing().roomCode == roomCode;
+                      (resource == null || existing().roomCode == roomCode);
 
         allow list: if isValidRoomCode(roomCode) &&
                        isSignedIn() &&

@@ -12,10 +12,22 @@ interface ParagraphSpeakOptions {
   onComplete?: () => void;
 }
 
+export interface LiveSpeechSnapshot {
+  finalText: string;
+  interimText: string;
+  combinedText: string;
+  lastConfidence: number | null;
+  confidenceSamples: number[];
+  averageConfidence: number | null;
+  utteranceCount: number;
+  speechApiSupported: boolean;
+}
+
 interface SpeechInputStartOptions {
   lang?: string;
   existingText?: string;
   onTranscript?: (text: string) => void;
+  onAnalysis?: (snapshot: LiveSpeechSnapshot) => void;
   onMicLevel?: (level: number) => void;
   onError?: (message: string) => void;
   onEnd?: () => void;
@@ -36,7 +48,7 @@ interface SpeechRecognitionEventLike {
   resultIndex: number;
   results: ArrayLike<{
     isFinal: boolean;
-    0?: { transcript?: string };
+    0?: { transcript?: string; confidence?: number };
   }>;
 }
 
@@ -47,6 +59,10 @@ function getSpeechRecCtor(): SpeechRecognitionCtor | undefined {
     webkitSpeechRecognition?: SpeechRecognitionCtor;
   };
   return win.SpeechRecognition || win.webkitSpeechRecognition;
+}
+
+export function isSpeechRecognitionAvailable(): boolean {
+  return Boolean(getSpeechRecCtor());
 }
 
 class TtsService {
@@ -199,6 +215,7 @@ export class SpeechInputController {
     lang = 'en-US',
     existingText = '',
     onTranscript,
+    onAnalysis,
     onMicLevel,
     onError,
     onEnd,
@@ -206,6 +223,16 @@ export class SpeechInputController {
     this.stop();
     const Rec = getSpeechRecCtor();
     if (!Rec) {
+      onAnalysis?.({
+        finalText: existingText.trim(),
+        interimText: '',
+        combinedText: existingText.trim(),
+        lastConfidence: null,
+        confidenceSamples: [],
+        averageConfidence: null,
+        utteranceCount: 0,
+        speechApiSupported: false,
+      });
       onError?.('Live speech recognition is not supported in this browser. Type your spoken line below.');
       onEnd?.();
       return;
@@ -251,6 +278,20 @@ export class SpeechInputController {
     this.isListening = true;
 
     let finalPrefix = existingText ? `${existingText.trim()} ` : '';
+    const confidenceSamples: number[] = [];
+    let lastConfidence: number | null = null;
+    let utteranceCount = 0;
+
+    onAnalysis?.({
+      finalText: finalPrefix.trim(),
+      interimText: '',
+      combinedText: finalPrefix.trim(),
+      lastConfidence: null,
+      confidenceSamples: [],
+      averageConfidence: null,
+      utteranceCount: 0,
+      speechApiSupported: true,
+    });
 
     rec.onresult = (ev) => {
       let interim = '';
@@ -258,11 +299,45 @@ export class SpeechInputController {
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
         const res = ev.results[i];
         const txt = res[0]?.transcript || '';
-        if (res.isFinal) finals += `${txt} `;
-        else interim += txt;
+        const rawConfidence = res[0]?.confidence;
+        if (res.isFinal) {
+          finals += `${txt} `;
+          utteranceCount += 1;
+          if (typeof rawConfidence === 'number' && Number.isFinite(rawConfidence) && rawConfidence > 0) {
+            const clamped = Math.max(0, Math.min(1, rawConfidence));
+            confidenceSamples.push(clamped);
+            lastConfidence = clamped;
+          }
+        } else {
+          interim += txt;
+          if (
+            typeof rawConfidence === 'number' &&
+            Number.isFinite(rawConfidence) &&
+            rawConfidence > 0 &&
+            lastConfidence === null
+          ) {
+            lastConfidence = Math.max(0, Math.min(1, rawConfidence));
+          }
+        }
       }
       if (finals) finalPrefix += finals;
-      onTranscript?.((finalPrefix + interim).trim());
+      const combinedText = (finalPrefix + interim).trim();
+      const averageConfidence =
+        confidenceSamples.length > 0
+          ? confidenceSamples.reduce((sum, c) => sum + c, 0) / confidenceSamples.length
+          : lastConfidence;
+
+      onTranscript?.(combinedText);
+      onAnalysis?.({
+        finalText: finalPrefix.trim(),
+        interimText: interim.trim(),
+        combinedText,
+        lastConfidence,
+        confidenceSamples: [...confidenceSamples],
+        averageConfidence,
+        utteranceCount,
+        speechApiSupported: true,
+      });
     };
 
     rec.onerror = (ev) => {

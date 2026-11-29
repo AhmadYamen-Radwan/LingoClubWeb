@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DifficultyLevel } from '../types';
 import { DIFFICULTY_CONFIG } from '../utils/constants';
 import { hasArabicChars, hasLatinChars, resolveTextDirection } from '../utils/gameLogic';
+import { shuffleWithRng } from '../utils/randomization';
 import { useSound } from '../hooks/useSound';
 
 function renderBidiInline(text: string): React.ReactNode {
@@ -37,10 +38,14 @@ const OBBY_POOL: ObbyChallenge[] = [
   { stageNum: 2, zoneName: 'Laser Grid Alley', prompt: 'Choose the correct past tense of "RUN" before the laser sweeps!', englishHint: 'جرى / ركض', options: ['Ran', 'Runned', 'Running', 'Runs'], answer: 'Ran' },
   { stageNum: 3, zoneName: 'Spinning Kill-Brick Bridge', prompt: 'Which word means "مخطوطة نادرة" in English?', englishHint: 'Museum clue', options: ['Manuscript', 'Sidewalk', 'Calendar', 'Receipt'], answer: 'Manuscript' },
   { stageNum: 4, zoneName: 'Wall-Hop Neon Shaft', prompt: 'Complete: "Jump ___ the glowing checkpoint pad!"', englishHint: 'Preposition boost', options: ['onto', 'between', 'underneath', 'beside'], answer: 'onto' },
-  { stageNum: 5, zoneName: 'Conveyor Conveyor Belt', prompt: 'Spot the antonym of "ANCIENT" to reverse the belt speed!', englishHint: 'عكس قديم جداً', options: ['Modern', 'Historic', 'Dusty', 'Antique'], answer: 'Modern' },
+  { stageNum: 5, zoneName: 'Conveyor Turbo Belt', prompt: 'Spot the antonym of "ANCIENT" to reverse the belt speed!', englishHint: 'عكس قديم جداً', options: ['Modern', 'Historic', 'Dusty', 'Antique'], answer: 'Modern' },
   { stageNum: 6, zoneName: 'Disappearing Stud Tiles', prompt: 'What does "INVESTIGATE" mean in Arabic?', englishHint: 'Action verb', options: ['يحقق / يتحرى', 'يهرب بعيداً', 'ينام مبكراً', 'يتجاهل الدليل'], answer: 'يحقق / يتحرى' },
   { stageNum: 7, zoneName: 'Sky Glass Bridge', prompt: 'Pick the word meaning "صامت / هادئ تماماً":', englishHint: 'Stealth clue', options: ['Silent', 'Crowded', 'Noisy', 'Visible'], answer: 'Silent' },
   { stageNum: 8, zoneName: 'Crown Spire Summit', prompt: 'Final Leap! Choose the meaning of "VICTORY":', englishHint: 'Summit flag', options: ['النصر / الفوز', 'الهزيمة', 'الانسحاب', 'الانتظار'], answer: 'النصر / الفوز' },
+  { stageNum: 9, zoneName: 'Plasma Trampoline Deck', prompt: 'Choose the synonym of "SWIFT" to clear the double bounce!', englishHint: 'سريع وخفيف', options: ['Rapid', 'Heavy', 'Clumsy', 'Delayed'], answer: 'Rapid' },
+  { stageNum: 10, zoneName: 'Floating Prism Steps', prompt: 'What is the opposite of "GENEROUS"?', englishHint: 'عكس كريم', options: ['Selfish', 'Helpful', 'Cheerful', 'Polite'], answer: 'Selfish' },
+  { stageNum: 11, zoneName: 'Zero-G Checkpoints', prompt: 'Pick the English word for "دليل قاطع":', englishHint: 'Case proof', options: ['Evidence', 'Mistake', 'Rumor', 'Guess'], answer: 'Evidence' },
+  { stageNum: 12, zoneName: 'Neon Rail Grind', prompt: 'Complete: "Stay calm ___ pressure to clear the final beam!"', englishHint: 'Idiom phrase', options: ['under', 'behind', 'inside', 'across'], answer: 'under' },
 ];
 
 interface Mm2MapCase {
@@ -171,6 +176,41 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   const [correctCount, setCorrectCount] = useState(0);
   const [attempts, setAttempts] = useState(0);
 
+  // Randomized stage decks per session
+  const [obbyDeck] = useState<ObbyChallenge[]>(() =>
+    shuffleWithRng(OBBY_POOL)
+      .slice(0, 8)
+      .map((item, idx) => ({
+        ...item,
+        stageNum: idx + 1,
+        options: shuffleWithRng(item.options),
+      }))
+  );
+  const [mm2Deck] = useState<Mm2MapCase[]>(() =>
+    shuffleWithRng(MM2_CASES).map((c) => ({
+      ...c,
+      suspects: shuffleWithRng(c.suspects),
+    }))
+  );
+  const [doorsDeck] = useState<DoorsRoomPrompt[]>(() => {
+    const doorRanges = [
+      [1, 12],
+      [12, 24],
+      [24, 38],
+      [38, 50],
+      [50, 65],
+      [65, 78],
+      [78, 90],
+      [90, 100],
+    ];
+    return shuffleWithRng(DOORS_ROOMS).map((room, idx) => ({
+      ...room,
+      doorFrom: doorRanges[idx]?.[0] ?? room.doorFrom,
+      doorTo: doorRanges[idx]?.[1] ?? room.doorTo,
+      options: shuffleWithRng(room.options),
+    }));
+  });
+
   // Obby state
   const [obbyIdx, setObbyIdx] = useState(0);
   const [obbyHearts, setObbyHearts] = useState(difficulty === DifficultyLevel.HARD ? 2 : 3);
@@ -192,20 +232,20 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   const stateRef = useRef({ mode, obbyIdx, jumpBoostUntil, mm2CaseIdx, mm2Coins, mm2AccusedId, doorIdx, closetSafe });
   stateRef.current = { mode, obbyIdx, jumpBoostUntil, mm2CaseIdx, mm2Coins, mm2AccusedId, doorIdx, closetSafe };
 
-  const curObby = OBBY_POOL[obbyIdx % OBBY_POOL.length];
-  const curMm2 = MM2_CASES[mm2CaseIdx % MM2_CASES.length];
-  const curDoor = DOORS_ROOMS[doorIdx % DOORS_ROOMS.length];
+  const curObby = obbyDeck[obbyIdx % obbyDeck.length];
+  const curMm2 = mm2Deck[mm2CaseIdx % mm2Deck.length];
+  const curDoor = doorsDeck[doorIdx % doorsDeck.length];
 
-  const coinPositions = useMemo(
-    () => [
-      { id: 'c1', nx: 0.22, ny: 0.34 },
-      { id: 'c2', nx: 0.52, ny: 0.28 },
-      { id: 'c3', nx: 0.78, ny: 0.42 },
-      { id: 'c4', nx: 0.36, ny: 0.72 },
-      { id: 'c5', nx: 0.68, ny: 0.68 },
-    ],
-    []
-  );
+  const coinPositions = useMemo(() => {
+    const baseSlots = [
+      { id: 'c1', nx: 0.18 + Math.random() * 0.12, ny: 0.25 + Math.random() * 0.15 },
+      { id: 'c2', nx: 0.44 + Math.random() * 0.14, ny: 0.22 + Math.random() * 0.16 },
+      { id: 'c3', nx: 0.72 + Math.random() * 0.14, ny: 0.34 + Math.random() * 0.16 },
+      { id: 'c4', nx: 0.28 + Math.random() * 0.16, ny: 0.62 + Math.random() * 0.18 },
+      { id: 'c5', nx: 0.62 + Math.random() * 0.18, ny: 0.62 + Math.random() * 0.18 },
+    ];
+    return baseSlots;
+  }, [mm2CaseIdx]);
   const [grabbedCoinIds, setGrabbedCoinIds] = useState<string[]>([]);
   const grabbedCoinsRef = useRef<string[]>([]);
   grabbedCoinsRef.current = grabbedCoinIds;
@@ -486,8 +526,8 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         setJumpBoostUntil(Date.now() + 550);
         onTaskRecord(true, pts, nextStreak, `Obby Stage ${curObby.stageNum} Cleared!`);
 
-        if (obbyIdx + 1 >= OBBY_POOL.length) {
-          onFinish('Roblox Tower Obby', nextScore, Math.round((nextCorrect / nextAttempts) * 100), OBBY_POOL.length, nextBest);
+        if (obbyIdx + 1 >= obbyDeck.length) {
+          onFinish('Roblox Tower Obby', nextScore, Math.round((nextCorrect / nextAttempts) * 100), obbyDeck.length, nextBest);
         } else {
           setObbyIdx((i) => i + 1);
         }
@@ -573,7 +613,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
       <div className="stack-md" data-testid="roblox-mm2-stage">
         <div className="row-between row-wrap">
           <span className="badge-pill card-soft-secondary">
-            Round {mm2CaseIdx + 1}/{MM2_CASES.length} · 🗺️ {curMm2.mapName}
+            Round {mm2CaseIdx + 1}/{mm2Deck.length} · 🗺️ {curMm2.mapName}
           </span>
           <span className="badge-pill card-soft-amber mono">🪙 Coins: {mm2Coins}</span>
           <span className="mono small" style={{ fontWeight: 800 }}>
@@ -702,8 +742,8 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
               type="button"
               className="btn btn-primary"
               onClick={() => {
-                if (mm2CaseIdx + 1 >= MM2_CASES.length) {
-                  onFinish('Roblox Murder Mystery 2', score, Math.round((correctCount / Math.max(1, attempts)) * 100), MM2_CASES.length, bestStreak);
+                if (mm2CaseIdx + 1 >= mm2Deck.length) {
+                  onFinish('Roblox Murder Mystery 2', score, Math.round((correctCount / Math.max(1, attempts)) * 100), mm2Deck.length, bestStreak);
                 } else {
                   setMm2CaseIdx((i) => i + 1);
                   setMm2ScannedIds([]);
@@ -797,8 +837,8 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                   setClosetSafe(false);
                   onTaskRecord(true, pts, nextStreak, `Unlocked Door ${curDoor.doorTo}`);
 
-                  if (doorIdx + 1 >= DOORS_ROOMS.length) {
-                    onFinish('Roblox Doors Escape', nextScore, Math.round((nextCorrect / nextAttempts) * 100), DOORS_ROOMS.length, nextBest);
+                  if (doorIdx + 1 >= doorsDeck.length) {
+                    onFinish('Roblox Doors Escape', nextScore, Math.round((nextCorrect / nextAttempts) * 100), doorsDeck.length, nextBest);
                   } else {
                     setDoorIdx((i) => i + 1);
                   }

@@ -3,6 +3,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 const MUTE_STORAGE_KEY = 'lingoclub_sfx_muted_v1';
 const VOLUME_STORAGE_KEY = 'lingoclub_sfx_volume_v1';
 
+export type SoundEffectEvent = 'buzzer-press' | 'answer-reveal' | 'game-win';
+
+export const SOUND_EFFECT_PRELOAD_MAP: Record<SoundEffectEvent, string> = {
+  'buzzer-press': '/sfx/buzzer-pressed.wav',
+  'answer-reveal': '/sfx/quiz-transition.wav',
+  'game-win': '/sfx/team-win.wav',
+};
+
+const PRELOAD_EVENTS = Object.keys(SOUND_EFFECT_PRELOAD_MAP) as SoundEffectEvent[];
+
 export interface SoundPreferencesState {
   muted: boolean;
   volume: number;
@@ -13,6 +23,13 @@ class SoundEffectsEngine {
   private muted: boolean = false;
   private volume: number = 85;
   private listeners = new Set<(state: SoundPreferencesState) => void>();
+
+  private preloadedElements = new Map<SoundEffectEvent, HTMLAudioElement>();
+  private preloadedBytes = new Map<SoundEffectEvent, ArrayBuffer>();
+  private decodedBuffers = new Map<SoundEffectEvent, AudioBuffer>();
+  private preloadPromise: Promise<void> | null = null;
+  private preloaded = false;
+  private preloadListeners = new Set<(ready: boolean) => void>();
 
   private unlockAttached = false;
 
@@ -57,6 +74,13 @@ class SoundEffectsEngine {
     };
   }
 
+  subscribePreloaded(fn: (ready: boolean) => void): () => void {
+    this.preloadListeners.add(fn);
+    return () => {
+      this.preloadListeners.delete(fn);
+    };
+  }
+
   private notify(): void {
     const snapshot = { muted: this.muted, volume: this.volume };
     this.listeners.forEach((fn) => fn(snapshot));
@@ -79,6 +103,58 @@ class SoundEffectsEngine {
     } catch {
       return null;
     }
+  }
+
+  isPreloaded(): boolean {
+    return this.preloaded;
+  }
+
+  getPreloadedEvents(): SoundEffectEvent[] {
+    return PRELOAD_EVENTS.filter(
+      (ev) => this.decodedBuffers.has(ev) || this.preloadedBytes.has(ev) || this.preloadedElements.has(ev)
+    );
+  }
+
+  async preloadAudio(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    if (this.preloadPromise) return this.preloadPromise;
+
+    this.preloadPromise = (async () => {
+      await Promise.all(
+        PRELOAD_EVENTS.map(async (event) => {
+          const url = SOUND_EFFECT_PRELOAD_MAP[event];
+          try {
+            if (typeof Audio !== 'undefined' && !this.preloadedElements.has(event)) {
+              const audio = new Audio(url);
+              audio.preload = 'auto';
+              this.preloadedElements.set(event, audio);
+            }
+          } catch {
+            // Ignore Audio construction errors in non-DOM test environments
+          }
+
+          if (typeof fetch !== 'function') return;
+          try {
+            const resp = await fetch(url);
+            if (!resp.ok) return;
+            const buf = await resp.arrayBuffer();
+            this.preloadedBytes.set(event, buf);
+
+            const ctx = this.ensureContext();
+            if (ctx && typeof ctx.decodeAudioData === 'function') {
+              const decoded = await ctx.decodeAudioData(buf.slice(0));
+              this.decodedBuffers.set(event, decoded);
+            }
+          } catch {
+            // Network/decode unavailable; synth fallback remains active
+          }
+        })
+      );
+      this.preloaded = true;
+      this.preloadListeners.forEach((fn) => fn(true));
+    })();
+
+    return this.preloadPromise;
   }
 
   isMuted(): boolean {
@@ -156,6 +232,86 @@ class SoundEffectsEngine {
     return this.muted;
   }
 
+  private playSynthForEvent(event: SoundEffectEvent): void {
+    switch (event) {
+      case 'buzzer-press':
+        this.playBuzzerSynth();
+        break;
+      case 'answer-reveal':
+        this.playTransitionSynth();
+        break;
+      case 'game-win':
+        this.playFanfareSynth();
+        break;
+    }
+  }
+
+  playEvent = (event: SoundEffectEvent): boolean => {
+    if (this.muted || this.volume <= 0 || typeof window === 'undefined') {
+      return false;
+    }
+    if (!this.preloadPromise) {
+      void this.preloadAudio();
+    }
+
+    const volNorm = Math.max(0, Math.min(1, this.volume / 100));
+    const ctx = this.ensureContext();
+    const decoded = this.decodedBuffers.get(event);
+
+    if (ctx && decoded) {
+      try {
+        const src = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        src.buffer = decoded;
+        gain.gain.setValueAtTime(volNorm * 0.9, ctx.currentTime);
+        src.connect(gain);
+        gain.connect(ctx.destination);
+        src.start(0);
+        return true;
+      } catch {
+        // Fall through to HTMLAudioElement or synth fallback
+      }
+    }
+
+    if (ctx && this.preloadedBytes.has(event) && typeof ctx.decodeAudioData === 'function') {
+      const raw = this.preloadedBytes.get(event)!;
+      void ctx
+        .decodeAudioData(raw.slice(0))
+        .then((buf) => {
+          this.decodedBuffers.set(event, buf);
+          if (this.muted || this.volume <= 0) return;
+          const src = ctx.createBufferSource();
+          const gain = ctx.createGain();
+          src.buffer = buf;
+          gain.gain.setValueAtTime(Math.max(0, Math.min(1, this.volume / 100)) * 0.9, ctx.currentTime);
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          src.start(0);
+        })
+        .catch(() => {});
+    }
+
+    const el = this.preloadedElements.get(event);
+    if (el && typeof el.cloneNode === 'function') {
+      try {
+        const clone = el.cloneNode(true) as HTMLAudioElement;
+        clone.volume = volNorm;
+        const playRes = clone.play();
+        if (playRes && typeof playRes.catch === 'function') {
+          playRes.catch(() => {
+            this.playSynthForEvent(event);
+          });
+        }
+        return true;
+      } catch {
+        // Fall through to synth
+      }
+    }
+
+    this.playSynthForEvent(event);
+    return true;
+  };
+
   private playTone(
     freq: number,
     durationSec: number,
@@ -194,6 +350,27 @@ class SoundEffectsEngine {
     }
   }
 
+  private playBuzzerSynth(): void {
+    this.playTone(440, 0.09, { type: 'square', gain: 0.08, delay: 0, endFreq: 880 });
+    this.playTone(880, 0.14, { type: 'triangle', gain: 0.09, delay: 0.08, endFreq: 1046.5 });
+    this.playTone(1174.66, 0.22, { type: 'sine', gain: 0.08, delay: 0.17 });
+  }
+
+  private playTransitionSynth(): void {
+    this.playTone(392, 0.07, { type: 'sine', gain: 0.04, delay: 0, endFreq: 523.25 });
+  }
+
+  private playFanfareSynth(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, idx) => {
+      this.playTone(n, idx === notes.length - 1 ? 0.28 : 0.12, {
+        type: 'triangle',
+        gain: 0.085,
+        delay: idx * 0.09,
+      });
+    });
+  }
+
   playClick = (): void => {
     this.playTone(620, 0.045, { type: 'triangle', gain: 0.04, endFreq: 760 });
   };
@@ -210,9 +387,7 @@ class SoundEffectsEngine {
   };
 
   playBuzzer = (): void => {
-    this.playTone(440, 0.09, { type: 'square', gain: 0.08, delay: 0, endFreq: 880 });
-    this.playTone(880, 0.14, { type: 'triangle', gain: 0.09, delay: 0.08, endFreq: 1046.5 });
-    this.playTone(1174.66, 0.22, { type: 'sine', gain: 0.08, delay: 0.17 });
+    void this.playEvent('buzzer-press');
   };
 
   playCombo = (streak = 2): void => {
@@ -223,7 +398,7 @@ class SoundEffectsEngine {
   };
 
   playTransition = (): void => {
-    this.playTone(392, 0.07, { type: 'sine', gain: 0.04, delay: 0, endFreq: 523.25 });
+    void this.playEvent('answer-reveal');
   };
 
   playTurnSwap = (): void => {
@@ -248,20 +423,21 @@ class SoundEffectsEngine {
   };
 
   playFanfare = (): void => {
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((n, idx) => {
-      this.playTone(n, idx === notes.length - 1 ? 0.28 : 0.12, {
-        type: 'triangle',
-        gain: 0.085,
-        delay: idx * 0.09,
-      });
-    });
+    void this.playEvent('game-win');
   };
 
   playHostAlert = (): void => {
     this.playTone(698.46, 0.09, { type: 'sine', gain: 0.065, delay: 0 });
     this.playTone(523.25, 0.14, { type: 'triangle', gain: 0.07, delay: 0.09 });
   };
+
+  resetPreloadCacheForTesting(): void {
+    this.preloadedElements.clear();
+    this.preloadedBytes.clear();
+    this.decodedBuffers.clear();
+    this.preloadPromise = null;
+    this.preloaded = false;
+  }
 }
 
 export const soundEngine = new SoundEffectsEngine();
@@ -269,6 +445,9 @@ export const soundEngine = new SoundEffectsEngine();
 export interface UseSoundEffectsResult {
   muted: boolean;
   volume: number;
+  isPreloaded: boolean;
+  preloadAudio: () => Promise<void>;
+  playEvent: (event: SoundEffectEvent) => boolean;
   setMuted: (muted: boolean) => void;
   setVolume: (volume: number) => void;
   applyPreferences: (prefs: { muted?: boolean; volume?: number }) => void;
@@ -300,9 +479,24 @@ export function useSoundEffects(): UseSoundEffectsResult {
     muted: soundEngine.isMuted(),
     volume: soundEngine.getVolume(),
   }));
+  const [isPreloaded, setIsPreloaded] = useState<boolean>(() => soundEngine.isPreloaded());
 
   useEffect(() => {
-    return soundEngine.subscribe((next) => setState(next));
+    void soundEngine.preloadAudio();
+    const unsubPrefs = soundEngine.subscribe((next) => setState(next));
+    const unsubPreload = soundEngine.subscribePreloaded((ready) => setIsPreloaded(ready));
+    return () => {
+      unsubPrefs();
+      unsubPreload();
+    };
+  }, []);
+
+  const preloadAudio = useCallback((): Promise<void> => {
+    return soundEngine.preloadAudio();
+  }, []);
+
+  const playEvent = useCallback((event: SoundEffectEvent): boolean => {
+    return soundEngine.playEvent(event);
   }, []);
 
   const setMuted = useCallback((next: boolean) => {
@@ -325,6 +519,9 @@ export function useSoundEffects(): UseSoundEffectsResult {
     () => ({
       muted: state.muted,
       volume: state.volume,
+      isPreloaded,
+      preloadAudio,
+      playEvent,
       setMuted,
       setVolume,
       applyPreferences,
@@ -348,6 +545,6 @@ export function useSoundEffects(): UseSoundEffectsResult {
       playFanfare: soundEngine.playFanfare,
       playHostAlert: soundEngine.playHostAlert,
     }),
-    [applyPreferences, setMuted, setVolume, state.muted, state.volume, toggleMute]
+    [applyPreferences, isPreloaded, playEvent, preloadAudio, setMuted, setVolume, state.muted, state.volume, toggleMute]
   );
 }

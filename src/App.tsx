@@ -15,6 +15,7 @@ import { PuzzlesView } from './views/PuzzlesView';
 import { CardsView } from './views/CardsView';
 import { GuessingView } from './views/GuessingView';
 import { RoleplayView } from './views/RoleplayView';
+import { SpeakingView } from './views/SpeakingView';
 import { DictionaryView } from './views/DictionaryView';
 
 const ActiveRouteView: React.FC = () => {
@@ -53,6 +54,8 @@ const ActiveRouteView: React.FC = () => {
       return <GuessingView />;
     case 'roleplay':
       return <RoleplayView />;
+    case 'speaking':
+      return <SpeakingView />;
     case 'dictionary':
       return <DictionaryView />;
     default:

@@ -1,0 +1,1591 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityType } from '../types';
+import { useApp } from '../context/AppContext';
+import { CEFR_LEVELS } from '../utils/constants';
+import { CefrBadge } from '../components/CefrBadge';
+import { TrophyCanvas } from '../components/Canvas3D';
+import {
+  LiveSpeechSnapshot,
+  SpeechInputController,
+  isSpeechRecognitionAvailable,
+  ttsSpeaker,
+} from '../services/speechMedia';
+import { LocalSpeakingRoom, nearbySync } from '../services/nearbySync';
+import { useSoundEffects } from '../hooks/useSoundEffects';
+import {
+  CATEGORY_LABELS,
+  SPEAKING_COMPETITION_CHALLENGES,
+  SpeakingChallenge,
+  SpeakingChallengeCategory,
+  SpeakingCompetitor,
+  SpeakingTurnEvaluation,
+  SpeakingTurnRecord,
+  TargetWordValidation,
+  analyzeLiveVoicePronunciation,
+  computeSpeakingStandings,
+  evaluateSpeakingTurn,
+  pickRandomSpeakingChallenge,
+  remixSpeakingChallenge,
+} from '../utils/speakingCompetition';
+
+type ArenaMode = 'DUEL' | 'ROOM';
+type DuelPhase = 'SETUP' | 'TURN' | 'REVIEW' | 'PODIUM';
+
+const PLAYER_COLORS = ['#563AE4', '#FF5A5F', '#0E9F6E', '#F59E0B'];
+
+const EMPTY_SPEECH_SNAPSHOT: LiveSpeechSnapshot = {
+  finalText: '',
+  interimText: '',
+  combinedText: '',
+  lastConfidence: null,
+  confidenceSamples: [],
+  averageConfidence: null,
+  utteranceCount: 0,
+  speechApiSupported: isSpeechRecognitionAvailable(),
+};
+
+export const SpeakingView: React.FC = () => {
+  const { profile, currentUid, awardActivity, sfx, toast, triggerConfetti, navigate } = useApp();
+  const { playEvent } = useSoundEffects();
+
+  const [arenaMode, setArenaMode] = useState<ArenaMode>('DUEL');
+
+  // Shared random topic/scenario filters
+  const [cefrFilter, setCefrFilter] = useState<string>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [showArabicCue, setShowArabicCue] = useState<boolean>(true);
+  const [usedChallengeIds, setUsedChallengeIds] = useState<string[]>([]);
+  const [currentChallenge, setCurrentChallenge] = useState<SpeakingChallenge>(() =>
+    remixSpeakingChallenge(pickRandomSpeakingChallenge({ cefrFilter: 'ALL', categoryFilter: 'ALL' }))
+  );
+
+  // Target words selected for live pronunciation validation
+  const [selectedTargetWords, setSelectedTargetWords] = useState<string[]>(
+    () => currentChallenge.targetWords
+  );
+
+  // Pass-and-Play Duel state
+  const [duelPhase, setDuelPhase] = useState<DuelPhase>('SETUP');
+  const [players, setPlayers] = useState<SpeakingCompetitor[]>(() => [
+    { id: 'spk_p1', name: profile.displayName || 'Player 1', accentColor: PLAYER_COLORS[0] },
+    { id: 'spk_p2', name: 'Challenger 2', accentColor: PLAYER_COLORS[1] },
+  ]);
+  const [totalRounds, setTotalRounds] = useState<number>(2);
+  const [turnSec, setTurnSec] = useState<number>(45);
+  const [freshTopicEachTurn, setFreshTopicEachTurn] = useState<boolean>(true);
+  const [roundNumber, setRoundNumber] = useState<number>(1);
+  const [playerTurnIdx, setPlayerTurnIdx] = useState<number>(0);
+  const [turns, setTurns] = useState<SpeakingTurnRecord[]>([]);
+  const [lastTurnEval, setLastTurnEval] = useState<SpeakingTurnEvaluation | null>(null);
+  const [awardedDuelXp, setAwardedDuelXp] = useState<boolean>(false);
+
+  // Live Microphone / Voice-to-Text Analysis / Timer state
+  const speechCtrlRef = useRef<SpeechInputController | null>(null);
+  const [transcript, setTranscript] = useState<string>('');
+  const [listening, setListening] = useState<boolean>(false);
+  const [micLevel, setMicLevel] = useState<number>(0);
+  const [timeLeftSec, setTimeLeftSec] = useState<number>(45);
+  const [timerRunning, setTimerRunning] = useState<boolean>(false);
+  const [speechSnapshot, setSpeechSnapshot] = useState<LiveSpeechSnapshot>(EMPTY_SPEECH_SNAPSHOT);
+
+  // Live PIN Room state
+  const [speakingRoom, setSpeakingRoom] = useState<LocalSpeakingRoom | null>(null);
+  const [pinInput, setPinInput] = useState<string>('');
+  const [roomTranscript, setRoomTranscript] = useState<string>('');
+  const [roomLastEval, setRoomLastEval] = useState<SpeakingTurnEvaluation | null>(null);
+  const [roomSelectedWords, setRoomSelectedWords] = useState<string[]>([]);
+
+  useEffect(() => {
+    setSelectedTargetWords(currentChallenge.targetWords);
+  }, [currentChallenge]);
+
+  useEffect(() => {
+    return () => {
+      speechCtrlRef.current?.stop();
+      ttsSpeaker.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!timerRunning || timeLeftSec <= 0) return;
+    const id = window.setInterval(() => {
+      setTimeLeftSec((prev) => {
+        if (prev <= 1) {
+          setTimerRunning(false);
+          playEvent('answer-reveal');
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning, timeLeftSec, playEvent]);
+
+  // Subscribe to cross-tab Speaking Room updates
+  useEffect(() => {
+    if (!speakingRoom?.roomCode) return;
+    const code = speakingRoom.roomCode;
+    return nearbySync.subscribe((evt) => {
+      if (evt.type === 'SPEAKING_ROOM_UPDATED' && evt.roomCode === code) {
+        setSpeakingRoom(nearbySync.getSpeakingRoom(code));
+      }
+    });
+  }, [speakingRoom?.roomCode]);
+
+  const rollChallenge = (customCefr = cefrFilter, customCat = categoryFilter): SpeakingChallenge => {
+    const base = pickRandomSpeakingChallenge({
+      cefrFilter: customCefr,
+      categoryFilter: customCat,
+      excludeIds: [...usedChallengeIds, currentChallenge.id],
+    });
+    const picked = remixSpeakingChallenge(base);
+    setCurrentChallenge(picked);
+    setSelectedTargetWords(picked.targetWords);
+    setUsedChallengeIds((prev) => [...prev.slice(-14), picked.id]);
+    setSpeechSnapshot({
+      ...EMPTY_SPEECH_SNAPSHOT,
+      speechApiSupported: isSpeechRecognitionAvailable(),
+    });
+    sfx.playClick();
+    return picked;
+  };
+
+  const stopMicIfActive = () => {
+    if (listening) {
+      speechCtrlRef.current?.stop();
+      setListening(false);
+      setMicLevel(0);
+    }
+  };
+
+  const toggleMic = async (
+    targetSetter: React.Dispatch<React.SetStateAction<string>>,
+    currentVal: string
+  ) => {
+    if (!speechCtrlRef.current) {
+      speechCtrlRef.current = new SpeechInputController();
+    }
+    if (listening) {
+      speechCtrlRef.current.stop();
+      setListening(false);
+      setMicLevel(0);
+      return;
+    }
+    setListening(true);
+    if (arenaMode === 'DUEL' && duelPhase === 'TURN' && !timerRunning) {
+      setTimerRunning(true);
+    }
+    await speechCtrlRef.current.start({
+      lang: 'en-US',
+      existingText: currentVal,
+      onTranscript: targetSetter,
+      onAnalysis: setSpeechSnapshot,
+      onMicLevel: setMicLevel,
+      onError: (msg) => toast(msg, 'error'),
+      onEnd: () => {
+        setListening(false);
+        setMicLevel(0);
+      },
+    });
+  };
+
+  const toggleTargetWord = (
+    word: string,
+    setter: React.Dispatch<React.SetStateAction<string[]>>
+  ) => {
+    setter((prev) => {
+      if (prev.includes(word)) {
+        if (prev.length <= 1) {
+          toast('Keep at least 1 target word selected for pronunciation validation.', 'info');
+          return prev;
+        }
+        return prev.filter((w) => w !== word);
+      }
+      return [...prev, word];
+    });
+    sfx.playClick();
+  };
+
+  const handleAddPlayer = () => {
+    if (players.length >= 4) return;
+    const idx = players.length;
+    setPlayers((prev) => [
+      ...prev,
+      {
+        id: `spk_p${Date.now()}_${idx}`,
+        name: `Challenger ${idx + 1}`,
+        accentColor: PLAYER_COLORS[idx % PLAYER_COLORS.length],
+      },
+    ]);
+    sfx.playClick();
+  };
+
+  const handleRemovePlayer = (id: string) => {
+    if (players.length <= 2) return;
+    setPlayers((prev) => prev.filter((p) => p.id !== id));
+    sfx.playClick();
+  };
+
+  const handleStartDuel = () => {
+    const sanitized = players.map((p, i) => ({
+      ...p,
+      name: p.name.trim() || `Player ${i + 1}`,
+    }));
+    setPlayers(sanitized);
+    setTurns([]);
+    setRoundNumber(1);
+    setPlayerTurnIdx(0);
+    setTranscript('');
+    setLastTurnEval(null);
+    setAwardedDuelXp(false);
+    setTimeLeftSec(turnSec);
+    setTimerRunning(false);
+    setSpeechSnapshot({
+      ...EMPTY_SPEECH_SNAPSHOT,
+      speechApiSupported: isSpeechRecognitionAvailable(),
+    });
+    rollChallenge();
+    setDuelPhase('TURN');
+    playEvent('buzzer-press');
+  };
+
+  const activePlayer = players[playerTurnIdx] || players[0];
+
+  const duelLiveAnalysis = useMemo(() => {
+    const elapsed = Math.max(10, turnSec - timeLeftSec);
+    return analyzeLiveVoicePronunciation({
+      challenge: currentChallenge,
+      transcript,
+      durationSec: elapsed,
+      selectedTargetWords,
+      confidenceSamples: speechSnapshot.confidenceSamples,
+      interimText: speechSnapshot.interimText,
+    });
+  }, [
+    currentChallenge,
+    transcript,
+    turnSec,
+    timeLeftSec,
+    selectedTargetWords,
+    speechSnapshot.confidenceSamples,
+    speechSnapshot.interimText,
+  ]);
+
+  const validationByWord = useMemo(() => {
+    const map = new Map<string, TargetWordValidation>();
+    duelLiveAnalysis.wordValidations.forEach((v) => map.set(v.word, v));
+    return map;
+  }, [duelLiveAnalysis.wordValidations]);
+
+  const handleSubmitTurn = () => {
+    stopMicIfActive();
+    setTimerRunning(false);
+    const elapsed = Math.max(10, turnSec - timeLeftSec);
+    const evaluation = evaluateSpeakingTurn({
+      challenge: currentChallenge,
+      transcript,
+      durationSec: elapsed,
+      selectedTargetWords,
+      confidenceSamples: speechSnapshot.confidenceSamples,
+    });
+    if (evaluation.wordCount === 0) {
+      toast('Speak into the mic or type your spoken response first!', 'error');
+      return;
+    }
+
+    const record: SpeakingTurnRecord = {
+      id: `spk_turn_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      roundNumber,
+      playerId: activePlayer.id,
+      playerName: activePlayer.name,
+      challengeId: currentChallenge.id,
+      challengeTitle: currentChallenge.title,
+      transcript: transcript.trim(),
+      durationSec: elapsed,
+      evaluation,
+      createdAtMs: Date.now(),
+    };
+
+    setTurns((prev) => [...prev, record]);
+    setLastTurnEval(evaluation);
+    setDuelPhase('REVIEW');
+    playEvent(evaluation.totalScore >= 70 ? 'game-win' : 'answer-reveal');
+  };
+
+  const handleAdvanceTurn = async () => {
+    const nextPlayerIdx = playerTurnIdx + 1;
+    if (nextPlayerIdx < players.length) {
+      setPlayerTurnIdx(nextPlayerIdx);
+      setTranscript('');
+      setLastTurnEval(null);
+      setTimeLeftSec(turnSec);
+      setTimerRunning(false);
+      setSpeechSnapshot({
+        ...EMPTY_SPEECH_SNAPSHOT,
+        speechApiSupported: isSpeechRecognitionAvailable(),
+      });
+      if (freshTopicEachTurn) {
+        rollChallenge();
+      }
+      setDuelPhase('TURN');
+      return;
+    }
+
+    if (roundNumber < totalRounds) {
+      setRoundNumber((r) => r + 1);
+      setPlayerTurnIdx(0);
+      setTranscript('');
+      setLastTurnEval(null);
+      setTimeLeftSec(turnSec);
+      setTimerRunning(false);
+      setSpeechSnapshot({
+        ...EMPTY_SPEECH_SNAPSHOT,
+        speechApiSupported: isSpeechRecognitionAvailable(),
+      });
+      rollChallenge();
+      setDuelPhase('TURN');
+      return;
+    }
+
+    // Match finished -> Podium
+    setDuelPhase('PODIUM');
+    playEvent('game-win');
+    triggerConfetti();
+
+    if (!awardedDuelXp) {
+      setAwardedDuelXp(true);
+      const finalStandings = computeSpeakingStandings(players, turns);
+      const winner = finalStandings[0];
+      const topTurn = Math.max(40, winner?.bestTurnScore || 75);
+      await awardActivity({
+        activityType: ActivityType.ROLEPLAY,
+        title: `Speaking Clash · ${winner?.playerName || 'Winner'} (${totalRounds}R)`,
+        cefrLevel: currentChallenge.cefrLevel,
+        score: Math.max(60, winner?.totalScore || 80),
+        xpDelta: 65,
+        accuracyPct: topTurn,
+        wordsPracticed: turns.reduce((s, t) => s + t.evaluation.wordCount, 0),
+        roleplayCompleted: true,
+        publishLeaderboard: true,
+        gameMode: 'SPEAKING_CLASH',
+      });
+      toast('Speaking Competition saved to Leaderboard! +65 XP', 'info');
+    }
+  };
+
+  const standings = useMemo(() => computeSpeakingStandings(players, turns), [players, turns]);
+
+  // Live PIN Room helpers
+  const roomChallenge = useMemo(() => {
+    if (!speakingRoom) return currentChallenge;
+    return (
+      SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === speakingRoom.challengeId) ||
+      currentChallenge
+    );
+  }, [speakingRoom, currentChallenge]);
+
+  useEffect(() => {
+    setRoomSelectedWords(roomChallenge.targetWords);
+  }, [roomChallenge.id, roomChallenge.targetWords]);
+
+  const roomLiveAnalysis = useMemo(() => {
+    return analyzeLiveVoicePronunciation({
+      challenge: roomChallenge,
+      transcript: roomTranscript,
+      durationSec: speakingRoom?.turnDurationSec || turnSec,
+      selectedTargetWords: roomSelectedWords.length ? roomSelectedWords : roomChallenge.targetWords,
+      confidenceSamples: speechSnapshot.confidenceSamples,
+      interimText: speechSnapshot.interimText,
+    });
+  }, [
+    roomChallenge,
+    roomTranscript,
+    speakingRoom?.turnDurationSec,
+    turnSec,
+    roomSelectedWords,
+    speechSnapshot.confidenceSamples,
+    speechSnapshot.interimText,
+  ]);
+
+  const roomValidationByWord = useMemo(() => {
+    const map = new Map<string, TargetWordValidation>();
+    roomLiveAnalysis.wordValidations.forEach((v) => map.set(v.word, v));
+    return map;
+  }, [roomLiveAnalysis.wordValidations]);
+
+  const handleCreateSpeakingRoom = () => {
+    const firstChallenge = pickRandomSpeakingChallenge({
+      cefrFilter,
+      categoryFilter,
+      excludeIds: usedChallengeIds,
+    });
+    const created = nearbySync.createSpeakingRoom({
+      hostUid: currentUid,
+      hostName: profile.displayName || 'Host',
+      avatarColor: 'INDIGO',
+      challengeId: firstChallenge.id,
+      cefrFilter,
+      categoryFilter,
+      totalRounds,
+      turnDurationSec: turnSec,
+    });
+    setSpeakingRoom(created);
+    setRoomTranscript('');
+    setRoomLastEval(null);
+    setRoomSelectedWords(firstChallenge.targetWords);
+    setSpeechSnapshot({
+      ...EMPTY_SPEECH_SNAPSHOT,
+      speechApiSupported: isSpeechRecognitionAvailable(),
+    });
+    playEvent('buzzer-press');
+    toast(`Speaking Room ${created.roomCode} created!`, 'info');
+  };
+
+  const handleJoinSpeakingRoom = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = pinInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean.length !== 6) {
+      toast('Enter a 6-character Speaking Room PIN.', 'error');
+      return;
+    }
+    try {
+      const joined = nearbySync.joinSpeakingRoom({
+        roomCode: clean,
+        playerUid: currentUid,
+        nickname: profile.displayName || 'Speaker',
+        avatarColor: 'CORAL',
+      });
+      setSpeakingRoom(joined);
+      setRoomTranscript('');
+      setRoomLastEval(null);
+      setSpeechSnapshot({
+        ...EMPTY_SPEECH_SNAPSHOT,
+        speechApiSupported: isSpeechRecognitionAvailable(),
+      });
+      playEvent('answer-reveal');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Room not found.', 'error');
+    }
+  };
+
+  const handleSubmitRoomTurn = async () => {
+    if (!speakingRoom) return;
+    stopMicIfActive();
+    const evaluation = evaluateSpeakingTurn({
+      challenge: roomChallenge,
+      transcript: roomTranscript,
+      durationSec: speakingRoom.turnDurationSec,
+      selectedTargetWords: roomSelectedWords.length ? roomSelectedWords : roomChallenge.targetWords,
+      confidenceSamples: speechSnapshot.confidenceSamples,
+    });
+    if (evaluation.wordCount === 0) {
+      toast('Speak or type your response before submitting!', 'error');
+      return;
+    }
+    const updated = nearbySync.submitSpeakingRoomTurn({
+      roomCode: speakingRoom.roomCode,
+      turn: {
+        id: `rm_spk_${Date.now()}`,
+        roundNumber: speakingRoom.roundNumber,
+        playerUid: currentUid,
+        playerName: profile.displayName || 'Speaker',
+        challengeId: roomChallenge.id,
+        challengeTitle: roomChallenge.title,
+        transcript: roomTranscript.trim(),
+        totalScore: evaluation.totalScore,
+        clarityScore: evaluation.clarityScore,
+        scenarioScore: evaluation.scenarioScore,
+        vocabBonusScore: evaluation.vocabBonusScore,
+        matchedTargetWords: evaluation.matchedTargetWords,
+        createdAtMs: Date.now(),
+      },
+    });
+    if (updated) setSpeakingRoom({ ...updated });
+    setRoomLastEval(evaluation);
+    setRoomTranscript('');
+    setSpeechSnapshot({
+      ...EMPTY_SPEECH_SNAPSHOT,
+      speechApiSupported: isSpeechRecognitionAvailable(),
+    });
+    playEvent('game-win');
+    await awardActivity({
+      activityType: ActivityType.ROLEPLAY,
+      title: `Live Speaking Room · ${roomChallenge.title}`,
+      cefrLevel: roomChallenge.cefrLevel,
+      score: evaluation.totalScore,
+      xpDelta: 45,
+      accuracyPct: evaluation.pronunciationScore,
+      wordsPracticed: evaluation.wordCount,
+      roleplayCompleted: true,
+      publishLeaderboard: true,
+      gameMode: 'SPEAKING_CLASH',
+    });
+  };
+
+  const roomPlayersSorted = useMemo(() => {
+    if (!speakingRoom) return [];
+    return Object.values(speakingRoom.players).sort(
+      (a, b) => b.totalScore - a.totalScore || b.bestTurnScore - a.bestTurnScore
+    );
+  }, [speakingRoom]);
+
+  const speechEngineSupported = isSpeechRecognitionAvailable();
+
+  return (
+    <div className="stack-lg" data-testid="speaking-view">
+      {/* Page Header */}
+      <div className="row-between row-wrap">
+        <div className="stack-xs" style={{ gap: 2 }}>
+          <h1 className="display-title" style={{ margin: 0 }}>
+            🗣️ Speaking Competitions
+          </h1>
+          <span className="small muted">
+            Real-time Web Speech pronunciation validation, dynamic twists &amp; head-to-head arena scoring
+          </span>
+        </div>
+        <div className="row-wrap">
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => navigate('roleplay')}
+          >
+            🎙️ Roleplay Stage
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
+            ← Home
+          </button>
+        </div>
+      </div>
+
+      {/* Arena Mode Switcher */}
+      <div className="row-between row-wrap">
+        <div className="seg-switch" role="tablist" aria-label="Competition format">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={arenaMode === 'DUEL'}
+            className={`seg-btn ${arenaMode === 'DUEL' ? 'active' : ''}`}
+            onClick={() => setArenaMode('DUEL')}
+          >
+            Pass-and-Play Duel (2–4 Players)
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={arenaMode === 'ROOM'}
+            className={`seg-btn ${arenaMode === 'ROOM' ? 'active' : ''}`}
+            onClick={() => setArenaMode('ROOM')}
+          >
+            Live PIN Speaking Room
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className={`chip ${showArabicCue ? 'selected' : ''}`}
+          onClick={() => setShowArabicCue((v) => !v)}
+        >
+          {showArabicCue ? 'Arabic Cue On' : 'Arabic Cue Off'}
+        </button>
+      </div>
+
+      {/* ========================= PASS-AND-PLAY DUEL ========================= */}
+      {arenaMode === 'DUEL' ? (
+        <div className="stack-md">
+          {duelPhase === 'SETUP' ? (
+            <div className="stack-md">
+              {/* Players Roster Setup */}
+              <section className="card stack-md">
+                <div className="row-between row-wrap">
+                  <div className="stack-xs" style={{ gap: 2 }}>
+                    <h2 className="card-title" style={{ margin: 0 }}>
+                      1. Competing Speakers ({players.length}/4)
+                    </h2>
+                    <span className="xs muted">
+                      Enter 2 to 4 players to battle round by round with fresh scenarios every turn
+                    </span>
+                  </div>
+                  {players.length < 4 ? (
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      onClick={handleAddPlayer}
+                      data-testid="add-speaker-btn"
+                    >
+                      + Add Player
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="grid-2">
+                  {players.map((pl, idx) => (
+                    <div key={pl.id} className="row" style={{ gap: 8 }}>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 14,
+                          height: 14,
+                          borderRadius: '50%',
+                          background: pl.accentColor,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <input
+                        type="text"
+                        dir="auto"
+                        className="field flex-1"
+                        value={pl.name}
+                        onChange={(e) =>
+                          setPlayers((prev) =>
+                            prev.map((item) =>
+                              item.id === pl.id ? { ...item, name: e.target.value } : item
+                            )
+                          )
+                        }
+                        aria-label={`Speaker ${idx + 1} name`}
+                        placeholder={`Speaker ${idx + 1}`}
+                        maxLength={28}
+                      />
+                      {players.length > 2 ? (
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          aria-label={`Remove ${pl.name}`}
+                          onClick={() => handleRemovePlayer(pl.id)}
+                        >
+                          ✕
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Topic Filters & Match Rules */}
+                <div className="grid-2">
+                  <div className="stack-xs">
+                    <span className="field-label">Topic &amp; Scenario Filter</span>
+                    <div className="select-row">
+                      <select
+                        className="field"
+                        aria-label="Speaking CEFR filter"
+                        value={cefrFilter}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setCefrFilter(next);
+                          rollChallenge(next, categoryFilter);
+                        }}
+                      >
+                        <option value="ALL">All CEFR Levels</option>
+                        {CEFR_LEVELS.map((lvl) => (
+                          <option key={lvl} value={lvl}>
+                            Level {lvl}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        className="field"
+                        aria-label="Speaking scenario category"
+                        value={categoryFilter}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setCategoryFilter(next);
+                          rollChallenge(cefrFilter, next);
+                        }}
+                      >
+                        {(Object.keys(CATEGORY_LABELS) as Array<SpeakingChallengeCategory | 'ALL'>).map(
+                          (cat) => (
+                            <option key={cat} value={cat}>
+                              {CATEGORY_LABELS[cat]}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="stack-xs">
+                    <span className="field-label">Rounds &amp; Turn Timer</span>
+                    <div className="row-wrap">
+                      {[1, 2, 3].map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          className={`chip ${totalRounds === r ? 'selected' : ''}`}
+                          onClick={() => setTotalRounds(r)}
+                        >
+                          {r} {r === 1 ? 'Round' : 'Rounds'}
+                        </button>
+                      ))}
+                      {[30, 45, 60].map((sec) => (
+                        <button
+                          key={sec}
+                          type="button"
+                          className={`chip ${turnSec === sec ? 'selected' : ''}`}
+                          onClick={() => setTurnSec(sec)}
+                        >
+                          {sec}s
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="row-between row-wrap">
+                  <div className="row-wrap">
+                    <button
+                      type="button"
+                      className={`chip ${freshTopicEachTurn ? 'selected' : ''}`}
+                      onClick={() => setFreshTopicEachTurn(true)}
+                    >
+                      Fresh Topic Each Turn
+                    </button>
+                    <button
+                      type="button"
+                      className={`chip ${!freshTopicEachTurn ? 'selected' : ''}`}
+                      onClick={() => setFreshTopicEachTurn(false)}
+                    >
+                      Same Topic Head-to-Head
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              {/* Preview Random Topic & Scenario Card */}
+              <section className="card card-soft-primary stack-sm" data-testid="random-topic-card">
+                <div className="row-between row-wrap">
+                  <div className="stack-xs" style={{ gap: 2 }}>
+                    <span className="xs muted" style={{ fontWeight: 800 }}>
+                      RANDOM TOPIC &amp; SCENARIO PREVIEW · {CATEGORY_LABELS[currentChallenge.category]}
+                    </span>
+                    <h3 className="section-title" style={{ margin: 0 }}>
+                      {currentChallenge.title}
+                    </h3>
+                  </div>
+                  <div className="row">
+                    <CefrBadge level={currentChallenge.cefrLevel} />
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => rollChallenge()}
+                      data-testid="roll-random-topic-btn"
+                    >
+                      🎲 Roll New Topic
+                    </button>
+                  </div>
+                </div>
+                <p className="small" style={{ margin: 0, fontWeight: 600 }}>
+                  {currentChallenge.topicPrompt}
+                </p>
+                <div className="card card-soft-amber small" style={{ padding: 12, fontWeight: 700 }}>
+                  {currentChallenge.scenarioTwist}
+                </div>
+                {showArabicCue ? (
+                  <p className="small muted arabic-text" dir="rtl" style={{ margin: 0 }}>
+                    {currentChallenge.arabicCue}
+                  </p>
+                ) : null}
+                <div className="stack-xs">
+                  <span className="xs muted" style={{ fontWeight: 700 }}>
+                    Target Pronunciation Words (tap to toggle or listen before starting):
+                  </span>
+                  <div className="target-word-grid">
+                    {currentChallenge.targetWords.map((w) => {
+                      const isSelected = selectedTargetWords.includes(w);
+                      return (
+                        <div
+                          key={w}
+                          className={`target-word-item ${isSelected ? 'is-selected' : 'is-muted'}`}
+                        >
+                          <button
+                            type="button"
+                            className="target-word-toggle"
+                            aria-pressed={isSelected}
+                            onClick={() => toggleTargetWord(w, setSelectedTargetWords)}
+                          >
+                            <span>{isSelected ? '✓' : '+'}</span>
+                            <span>{w}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="target-word-tts"
+                            aria-label={`Hear pronunciation of ${w}`}
+                            onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.9 })}
+                          >
+                            🔊
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+
+              <button
+                type="button"
+                className="btn btn-primary btn-lg"
+                onClick={handleStartDuel}
+                data-testid="start-speaking-duel-btn"
+              >
+                ▶ Start Speaking Competition
+              </button>
+            </div>
+          ) : null}
+
+          {/* ACTIVE TURN STAGE */}
+          {duelPhase === 'TURN' ? (
+            <div className="stack-md">
+              <div className="speaker-turn-banner row-between row-wrap">
+                <div className="stack-xs" style={{ gap: 2 }}>
+                  <span className="xs" style={{ opacity: 0.86, fontWeight: 800 }}>
+                    ROUND {roundNumber} OF {totalRounds} · SPEAKER {playerTurnIdx + 1} OF {players.length}
+                  </span>
+                  <h2 className="display-title" style={{ color: '#FFFFFF', margin: 0 }}>
+                    {activePlayer.name}&apos;s Turn
+                  </h2>
+                </div>
+                <div className="row" style={{ gap: 10 }}>
+                  <span
+                    className="mono tabular-nums"
+                    style={{
+                      fontSize: '1.5rem',
+                      fontWeight: 900,
+                      padding: '6px 14px',
+                      borderRadius: 12,
+                      background: 'rgba(255,255,255,0.18)',
+                    }}
+                  >
+                    {timeLeftSec}s
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{
+                      background: 'rgba(255,255,255,0.22)',
+                      color: '#FFFFFF',
+                      border: '1px solid rgba(255,255,255,0.4)',
+                    }}
+                    onClick={() => setTimerRunning((r) => !r)}
+                  >
+                    {timerRunning ? '⏸ Pause' : '▶ Timer'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Random Topic & Scenario Card */}
+              <section className="card stack-sm" data-testid="active-speaking-prompt">
+                <div className="row-between row-wrap">
+                  <div className="stack-xs" style={{ gap: 2 }}>
+                    <span className="xs muted" style={{ fontWeight: 800 }}>
+                      {CATEGORY_LABELS[currentChallenge.category]} · {currentChallenge.cefrLevel}
+                    </span>
+                    <h3 className="section-title" style={{ margin: 0 }}>
+                      {currentChallenge.title}
+                    </h3>
+                  </div>
+                  <div className="row-wrap">
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() =>
+                        ttsSpeaker.speak(`${currentChallenge.topicPrompt} ${currentChallenge.scenarioTwist}`)
+                      }
+                    >
+                      🔊 Listen
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => {
+                        rollChallenge();
+                        setTranscript('');
+                      }}
+                      data-testid="reroll-turn-scenario-btn"
+                    >
+                      🎲 Re-roll Scenario
+                    </button>
+                  </div>
+                </div>
+
+                <p style={{ margin: 0, fontWeight: 600 }}>{currentChallenge.topicPrompt}</p>
+                <div className="card card-soft-amber small" style={{ padding: 12, fontWeight: 700 }}>
+                  {currentChallenge.scenarioTwist}
+                </div>
+                {showArabicCue ? (
+                  <p className="small muted arabic-text" dir="rtl" style={{ margin: 0 }}>
+                    {currentChallenge.arabicCue}
+                  </p>
+                ) : null}
+
+                {/* Selectable Target Words + Real-Time Phonetic Validation */}
+                <div className="stack-xs">
+                  <div className="row-between row-wrap">
+                    <span className="xs muted" style={{ fontWeight: 700 }}>
+                      Target Words to Validate ({duelLiveAnalysis.matchedCount}/{duelLiveAnalysis.selectedWords.length} matched
+                      {duelLiveAnalysis.closeCount > 0 ? ` · ${duelLiveAnalysis.closeCount} close` : ''}):
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ minHeight: 30, padding: '2px 8px' }}
+                      onClick={() => setSelectedTargetWords(currentChallenge.targetWords)}
+                    >
+                      Select All
+                    </button>
+                  </div>
+                  <div className="target-word-grid" data-testid="target-words-selector">
+                    {currentChallenge.targetWords.map((w) => {
+                      const isSelected = selectedTargetWords.includes(w);
+                      const validation = validationByWord.get(w);
+                      const statusClass =
+                        isSelected && validation
+                          ? `status-${validation.status}`
+                          : '';
+                      return (
+                        <div
+                          key={w}
+                          className={`target-word-item ${isSelected ? 'is-selected' : 'is-muted'} ${statusClass}`}
+                          data-testid={`target-word-${w}`}
+                        >
+                          <button
+                            type="button"
+                            className="target-word-toggle"
+                            aria-pressed={isSelected}
+                            onClick={() => toggleTargetWord(w, setSelectedTargetWords)}
+                          >
+                            <span>
+                              {!isSelected
+                                ? '+'
+                                : validation?.status === 'MATCHED'
+                                ? '✓'
+                                : validation?.status === 'CLOSE'
+                                ? '~'
+                                : '○'}
+                            </span>
+                            <span>{w}</span>
+                            {isSelected && validation?.status === 'MATCHED' ? (
+                              <span className="xs mono tabular-nums">
+                                {validation.similarityPct}%
+                              </span>
+                            ) : isSelected && validation?.status === 'CLOSE' && validation.heardAs ? (
+                              <span className="xs muted">
+                                ({validation.heardAs})
+                              </span>
+                            ) : null}
+                          </button>
+                          <button
+                            type="button"
+                            className="target-word-tts"
+                            aria-label={`Pronounce ${w}`}
+                            onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.9 })}
+                          >
+                            🔊
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+
+              {/* Real-Time Voice-to-Text Pronunciation Analysis Layer */}
+              <section className="card stack-sm" data-testid="voice-analysis-panel">
+                <div className="row-between row-wrap">
+                  <div className="stack-xs" style={{ gap: 2 }}>
+                    <h3 className="card-title" style={{ margin: 0 }}>
+                      🎙️ Real-Time Voice-to-Text Pronunciation Lab
+                    </h3>
+                    <span className="xs muted">
+                      {listening
+                        ? 'Web Speech API actively capturing & validating pronunciation live'
+                        : speechEngineSupported
+                        ? 'Web Speech API ready — tap Start Microphone or type to run live validation'
+                        : 'Live speech validation ready — type or dictate to score pronunciation in real time'}
+                    </span>
+                  </div>
+                  <span className={`badge-pill ${listening ? 'card-soft-secondary' : 'card-soft-primary'} mono`}>
+                    {listening ? '● LIVE MIC' : speechEngineSupported ? 'WEB SPEECH API' : 'INSTANT ANALYZER'}
+                  </span>
+                </div>
+
+                <div className="mic-meter" aria-hidden="true">
+                  <div className="mic-meter-bar" style={{ width: `${Math.round(micLevel * 100)}%` }} />
+                </div>
+
+                {/* Live KPI Strip */}
+                <div className="pronunciation-lab">
+                  <div className="kpi-strip">
+                    <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
+                      <span className="xs muted">Pronunciation</span>
+                      <strong
+                        className="section-title mono tabular-nums"
+                        data-testid="live-pronunciation-pct"
+                      >
+                        {duelLiveAnalysis.pronunciationAccuracyPct}%
+                      </strong>
+                    </div>
+                    <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
+                      <span className="xs muted">Words Validated</span>
+                      <strong
+                        className="section-title mono tabular-nums"
+                        data-testid="live-words-validated"
+                      >
+                        {duelLiveAnalysis.matchedCount}/{duelLiveAnalysis.selectedWords.length}
+                      </strong>
+                    </div>
+                    <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
+                      <span className="xs muted">Fluency Pace</span>
+                      <strong className="section-title mono tabular-nums">
+                        {duelLiveAnalysis.wpm} WPM
+                      </strong>
+                    </div>
+                    <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
+                      <span className="xs muted">Projected Score</span>
+                      <strong
+                        className="section-title mono tabular-nums"
+                        data-testid="live-projected-score"
+                      >
+                        {duelLiveAnalysis.projectedScore}/100
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="stack-xs">
+                    <div className="row-between">
+                      <span className="xs muted" style={{ fontWeight: 700 }}>
+                        Pronunciation Match Meter
+                      </span>
+                      <span className="xs mono tabular-nums muted">
+                        {duelLiveAnalysis.speechConfidencePct !== null
+                          ? `ASR Confidence ${duelLiveAnalysis.speechConfidencePct}%`
+                          : `${duelLiveAnalysis.wordCount} words captured`}
+                      </span>
+                    </div>
+                    <div className="progress-track">
+                      <div
+                        className="progress-fill mint"
+                        style={{ width: `${duelLiveAnalysis.pronunciationAccuracyPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {speechSnapshot.interimText ? (
+                    <div className="live-interim-box">
+                      <span className="xs muted" style={{ fontWeight: 800 }}>
+                        INTERIM CAPTURE:{' '}
+                      </span>
+                      <span>{speechSnapshot.interimText}</span>
+                    </div>
+                  ) : null}
+
+                  <div className="small" style={{ fontWeight: 600 }} data-testid="live-coach-cue">
+                    💡 {duelLiveAnalysis.liveCoachCue}
+                  </div>
+                </div>
+
+                <textarea
+                  dir="auto"
+                  className="field"
+                  rows={4}
+                  value={transcript}
+                  onChange={(e) => setTranscript(e.target.value)}
+                  placeholder={`Speak into your microphone or type ${activePlayer.name}'s response...`}
+                  aria-label="Speaking competition transcript"
+                  data-testid="speaking-transcript-input"
+                />
+                <div className="row-between row-wrap">
+                  <button
+                    type="button"
+                    className={`btn ${listening ? 'btn-secondary' : 'btn-outline'}`}
+                    onClick={() => void toggleMic(setTranscript, transcript)}
+                  >
+                    {listening ? '⏹ Stop Microphone' : '🎤 Start Microphone'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleSubmitTurn}
+                    data-testid="submit-speaking-turn-btn"
+                  >
+                    Submit &amp; Score Turn →
+                  </button>
+                </div>
+              </section>
+            </div>
+          ) : null}
+
+          {/* TURN REVIEW */}
+          {duelPhase === 'REVIEW' && lastTurnEval ? (
+            <section className="card stack-md" data-testid="speaking-turn-review">
+              <div className="row-between row-wrap">
+                <div className="stack-xs" style={{ gap: 2 }}>
+                  <span className="xs muted" style={{ fontWeight: 800 }}>
+                    ROUND {roundNumber} TURN RESULT
+                  </span>
+                  <h2 className="display-title" style={{ margin: 0 }}>
+                    {activePlayer.name} scored {lastTurnEval.totalScore}/100
+                  </h2>
+                </div>
+                <span className="badge-pill card-soft-mint mono tabular-nums">
+                  {lastTurnEval.wordCount} words · {lastTurnEval.wpm} WPM · {lastTurnEval.pronunciationScore}% pron.
+                </span>
+              </div>
+
+              <div className="kpi-strip">
+                <div className="kpi-cell">
+                  <span className="xs muted">Pronunciation</span>
+                  <strong className="section-title mono tabular-nums">
+                    {lastTurnEval.pronunciationScore}%
+                  </strong>
+                </div>
+                <div className="kpi-cell">
+                  <span className="xs muted">Clarity &amp; Flow</span>
+                  <strong className="section-title mono tabular-nums">
+                    {lastTurnEval.clarityScore}/40
+                  </strong>
+                </div>
+                <div className="kpi-cell">
+                  <span className="xs muted">Scenario &amp; Twist</span>
+                  <strong className="section-title mono tabular-nums">
+                    {lastTurnEval.scenarioScore}/35
+                  </strong>
+                </div>
+                <div className="kpi-cell">
+                  <span className="xs muted">Bonus Words</span>
+                  <strong className="section-title mono tabular-nums">
+                    {lastTurnEval.vocabBonusScore}/25
+                  </strong>
+                </div>
+              </div>
+
+              {/* Word-by-word pronunciation breakdown */}
+              <div className="stack-xs">
+                <span className="xs muted" style={{ fontWeight: 700 }}>
+                  Selected Target Word Validation:
+                </span>
+                <div className="target-word-grid">
+                  {lastTurnEval.wordValidations.map((wv) => (
+                    <span
+                      key={wv.word}
+                      className={`target-word-token ${wv.status === 'MATCHED' ? 'hit' : ''}`}
+                      style={
+                        wv.status === 'CLOSE'
+                          ? {
+                              background: 'var(--accent-soft)',
+                              color: 'var(--on-accent-soft)',
+                              borderColor: '#D89E00',
+                            }
+                          : undefined
+                      }
+                    >
+                      {wv.status === 'MATCHED'
+                        ? `✓ ${wv.word} (${wv.similarityPct}%)`
+                        : wv.status === 'CLOSE'
+                        ? `~ ${wv.word} (heard "${wv.heardAs}")`
+                        : `○ ${wv.word}`}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="card card-soft-mint stack-xs" style={{ padding: 14 }}>
+                <strong className="small">{lastTurnEval.feedbackSummary}</strong>
+                <span className="xs muted">{lastTurnEval.coachTip}</span>
+              </div>
+
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void handleAdvanceTurn()}
+                data-testid="next-speaker-btn"
+              >
+                {playerTurnIdx + 1 < players.length
+                  ? `Next Speaker: ${players[playerTurnIdx + 1].name} →`
+                  : roundNumber < totalRounds
+                  ? `Start Round ${roundNumber + 1} →`
+                  : '🏆 Reveal Final Podium'}
+              </button>
+            </section>
+          ) : null}
+
+          {/* FINAL PODIUM */}
+          {duelPhase === 'PODIUM' ? (
+            <section
+              className="card stack-md"
+              style={{ alignItems: 'center', textAlign: 'center' }}
+              data-testid="speaking-podium"
+            >
+              <TrophyCanvas size={108} />
+              <div className="stack-xs">
+                <span className="xs muted" style={{ fontWeight: 800 }}>
+                  SPEAKING COMPETITION CHAMPION
+                </span>
+                <h2 className="display-title" style={{ margin: 0 }}>
+                  {standings[0]?.playerName} Wins!
+                </h2>
+                <span className="small muted">
+                  Total {standings[0]?.totalScore} pts · Best turn {standings[0]?.bestTurnScore}/100 · +65 Club XP earned
+                </span>
+              </div>
+
+              <div className="row-wrap">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setDuelPhase('SETUP');
+                    rollChallenge();
+                  }}
+                >
+                  🔁 New Speaking Competition
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => navigate('leaderboard')}
+                >
+                  🏆 View Hall of Fame
+                </button>
+              </div>
+            </section>
+          ) : null}
+
+          {/* Live Standings Table (shown once duel starts) */}
+          {duelPhase !== 'SETUP' ? (
+            <section className="card stack-sm" aria-label="Competition standings">
+              <div className="row-between">
+                <h3 className="card-title" style={{ margin: 0 }}>
+                  Live Competition Standings
+                </h3>
+                <span className="xs muted tabular-nums">
+                  {turns.length} turn(s) scored
+                </span>
+              </div>
+              <div className="stack-xs">
+                {standings.map((st) => (
+                  <div key={st.playerId} className="reveal-lb-row">
+                    <div className="row" style={{ minWidth: 0 }}>
+                      <span className="reveal-lb-rank">#{st.rank}</span>
+                      <span
+                        aria-hidden="true"
+                        style={{
+                          width: 12,
+                          height: 12,
+                          borderRadius: '50%',
+                          background: st.accentColor,
+                          flexShrink: 0,
+                        }}
+                      />
+                      <div className="stack-xs" style={{ gap: 1 }}>
+                        <strong className="small">{st.playerName}</strong>
+                        <span className="xs muted tabular-nums">
+                          {st.turnsPlayed} turn(s) · Best {st.bestTurnScore}/100 · {st.bonusWordsMatched} bonus words
+                        </span>
+                      </div>
+                    </div>
+                    <strong className="mono tabular-nums">{st.totalScore} pts</strong>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* ========================= LIVE PIN SPEAKING ROOM ========================= */}
+      {arenaMode === 'ROOM' ? (
+        <div className="stack-md">
+          {!speakingRoom ? (
+            <div className="grid-2">
+              <section className="card card-soft-primary stack-sm">
+                <h2 className="card-title" style={{ margin: 0 }}>
+                  Host a Live Speaking Room
+                </h2>
+                <p className="small muted" style={{ margin: 0 }}>
+                  Generate a 6-character PIN so friends in nearby tabs can speak on the same rolled scenario and compare live scores.
+                </p>
+                <div className="select-row">
+                  <select
+                    className="field"
+                    aria-label="Room CEFR filter"
+                    value={cefrFilter}
+                    onChange={(e) => setCefrFilter(e.target.value)}
+                  >
+                    <option value="ALL">All CEFR Levels</option>
+                    {CEFR_LEVELS.map((lvl) => (
+                      <option key={lvl} value={lvl}>
+                        Level {lvl}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="field"
+                    aria-label="Room topic category"
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                  >
+                    {(Object.keys(CATEGORY_LABELS) as Array<SpeakingChallengeCategory | 'ALL'>).map(
+                      (cat) => (
+                        <option key={cat} value={cat}>
+                          {CATEGORY_LABELS[cat]}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleCreateSpeakingRoom}
+                >
+                  🎙️ Create Live Room PIN
+                </button>
+              </section>
+
+              <form onSubmit={handleJoinSpeakingRoom} className="card stack-sm">
+                <h2 className="card-title" style={{ margin: 0 }}>
+                  Join by Room PIN
+                </h2>
+                <p className="small muted" style={{ margin: 0 }}>
+                  Enter the host&apos;s 6-character PIN to compete from another browser tab.
+                </p>
+                <input
+                  type="text"
+                  className="field mono"
+                  value={pinInput}
+                  onChange={(e) =>
+                    setPinInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))
+                  }
+                  placeholder="ENTER 6-CHAR PIN"
+                  maxLength={6}
+                  style={{ letterSpacing: '0.12em', fontWeight: 800 }}
+                />
+                <button type="submit" className="btn btn-mint">
+                  Join Speaking Room →
+                </button>
+              </form>
+            </div>
+          ) : (
+            <div className="stack-md">
+              <div className="host-pin-hero">
+                <div className="stack-xs" style={{ gap: 2 }}>
+                  <span className="xs" style={{ opacity: 0.85, fontWeight: 800 }}>
+                    LIVE SPEAKING ROOM · ROUND {speakingRoom.roundNumber} · {Object.keys(speakingRoom.players).length} PLAYER(S)
+                  </span>
+                  <h2 className="section-title" style={{ margin: 0, color: '#FFFFFF' }}>
+                    {roomChallenge.title}
+                  </h2>
+                </div>
+                <div className="row-wrap">
+                  <div className="host-pin-code">{speakingRoom.roomCode}</div>
+                  {speakingRoom.hostUid === currentUid ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{
+                        background: 'rgba(255,255,255,0.22)',
+                        color: '#FFFFFF',
+                        border: '1px solid rgba(255,255,255,0.38)',
+                      }}
+                      onClick={() => {
+                        const next = pickRandomSpeakingChallenge({
+                          cefrFilter: speakingRoom.cefrFilter,
+                          categoryFilter: speakingRoom.categoryFilter,
+                          excludeIds: [roomChallenge.id],
+                        });
+                        const updated = nearbySync.rollSpeakingRoomChallenge({
+                          roomCode: speakingRoom.roomCode,
+                          challengeId: next.id,
+                          nextRound: speakingRoom.roundNumber + 1,
+                        });
+                        if (updated) setSpeakingRoom({ ...updated });
+                        setRoomTranscript('');
+                        setRoomLastEval(null);
+                        setSpeechSnapshot({
+                          ...EMPTY_SPEECH_SNAPSHOT,
+                          speechApiSupported: isSpeechRecognitionAvailable(),
+                        });
+                        sfx.playClick();
+                      }}
+                    >
+                      🎲 Next Round Topic
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn btn-danger-soft btn-sm"
+                    onClick={() => {
+                      nearbySync.leaveSpeakingRoom({
+                        roomCode: speakingRoom.roomCode,
+                        playerUid: currentUid,
+                      });
+                      setSpeakingRoom(null);
+                    }}
+                  >
+                    Leave Room
+                  </button>
+                </div>
+              </div>
+
+              <div className="host-stage-grid">
+                <div className="stack-md">
+                  <section className="card stack-sm">
+                    <div className="row-between row-wrap">
+                      <span className="xs muted" style={{ fontWeight: 800 }}>
+                        {CATEGORY_LABELS[roomChallenge.category]} · {roomChallenge.cefrLevel}
+                      </span>
+                      <CefrBadge level={roomChallenge.cefrLevel} />
+                    </div>
+                    <p style={{ margin: 0, fontWeight: 600 }}>{roomChallenge.topicPrompt}</p>
+                    <div className="card card-soft-amber small" style={{ padding: 12, fontWeight: 700 }}>
+                      {roomChallenge.scenarioTwist}
+                    </div>
+                    {showArabicCue ? (
+                      <p className="small muted arabic-text" dir="rtl" style={{ margin: 0 }}>
+                        {roomChallenge.arabicCue}
+                      </p>
+                    ) : null}
+
+                    <div className="target-word-grid">
+                      {roomChallenge.targetWords.map((w) => {
+                        const isSelected = (roomSelectedWords.length ? roomSelectedWords : roomChallenge.targetWords).includes(w);
+                        const validation = roomValidationByWord.get(w);
+                        const statusClass =
+                          isSelected && validation ? `status-${validation.status}` : '';
+                        return (
+                          <div
+                            key={w}
+                            className={`target-word-item ${isSelected ? 'is-selected' : 'is-muted'} ${statusClass}`}
+                          >
+                            <button
+                              type="button"
+                              className="target-word-toggle"
+                              aria-pressed={isSelected}
+                              onClick={() => toggleTargetWord(w, setRoomSelectedWords)}
+                            >
+                              <span>
+                                {!isSelected
+                                  ? '+'
+                                  : validation?.status === 'MATCHED'
+                                  ? '✓'
+                                  : validation?.status === 'CLOSE'
+                                  ? '~'
+                                  : '○'}
+                              </span>
+                              <span>{w}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="target-word-tts"
+                              aria-label={`Pronounce ${w}`}
+                              onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.9 })}
+                            >
+                              🔊
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+
+                  <section className="card stack-sm">
+                    <div className="mic-meter" aria-hidden="true">
+                      <div className="mic-meter-bar" style={{ width: `${Math.round(micLevel * 100)}%` }} />
+                    </div>
+
+                    <div className="pronunciation-lab">
+                      <div className="kpi-strip">
+                        <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
+                          <span className="xs muted">Pronunciation</span>
+                          <strong className="section-title mono tabular-nums">
+                            {roomLiveAnalysis.pronunciationAccuracyPct}%
+                          </strong>
+                        </div>
+                        <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
+                          <span className="xs muted">Target Hit</span>
+                          <strong className="section-title mono tabular-nums">
+                            {roomLiveAnalysis.matchedCount}/{roomLiveAnalysis.selectedWords.length}
+                          </strong>
+                        </div>
+                        <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
+                          <span className="xs muted">Pace</span>
+                          <strong className="section-title mono tabular-nums">
+                            {roomLiveAnalysis.wpm} WPM
+                          </strong>
+                        </div>
+                        <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
+                          <span className="xs muted">Projected</span>
+                          <strong className="section-title mono tabular-nums">
+                            {roomLiveAnalysis.projectedScore}/100
+                          </strong>
+                        </div>
+                      </div>
+                      <span className="xs" style={{ fontWeight: 600 }}>
+                        💡 {roomLiveAnalysis.liveCoachCue}
+                      </span>
+                    </div>
+
+                    <textarea
+                      dir="auto"
+                      className="field"
+                      rows={4}
+                      value={roomTranscript}
+                      onChange={(e) => setRoomTranscript(e.target.value)}
+                      placeholder="Speak into your mic or type your competitive response..."
+                      aria-label="Live room spoken response"
+                    />
+                    <div className="row-between row-wrap">
+                      <button
+                        type="button"
+                        className={`btn ${listening ? 'btn-secondary' : 'btn-outline'}`}
+                        onClick={() => void toggleMic(setRoomTranscript, roomTranscript)}
+                      >
+                        {listening ? '⏹ Stop Microphone' : '🎤 Start Microphone'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => void handleSubmitRoomTurn()}
+                      >
+                        Submit Turn (+45 XP)
+                      </button>
+                    </div>
+
+                    {roomLastEval ? (
+                      <div className="card card-soft-mint stack-xs" style={{ padding: 12 }}>
+                        <strong>
+                          Scored {roomLastEval.totalScore}/100 · {roomLastEval.pronunciationScore}% pronunciation ({roomLastEval.wordCount} words)
+                        </strong>
+                        <span className="xs muted">{roomLastEval.feedbackSummary}</span>
+                        <span className="xs muted">{roomLastEval.coachTip}</span>
+                      </div>
+                    ) : null}
+                  </section>
+                </div>
+
+                <aside className="card stack-sm">
+                  <h3 className="card-title" style={{ margin: 0 }}>
+                    Live Room Leaderboard
+                  </h3>
+                  {roomPlayersSorted.map((pl, idx) => (
+                    <div key={pl.playerUid} className="reveal-lb-row">
+                      <div className="row" style={{ minWidth: 0 }}>
+                        <span className="reveal-lb-rank">#{idx + 1}</span>
+                        <div className="stack-xs" style={{ gap: 1 }}>
+                          <strong className="small">{pl.nickname}</strong>
+                          <span className="xs muted tabular-nums">
+                            {pl.turnsPlayed} turn(s) · Best {pl.bestTurnScore}/100
+                          </span>
+                        </div>
+                      </div>
+                      <strong className="mono tabular-nums">{pl.totalScore} pts</strong>
+                    </div>
+                  ))}
+                </aside>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+};

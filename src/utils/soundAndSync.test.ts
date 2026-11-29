@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SOUND_FILE_MAP, SoundEventName, soundManager } from '../hooks/useSound';
-import { soundEngine } from '../hooks/useSoundEffects';
+import { SOUND_EFFECT_PRELOAD_MAP, SoundEffectEvent, soundEngine } from '../hooks/useSoundEffects';
 import { resolveInitialRouteFromSearch, sanitizePinCode } from './gameLogic';
 import { nearbySync } from '../services/nearbySync';
 
@@ -49,6 +49,43 @@ test('useSound maps required game events to existing pre-bundled audio files', (
     const stats = fs.statSync(full);
     assert.ok(stats.size > 44, `Audio asset ${full} should have valid WAV frames`);
   }
+});
+
+test('useSoundEffects preloads buzzer-press, answer-reveal, and game-win and honors mute state', (t) => {
+  const requiredEvents: SoundEffectEvent[] = ['buzzer-press', 'answer-reveal', 'game-win'];
+  for (const ev of requiredEvents) {
+    const rel = SOUND_EFFECT_PRELOAD_MAP[ev];
+    assert.ok(rel, `Missing preload mapping for ${ev}`);
+    const full = path.join(process.cwd(), 'public', rel.replace(/^\//, ''));
+    assert.ok(fs.existsSync(full), `Missing preloaded audio asset on disk: ${full}`);
+  }
+
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const storage = createMemoryStorage();
+  (globalThis as Record<string, unknown>).window = { localStorage: storage };
+  (globalThis as Record<string, unknown>).localStorage = storage;
+
+  t.after(() => {
+    soundEngine.setMuted(false);
+    soundEngine.setVolume(80);
+    soundEngine.resetPreloadCacheForTesting();
+    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWindow;
+    if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+    else (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  });
+
+  soundEngine.setMuted(false);
+  soundEngine.setVolume(80);
+  assert.equal(soundEngine.playEvent('buzzer-press'), true);
+  assert.equal(soundEngine.playEvent('answer-reveal'), true);
+  assert.equal(soundEngine.playEvent('game-win'), true);
+
+  soundEngine.setMuted(true);
+  assert.equal(soundEngine.playEvent('buzzer-press'), false);
+  assert.equal(soundEngine.playEvent('answer-reveal'), false);
+  assert.equal(soundEngine.playEvent('game-win'), false);
 });
 
 test('soundManager.play respects global sound mute toggle and volume state', (t) => {

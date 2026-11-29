@@ -8,6 +8,7 @@ import {
 } from '../types';
 import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
+import { useSoundEffects } from '../hooks/useSoundEffects';
 import { ARABIC_QUIZ_PACKS, QUIZ_PACKS } from '../data/curatedContent';
 import {
   AVATAR_COLOR_HEX,
@@ -158,6 +159,7 @@ export const QuizArenaView: React.FC = () => {
     triggerConfetti,
   } = useApp();
   const { play } = useSound();
+  const { playEvent: playEffect, muted: sfxMuted } = useSoundEffects();
 
   const [tab, setTab] = useState<'EN' | 'AR' | 'CUSTOM'>('EN');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>(DifficultyLevel.MEDIUM);
@@ -198,7 +200,7 @@ export const QuizArenaView: React.FC = () => {
       setSoloRun((prev) => {
         if (!prev || prev.revealed || prev.finished) return prev;
         if (prev.timeRemaining <= 1) {
-          sfx.playReveal();
+          if (!sfxMuted) playEffect('answer-reveal');
           return {
             ...prev,
             timeRemaining: 0,
@@ -215,7 +217,7 @@ export const QuizArenaView: React.FC = () => {
       });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [sfx, soloFinished, soloIndex, soloRevealed]);
+  }, [playEffect, sfx, sfxMuted, soloFinished, soloIndex, soloRevealed]);
 
   const roomStatus = roomSession?.room?.status;
   const roomQuestionIndex = roomSession?.room?.currentQuestionIndex ?? 0;
@@ -294,7 +296,7 @@ export const QuizArenaView: React.FC = () => {
     const nextIdx = soloRun.index + 1;
     if (nextIdx >= soloRun.quiz.questions.length) {
       const accuracyPct = Math.round((soloRun.correctCount / soloRun.quiz.questions.length) * 100);
-      play('team-win');
+      playEffect('game-win');
       triggerConfetti();
       void awardActivity({
         activityType: ActivityType.QUIZ,
@@ -316,7 +318,7 @@ export const QuizArenaView: React.FC = () => {
     const accuracyNow = Math.round((soloRun.correctCount / nextIdx) * 100);
     const adapted = computeAdaptiveDifficulty(soloRun.streak, accuracyNow);
     const nextLimit = resolveQuestionLimitSec(soloRun.quiz.questions[nextIdx], adapted);
-    play('quiz-transition');
+    playEffect('answer-reveal');
     setSoloRun({
       ...soloRun,
       index: nextIdx,
@@ -690,7 +692,7 @@ export const QuizArenaView: React.FC = () => {
                       type="button"
                       className="btn btn-primary"
                       onClick={() => {
-                        play('quiz-transition');
+                        playEffect('answer-reveal');
                         void advanceRoomPhase(RoomStatus.REVEAL, room.currentQuestionIndex);
                       }}
                     >
@@ -786,7 +788,7 @@ export const QuizArenaView: React.FC = () => {
                           type="button"
                           className="btn btn-primary"
                           onClick={() => {
-                            play('quiz-transition');
+                            playEffect('answer-reveal');
                             void advanceRoomPhase(RoomStatus.QUESTION, room.currentQuestionIndex + 1);
                           }}
                         >
@@ -797,7 +799,7 @@ export const QuizArenaView: React.FC = () => {
                           type="button"
                           className="btn btn-mint"
                           onClick={() => {
-                            play('team-win');
+                            playEffect('game-win');
                             void advanceRoomPhase(RoomStatus.PODIUM, room.currentQuestionIndex);
                           }}
                         >

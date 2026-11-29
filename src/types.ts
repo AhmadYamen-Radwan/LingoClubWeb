@@ -53,6 +53,7 @@ export type AppRoute =
   | 'cards'
   | 'guessing'
   | 'roleplay'
+  | 'speaking'
   | 'dictionary';
 
 export interface DifficultyPreset {

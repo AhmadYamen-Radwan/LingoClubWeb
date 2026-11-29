@@ -8,6 +8,7 @@ import {
   LINGO_BADGES,
 } from '../utils/constants';
 import { CefrBadge } from '../components/CefrBadge';
+import { UserProgressCard } from '../components/UserProgressCard';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const ProfileView: React.FC = () => {
@@ -178,6 +179,9 @@ export const ProfileView: React.FC = () => {
           <span className="stat-num mono tabular-nums">{profile.bestLiveQuizScore.toLocaleString()}</span>
         </div>
       </section>
+
+      {/* Recharts Proficiency & Activity Visualization */}
+      <UserProgressCard />
 
       {/* Badges Grid */}
       <section className="card stack-sm">

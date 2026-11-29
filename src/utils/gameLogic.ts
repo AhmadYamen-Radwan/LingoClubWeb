@@ -524,6 +524,7 @@ const VALID_APP_ROUTES = new Set<AppRoute>([
   'cards',
   'guessing',
   'roleplay',
+  'speaking',
   'dictionary',
 ]);
 

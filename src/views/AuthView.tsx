@@ -80,7 +80,9 @@ export const AuthView: React.FC = () => {
           <button
             type="button"
             className="btn-icon"
+            data-testid="theme-toggle"
             aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
             onClick={toggleTheme}
           >
             {theme === 'dark' ? '☀️' : '🌙'}

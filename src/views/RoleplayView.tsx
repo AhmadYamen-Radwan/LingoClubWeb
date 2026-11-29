@@ -141,9 +141,18 @@ export const RoleplayView: React.FC = () => {
             Perform A/B dialogues, trigger plot twists & practice with Speech Coach
           </span>
         </div>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-          ← Home
-        </button>
+        <div className="row-wrap">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => navigate('speaking')}
+          >
+            🏆 Speaking Competitions
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
+            ← Home
+          </button>
+        </div>
       </div>
 
       {/* Scene Generator */}
@@ -161,7 +170,7 @@ export const RoleplayView: React.FC = () => {
             placeholder="Scene idea (e.g. Returning a hotel keycard)"
             aria-label="Roleplay scene topic"
           />
-          <div className="row">
+          <div className="select-row">
             <select
               className="field"
               value={genLevel}

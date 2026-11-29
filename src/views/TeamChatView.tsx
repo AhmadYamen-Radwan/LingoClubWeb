@@ -165,11 +165,10 @@ export const TeamChatView: React.FC = () => {
             />
             <div className="row-between row-wrap" style={{ gap: 8 }}>
               <select
-                className="field"
+                className="field field-compact"
                 value={clubLevel}
                 onChange={(e) => setClubLevel(e.target.value)}
                 aria-label="Club CEFR level"
-                style={{ width: 'auto', minHeight: 40, padding: '6px 10px' }}
               >
                 {CEFR_LEVELS.map((lvl) => (
                   <option key={lvl} value={lvl}>

@@ -1,8 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { WheelSliceItem } from '../data/curatedContent';
 
 function useContainerSize(ref: React.RefObject<HTMLDivElement | null>, defaultW: number, defaultH: number) {
-  const sizeRef = useRef({ w: defaultW, h: defaultH });
+  const [size, setSize] = useState({ w: defaultW, h: defaultH });
 
   useEffect(() => {
     const node = ref.current;
@@ -10,10 +10,9 @@ function useContainerSize(ref: React.RefObject<HTMLDivElement | null>, defaultW:
     const update = () => {
       const rect = node.getBoundingClientRect();
       if (rect.width > 0) {
-        sizeRef.current = {
-          w: Math.round(rect.width),
-          h: Math.round(rect.height || defaultH),
-        };
+        const nextW = Math.round(rect.width);
+        const nextH = Math.round(rect.height || defaultH);
+        setSize((prev) => (prev.w === nextW && prev.h === nextH ? prev : { w: nextW, h: nextH }));
       }
     };
     update();
@@ -23,7 +22,7 @@ function useContainerSize(ref: React.RefObject<HTMLDivElement | null>, defaultW:
     return () => ro.disconnect();
   }, [ref, defaultH]);
 
-  return sizeRef;
+  return size;
 }
 
 export const LanguageCubeCanvas: React.FC<{ size?: number }> = ({ size = 140 }) => {
@@ -130,6 +129,15 @@ export const DailyGoalRingCanvas: React.FC<{
   size?: number;
 }> = ({ progressPct, centerLabel, size = 112 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [themeTick, setThemeTick] = useState(0);
+
+  useEffect(() => {
+    if (typeof MutationObserver === 'undefined') return;
+    const obs = new MutationObserver(() => setThemeTick((t) => t + 1));
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+    obs.observe(document.body, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+    return () => obs.disconnect();
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -139,6 +147,7 @@ export const DailyGoalRingCanvas: React.FC<{
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = size * dpr;
     canvas.height = size * dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, size, size);
 
@@ -147,9 +156,12 @@ export const DailyGoalRingCanvas: React.FC<{
     const r = size * 0.39;
     const clamped = Math.min(1, Math.max(0, progressPct / 100));
 
+    const styles = getComputedStyle(document.documentElement);
+    const inkColor = styles.getPropertyValue('--ink').trim() || '#171625';
+
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(130, 128, 160, 0.22)';
+    ctx.strokeStyle = 'rgba(130, 128, 160, 0.24)';
     ctx.lineWidth = 10;
     ctx.stroke();
 
@@ -164,12 +176,12 @@ export const DailyGoalRingCanvas: React.FC<{
     ctx.lineWidth = 10;
     ctx.stroke();
 
-    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#171625';
+    ctx.fillStyle = inkColor;
     ctx.font = '800 18px Outfit, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(centerLabel, cx, cy);
-  }, [centerLabel, progressPct, size]);
+  }, [centerLabel, progressPct, size, themeTick]);
 
   return (
     <canvas
@@ -238,7 +250,7 @@ export const SpinWheelCanvas: React.FC<{
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dim = Math.max(210, Math.min(size, measured.current.w || size));
+    const dim = Math.max(210, Math.min(size, measured.w || size));
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = dim * dpr;
     canvas.height = dim * dpr;
@@ -326,7 +338,7 @@ export const WordStageCanvas: React.FC<{
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const w = Math.max(260, measured.current.w || 520);
+    const w = Math.max(260, measured.w || 520);
     const h = 126;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = w * dpr;

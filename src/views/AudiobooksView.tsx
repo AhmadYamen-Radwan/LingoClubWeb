@@ -1,24 +1,41 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityType, AudiobookItem, AudiobookParagraph } from '../types';
 import { useApp } from '../context/AppContext';
 import { CURATED_AUDIOBOOKS } from '../data/audiobooks';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { TranslatableText } from '../components/TranslatableText';
+import { CEFR_LEVELS } from '../utils/constants';
 
 export const AudiobooksView: React.FC = () => {
   const { awardActivity, sfx, toast, triggerConfetti, navigate } = useApp();
 
+  const [cefrFilter, setCefrFilter] = useState<string>('ALL');
   const [bookId, setBookId] = useState(CURATED_AUDIOBOOKS[0]?.id || '');
   const [chapIdx, setChapIdx] = useState(0);
   const [rate, setRate] = useState(1.0);
   const [showArabic, setShowArabic] = useState(true);
   const [activeParaIdx, setActiveParaIdx] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [completedChapterIds, setCompletedChapterIds] = useState<string[]>([]);
+
+  const filteredBooks = useMemo(() => {
+    if (cefrFilter === 'ALL') return CURATED_AUDIOBOOKS;
+    return CURATED_AUDIOBOOKS.filter((b) => b.cefrLevel === cefrFilter);
+  }, [cefrFilter]);
+
+  const totalChaptersCount = useMemo(
+    () => CURATED_AUDIOBOOKS.reduce((sum, b) => sum + b.chapters.length, 0),
+    []
+  );
 
   const book: AudiobookItem =
-    CURATED_AUDIOBOOKS.find((b) => b.id === bookId) || CURATED_AUDIOBOOKS[0];
-  const chapter = book?.chapters[chapIdx % Math.max(1, book.chapters.length)];
+    filteredBooks.find((b) => b.id === bookId) ||
+    filteredBooks[0] ||
+    CURATED_AUDIOBOOKS[0];
+
+  const safeChapIdx = Math.min(chapIdx, Math.max(0, (book?.chapters.length || 1) - 1));
+  const chapter = book?.chapters[safeChapIdx];
 
   useEffect(() => {
     return () => {
@@ -31,6 +48,23 @@ export const AudiobooksView: React.FC = () => {
       ? { id: `p_${idx}`, english: p, arabic: '' }
       : p
   );
+
+  const selectBook = (nextId: string) => {
+    ttsSpeaker.stop();
+    setIsPlaying(false);
+    setActiveParaIdx(null);
+    setBookId(nextId);
+    setChapIdx(0);
+    sfx.playClick();
+  };
+
+  const selectChapter = (nextIdx: number) => {
+    ttsSpeaker.stop();
+    setIsPlaying(false);
+    setActiveParaIdx(null);
+    setChapIdx(nextIdx);
+    sfx.playClick();
+  };
 
   const handleTogglePlay = () => {
     if (isPlaying) {
@@ -60,6 +94,10 @@ export const AudiobooksView: React.FC = () => {
   const handleFinishChapter = async () => {
     sfx.playFanfare();
     triggerConfetti();
+    const chapKey = chapter?.id || `${book.id}_ch_${safeChapIdx}`;
+    setCompletedChapterIds((prev) =>
+      prev.includes(chapKey) ? prev : [...prev, chapKey]
+    );
     await awardActivity({
       activityType: ActivityType.AUDIOBOOK,
       title: `${book.title} · ${chapter?.title || 'Chapter'}`,
@@ -77,10 +115,10 @@ export const AudiobooksView: React.FC = () => {
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className="display-title" style={{ margin: 0 }}>
-            🎧 Bilingual Audiobooks
+            🎧 Bilingual Stories &amp; Chapters
           </h1>
           <span className="small muted">
-            Listen with live narration speed control & tap any word for instant Arabic
+            {CURATED_AUDIOBOOKS.length} stories · {totalChaptersCount} chapters · Tap any word for instant Arabic
           </span>
         </div>
         <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
@@ -88,31 +126,88 @@ export const AudiobooksView: React.FC = () => {
         </button>
       </div>
 
-      {/* Book Selector */}
-      <div className="scroll-x">
-        {CURATED_AUDIOBOOKS.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            className={`chip ${book.id === b.id ? 'selected' : ''}`}
-            onClick={() => {
-              ttsSpeaker.stop();
-              setIsPlaying(false);
-              setActiveParaIdx(null);
-              setBookId(b.id);
-              setChapIdx(0);
-              sfx.playClick();
-            }}
-          >
-            {b.title} ({b.cefrLevel})
-          </button>
-        ))}
-      </div>
+      {/* Filter & Story Picker */}
+      <section className="card stack-sm" aria-label="Story library controls">
+        <div className="row-between row-wrap">
+          <div className="row-wrap">
+            {(['ALL', ...CEFR_LEVELS] as string[]).map((lvl) => (
+              <button
+                key={lvl}
+                type="button"
+                className={`chip ${cefrFilter === lvl ? 'selected' : ''}`}
+                onClick={() => {
+                  sfx.playClick();
+                  setCefrFilter(lvl);
+                  const nextList =
+                    lvl === 'ALL'
+                      ? CURATED_AUDIOBOOKS
+                      : CURATED_AUDIOBOOKS.filter((b) => b.cefrLevel === lvl);
+                  if (nextList.length > 0 && !nextList.some((b) => b.id === bookId)) {
+                    selectBook(nextList[0].id);
+                  }
+                }}
+              >
+                {lvl === 'ALL' ? `All (${CURATED_AUDIOBOOKS.length})` : lvl}
+              </button>
+            ))}
+          </div>
+
+          <div className="select-row" style={{ width: 'auto', minWidth: 230 }}>
+            <label htmlFor="audiobook-story-select" className="sr-only">
+              Choose story
+            </label>
+            <select
+              id="audiobook-story-select"
+              className="field field-compact"
+              style={{ minWidth: 220 }}
+              value={book.id}
+              onChange={(e) => selectBook(e.target.value)}
+            >
+              {filteredBooks.map((b) => (
+                <option key={b.id} value={b.id}>
+                  [{b.cefrLevel}] {b.title} ({b.chapters.length} ch)
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid-2">
+          {filteredBooks.map((b) => {
+            const doneCount = b.chapters.filter((ch, i) =>
+              completedChapterIds.includes(ch.id || `${b.id}_ch_${i}`)
+            ).length;
+            const active = book.id === b.id;
+            return (
+              <button
+                key={b.id}
+                type="button"
+                className={`card tactile-card stack-xs ${active ? 'card-soft-primary' : ''}`}
+                style={{
+                  textAlign: 'left',
+                  padding: 13,
+                  borderColor: active ? 'var(--primary)' : 'var(--outline-soft)',
+                }}
+                onClick={() => selectBook(b.id)}
+              >
+                <div className="row-between" style={{ width: '100%' }}>
+                  <strong className="small">{b.title}</strong>
+                  <CefrBadge level={b.cefrLevel} />
+                </div>
+                <span className="xs muted">
+                  {b.genre} · {b.chapters.length} chapters
+                  {doneCount > 0 ? ` · ${doneCount}/${b.chapters.length} completed` : ''}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {/* Player Card */}
       <section className="card card-soft-primary stack-sm">
         <div className="row-between row-wrap">
-          <div>
+          <div className="stack-xs" style={{ gap: 2 }}>
             <h2 className="card-title" style={{ margin: 0 }}>
               {book.title}
             </h2>
@@ -133,21 +228,20 @@ export const AudiobooksView: React.FC = () => {
 
         {/* Chapters */}
         <div className="row-wrap">
-          {book.chapters.map((ch, idx) => (
-            <button
-              key={ch.id || idx}
-              type="button"
-              className={`chip ${idx === chapIdx ? 'selected' : ''}`}
-              onClick={() => {
-                ttsSpeaker.stop();
-                setIsPlaying(false);
-                setActiveParaIdx(null);
-                setChapIdx(idx);
-              }}
-            >
-              Ch {idx + 1}: {ch.title}
-            </button>
-          ))}
+          {book.chapters.map((ch, idx) => {
+            const chapKey = ch.id || `${book.id}_ch_${idx}`;
+            const done = completedChapterIds.includes(chapKey);
+            return (
+              <button
+                key={ch.id || idx}
+                type="button"
+                className={`chip ${idx === safeChapIdx ? 'selected' : ''}`}
+                onClick={() => selectChapter(idx)}
+              >
+                {done ? '✓ ' : ''}Ch {idx + 1}: {ch.title}
+              </button>
+            );
+          })}
         </div>
 
         {/* Playback Controls */}
@@ -182,13 +276,27 @@ export const AudiobooksView: React.FC = () => {
       {/* Chapter Paragraphs */}
       {chapter ? (
         <div className="stack-sm">
+          <div className="row-between row-wrap">
+            <span className="small" style={{ fontWeight: 800 }}>
+              Chapter {safeChapIdx + 1} of {book.chapters.length}: {chapter.title}
+            </span>
+            <span className="xs muted tabular-nums">
+              ~{chapter.durationMin || 3} min read · {paragraphs.length} sections
+            </span>
+          </div>
+
           {paragraphs.map((para, idx) => (
             <div
               key={para.id || idx}
               className={`card stack-xs ${activeParaIdx === idx ? 'card-soft-mint' : ''}`}
             >
               <div className="row-between">
-                <span className="xs muted mono">Paragraph {idx + 1}</span>
+                <span className="xs muted mono">
+                  Paragraph {idx + 1}
+                  {para.keyVocabulary && para.keyVocabulary.length > 0
+                    ? ` · Key words: ${para.keyVocabulary.join(', ')}`
+                    : ''}
+                </span>
                 <button
                   type="button"
                   className="btn-icon"
@@ -223,15 +331,34 @@ export const AudiobooksView: React.FC = () => {
 
           {chapter.reflectionPrompt ? (
             <div className="card card-soft-amber stack-xs">
-              <span className="xs muted">CLUB DISCUSSION PROMPT</span>
+              <span className="xs muted" style={{ fontWeight: 800 }}>
+                CLUB DISCUSSION PROMPT
+              </span>
               <p className="small" style={{ margin: 0 }}>
                 {chapter.reflectionPrompt}
               </p>
             </div>
           ) : null}
 
-          <div className="row-between">
-            <span className="small muted">Finished listening?</span>
+          <div className="row-between row-wrap">
+            <div className="row-wrap">
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={safeChapIdx === 0}
+                onClick={() => selectChapter(Math.max(0, safeChapIdx - 1))}
+              >
+                ← Previous Chapter
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                disabled={safeChapIdx >= book.chapters.length - 1}
+                onClick={() => selectChapter(Math.min(book.chapters.length - 1, safeChapIdx + 1))}
+              >
+                Next Chapter →
+              </button>
+            </div>
             <button type="button" className="btn btn-primary" onClick={() => void handleFinishChapter()}>
               ✓ Complete Chapter (+55 XP)
             </button>

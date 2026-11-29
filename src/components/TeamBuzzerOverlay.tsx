@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
+import { useSoundEffects } from '../hooks/useSoundEffects';
 import { avatarColorForTag } from '../utils/constants';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
@@ -21,6 +22,7 @@ export const TeamBuzzerOverlay: React.FC = () => {
     resetTeamBuzzLock,
   } = useApp();
   const { play } = useSound();
+  const { playEvent: playEffect } = useSoundEffects();
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -53,14 +55,14 @@ export const TeamBuzzerOverlay: React.FC = () => {
       if (num >= 1 && num <= 4) {
         const team = teamBuzzer.teams[num - 1];
         if (team) {
-          play('buzzer-pressed');
+          playEffect('buzzer-press');
           triggerTeamBuzz(team);
         }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [closeTeamBuzzer, play, teamBuzzer.open, teamBuzzer.teams, triggerTeamBuzz]);
+  }, [closeTeamBuzzer, playEffect, teamBuzzer.open, teamBuzzer.teams, triggerTeamBuzz]);
 
   if (!teamBuzzer.open) return null;
 
@@ -186,7 +188,7 @@ export const TeamBuzzerOverlay: React.FC = () => {
                 type="button"
                 disabled={lockedOut}
                 onClick={() => {
-                  play('buzzer-pressed');
+                  playEffect('buzzer-press');
                   triggerTeamBuzz(team);
                 }}
                 className={`buzzer-pad ${isWinner ? 'winner' : ''} ${lockedOut ? 'locked-out' : ''}`}

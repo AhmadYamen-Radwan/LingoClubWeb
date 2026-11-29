@@ -295,9 +295,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const currentUid = user?.uid && !isOfflineMode ? user.uid : profile.userId || 'offline_explorer';
 
-  // Sync theme to document attribute
+  // Sync theme to document root and body attributes
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    document.body.setAttribute('data-theme', theme);
     offlineStore.setTheme(theme);
   }, [theme]);
 

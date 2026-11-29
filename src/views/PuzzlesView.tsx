@@ -7,32 +7,37 @@ import {
   SENTENCE_PUZZLES,
 } from '../data/curatedContent';
 import { CefrBadge } from '../components/CefrBadge';
+import { shuffleAvoidingFirst, shuffleWithRng } from '../utils/randomization';
 
 type PuzzleTab = 'SENTENCE' | 'MATCH' | 'CLOZE';
 
 function shuffleTokens(tokens: string[]): string[] {
-  const arr = [...tokens];
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
+  return shuffleWithRng(tokens);
 }
 
 export const PuzzlesView: React.FC = () => {
   const { awardActivity, sfx, toast, triggerConfetti, navigate } = useApp();
   const [tab, setTab] = useState<PuzzleTab>('SENTENCE');
 
+  // Randomized Puzzle Queues
+  const [sentenceQueue, setSentenceQueue] = useState(() => shuffleWithRng(SENTENCE_PUZZLES));
+  const [matchQueue, setMatchQueue] = useState(() => shuffleWithRng(MATCH_PUZZLE_SETS));
+  const [clozeQueue, setClozeQueue] = useState(() => shuffleWithRng(CLOZE_PUZZLES));
+
   // Sentence Builder state
   const [sentIdx, setSentIdx] = useState(0);
-  const curSentence = SENTENCE_PUZZLES[sentIdx % SENTENCE_PUZZLES.length];
+  const curSentence = sentenceQueue[sentIdx % sentenceQueue.length];
   const initialPool = useMemo(() => shuffleTokens(curSentence.tokens), [curSentence]);
   const [pickedIndices, setPickedIndices] = useState<number[]>([]);
   const [sentenceSolved, setSentenceSolved] = useState(false);
 
   // Pair Match state
   const [matchIdx, setMatchIdx] = useState(0);
-  const curMatch = MATCH_PUZZLE_SETS[matchIdx % MATCH_PUZZLE_SETS.length];
+  const curMatch = matchQueue[matchIdx % matchQueue.length];
+  const shuffledLeft = useMemo(
+    () => shuffleWithRng(curMatch.pairs),
+    [curMatch]
+  );
   const shuffledRight = useMemo(
     () => shuffleTokens(curMatch.pairs.map((p) => p.right)),
     [curMatch]
@@ -42,10 +47,34 @@ export const PuzzlesView: React.FC = () => {
 
   // Cloze Fill state
   const [clozeIdx, setClozeIdx] = useState(0);
-  const curCloze = CLOZE_PUZZLES[clozeIdx % CLOZE_PUZZLES.length];
+  const curCloze = clozeQueue[clozeIdx % clozeQueue.length];
+  const shuffledClozeOpts = useMemo(() => shuffleWithRng(curCloze.options), [curCloze]);
   const [clozePick, setClozePick] = useState<string | null>(null);
 
   const builtSentence = pickedIndices.map((i) => initialPool[i]).join(' ');
+
+  const reshuffleAllPuzzles = () => {
+    sfx.playClick();
+    setSentenceQueue(
+      shuffleAvoidingFirst(SENTENCE_PUZZLES, curSentence?.tokens.join(' '), (p) => p.tokens.join(' '))
+    );
+    setMatchQueue(shuffleAvoidingFirst(MATCH_PUZZLE_SETS, curMatch?.title, (m) => m.title));
+    setClozeQueue(
+      shuffleAvoidingFirst(
+        CLOZE_PUZZLES,
+        curCloze?.answer || curCloze?.correctWord,
+        (c) => c.answer || c.correctWord || ''
+      )
+    );
+    setSentIdx(0);
+    setPickedIndices([]);
+    setSentenceSolved(false);
+    setMatchIdx(0);
+    setMatchedPairs([]);
+    setSelLeft(null);
+    setClozeIdx(0);
+    setClozePick(null);
+  };
 
   return (
     <div className="stack-lg" data-testid="puzzles-view">
@@ -55,12 +84,22 @@ export const PuzzlesView: React.FC = () => {
             🧩 Word Forge Puzzles
           </h1>
           <span className="small muted">
-            Build natural sentences, match collocations & fill real-world blanks
+            Freshly shuffled sentences, collocations &amp; blanks every session
           </span>
         </div>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-          ← Home
-        </button>
+        <div className="row-wrap">
+          <button
+            type="button"
+            className="btn btn-soft btn-sm"
+            onClick={reshuffleAllPuzzles}
+            data-testid="shuffle-puzzles-btn"
+          >
+            🎲 Shuffle Puzzles
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
+            ← Home
+          </button>
+        </div>
       </div>
 
       <div className="scroll-x">
@@ -100,7 +139,7 @@ export const PuzzlesView: React.FC = () => {
         <section className="card stack-md">
           <div className="row-between">
             <span className="badge-pill card-soft-primary">
-              Puzzle {(sentIdx % SENTENCE_PUZZLES.length) + 1}/{SENTENCE_PUZZLES.length}
+              Puzzle {(sentIdx % sentenceQueue.length) + 1}/{sentenceQueue.length}
             </span>
             <CefrBadge level={curSentence.cefrLevel} />
           </div>

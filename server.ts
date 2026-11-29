@@ -6,7 +6,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.APP_PORT || (process.env.PORT === '8080' ? 3000 : process.env.PORT) || 3000);
+const PORT = Number((process.env.PORT && process.env.PORT !== '8080' ? process.env.PORT : '') || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 const MODEL_NAME = 'gemini-4-hydrogen';
 
@@ -254,7 +254,7 @@ async function startServer() {
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false, ws: false },
+      server: { middlewareMode: true, hmr: false, ws: false, allowedHosts: true },
       appType: 'spa'
     });
     app.use(vite.middlewares);
