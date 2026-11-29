@@ -3,6 +3,7 @@ import { ActivityType, GuessingPack, GuessingPrompt } from '../types';
 import { useApp } from '../context/AppContext';
 import { GUESSING_PACKS } from '../data/curatedContent';
 import { CefrBadge } from '../components/CefrBadge';
+import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const GuessingView: React.FC = () => {
   const { awardActivity, openTeamBuzzer, sfx, toast, triggerConfetti, navigate } = useApp();
@@ -25,19 +26,20 @@ export const GuessingView: React.FC = () => {
     if (!playing || finished) return;
     const id = window.setInterval(() => {
       setTimeLeft((t) => {
-        if (t <= 1) {
-          window.clearInterval(id);
-          setFinished(true);
-          sfx.playFanfare();
-          triggerConfetti();
-          return 0;
-        }
+        if (t <= 1) return 0;
         if (t <= 5) sfx.playTick();
         return t - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [finished, playing, sfx, triggerConfetti]);
+  }, [finished, playing, sfx]);
+
+  useEffect(() => {
+    if (!playing || finished || timeLeft > 0) return;
+    setFinished(true);
+    sfx.playFanfare();
+    triggerConfetti();
+  }, [finished, playing, sfx, timeLeft, triggerConfetti]);
 
   const startRound = (packId: string) => {
     setSelectedPackId(packId);
@@ -149,8 +151,25 @@ export const GuessingView: React.FC = () => {
               {showHint ? 'Hide Clue Hint' : '💡 Need a Clue Hint?'}
             </button>
             {showHint && (curCard.clueHint || curCard.arabicHint) ? (
-              <div className="card card-soft-amber small">
-                {curCard.clueHint || curCard.arabicHint}
+              <div className="card card-soft-amber bilingual-pair" style={{ alignItems: 'center' }}>
+                {curCard.clueHint ? (
+                  <span
+                    dir={resolveTextDirection(curCard.clueHint)}
+                    className={`small ${hasArabicChars(curCard.clueHint) ? 'arabic-text' : 'ltr-text'}`}
+                    style={{ textAlign: 'center' }}
+                  >
+                    {curCard.clueHint}
+                  </span>
+                ) : null}
+                {curCard.arabicHint ? (
+                  <span
+                    dir="rtl"
+                    className="small arabic-text"
+                    style={{ textAlign: 'center', fontWeight: 700 }}
+                  >
+                    {curCard.arabicHint}
+                  </span>
+                ) : null}
               </div>
             ) : null}
 

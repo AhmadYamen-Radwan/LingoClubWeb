@@ -204,9 +204,17 @@ export const AudiobooksView: React.FC = () => {
                   🔊
                 </button>
               </div>
-              <TranslatableText text={para.english} />
+              <TranslatableText text={para.english} className="ltr-text" />
               {showArabic && para.arabic ? (
-                <p className="small muted arabic-text" dir="rtl" style={{ margin: 0 }}>
+                <p
+                  className="small muted arabic-text"
+                  dir="rtl"
+                  style={{
+                    margin: '4px 0 0',
+                    paddingTop: 8,
+                    borderTop: '1px solid var(--outline-soft)',
+                  }}
+                >
                   {para.arabic}
                 </p>
               ) : null}

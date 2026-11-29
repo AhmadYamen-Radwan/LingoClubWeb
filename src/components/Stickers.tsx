@@ -4,7 +4,9 @@ import {
   STICKER_CATEGORIES,
   filterStickers,
   getStickerById,
+  hasArabicChars,
   parseStickerMessage,
+  resolveTextDirection,
 } from '../utils/gameLogic';
 import { useApp } from '../context/AppContext';
 
@@ -73,6 +75,7 @@ export const StickerBubble: React.FC<{
     motif: 'sparkles',
   };
 
+  const resolvedLabel = label || sticker.label;
   return (
     <div
       className="sticker-card"
@@ -80,8 +83,12 @@ export const StickerBubble: React.FC<{
       style={{ background: sticker.bg, color: sticker.ink }}
     >
       <StickerArtwork sticker={sticker} size={52} />
-      <span style={{ fontWeight: 800, fontSize: '0.84rem', textAlign: 'center' }}>
-        {label || sticker.label}
+      <span
+        dir={resolveTextDirection(resolvedLabel)}
+        className={hasArabicChars(resolvedLabel) ? 'arabic-text' : ''}
+        style={{ fontWeight: 800, fontSize: '0.84rem', textAlign: 'center' }}
+      >
+        {resolvedLabel}
       </span>
     </div>
   );
@@ -168,7 +175,11 @@ export const StickerPickerDrawer: React.FC<{
               }}
             >
               <StickerArtwork sticker={st} size={42} />
-              <span className="xs" style={{ fontWeight: 700, textAlign: 'center', lineHeight: 1.2 }}>
+              <span
+                dir={resolveTextDirection(st.label)}
+                className={`xs ${hasArabicChars(st.label) ? 'arabic-text' : ''}`}
+                style={{ fontWeight: 700, textAlign: 'center', lineHeight: 1.25 }}
+              >
                 {st.label}
               </span>
             </button>

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityType, CefrLevel, RoleplayScenario, SpeechEvaluationResult } from '../types';
 import { useApp } from '../context/AppContext';
 import { ROLEPLAY_SCENARIOS } from '../data/curatedContent';
@@ -44,6 +44,12 @@ export const RoleplayView: React.FC = () => {
   const [micLevel, setMicLevel] = useState(0);
   const [evalResult, setEvalResult] = useState<SpeechEvaluationResult | null>(null);
   const [evaluating, setEvaluating] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      speechCtrlRef.current?.stop();
+    };
+  }, []);
 
   const scenario: RoleplayScenario | undefined =
     allScenarios.find((s) => s.id === selectedId) || allScenarios[0];

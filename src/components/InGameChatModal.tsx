@@ -138,6 +138,7 @@ export const InGameChatModal: React.FC<{
           </button>
           <input
             type="text"
+            dir="auto"
             className="field flex-1"
             value={text}
             onChange={(e) => setText(e.target.value)}

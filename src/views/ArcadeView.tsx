@@ -22,7 +22,12 @@ import {
   DIFFICULTY_CONFIG,
   DIFFICULTY_LEVELS,
 } from '../utils/constants';
-import { evaluateVaultGuess, VaultCellState } from '../utils/gameLogic';
+import {
+  evaluateVaultGuess,
+  hasArabicChars,
+  resolveTextDirection,
+  VaultCellState,
+} from '../utils/gameLogic';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { SpinWheelCanvas, WordStageCanvas } from '../components/Canvas3D';
@@ -424,6 +429,14 @@ export const ArcadeView: React.FC = () => {
   const [showLiveDashInGame, setShowLiveDashInGame] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
 
+  useEffect(() => {
+    if (profile.displayName) {
+      setJoinNickInput((prev) =>
+        !prev || prev === 'Explorer' || prev === 'Offline Explorer' ? profile.displayName : prev
+      );
+    }
+  }, [profile.displayName]);
+
   // Shared run state for active mini-games
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(0);
@@ -442,6 +455,16 @@ export const ArcadeView: React.FC = () => {
   const [usedFreeze, setUsedFreeze] = useState(false);
   const [frozenUntilMs, setFrozenUntilMs] = useState(0);
   const [progressNorm, setProgressNorm] = useState(0.15);
+  const progressNormRef = useRef(0.15);
+  const arcadeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (arcadeTimerRef.current !== null) {
+        window.clearTimeout(arcadeTimerRef.current);
+      }
+    };
+  }, []);
 
   // Rocket Race state
   const [rocketLanes, setRocketLanes] = useState<Array<{ id: string; name: string; color: string; dist: number; goal: number }>>([]);
@@ -472,6 +495,7 @@ export const ArcadeView: React.FC = () => {
   // Vault EN & AR state
   const [vaultWord, setVaultWord] = useState('');
   const [vaultClue, setVaultClue] = useState('');
+  const [vaultArabicHint, setVaultArabicHint] = useState('');
   const [vaultGuesses, setVaultGuesses] = useState<string[]>([]);
   const [vaultInput, setVaultInput] = useState('');
   const [vaultHintUsed, setVaultHintUsed] = useState(false);
@@ -608,6 +632,10 @@ export const ArcadeView: React.FC = () => {
 
   const startMode = useCallback(
     (modeId: ArcadeModeId) => {
+      if (arcadeTimerRef.current !== null) {
+        window.clearTimeout(arcadeTimerRef.current);
+        arcadeTimerRef.current = null;
+      }
       setActiveMode(modeId);
       setScore(0);
       setCombo(0);
@@ -638,10 +666,12 @@ export const ArcadeView: React.FC = () => {
             speakText: target.english,
           };
         });
+        const initNorm = modeId === 'BALLOON' ? 0.78 : 0.12;
         setWaves(built);
         setWaveIdx(0);
         setTimeLeft(diffCfg.dashDurationSec);
-        setProgressNorm(modeId === 'BALLOON' ? 0.78 : 0.12);
+        progressNormRef.current = initNorm;
+        setProgressNorm(initNorm);
         if (modeId === 'ROCKET') {
           const lanesInit = hostArcadeRoom
             ? hostArcadeRoom.teams.map((t) => ({
@@ -680,6 +710,7 @@ export const ArcadeView: React.FC = () => {
         setWaves(built);
         setWaveIdx(0);
         setTimeLeft(diffCfg.dashDurationSec);
+        progressNormRef.current = 0.12;
         setProgressNorm(0.12);
       } else if (modeId === 'AR_RUNNER') {
         const built: CanvasWave[] = shuffle(ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS)
@@ -701,6 +732,7 @@ export const ArcadeView: React.FC = () => {
         setWaves(built);
         setWaveIdx(0);
         setRunnerLane(1);
+        progressNormRef.current = 0.88;
         setProgressNorm(0.88);
       } else if (modeId === 'AR_MAZE') {
         const built: CanvasWave[] = shuffle(ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS).map((r) => ({
@@ -757,7 +789,8 @@ export const ArcadeView: React.FC = () => {
       } else if (modeId === 'VAULT') {
         const c = shuffle(CURATED_HEIST_CIPHERS)[0];
         setVaultWord(c.word.toUpperCase());
-        setVaultClue(`${c.clue} (${c.arabic})`);
+        setVaultClue(c.clue);
+        setVaultArabicHint(c.arabic);
         setVaultGuesses([]);
         setVaultInput('');
         setVaultHintUsed(false);
@@ -765,6 +798,7 @@ export const ArcadeView: React.FC = () => {
         const c = shuffle(ARABIC_VAULT_WORDS)[0];
         setVaultWord(c.word.trim());
         setVaultClue(c.arabicClue);
+        setVaultArabicHint('');
         setVaultGuesses([]);
         setVaultInput('');
         setVaultHintUsed(false);
@@ -826,7 +860,16 @@ export const ArcadeView: React.FC = () => {
     );
   }, [activeMode, hostArcadeRoom]);
 
-  // Countdown timers for DASH / AR_BLITZ / DUEL / AR_DUEL
+  const latestRunStatsRef = useRef({
+    score,
+    correctCount,
+    totalAnswered,
+    bestCombo,
+    cards,
+  });
+  latestRunStatsRef.current = { score, correctCount, totalAnswered, bestCombo, cards };
+
+  // Countdown timers for DASH / AR_BLITZ / DUEL / AR_DUEL (stable interval, never resets on answer clicks)
   useEffect(() => {
     if (!activeMode || finished) return;
     if (activeMode !== 'DASH' && activeMode !== 'AR_BLITZ' && activeMode !== 'DUEL' && activeMode !== 'AR_DUEL') {
@@ -835,19 +878,25 @@ export const ArcadeView: React.FC = () => {
     const id = window.setInterval(() => {
       if (Date.now() < frozenUntilMs) return;
       setTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(id);
-          const title = cards.find((c) => c.id === activeMode)?.title || activeMode;
-          const acc = totalAnswered > 0 ? Math.round((correctCount / totalAnswered) * 100) : 100;
-          void completeArcadeRun(title, score, acc, totalAnswered, bestCombo);
-          return 0;
-        }
+        if (prev <= 1) return 0;
         if (prev <= 5) sfx.playTick();
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [activeMode, bestCombo, cards, completeArcadeRun, correctCount, finished, frozenUntilMs, score, sfx, totalAnswered]);
+  }, [activeMode, finished, frozenUntilMs, sfx]);
+
+  // Complete timed blitz/duel when timeLeft hits 0
+  useEffect(() => {
+    if (!activeMode || finished || timeLeft > 0) return;
+    if (activeMode !== 'DASH' && activeMode !== 'AR_BLITZ' && activeMode !== 'DUEL' && activeMode !== 'AR_DUEL') {
+      return;
+    }
+    const stats = latestRunStatsRef.current;
+    const title = stats.cards.find((c) => c.id === activeMode)?.title || activeMode;
+    const acc = stats.totalAnswered > 0 ? Math.round((stats.correctCount / stats.totalAnswered) * 100) : 100;
+    void completeArcadeRun(title, stats.score, acc, stats.totalAnswered, stats.bestCombo);
+  }, [activeMode, completeArcadeRun, finished, timeLeft]);
 
   // Motion tick for BALLOON / METEOR / AR_METEOR / AR_RUNNER
   useEffect(() => {
@@ -857,32 +906,48 @@ export const ArcadeView: React.FC = () => {
     }
     const stepMs = 80;
     const speedPerStep = difficulty === DifficultyLevel.HARD ? 0.011 : difficulty === DifficultyLevel.EASY ? 0.0055 : 0.008;
+    const resetVal = activeMode === 'BALLOON' ? 0.78 : activeMode === 'AR_RUNNER' ? 0.88 : 0.12;
     const id = window.setInterval(() => {
       if (Date.now() < frozenUntilMs) return;
-      setProgressNorm((p) => {
-        const next = activeMode === 'BALLOON' || activeMode === 'AR_RUNNER' ? p - speedPerStep : p + speedPerStep;
-        const missed = activeMode === 'BALLOON' || activeMode === 'AR_RUNNER' ? next <= 0.14 : next >= 0.88;
-        if (missed) {
-          sfx.playError();
-          setCombo(0);
-          recordArcadeOutcome(false, 0, 0, 'Wave missed');
-          setHearts((h) => {
-            const rem = h - 1;
-            if (rem <= 0 || waveIdx + 1 >= waves.length) {
-              const title = cards.find((c) => c.id === activeMode)?.title || activeMode;
-              void completeArcadeRun(title, score, Math.round((correctCount / Math.max(1, waveIdx + 1)) * 100), waveIdx + 1, bestCombo);
-            } else {
-              setWaveIdx((w) => w + 1);
-            }
-            return rem;
-          });
-          return activeMode === 'BALLOON' ? 0.78 : activeMode === 'AR_RUNNER' ? 0.88 : 0.12;
-        }
-        return next;
-      });
+      const next =
+        activeMode === 'BALLOON' || activeMode === 'AR_RUNNER'
+          ? progressNormRef.current - speedPerStep
+          : progressNormRef.current + speedPerStep;
+      const missed = activeMode === 'BALLOON' || activeMode === 'AR_RUNNER' ? next <= 0.14 : next >= 0.88;
+      if (missed) {
+        progressNormRef.current = resetVal;
+        setProgressNorm(resetVal);
+        sfx.playError();
+        setCombo(0);
+        recordArcadeOutcome(false, 0, 0, 'Wave missed');
+        setHearts((h) => Math.max(0, h - 1));
+        setWaveIdx((w) => w + 1);
+      } else {
+        progressNormRef.current = next;
+        setProgressNorm(next);
+      }
     }, stepMs);
     return () => window.clearInterval(id);
-  }, [activeMode, bestCombo, cards, completeArcadeRun, correctCount, difficulty, finished, frozenUntilMs, recordArcadeOutcome, score, sfx, waveIdx, waves.length]);
+  }, [activeMode, difficulty, finished, frozenUntilMs, recordArcadeOutcome, sfx]);
+
+  // Complete heart/wave arcade games safely outside state updaters
+  useEffect(() => {
+    if (!activeMode || finished) return;
+    const isHeartsMode =
+      activeMode === 'BALLOON' ||
+      activeMode === 'METEOR' ||
+      activeMode === 'AR_METEOR' ||
+      activeMode === 'AR_RUNNER' ||
+      activeMode === 'AR_MAZE';
+    if (!isHeartsMode) return;
+    if (hearts <= 0 || (activeMode !== 'AR_MAZE' && waves.length > 0 && waveIdx >= waves.length)) {
+      const stats = latestRunStatsRef.current;
+      const title = stats.cards.find((c) => c.id === activeMode)?.title || activeMode;
+      const practiced = Math.max(1, stats.totalAnswered || waveIdx);
+      const acc = Math.round((stats.correctCount / practiced) * 100);
+      void completeArcadeRun(title, stats.score, acc, practiced, stats.bestCombo);
+    }
+  }, [activeMode, completeArcadeRun, finished, hearts, waveIdx, waves.length]);
 
   const handleWaveOption = useCallback(
     (opt: string) => {
@@ -892,14 +957,18 @@ export const ArcadeView: React.FC = () => {
       setTotalAnswered((n) => n + 1);
       setHiddenIndices([]);
 
+      let nextScore = score;
+      let nextBest = bestCombo;
+
       if (isRight) {
         sfx.playSuccess();
         const nextCombo = combo + 1;
+        nextBest = Math.max(bestCombo, nextCombo);
         setCombo(nextCombo);
-        setBestCombo((b) => Math.max(b, nextCombo));
+        setBestCombo(nextBest);
         setCorrectCount((c) => c + 1);
         const pts = 60 + Math.min(nextCombo, 5) * 20;
-        const nextScore = score + pts;
+        nextScore = score + pts;
         setScore(nextScore);
         recordArcadeOutcome(true, pts, nextCombo, `Hit: ${cur.targetLabel}`);
 
@@ -913,7 +982,7 @@ export const ArcadeView: React.FC = () => {
             const winner = updated.find((l) => l.dist >= l.goal);
             if (winner) {
               setRocketWinner(winner.name);
-              void completeArcadeRun('Rocket Fuel Race', nextScore, 95, waveIdx + 1, Math.max(bestCombo, nextCombo));
+              void completeArcadeRun('Rocket Fuel Race', nextScore, 95, waveIdx + 1, nextBest);
             }
             return updated;
           });
@@ -923,14 +992,7 @@ export const ArcadeView: React.FC = () => {
         setCombo(0);
         recordArcadeOutcome(false, 0, 0, `Missed: ${cur.targetLabel}`);
         if (activeMode === 'BALLOON' || activeMode === 'METEOR' || activeMode === 'AR_METEOR') {
-          setHearts((h) => {
-            const rem = h - 1;
-            if (rem <= 0) {
-              const title = cards.find((c) => c.id === activeMode)?.title || activeMode;
-              void completeArcadeRun(title, score, Math.round((correctCount / Math.max(1, totalAnswered + 1)) * 100), waveIdx + 1, bestCombo);
-            }
-            return rem;
-          });
+          setHearts((h) => Math.max(0, h - 1));
         } else if (activeMode === 'ROCKET' && !hostArcadeRoom) {
           setRocketLanes((prev) =>
             prev.map((ln, idx) => (idx === 1 ? { ...ln, dist: Math.min(ln.goal, ln.dist + 130) } : ln))
@@ -940,11 +1002,13 @@ export const ArcadeView: React.FC = () => {
       }
 
       const nextWave = waveIdx + 1;
-      setProgressNorm(activeMode === 'BALLOON' ? 0.78 : activeMode === 'AR_RUNNER' ? 0.88 : 0.12);
+      const resetNorm = activeMode === 'BALLOON' ? 0.78 : activeMode === 'AR_RUNNER' ? 0.88 : 0.12;
+      progressNormRef.current = resetNorm;
+      setProgressNorm(resetNorm);
       if (activeMode !== 'DASH' && activeMode !== 'AR_BLITZ' && nextWave >= waves.length) {
         const title = cards.find((c) => c.id === activeMode)?.title || activeMode || 'Arcade';
         const acc = Math.round(((correctCount + (isRight ? 1 : 0)) / Math.max(1, totalAnswered + 1)) * 100);
-        void completeArcadeRun(title, score + (isRight ? 60 : 0), acc, waves.length, bestCombo);
+        void completeArcadeRun(title, nextScore, acc, waves.length, nextBest);
       } else {
         setWaveIdx(nextWave % waves.length);
       }
@@ -1146,22 +1210,28 @@ export const ArcadeView: React.FC = () => {
               subtitle={cur.hintLabel || 'Select the exact matching translation!'}
               badgeText={isArabicMode ? 'عربي' : 'BLITZ'}
             />
-            <div className="grid-2" dir={isArabicMode ? 'rtl' : 'ltr'}>
+            <div className="grid-2" dir="ltr">
               {cur.opts.map((opt, idx) => (
                 <button
                   key={`${opt}_${idx}`}
                   type="button"
+                  dir="ltr"
                   disabled={hiddenIndices.includes(idx)}
-                  className="btn btn-outline arabic-text"
+                  className="btn btn-outline"
                   style={{
                     minHeight: 56,
                     opacity: hiddenIndices.includes(idx) ? 0.25 : 1,
                     justifyContent: 'space-between',
+                    whiteSpace: 'normal',
                   }}
                   onClick={() => handleWaveOption(opt)}
                 >
                   <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
-                  <span className="flex-1" style={{ textAlign: 'center' }}>
+                  <span
+                    dir={resolveTextDirection(opt)}
+                    className={`flex-1 ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
+                    style={{ textAlign: 'center' }}
+                  >
                     {opt}
                   </span>
                 </button>
@@ -1219,15 +1289,19 @@ export const ArcadeView: React.FC = () => {
             ) : null}
 
             <div className="card card-soft-primary row-between">
-              <div className="stack-xs" style={{ gap: 2 }}>
-                <span className="xs muted">
+              <div className="stack-xs" style={{ gap: 2, flex: 1 }}>
+                <span className="xs muted ltr-text">
                   {activeMode === 'BALLOON'
                     ? 'Tap the matching balloon on the canvas or below:'
                     : activeMode === 'AR_RUNNER'
                     ? 'Tap the matching space lane on the canvas or buttons below:'
                     : 'Choose the right target to fire!'}
                 </span>
-                <div className="display-title arabic-text" style={{ fontSize: '1.35rem' }}>
+                <div
+                  dir={resolveTextDirection(cur.targetLabel)}
+                  className={`display-title ${hasArabicChars(cur.targetLabel) ? 'arabic-text' : 'ltr-text'}`}
+                  style={{ fontSize: '1.35rem' }}
+                >
                   {cur.targetLabel}
                 </div>
               </div>
@@ -1260,20 +1334,25 @@ export const ArcadeView: React.FC = () => {
               }}
             />
 
-            <div className="grid-2" dir={isArabicMode ? 'rtl' : 'ltr'}>
+            <div className="grid-2" dir="ltr">
               {cur.opts.map((opt, idx) => (
                 <button
                   key={`${opt}_${idx}`}
                   type="button"
-                  className="btn btn-outline arabic-text"
-                  style={{ minHeight: 54, justifyContent: 'space-between' }}
+                  dir="ltr"
+                  className="btn btn-outline"
+                  style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
                   onClick={() => {
                     if (activeMode === 'AR_RUNNER') setRunnerLane(idx);
                     handleWaveOption(opt);
                   }}
                 >
                   <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
-                  <span className="flex-1" style={{ textAlign: 'center' }}>
+                  <span
+                    dir={resolveTextDirection(opt)}
+                    className={`flex-1 ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
+                    style={{ textAlign: 'center' }}
+                  >
                     {opt}
                   </span>
                 </button>
@@ -1323,11 +1402,25 @@ export const ArcadeView: React.FC = () => {
               </div>
             </div>
 
-            <div className="card card-soft-primary stack-xs">
-              <span className="xs muted">CLUE</span>
-              <p className="card-title arabic-text" style={{ margin: 0 }}>
-                {detectiveMeaning} — {detectiveClue}
-              </p>
+            <div className="card card-soft-primary bilingual-pair">
+              <span className="xs muted ltr-text">CLUE</span>
+              <div className="bilingual-split">
+                <span
+                  dir={resolveTextDirection(detectiveMeaning)}
+                  className={`card-title ${hasArabicChars(detectiveMeaning) ? 'arabic-text' : 'ltr-text'}`}
+                  style={{ margin: 0 }}
+                >
+                  {detectiveMeaning}
+                </span>
+                {detectiveClue ? (
+                  <span
+                    dir={resolveTextDirection(detectiveClue)}
+                    className={`small muted ${hasArabicChars(detectiveClue) ? 'arabic-text' : 'ltr-text'}`}
+                  >
+                    {detectiveClue}
+                  </span>
+                ) : null}
+              </div>
             </div>
 
             <div className="row row-wrap" style={{ justifyContent: 'center', gap: 8 }} dir={isArabicMode ? 'rtl' : 'ltr'}>
@@ -1457,9 +1550,16 @@ export const ArcadeView: React.FC = () => {
                 </button>
               </div>
               {showCaseTip ? (
-                <div className="card card-soft-amber stack-xs">
-                  <div className="xs">{curCase.detectiveClue}</div>
-                  <div className="xs muted arabic-text">{curCase.vocabularyTip}</div>
+                <div className="card card-soft-amber bilingual-pair">
+                  <div className="xs ltr-text" dir="ltr">
+                    {curCase.detectiveClue}
+                  </div>
+                  <div
+                    dir={resolveTextDirection(curCase.vocabularyTip)}
+                    className={`xs muted ${hasArabicChars(curCase.vocabularyTip) ? 'arabic-text' : 'bidi-auto'}`}
+                  >
+                    {curCase.vocabularyTip}
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -1647,12 +1747,22 @@ export const ArcadeView: React.FC = () => {
                 </div>
               </div>
               <p className="small">{selected.description}</p>
-              <div className="card card-soft-primary stack-xs">
-                <span className="xs muted">FORENSIC ENGLISH CLUE</span>
-                <TranslatableText text={selected.englishClue || ''} />
-                <span className="small arabic-text" style={{ fontWeight: 700 }}>
-                  {selected.arabicMeaning}
-                </span>
+              <div className="card card-soft-primary bilingual-pair">
+                <span className="xs muted ltr-text">FORENSIC ENGLISH CLUE</span>
+                <TranslatableText text={selected.englishClue || ''} className="ltr-text" />
+                {selected.arabicMeaning ? (
+                  <span
+                    dir="rtl"
+                    className="small arabic-text"
+                    style={{
+                      fontWeight: 700,
+                      paddingTop: 6,
+                      borderTop: '1px solid rgba(86, 58, 228, 0.16)',
+                    }}
+                  >
+                    {selected.arabicMeaning}
+                  </span>
+                ) : null}
               </div>
 
               {!evidenceScanned ? (
@@ -1816,9 +1926,21 @@ export const ArcadeView: React.FC = () => {
                 💡 Reveal Next Letter
               </button>
             </div>
-            <div className="card card-soft-amber arabic-text">
-              <span className="xs muted">CIPHER CLUE: </span>
-              <strong>{vaultClue}</strong>
+            <div className="card card-soft-amber bilingual-pair">
+              <span className="xs muted ltr-text">CIPHER CLUE</span>
+              <div className="bilingual-split">
+                <strong
+                  dir={resolveTextDirection(vaultClue)}
+                  className={hasArabicChars(vaultClue) ? 'arabic-text' : 'ltr-text'}
+                >
+                  {vaultClue}
+                </strong>
+                {vaultArabicHint ? (
+                  <strong dir="rtl" className="arabic-text">
+                    {vaultArabicHint}
+                  </strong>
+                ) : null}
+              </div>
             </div>
 
             <div className="stack-xs" style={{ alignItems: 'center' }} dir={isArabicMode ? 'rtl' : 'ltr'}>
@@ -1933,7 +2055,11 @@ export const ArcadeView: React.FC = () => {
 
             <div className="card card-soft-primary stack-xs" dir={isArabicMode ? 'rtl' : 'ltr'}>
               <span className="xs muted">{isArabicMode ? 'اختر الإجابة الدقيقة' : 'SPOT THE ODD CLUE'}</span>
-              <h2 className="card-title arabic-text" style={{ margin: 0 }}>
+              <h2
+                dir={resolveTextDirection(round.prompt)}
+                className={`card-title ${hasArabicChars(round.prompt) ? 'arabic-text' : 'ltr-text'}`}
+                style={{ margin: 0 }}
+              >
                 {round.prompt}
               </h2>
             </div>
@@ -1942,8 +2068,9 @@ export const ArcadeView: React.FC = () => {
                 <button
                   key={`${opt}_${idx}`}
                   type="button"
-                  className="btn btn-outline arabic-text"
-                  style={{ minHeight: 58 }}
+                  dir={resolveTextDirection(opt)}
+                  className={`btn btn-outline ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
+                  style={{ minHeight: 58, whiteSpace: 'normal' }}
                   onClick={() => {
                     setTotalAnswered((n) => n + 1);
                     if (idx === round.oddIndex) {
@@ -2007,23 +2134,24 @@ export const ArcadeView: React.FC = () => {
                         const b = memTiles[bIdx];
                         if (a && b && a.pairId === b.pairId) {
                           const nextMatched = [...memMatched, a.pairId];
-                          setTimeout(() => {
+                          const movesSnapshot = memMoves + 1;
+                          arcadeTimerRef.current = window.setTimeout(() => {
                             sfx.playSuccess();
                             setMemMatched(nextMatched);
                             setMemFlipped([]);
                             setMemLocked(false);
                             const pts = 110;
-                            const nextS = score + pts;
-                            setScore(nextS);
+                            const nextS = latestRunStatsRef.current.score + pts;
+                            setScore((s) => s + pts);
                             setCorrectCount(nextMatched.length);
-                            setTotalAnswered(memMoves + 1);
+                            setTotalAnswered(movesSnapshot);
                             recordArcadeOutcome(true, pts, nextMatched.length, `Matched: ${a.text}`);
                             if (nextMatched.length === 6) {
                               void completeArcadeRun('3D Memory Flip', nextS, 100, 6, 6);
                             }
                           }, 420);
                         } else {
-                          setTimeout(() => {
+                          arcadeTimerRef.current = window.setTimeout(() => {
                             sfx.playError();
                             setMemFlipped([]);
                             setMemLocked(false);
@@ -2068,7 +2196,7 @@ export const ArcadeView: React.FC = () => {
                 const extra = 720 + (360 - pickedIdx * sliceDeg - sliceDeg / 2);
                 const targetRot = wheelRot + extra;
                 setWheelRot(targetRot);
-                setTimeout(() => {
+                arcadeTimerRef.current = window.setTimeout(() => {
                   setWheelSpinning(false);
                   const chosen = WHEEL_SLICES[pickedIdx];
                   setWheelSlice(chosen);
@@ -2121,13 +2249,7 @@ export const ArcadeView: React.FC = () => {
           if (traps.has(key)) {
             sfx.playError();
             recordArcadeOutcome(false, 0, 0, 'Stepped into maze trap');
-            setHearts((h) => {
-              const rem = h - 1;
-              if (rem <= 0) {
-                void completeArcadeRun('متاهة الكنز والفضاء', score, 60, waveIdx + 1, bestCombo);
-              }
-              return rem;
-            });
+            setHearts((h) => Math.max(0, h - 1));
             toast('⚠️ فخ فضائي! خسرت قلباً!', 'error');
           } else if (nr === 4 && nc === 4) {
             const winScore = score + 300;
@@ -2221,13 +2343,7 @@ export const ArcadeView: React.FC = () => {
                           sfx.playError();
                           setCombo(0);
                           recordArcadeOutcome(false, 0, 0, curQ.scenarioTitle || 'Maze clue missed');
-                          setHearts((h) => {
-                            const rem = h - 1;
-                            if (rem <= 0) {
-                              void completeArcadeRun('متاهة الكنز والفضاء', score, 50, waveIdx + 1, bestCombo);
-                            }
-                            return rem;
-                          });
+                          setHearts((h) => Math.max(0, h - 1));
                           setWaveIdx((w) => w + 1);
                         }
                       }}
@@ -2248,7 +2364,11 @@ export const ArcadeView: React.FC = () => {
     return (
       <div className="stack-lg" data-testid="arcade-stage">
         <div className="row-between row-wrap">
-          <h1 className="display-title" style={{ margin: 0, fontSize: '1.4rem' }}>
+          <h1
+            dir={resolveTextDirection(activeDef?.title)}
+            className={`display-title ${hasArabicChars(activeDef?.title) ? 'arabic-text' : 'ltr-text'}`}
+            style={{ margin: 0, fontSize: '1.4rem' }}
+          >
             {activeDef?.icon} {activeDef?.title}
           </h1>
           <div className="row">

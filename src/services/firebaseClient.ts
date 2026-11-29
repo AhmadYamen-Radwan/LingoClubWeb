@@ -207,6 +207,20 @@ class FirebaseClient {
     }
   }
 
+  async updateDisplayName(displayName: string): Promise<void> {
+    const uid = this.requireUid();
+    const cleanName = String(displayName || '').trim().slice(0, 40) || 'Lingo Member';
+    const path = `users/${uid}`;
+    try {
+      await updateDoc(doc(db, 'users', uid), {
+        displayName: cleanName,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }
+
   async updateSoundPreferences({
     sfxMuted,
     sfxVolume,
@@ -532,24 +546,35 @@ class FirebaseClient {
     title,
     topic,
     cefrLevel,
+    language,
+    customPrompt,
     questions,
   }: {
     title: string;
     topic: string;
     cefrLevel: CefrLevel | string;
+    language?: 'EN' | 'AR';
+    customPrompt?: string;
     questions: QuizQuestion[];
   }): Promise<void> {
     const uid = this.requireUid();
     const path = `users/${uid}/custom_quizzes`;
+    const payload: Record<string, unknown> = {
+      title: String(title || 'Custom Quiz').trim().slice(0, 80),
+      topic: String(topic || 'English').trim().slice(0, 40) || 'English',
+      cefrLevel,
+      questions: (questions || []).slice(0, 60),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (language === 'EN' || language === 'AR') {
+      payload.language = language;
+    }
+    if (typeof customPrompt === 'string' && customPrompt.trim()) {
+      payload.customPrompt = customPrompt.trim().slice(0, 400);
+    }
     try {
-      await addDoc(collection(db, 'users', uid, 'custom_quizzes'), {
-        title: String(title || 'Custom Quiz').trim().slice(0, 80),
-        topic: String(topic || 'English').trim().slice(0, 40) || 'English',
-        cefrLevel,
-        questions: (questions || []).slice(0, 20),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await addDoc(collection(db, 'users', uid, 'custom_quizzes'), payload);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, path);
     }
@@ -1062,6 +1087,56 @@ class FirebaseClient {
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, 'teams');
       throw err;
+    }
+  }
+
+  async createClub({
+    name,
+    cefrLevel,
+    motto,
+    accentColor,
+    creatorName,
+  }: {
+    name: string;
+    cefrLevel: CefrLevel | string;
+    motto: string;
+    accentColor: string;
+    creatorName: string;
+  }): Promise<string> {
+    const uid = this.requireUid();
+    const cleanName = String(name || '').trim().slice(0, 50);
+    if (cleanName.length < 2) throw new Error('Club name must be at least 2 characters.');
+    const allowedColors = ['INDIGO', 'CORAL', 'AMBER', 'MINT', 'PURPLE'];
+    const color = allowedColors.includes(accentColor) ? accentColor : 'INDIGO';
+    try {
+      const docRef = await addDoc(collection(db, 'teams'), {
+        visibility: 'CLUB',
+        name: cleanName,
+        cefrLevel,
+        motto: String(motto || 'Friendly club chat, games & word practice').trim().slice(0, 120),
+        accentColor: color,
+        leaderUid: uid,
+        leaderName: String(creatorName || 'Club Host').trim().slice(0, 50) || 'Club Host',
+        channelKind: 'CLUB',
+        memberCount: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return docRef.id;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'teams');
+      throw err;
+    }
+  }
+
+  async deleteTeam(teamId: string): Promise<void> {
+    this.requireUid();
+    const clean = sanitizeId(teamId);
+    const path = `teams/${clean}`;
+    try {
+      await deleteDoc(doc(db, 'teams', clean));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, path);
     }
   }
 

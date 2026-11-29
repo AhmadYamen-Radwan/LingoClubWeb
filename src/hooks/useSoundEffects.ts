@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 const MUTE_STORAGE_KEY = 'lingoclub_sfx_muted_v1';
 const VOLUME_STORAGE_KEY = 'lingoclub_sfx_volume_v1';
@@ -14,6 +14,8 @@ class SoundEffectsEngine {
   private volume: number = 85;
   private listeners = new Set<(state: SoundPreferencesState) => void>();
 
+  private unlockAttached = false;
+
   constructor() {
     try {
       if (typeof window !== 'undefined') {
@@ -25,11 +27,27 @@ class SoundEffectsEngine {
             this.volume = Math.max(0, Math.min(100, Math.round(parsed)));
           }
         }
+        this.attachUnlockListeners();
       }
     } catch {
       this.muted = false;
       this.volume = 85;
     }
+  }
+
+  private attachUnlockListeners(): void {
+    if (this.unlockAttached || typeof window === 'undefined') return;
+    this.unlockAttached = true;
+    const unlock = () => {
+      if (this.muted || this.volume <= 0) return;
+      const ctx = this.ensureContext();
+      if (ctx && ctx.state === 'running') {
+        window.removeEventListener('pointerdown', unlock, true);
+        window.removeEventListener('keydown', unlock, true);
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    window.addEventListener('keydown', unlock, { capture: true, passive: true });
   }
 
   subscribe(fn: (state: SoundPreferencesState) => void): () => void {
@@ -80,6 +98,9 @@ class SoundEffectsEngine {
     } catch {
       // Ignore storage quota errors
     }
+    if (!this.muted) {
+      this.ensureContext();
+    }
     this.notify();
   }
 
@@ -127,7 +148,11 @@ class SoundEffectsEngine {
   }
 
   toggleMute(): boolean {
-    this.setMuted(!this.muted);
+    const nextMuted = !this.muted;
+    this.setMuted(nextMuted);
+    if (!nextMuted) {
+      this.playClick();
+    }
     return this.muted;
   }
 
@@ -296,30 +321,33 @@ export function useSoundEffects(): UseSoundEffectsResult {
     return soundEngine.toggleMute();
   }, []);
 
-  return {
-    muted: state.muted,
-    volume: state.volume,
-    setMuted,
-    setVolume,
-    applyPreferences,
-    toggleMute,
-    playClick: soundEngine.playClick,
-    playCorrect: soundEngine.playCorrect,
-    playSuccess: soundEngine.playCorrect,
-    playIncorrect: soundEngine.playIncorrect,
-    playError: soundEngine.playIncorrect,
-    playBuzzer: soundEngine.playBuzzer,
-    playCombo: soundEngine.playCombo,
-    playTransition: soundEngine.playTransition,
-    playReveal: soundEngine.playTransition,
-    playFlip: soundEngine.playTransition,
-    playTurnSwap: soundEngine.playTurnSwap,
-    playUnlock: soundEngine.playUnlock,
-    playBadgeUnlock: soundEngine.playUnlock,
-    playTick: soundEngine.playTick,
-    playStickerPop: soundEngine.playStickerPop,
-    playPop: soundEngine.playStickerPop,
-    playFanfare: soundEngine.playFanfare,
-    playHostAlert: soundEngine.playHostAlert,
-  };
+  return useMemo(
+    () => ({
+      muted: state.muted,
+      volume: state.volume,
+      setMuted,
+      setVolume,
+      applyPreferences,
+      toggleMute,
+      playClick: soundEngine.playClick,
+      playCorrect: soundEngine.playCorrect,
+      playSuccess: soundEngine.playCorrect,
+      playIncorrect: soundEngine.playIncorrect,
+      playError: soundEngine.playIncorrect,
+      playBuzzer: soundEngine.playBuzzer,
+      playCombo: soundEngine.playCombo,
+      playTransition: soundEngine.playTransition,
+      playReveal: soundEngine.playTransition,
+      playFlip: soundEngine.playTransition,
+      playTurnSwap: soundEngine.playTurnSwap,
+      playUnlock: soundEngine.playUnlock,
+      playBadgeUnlock: soundEngine.playUnlock,
+      playTick: soundEngine.playTick,
+      playStickerPop: soundEngine.playStickerPop,
+      playPop: soundEngine.playStickerPop,
+      playFanfare: soundEngine.playFanfare,
+      playHostAlert: soundEngine.playHostAlert,
+    }),
+    [applyPreferences, setMuted, setVolume, state.muted, state.volume, toggleMute]
+  );
 }

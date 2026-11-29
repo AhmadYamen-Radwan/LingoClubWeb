@@ -81,6 +81,8 @@ export interface AppContextValue {
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   sfx: SoundEffectsApi;
+  toggleSfxMuted: () => void;
+  setSfxVolume: (volume: number) => void;
   authReady: boolean;
   user: User | null;
   isOfflineMode: boolean;
@@ -94,6 +96,14 @@ export interface AppContextValue {
   teams: Team[];
   activeTeamId: string;
   setActiveTeamId: (teamId: string) => void;
+  createClub: (params: {
+    name: string;
+    cefrLevel: CefrLevel | string;
+    motto: string;
+    accentColor: string;
+  }) => Promise<void>;
+  removeClub: (clubId: string) => Promise<void>;
+  restoreDefaultClubs: () => void;
   messagesByTeam: Record<string, ChatMessage[]>;
   globalScores: ScoreRecord[];
   teamContributions: TeamContribution[];
@@ -250,6 +260,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const [teams, setTeams] = useState<Team[]>(() => offlineStore.getLocalTeams());
+  const [hiddenClubIds, setHiddenClubIds] = useState<string[]>(() => offlineStore.getHiddenClubIds());
+  const hiddenClubIdsRef = useRef<string[]>(hiddenClubIds);
+  hiddenClubIdsRef.current = hiddenClubIds;
+  const sfxApplyRef = useRef(sfx.applyPreferences);
+  sfxApplyRef.current = sfx.applyPreferences;
   const [activeTeamId, setActiveTeamIdState] = useState<string>(() => offlineStore.getActiveTeamId());
   const [messagesByTeam, setMessagesByTeam] = useState<Record<string, ChatMessage[]>>({});
   const [globalScores, setGlobalScores] = useState<ScoreRecord[]>(() => offlineStore.getLocalLeaderboard());
@@ -407,12 +422,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         void firebaseClient
           .ensureUserProfile(authUser.displayName || 'Lingo Member')
           .catch(() => {});
-        void firebaseClient
-          .ensureDefaultClubLounge(authUser.displayName || 'Club Lounge')
-          .catch(() => {});
+        if (!hiddenClubIdsRef.current.includes('club_general_lounge')) {
+          void firebaseClient
+            .ensureDefaultClubLounge(authUser.displayName || 'Club Lounge')
+            .catch(() => {});
+        }
 
         unsubProfile = firebaseClient.observeUserProfile(authUser.uid, (cloudProf) => {
-          if (cloudProf) setProfile(cloudProf);
+          if (cloudProf) {
+            setProfile(cloudProf);
+            if (typeof cloudProf.sfxMuted === 'boolean' || typeof cloudProf.sfxVolume === 'number') {
+              sfxApplyRef.current({
+                muted: cloudProf.sfxMuted,
+                volume: cloudProf.sfxVolume,
+              });
+            }
+          }
         });
         unsubSessions = firebaseClient.observeSessionHistory(authUser.uid, setSessions);
         unsubWeekly = firebaseClient.observeWeeklyProgress(authUser.uid, setWeeklyProgress);
@@ -420,12 +445,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         unsubDecks = firebaseClient.observeCustomDecks(authUser.uid, setCustomDecks);
         unsubRoleplays = firebaseClient.observeCustomRoleplays(authUser.uid, setCustomRoleplays);
         unsubTeams = firebaseClient.observeTeams((cloudTeams) => {
-          if (cloudTeams.length > 0) setTeams(cloudTeams);
+          const hiddenSet = new Set(hiddenClubIdsRef.current);
+          setTeams(cloudTeams.filter((t) => !hiddenSet.has(t.id)));
         });
         unsubScores = firebaseClient.observeGlobalScores(setGlobalScores);
       } else {
         setIsOfflineMode(true);
-        setProfile(offlineStore.getProfile());
+        const localProf = offlineStore.getProfile();
+        setProfile(localProf);
         setSessions(offlineStore.getSessions());
         setWeeklyProgress(offlineStore.getAllWeeklyProgress());
         setCustomQuizzes(offlineStore.getCustomQuizzes());
@@ -644,17 +671,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     navigate('home');
   }, [navigate, toast]);
 
+  const toggleSfxMuted = useCallback(() => {
+    const nextMuted = sfx.toggleMute();
+    setProfile((prev) => {
+      const next = { ...prev, sfxMuted: nextMuted };
+      offlineStore.saveProfile(next);
+      return next;
+    });
+    if (!isOfflineMode) {
+      void firebaseClient.updateSoundPreferences({ sfxMuted: nextMuted }).catch(() => {});
+    }
+    toast(nextMuted ? 'Sound effects muted' : 'Sound effects enabled', 'info');
+  }, [isOfflineMode, sfx, toast]);
+
+  const setSfxVolume = useCallback(
+    (volume: number) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(Number(volume) || 0)));
+      sfx.setVolume(clamped);
+      setProfile((prev) => {
+        const next = { ...prev, sfxVolume: clamped };
+        offlineStore.saveProfile(next);
+        return next;
+      });
+      if (!isOfflineMode) {
+        void firebaseClient.updateSoundPreferences({ sfxVolume: clamped }).catch(() => {});
+      }
+    },
+    [isOfflineMode, sfx]
+  );
+
   const enterOfflineMode = useCallback(
     (name?: string) => {
       const cleanName = (name || '').trim().slice(0, 40) || profile.displayName || 'Offline Explorer';
-      const next = { ...offlineStore.getProfile(cleanName), displayName: cleanName };
+      const next = {
+        ...offlineStore.getProfile(cleanName),
+        displayName: cleanName,
+        sfxMuted: sfx.muted,
+        sfxVolume: sfx.volume,
+      };
       offlineStore.saveProfile(next);
       setProfile(next);
       setIsOfflineMode(true);
       toast(`Welcome, ${cleanName}! Offline Club ready.`, 'info');
       navigate('home');
     },
-    [navigate, profile.displayName, toast]
+    [navigate, profile.displayName, sfx, toast]
   );
 
   const signOut = useCallback(async () => {
@@ -672,9 +733,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const clean = name.trim().slice(0, 40) || 'Offline Explorer';
       setProfile((prev) => {
         const next = { ...prev, displayName: clean };
-        if (isOfflineMode) offlineStore.saveProfile(next);
+        offlineStore.saveProfile(next);
         return next;
       });
+      if (!isOfflineMode) {
+        void firebaseClient.updateDisplayName(clean).catch(() => {});
+      }
       toast(`Display name updated to ${clean}`, 'info');
     },
     [isOfflineMode, toast]
@@ -1030,16 +1094,108 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteCustomRoleplay = useCallback(
     async (id: string) => {
       if (isOfflineMode) {
-        const next = customRoleplays.filter((r) => r.id !== id);
-        localStorage.setItem('lingoclub_v1_custom_roleplays', JSON.stringify(next));
-        setCustomRoleplays(next);
+        setCustomRoleplays(offlineStore.deleteCustomRoleplay(id));
       } else {
         await firebaseClient.deleteCustomRoleplay(id);
       }
       toast('Roleplay removed.', 'info');
     },
-    [customRoleplays, isOfflineMode, toast]
+    [isOfflineMode, toast]
   );
+
+  const createClub = useCallback<AppContextValue['createClub']>(
+    async ({ name, cefrLevel, motto, accentColor }) => {
+      const cleanName = name.trim().slice(0, 50);
+      if (cleanName.length < 2) {
+        toast('Club name must be at least 2 characters.', 'error');
+        throw new Error('Club name must be at least 2 characters.');
+      }
+      const cleanMotto = motto.trim().slice(0, 120) || 'Friendly club chat, games & word practice!';
+      const allowedColors = ['INDIGO', 'CORAL', 'AMBER', 'MINT', 'PURPLE'];
+      const color = allowedColors.includes(accentColor) ? accentColor : 'INDIGO';
+
+      if (isOfflineMode) {
+        const newClub: Team = {
+          id: `club_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          visibility: 'CLUB',
+          name: cleanName,
+          cefrLevel,
+          motto: cleanMotto,
+          accentColor: color,
+          leaderUid: currentUid,
+          leaderName: profile.displayName || 'Club Host',
+          channelKind: 'CLUB',
+          memberCount: 1,
+          createdAtMs: Date.now(),
+        };
+        const updated = offlineStore.addLocalTeam(newClub);
+        setTeams(updated);
+        setActiveTeamId(newClub.id);
+      } else {
+        const newId = await firebaseClient.createClub({
+          name: cleanName,
+          cefrLevel,
+          motto: cleanMotto,
+          accentColor: color,
+          creatorName: profile.displayName || 'Club Host',
+        });
+        setActiveTeamId(newId);
+      }
+      sfx.playSuccess();
+      toast(`Created club "${cleanName}"!`, 'info');
+    },
+    [currentUid, isOfflineMode, profile.displayName, setActiveTeamId, sfx, toast]
+  );
+
+  const removeClub = useCallback(
+    async (clubId: string) => {
+      if (!clubId) return;
+      const target = teams.find((t) => t.id === clubId);
+      if (isOfflineMode) {
+        const remaining = offlineStore.removeLocalTeam(clubId);
+        setTeams(remaining);
+        setMessagesByTeam((prev) => {
+          const next = { ...prev };
+          delete next[clubId];
+          return next;
+        });
+        if (activeTeamId === clubId) {
+          setActiveTeamId(remaining[0]?.id || '');
+        }
+      } else {
+        if (target && target.leaderUid === currentUid) {
+          await firebaseClient.deleteTeam(clubId);
+        } else {
+          const nextHidden = offlineStore.hideClubId(clubId);
+          setHiddenClubIds(nextHidden);
+        }
+        setTeams((prev) => {
+          const remaining = prev.filter((t) => t.id !== clubId);
+          if (activeTeamId === clubId) {
+            setActiveTeamId(remaining[0]?.id || '');
+          }
+          return remaining;
+        });
+      }
+      sfx.playClick();
+      toast(`Removed "${target?.name || 'club'}" from Lounge.`, 'info');
+    },
+    [activeTeamId, currentUid, isOfflineMode, setActiveTeamId, sfx, teams, toast]
+  );
+
+  const restoreDefaultClubs = useCallback(() => {
+    const nextHidden = offlineStore.clearHiddenClubIds();
+    setHiddenClubIds(nextHidden);
+    if (isOfflineMode) {
+      const restored = offlineStore.restoreDefaultTeams();
+      setTeams(restored);
+      if (!activeTeamId && restored[0]) setActiveTeamId(restored[0].id);
+    } else {
+      void firebaseClient.ensureDefaultClubLounge(profile.displayName || 'Club Lounge').catch(() => {});
+    }
+    sfx.playSuccess();
+    toast('Default club channels restored!', 'info');
+  }, [activeTeamId, isOfflineMode, profile.displayName, setActiveTeamId, sfx, toast]);
 
   const sendTeamMessage = useCallback(
     async (teamId: string, text: string, pinned = false) => {
@@ -1076,13 +1232,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const toggleTeamMessagePin = useCallback(
     async (teamId: string, messageId: string, pinned: boolean) => {
       if (isOfflineMode) {
-        const updated = offlineStore
-          .getLocalMessages(teamId)
-          .map((m) => (m.id === messageId ? { ...m, pinned } : m))
-          .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.createdAtMs - b.createdAtMs);
-        const all = JSON.parse(localStorage.getItem('lingoclub_v1_team_messages') || '{}');
-        all[teamId] = updated;
-        localStorage.setItem('lingoclub_v1_team_messages', JSON.stringify(all));
+        const updated = offlineStore.toggleLocalMessagePin(teamId, messageId, pinned);
         setMessagesByTeam((prev) => ({ ...prev, [teamId]: updated }));
       } else {
         await firebaseClient.toggleMessagePin(teamId, messageId, pinned);
@@ -1094,10 +1244,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteTeamMessage = useCallback(
     async (teamId: string, messageId: string) => {
       if (isOfflineMode) {
-        const updated = offlineStore.getLocalMessages(teamId).filter((m) => m.id !== messageId);
-        const all = JSON.parse(localStorage.getItem('lingoclub_v1_team_messages') || '{}');
-        all[teamId] = updated;
-        localStorage.setItem('lingoclub_v1_team_messages', JSON.stringify(all));
+        const updated = offlineStore.deleteLocalMessage(teamId, messageId);
         setMessagesByTeam((prev) => ({ ...prev, [teamId]: updated }));
       } else {
         await firebaseClient.deleteTeamMessage(teamId, messageId);
@@ -1786,6 +1933,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     theme,
     toggleTheme,
     sfx,
+    toggleSfxMuted,
+    setSfxVolume,
     authReady,
     user,
     isOfflineMode,
@@ -1799,6 +1948,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     teams,
     activeTeamId,
     setActiveTeamId,
+    createClub,
+    removeClub,
+    restoreDefaultClubs,
     messagesByTeam,
     globalScores,
     teamContributions,

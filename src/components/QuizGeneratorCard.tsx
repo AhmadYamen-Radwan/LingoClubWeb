@@ -3,6 +3,7 @@ import { CefrLevel, QuizPack } from '../types';
 import { CEFR_LEVELS } from '../utils/constants';
 import { aiService } from '../services/aiService';
 import { useApp } from '../context/AppContext';
+import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const QuizGeneratorCard: React.FC<{
   onGenerated?: (quiz: QuizPack) => void;
@@ -65,7 +66,8 @@ export const QuizGeneratorCard: React.FC<{
           <button
             key={p}
             type="button"
-            className="chip"
+            dir={resolveTextDirection(p)}
+            className={`chip ${hasArabicChars(p) ? 'arabic-text' : ''}`}
             onClick={() => {
               sfx.playClick();
               setPrompt(p);
@@ -84,6 +86,7 @@ export const QuizGeneratorCard: React.FC<{
           <input
             id="quiz-gen-prompt"
             type="text"
+            dir="auto"
             className="field"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
@@ -137,7 +140,12 @@ export const QuizGeneratorCard: React.FC<{
         <div className="card card-soft-primary stack-sm" style={{ padding: 14 }}>
           <div className="row-between row-wrap">
             <div>
-              <strong>{draft.title}</strong>
+              <strong
+                dir={resolveTextDirection(draft.title)}
+                className={hasArabicChars(draft.title) ? 'arabic-text' : ''}
+              >
+                {draft.title}
+              </strong>
               <div className="xs muted">
                 {draft.questions.length} questions · {draft.cefrLevel} · {draft.source || 'OFFLINE'}
               </div>

@@ -40,22 +40,32 @@ async function startServer() {
       return;
     }
 
-    const { topic, cefrLevel = 'B1', questionCount = 10, language = 'EN', customPrompt = '' } = req.body || {};
+    const {
+      topic,
+      prompt,
+      cefrLevel = 'B1',
+      questionCount = 10,
+      language,
+      customPrompt = '',
+    } = req.body || {};
+    const resolvedTopic = String(topic || prompt || '').trim();
     const count = clampQuestionCount(questionCount);
-    const isArabic = language === 'AR';
+    const isArabic =
+      language === 'AR' ||
+      (language !== 'EN' && /[\u0600-\u06FF]/.test(`${resolvedTopic} ${customPrompt}`));
 
     try {
       const batchSize = 20;
       const batches = Math.ceil(count / batchSize);
       const allQuestions: any[] = [];
-      let detectedTitle = `${topic || (isArabic ? 'اختبار تفاعلي' : 'LingoClub Quiz')} (${cefrLevel})`;
+      let detectedTitle = `${resolvedTopic || (isArabic ? 'اختبار تفاعلي' : 'LingoClub Quiz')} (${cefrLevel})`;
 
       for (let b = 0; b < batches; b++) {
         const needed = Math.min(batchSize, count - allQuestions.length);
         const promptText = isArabic
           ? [
               `أنشئ اختباراً تفاعلياً ممتعاً باللغة العربية الفصحى المبسطة من ${needed} سؤال متعدد الخيارات.`,
-              `المجال: ${topic || 'ألغاز الجرائم والعلوم والفضاء'}`,
+              `المجال: ${resolvedTopic || 'ألغاز الجرائم والعلوم والفضاء'}`,
               customPrompt ? `تعليمات إضافية: ${customPrompt}` : '',
               `تجنب أسئلة الإعراب والنحو المعقد تماماً. ركّز على المعلومات المشوقة والمنطق والاكتشافات.`,
               `لكل سؤال: prompt واضح، 4 خيارات (options)، فهرس الإجابة الصحيحة (correctIndex من 0 إلى 3)، وقت (timeLimitSec = 20)، وتلميح قصير (tip).`
@@ -64,7 +74,7 @@ async function startServer() {
               .join('\n')
           : [
               `Create an engaging CEFR ${cefrLevel} English learning quiz with exactly ${needed} multiple-choice questions.`,
-              `Topic: ${topic || 'Everyday English & Idioms'}`,
+              `Topic: ${resolvedTopic || 'Everyday English & Idioms'}`,
               customPrompt ? `Extra instructions: ${customPrompt}` : '',
               `Each question must have a clear prompt, 4 distinct options, correctIndex (0-3), timeLimitSec (15-25), and a friendly teaching tip.`
             ]
@@ -129,7 +139,7 @@ async function startServer() {
 
       res.json({
         title: detectedTitle,
-        topic: String(topic || (isArabic ? 'ثقافة وعلوم' : 'English')),
+        topic: String(resolvedTopic || (isArabic ? 'ثقافة وعلوم' : 'English')),
         cefrLevel,
         language: isArabic ? 'AR' : 'EN',
         customPrompt: String(customPrompt || ''),

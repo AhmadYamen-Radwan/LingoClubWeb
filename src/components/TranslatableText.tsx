@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { GlossaryMatch, lookupGlossaryWord } from '../data/dictionary';
 import { ttsSpeaker } from '../services/speechMedia';
 import { useApp } from '../context/AppContext';
+import { hasArabicChars, hasLatinChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const TranslatableText: React.FC<{
   text: string;
@@ -19,19 +20,36 @@ export const TranslatableText: React.FC<{
     return () => window.removeEventListener('keydown', onKey);
   }, [selected]);
 
-  const tokens = String(text || '').split(/(\s+)/);
+  const rawText = String(text || '');
+  const baseDir = resolveTextDirection(rawText);
+  const isMixed = hasArabicChars(rawText) && hasLatinChars(rawText);
+  const tokens = rawText.split(/(\s+)/);
 
   return (
     <>
-      <span className={className}>
+      <span
+        dir={baseDir}
+        className={`${className} bidi-auto ${baseDir === 'rtl' && !hasLatinChars(rawText) ? 'arabic-text' : ''}`.trim()}
+        style={{ display: 'block', unicodeBidi: 'plaintext', textAlign: 'start' }}
+      >
         {tokens.map((tok, idx) => {
           if (!tok.trim()) return <React.Fragment key={idx}>{tok}</React.Fragment>;
           const match = lookupGlossaryWord(tok);
-          if (!match) return <React.Fragment key={idx}>{tok}</React.Fragment>;
+          if (!match) {
+            if (isMixed && (hasArabicChars(tok) || hasLatinChars(tok))) {
+              return (
+                <bdi key={idx} dir={resolveTextDirection(tok)}>
+                  {tok}
+                </bdi>
+              );
+            }
+            return <React.Fragment key={idx}>{tok}</React.Fragment>;
+          }
           return (
             <button
               key={idx}
               type="button"
+              dir="ltr"
               className="translatable-word"
               onClick={(e) => {
                 e.stopPropagation();
@@ -54,8 +72,8 @@ export const TranslatableText: React.FC<{
           onClick={() => setSelected(null)}
         >
           <div className="modal-card stack-sm" onClick={(e) => e.stopPropagation()}>
-            <div className="row-between">
-              <div className="stack-xs">
+            <div className="row-between" dir="ltr">
+              <div className="stack-xs ltr-text">
                 <span className="xs muted" style={{ fontWeight: 700, textTransform: 'uppercase' }}>
                   {selected.partOfSpeech || 'Vocabulary'}
                 </span>
@@ -77,17 +95,22 @@ export const TranslatableText: React.FC<{
             </div>
 
             <div className="card card-soft-primary stack-xs" style={{ padding: 14 }}>
-              <span className="xs muted" style={{ fontWeight: 700 }}>
+              <span className="xs muted ltr-text" style={{ fontWeight: 700 }}>
                 Arabic Translation
               </span>
-              <div className="arabic-text" style={{ fontSize: '1.35rem', fontWeight: 800 }}>
+              <div className="arabic-text" dir="rtl" style={{ fontSize: '1.35rem', fontWeight: 800 }}>
                 {selected.arabic}
               </div>
             </div>
 
             {selected.meaning ? (
-              <p className="small" style={{ margin: 0 }}>
-                <strong>Context:</strong> {selected.meaning}
+              <p
+                className="small bidi-auto"
+                dir={resolveTextDirection(selected.meaning)}
+                style={{ margin: 0 }}
+              >
+                <bdi dir="ltr"><strong>Context:</strong></bdi>{' '}
+                <bdi dir={resolveTextDirection(selected.meaning)}>{selected.meaning}</bdi>
               </p>
             ) : null}
 

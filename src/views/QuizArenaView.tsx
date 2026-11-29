@@ -23,7 +23,12 @@ import {
   prepareDynamicQuizQuestions,
   resolveQuestionLimitSec,
 } from '../utils/quizLogic';
-import { encodeStickerMessage, parseStickerMessage } from '../utils/gameLogic';
+import {
+  encodeStickerMessage,
+  hasArabicChars,
+  parseStickerMessage,
+  resolveTextDirection,
+} from '../utils/gameLogic';
 import { downloadQuizCsv, parseKahootCsv } from '../services/csvQuiz';
 import { CefrBadge, AppHeroBanner } from '../components/CefrBadge';
 import { QuizGeneratorCard } from '../components/QuizGeneratorCard';
@@ -162,15 +167,27 @@ export const QuizArenaView: React.FC = () => {
   const [joinColor, setJoinColor] = useState('INDIGO');
   const [joining, setJoining] = useState(false);
 
+  useEffect(() => {
+    if (profile.displayName) {
+      setJoinNick((prev) =>
+        !prev || prev === 'Explorer' || prev === 'Offline Explorer' ? profile.displayName : prev
+      );
+    }
+  }, [profile.displayName]);
+
   // Room chat & WhatsApp Stickers
   const [roomChatText, setRoomChatText] = useState('');
   const [showRoomStickers, setShowRoomStickers] = useState(false);
   const [roomTimeLeft, setRoomTimeLeft] = useState<number>(20);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
 
+  const soloIndex = soloRun?.index;
+  const soloRevealed = soloRun?.revealed;
+  const soloFinished = soloRun?.finished;
+
   // Live solo countdown
   useEffect(() => {
-    if (!soloRun || soloRun.revealed || soloRun.finished) return;
+    if (soloIndex === undefined || soloRevealed || soloFinished) return;
     const timer = window.setInterval(() => {
       setSoloRun((prev) => {
         if (!prev || prev.revealed || prev.finished) return prev;
@@ -192,21 +209,26 @@ export const QuizArenaView: React.FC = () => {
       });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [sfx, soloRun?.finished, soloRun?.index, soloRun?.revealed]);
+  }, [sfx, soloFinished, soloIndex, soloRevealed]);
+
+  const roomStatus = roomSession?.room?.status;
+  const roomQuestionIndex = roomSession?.room?.currentQuestionIndex ?? 0;
+  const roomQuestionStartedAtMs = roomSession?.room?.questionStartedAtMs;
+  const roomCurrentQuestion = roomSession?.room?.questions[roomQuestionIndex];
 
   // Live room question countdown clock
   useEffect(() => {
-    if (!roomSession?.room || roomSession.room.status !== RoomStatus.QUESTION) return;
-    const q = roomSession.room.questions[roomSession.room.currentQuestionIndex];
-    const limit = resolveQuestionLimitSec(q, difficulty);
+    if (roomStatus !== RoomStatus.QUESTION) return;
+    const limit = resolveQuestionLimitSec(roomCurrentQuestion, difficulty);
+    const startedAt = roomQuestionStartedAtMs || Date.now();
     const update = () => {
-      const elapsedSec = Math.floor((Date.now() - (roomSession.room?.questionStartedAtMs || Date.now())) / 1000);
+      const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
       setRoomTimeLeft(Math.max(0, limit - elapsedSec));
     };
     update();
     const id = window.setInterval(update, 400);
     return () => window.clearInterval(id);
-  }, [difficulty, roomSession?.room?.currentQuestionIndex, roomSession?.room?.questionStartedAtMs, roomSession?.room?.status]);
+  }, [difficulty, roomCurrentQuestion, roomQuestionStartedAtMs, roomStatus]);
 
   const startSoloBlitz = (pack: QuizPack) => {
     const prepared = {
@@ -413,7 +435,11 @@ export const QuizArenaView: React.FC = () => {
               <span className="badge-pill">{isHost ? '🎙️ Host View' : '🙋 Player View'}</span>
               <span className="badge-pill">{roomSession.mode}</span>
             </div>
-            <h1 className="section-title" style={{ margin: 0 }}>
+            <h1
+              dir={resolveTextDirection(room.quizTitle)}
+              className={`section-title ${hasArabicChars(room.quizTitle) ? 'arabic-text' : 'bidi-auto'}`}
+              style={{ margin: 0 }}
+            >
               {room.quizTitle}
             </h1>
           </div>
@@ -558,7 +584,11 @@ export const QuizArenaView: React.FC = () => {
               />
             </div>
 
-            <h2 className="section-title" style={{ margin: 0 }}>
+            <h2
+              dir={resolveTextDirection(q.prompt)}
+              className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
+              style={{ margin: 0 }}
+            >
               {q.prompt}
             </h2>
 
@@ -567,9 +597,10 @@ export const QuizArenaView: React.FC = () => {
                 <button
                   key={idx}
                   type="button"
+                  dir={resolveTextDirection(opt)}
                   disabled={hasAnsweredCurrent}
                   onClick={() => void handlePlayerAnswer(idx)}
-                  className={`kahoot-tile c-${idx % 4} ${
+                  className={`kahoot-tile c-${idx % 4} ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'} ${
                     hasAnsweredCurrent && selectedOptionIndex !== idx ? 'dimmed' : ''
                   } ${selectedOptionIndex === idx ? 'selected-ring' : ''}`}
                 >
@@ -604,20 +635,34 @@ export const QuizArenaView: React.FC = () => {
         {room.status === RoomStatus.REVEAL && q ? (
           <div className="stack-md">
             <div className="card stack-md">
-              <div className="row-between">
+              <div className="row-between row-wrap">
                 <span className="mono small" style={{ fontWeight: 800 }}>
                   Answer Revealed · Q{room.currentQuestionIndex + 1}
                 </span>
-                <span className="badge-pill" style={{ background: 'var(--tertiary-soft)', color: 'var(--on-tertiary-soft)' }}>
-                  ✓ {q.options[q.correctIndex]}
+                <span
+                  dir={resolveTextDirection(q.options[q.correctIndex])}
+                  className={`badge-pill ${hasArabicChars(q.options[q.correctIndex]) ? 'arabic-text' : ''}`}
+                  style={{ background: 'var(--tertiary-soft)', color: 'var(--on-tertiary-soft)' }}
+                >
+                  ✓ <bdi dir={resolveTextDirection(q.options[q.correctIndex])}>{q.options[q.correctIndex]}</bdi>
                 </span>
               </div>
-              <h2 className="section-title" style={{ margin: 0 }}>
+              <h2
+                dir={resolveTextDirection(q.prompt)}
+                className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
+                style={{ margin: 0 }}
+              >
                 {q.prompt}
               </h2>
               {q.tip ? (
                 <div className="card card-soft-mint" style={{ padding: 12 }}>
-                  <span className="small">💡 {q.tip}</span>
+                  <span
+                    dir={resolveTextDirection(q.tip)}
+                    className={`small bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
+                    style={{ display: 'block' }}
+                  >
+                    💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
+                  </span>
                 </div>
               ) : null}
 
@@ -708,7 +753,13 @@ export const QuizArenaView: React.FC = () => {
                     {st ? (
                       <StickerBubble stickerId={st.id} label={st.label} emoji={st.emoji} />
                     ) : (
-                      <span>{m.text}</span>
+                      <span
+                        dir={resolveTextDirection(m.text)}
+                        className={`bidi-auto ${hasArabicChars(m.text) ? 'arabic-text' : ''}`}
+                        style={{ display: 'block' }}
+                      >
+                        {m.text}
+                      </span>
                     )}
                   </div>
                 );
@@ -740,6 +791,7 @@ export const QuizArenaView: React.FC = () => {
             </button>
             <input
               type="text"
+              dir="auto"
               className="field flex-1"
               value={roomChatText}
               onChange={(e) => setRoomChatText(e.target.value)}
@@ -822,7 +874,11 @@ export const QuizArenaView: React.FC = () => {
         </div>
 
         <div className="card stack-md">
-          <h2 className="section-title" style={{ margin: 0 }}>
+          <h2
+            dir={resolveTextDirection(q.prompt)}
+            className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
+            style={{ margin: 0 }}
+          >
             {q.prompt}
           </h2>
 
@@ -834,9 +890,10 @@ export const QuizArenaView: React.FC = () => {
                 <button
                   key={idx}
                   type="button"
+                  dir={resolveTextDirection(opt)}
                   disabled={soloRun.revealed}
                   onClick={() => handleSoloSelect(idx)}
-                  className={`kahoot-tile c-${idx % 4} ${
+                  className={`kahoot-tile c-${idx % 4} ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'} ${
                     soloRun.revealed && !isCorrectOption ? 'dimmed' : ''
                   } ${isSelected ? 'selected-ring' : ''}`}
                 >
@@ -852,12 +909,27 @@ export const QuizArenaView: React.FC = () => {
                 className={`card ${soloRun.lastCorrect ? 'card-soft-mint' : 'card-soft-secondary'}`}
                 style={{ padding: 14 }}
               >
-                <strong>
-                  {soloRun.lastCorrect
-                    ? `✓ Spot on! +${soloRun.lastPointsEarned} pts`
-                    : `✕ Correct answer: ${q.options[q.correctIndex]}`}
+                <strong dir={soloRun.lastCorrect ? 'ltr' : resolveTextDirection(q.options[q.correctIndex])}>
+                  {soloRun.lastCorrect ? (
+                    `✓ Spot on! +${soloRun.lastPointsEarned} pts`
+                  ) : (
+                    <>
+                      <bdi dir="ltr">✕ Correct answer:</bdi>{' '}
+                      <bdi dir={resolveTextDirection(q.options[q.correctIndex])}>
+                        {q.options[q.correctIndex]}
+                      </bdi>
+                    </>
+                  )}
                 </strong>
-                {q.tip ? <p className="small" style={{ margin: '6px 0 0' }}>💡 {q.tip}</p> : null}
+                {q.tip ? (
+                  <p
+                    dir={resolveTextDirection(q.tip)}
+                    className={`small bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
+                    style={{ margin: '6px 0 0' }}
+                  >
+                    💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
+                  </p>
+                ) : null}
               </div>
 
               <PostQuestionLeaderboardPanel
@@ -1052,10 +1124,18 @@ export const QuizArenaView: React.FC = () => {
               </div>
 
               <div className="stack-xs">
-                <h3 className={`card-title ${pack.language === 'AR' ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                <h3
+                  dir={resolveTextDirection(pack.title)}
+                  className={`card-title bidi-auto ${hasArabicChars(pack.title) ? 'arabic-text' : ''}`}
+                  style={{ margin: 0 }}
+                >
                   {pack.title}
                 </h3>
-                <p className="xs muted" style={{ margin: 0 }}>
+                <p
+                  dir={resolveTextDirection(pack.description || pack.topic)}
+                  className={`xs muted bidi-auto ${hasArabicChars(pack.description || pack.topic) ? 'arabic-text' : ''}`}
+                  style={{ margin: 0 }}
+                >
                   {pack.description || pack.topic}
                 </p>
               </div>

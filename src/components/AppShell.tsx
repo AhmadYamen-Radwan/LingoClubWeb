@@ -105,6 +105,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     theme,
     toggleTheme,
     sfx,
+    toggleSfxMuted,
     profile,
     setLearningLevel,
     isOfflineMode,
@@ -228,14 +229,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
                 <button
                   type="button"
-                  className="btn-icon"
+                  className={`sfx-toggle-btn ${sfx.muted ? 'is-muted' : 'is-active'}`}
                   data-testid="sfx-mute-toggle"
-                  aria-label={sfx.muted ? 'Unmute game sound effects' : 'Mute game sound effects'}
-                  aria-pressed={sfx.muted}
-                  title={sfx.muted ? 'SFX Muted' : 'SFX Active'}
-                  onClick={sfx.toggleMute}
+                  aria-label={sfx.muted ? 'Enable game sound effects' : 'Mute game sound effects'}
+                  aria-pressed={!sfx.muted}
+                  title={sfx.muted ? 'Sound effects OFF (click to enable)' : 'Sound effects ON (click to mute)'}
+                  onClick={toggleSfxMuted}
                 >
-                  {sfx.muted ? '🔇' : '🔊'}
+                  <span aria-hidden="true">{sfx.muted ? '🔇' : '🔊'}</span>
+                  <span className="sfx-toggle-label">{sfx.muted ? 'Muted' : 'SFX On'}</span>
                 </button>
 
                 <button

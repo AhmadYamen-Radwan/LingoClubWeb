@@ -65,6 +65,7 @@ export const DictionaryView: React.FC = () => {
         <div className="row-between row-wrap">
           <input
             type="search"
+            dir="auto"
             className="field flex-1"
             value={query}
             onChange={(e) => {
@@ -98,9 +99,9 @@ export const DictionaryView: React.FC = () => {
 
       <div className="grid-2">
         {visible.map((entry) => (
-          <div key={entry.id} className="card stack-xs">
-            <div className="row-between">
-              <div className="row" style={{ gap: 6, minWidth: 0 }}>
+          <div key={entry.id} className="card bilingual-pair">
+            <div className="row-between row-wrap" dir="ltr">
+              <div className="row ltr-text" style={{ gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
                 <strong className="card-title" style={{ margin: 0 }}>
                   {entry.english}
                 </strong>
@@ -122,7 +123,9 @@ export const DictionaryView: React.FC = () => {
               {entry.arabic}
             </div>
             {entry.exampleEn || entry.example ? (
-              <div className="xs muted">{entry.exampleEn || entry.example}</div>
+              <div className="xs muted ltr-text" dir="ltr">
+                {entry.exampleEn || entry.example}
+              </div>
             ) : null}
           </div>
         ))}

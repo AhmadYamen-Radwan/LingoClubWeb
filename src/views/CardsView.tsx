@@ -5,6 +5,7 @@ import { FLASHCARD_DECKS } from '../data/curatedContent';
 import { CEFR_LEVELS } from '../utils/constants';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
+import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const CardsView: React.FC = () => {
   const {
@@ -122,6 +123,7 @@ export const CardsView: React.FC = () => {
           </div>
           <textarea
             className="field"
+            dir="auto"
             value={newCardsText}
             onChange={(e) => setNewCardsText(e.target.value)}
             placeholder="Term | Arabic meaning | Example sentence"
@@ -194,31 +196,51 @@ export const CardsView: React.FC = () => {
           >
             <div className={`flip-card ${flipped ? 'flipped' : ''}`}>
               <div className="flip-face flip-front">
-                <span className="xs muted" style={{ fontWeight: 800 }}>
+                <span className="xs muted ltr-text" style={{ fontWeight: 800, textAlign: 'center' }}>
                   {curCard.partOfSpeech || 'VOCABULARY'} · TAP TO FLIP
                 </span>
-                <div className="display-title" style={{ fontSize: '2rem' }}>
+                <div
+                  dir={resolveTextDirection(curCard.term)}
+                  className={`display-title ${hasArabicChars(curCard.term) ? 'arabic-text' : 'ltr-text'}`}
+                  style={{ fontSize: '2rem', textAlign: 'center' }}
+                >
                   {curCard.term}
                 </div>
                 {curCard.phonetic || curCard.pronunciation ? (
-                  <span className="mono small muted">{curCard.phonetic || curCard.pronunciation}</span>
-                ) : null}
+                  <span className="mono small muted ltr-text" style={{ textAlign: 'center' }}>
+                    {curCard.phonetic || curCard.pronunciation}
+                  </span>
+                ) : (
+                  <span />
+                )}
               </div>
 
               <div className="flip-face flip-back">
-                <span className="xs" style={{ opacity: 0.85 }}>
+                <span className="xs ltr-text" style={{ opacity: 0.85, textAlign: 'center' }}>
                   ARABIC & USAGE
                 </span>
-                <div className="display-title arabic-text" dir="rtl" style={{ color: '#FFFFFF', fontSize: '1.75rem' }}>
+                <div
+                  className="display-title arabic-text"
+                  dir="rtl"
+                  style={{ color: 'inherit', fontSize: '1.75rem', textAlign: 'center', width: '100%' }}
+                >
                   {curCard.translation || curCard.meaning}
                 </div>
                 {curCard.exampleSentence || curCard.example ? (
-                  <p className="small" style={{ margin: 0, textAlign: 'center', opacity: 0.94 }}>
+                  <p
+                    className="small bidi-auto"
+                    dir={resolveTextDirection(curCard.exampleSentence || curCard.example)}
+                    style={{ margin: 0, textAlign: 'center', opacity: 0.94 }}
+                  >
                     &ldquo;{curCard.exampleSentence || curCard.example}&rdquo;
                   </p>
                 ) : null}
                 {curCard.teachingTip ? (
-                  <span className="xs" style={{ opacity: 0.86, textAlign: 'center' }}>
+                  <span
+                    className="xs bidi-auto"
+                    dir={resolveTextDirection(curCard.teachingTip)}
+                    style={{ opacity: 0.86, textAlign: 'center' }}
+                  >
                     💡 {curCard.teachingTip}
                   </span>
                 ) : null}

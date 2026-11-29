@@ -216,7 +216,13 @@ export const aiService = {
       const res = await fetch('/api/ai/quiz', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: cleanPrompt, cefrLevel, questionCount }),
+        body: JSON.stringify({
+          prompt: cleanPrompt,
+          topic: cleanPrompt.slice(0, 60),
+          language: isArabicText(cleanPrompt) ? 'AR' : 'EN',
+          cefrLevel,
+          questionCount,
+        }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -228,7 +234,7 @@ export const aiService = {
             cefrLevel: data.cefrLevel || cefrLevel,
             language: data.language === 'AR' || isArabicText(cleanPrompt) ? 'AR' : 'EN',
             customPrompt: cleanPrompt,
-            questions: data.questions.slice(0, 20),
+            questions: data.questions.slice(0, 60),
             source: 'AI',
             createdAtMs: Date.now(),
           };

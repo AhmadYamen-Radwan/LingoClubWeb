@@ -1,6 +1,24 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DifficultyLevel } from '../types';
 import { DIFFICULTY_CONFIG } from '../utils/constants';
+import { hasArabicChars, hasLatinChars, resolveTextDirection } from '../utils/gameLogic';
+
+function renderBidiInline(text: string): React.ReactNode {
+  const mixed = hasArabicChars(text) && hasLatinChars(text);
+  if (!mixed) return text;
+  // Isolate Arabic runs inside English sentences (or vice versa) so quotes & punctuation never flip
+  return text.split(/([\u0600-\u06FF][\u0600-\u06FF\s/،؟!.]*[\u0600-\u06FF]|[\u0600-\u06FF])/).map((part, idx) => {
+    if (!part) return null;
+    if (hasArabicChars(part)) {
+      return (
+        <bdi key={idx} dir="rtl" className="arabic-text" style={{ fontSize: 'inherit', lineHeight: 'inherit' }}>
+          {part}
+        </bdi>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
 
 export type RobloxModeId = 'ROBLOX_OBBY' | 'ROBLOX_MM2' | 'ROBLOX_DOORS';
 
@@ -501,28 +519,47 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         </div>
 
         <div className="card card-soft-primary stack-xs">
-          <div className="row-between">
-            <span className="xs muted">CHECKPOINT CLUE · {playerName.toUpperCase()}</span>
-            <span className="badge-pill card-soft-amber arabic-text">{curObby.englishHint}</span>
+          <div className="row-between row-wrap">
+            <span className="xs muted ltr-text">CHECKPOINT CLUE · {playerName.toUpperCase()}</span>
+            <span
+              dir={resolveTextDirection(curObby.englishHint)}
+              className={`badge-pill card-soft-amber ${hasArabicChars(curObby.englishHint) ? 'arabic-text' : 'ltr-text'}`}
+            >
+              {curObby.englishHint}
+            </span>
           </div>
-          <h2 className="card-title" style={{ margin: 0 }}>
-            {curObby.prompt}
+          <h2
+            dir={resolveTextDirection(curObby.prompt)}
+            className={`card-title bidi-auto ${hasArabicChars(curObby.prompt) && !hasLatinChars(curObby.prompt) ? 'arabic-text' : ''}`}
+            style={{ margin: 0 }}
+          >
+            {renderBidiInline(curObby.prompt)}
           </h2>
         </div>
 
-        <div className="grid-2">
-          {curObby.options.map((opt, idx) => (
-            <button
-              key={opt}
-              type="button"
-              className="btn btn-outline arabic-text"
-              style={{ minHeight: 54, justifyContent: 'space-between' }}
-              onClick={() => pickObbyOption(opt)}
-            >
-              <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
-              <span className="flex-1" style={{ textAlign: 'center' }}>{opt}</span>
-            </button>
-          ))}
+        <div className="grid-2" dir="ltr">
+          {curObby.options.map((opt, idx) => {
+            const optIsAr = hasArabicChars(opt);
+            return (
+              <button
+                key={opt}
+                type="button"
+                dir="ltr"
+                className="btn btn-outline"
+                style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
+                onClick={() => pickObbyOption(opt)}
+              >
+                <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
+                <span
+                  dir={resolveTextDirection(opt)}
+                  className={`flex-1 ${optIsAr ? 'arabic-text' : 'ltr-text'}`}
+                  style={{ textAlign: 'center' }}
+                >
+                  {opt}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
     );
@@ -721,59 +758,73 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
       ) : null}
 
       <div className="card card-soft-primary stack-xs">
-        <span className="xs muted">{curDoor.clueTitle.toUpperCase()}</span>
-        <h2 className="card-title" style={{ margin: 0 }}>
-          {curDoor.prompt}
+        <span className="xs muted ltr-text">{curDoor.clueTitle.toUpperCase()}</span>
+        <h2
+          dir={resolveTextDirection(curDoor.prompt)}
+          className={`card-title bidi-auto ${hasArabicChars(curDoor.prompt) && !hasLatinChars(curDoor.prompt) ? 'arabic-text' : ''}`}
+          style={{ margin: 0 }}
+        >
+          {renderBidiInline(curDoor.prompt)}
         </h2>
       </div>
 
-      <div className="grid-2">
-        {curDoor.options.map((opt, idx) => (
-          <button
-            key={opt}
-            type="button"
-            className="btn btn-outline arabic-text"
-            style={{ minHeight: 54, justifyContent: 'space-between' }}
-            onClick={() => {
-              const nextAttempts = attempts + 1;
-              setAttempts(nextAttempts);
-              if (opt === curDoor.answer) {
-                sfx.playSuccess();
-                const nextStreak = streak + 1;
-                const nextBest = Math.max(bestStreak, nextStreak);
-                const pts = 110 + (closetSafe ? 25 : 0);
-                const nextScore = score + pts;
-                const nextCorrect = correctCount + 1;
-                setStreak(nextStreak);
-                setBestStreak(nextBest);
-                setCorrectCount(nextCorrect);
-                setScore(nextScore);
-                setClosetSafe(false);
-                onTaskRecord(true, pts, nextStreak, `Unlocked Door ${curDoor.doorTo}`);
+      <div className="grid-2" dir="ltr">
+        {curDoor.options.map((opt, idx) => {
+          const optIsAr = hasArabicChars(opt);
+          return (
+            <button
+              key={opt}
+              type="button"
+              dir="ltr"
+              className="btn btn-outline"
+              style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
+              onClick={() => {
+                const nextAttempts = attempts + 1;
+                setAttempts(nextAttempts);
+                if (opt === curDoor.answer) {
+                  sfx.playSuccess();
+                  const nextStreak = streak + 1;
+                  const nextBest = Math.max(bestStreak, nextStreak);
+                  const pts = 110 + (closetSafe ? 25 : 0);
+                  const nextScore = score + pts;
+                  const nextCorrect = correctCount + 1;
+                  setStreak(nextStreak);
+                  setBestStreak(nextBest);
+                  setCorrectCount(nextCorrect);
+                  setScore(nextScore);
+                  setClosetSafe(false);
+                  onTaskRecord(true, pts, nextStreak, `Unlocked Door ${curDoor.doorTo}`);
 
-                if (doorIdx + 1 >= DOORS_ROOMS.length) {
-                  onFinish('Roblox Doors Escape', nextScore, Math.round((nextCorrect / nextAttempts) * 100), DOORS_ROOMS.length, nextBest);
+                  if (doorIdx + 1 >= DOORS_ROOMS.length) {
+                    onFinish('Roblox Doors Escape', nextScore, Math.round((nextCorrect / nextAttempts) * 100), DOORS_ROOMS.length, nextBest);
+                  } else {
+                    setDoorIdx((i) => i + 1);
+                  }
                 } else {
-                  setDoorIdx((i) => i + 1);
+                  sfx.playError();
+                  setStreak(0);
+                  setClosetSafe(false);
+                  onTaskRecord(false, 0, 0, `Entity ambush at Door ${curDoor.doorTo}`);
+                  toast(`Wrong door! Safe answer: ${curDoor.answer}`, 'error');
+                  const rem = doorHearts - 1;
+                  setDoorHearts(rem);
+                  if (rem <= 0) {
+                    onFinish('Roblox Doors Escape', score, Math.round((correctCount / nextAttempts) * 100), nextAttempts, bestStreak);
+                  }
                 }
-              } else {
-                sfx.playError();
-                setStreak(0);
-                setClosetSafe(false);
-                onTaskRecord(false, 0, 0, `Entity ambush at Door ${curDoor.doorTo}`);
-                toast(`Wrong door! Safe answer: ${curDoor.answer}`, 'error');
-                const rem = doorHearts - 1;
-                setDoorHearts(rem);
-                if (rem <= 0) {
-                  onFinish('Roblox Doors Escape', score, Math.round((correctCount / nextAttempts) * 100), nextAttempts, bestStreak);
-                }
-              }
-            }}
-          >
-            <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
-            <span className="flex-1" style={{ textAlign: 'center' }}>{opt}</span>
-          </button>
-        ))}
+              }}
+            >
+              <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
+              <span
+                dir={resolveTextDirection(opt)}
+                className={`flex-1 ${optIsAr ? 'arabic-text' : 'ltr-text'}`}
+                style={{ textAlign: 'center' }}
+              >
+                {opt}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

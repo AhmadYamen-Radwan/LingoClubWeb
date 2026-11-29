@@ -111,3 +111,22 @@ test('Kahoot CSV export and parse round-trips English and Arabic quizzes', () =>
   assert.equal(parsed.questions[0].tip, 'Friendly opener!');
   assert.equal(parsed.language, 'AR');
 });
+
+test('BiDi helpers detect Arabic, Latin, and mixed string base directions accurately', async () => {
+  const { hasArabicChars, hasLatinChars, resolveTextDirection } = await import('./gameLogic');
+  assert.equal(hasArabicChars('شجاع / جريء'), true);
+  assert.equal(hasLatinChars('شجاع / جريء'), false);
+  assert.equal(resolveTextDirection('شجاع / جريء'), 'rtl');
+
+  assert.equal(hasArabicChars('Evidence Room 4'), false);
+  assert.equal(hasLatinChars('Evidence Room 4'), true);
+  assert.equal(resolveTextDirection('Evidence Room 4'), 'ltr');
+
+  // Mixed English prompt containing Arabic quote starts LTR
+  assert.equal(resolveTextDirection('Pick the English word for "مفتاح الغرفة" to unlock Door 12:'), 'ltr');
+  // Mixed Arabic prompt containing English term starts RTL
+  assert.equal(resolveTextDirection('ما معنى كلمة Evidence في التحقيق؟'), 'rtl');
+  // Neutral punctuation/numbers default cleanly to LTR
+  assert.equal(resolveTextDirection('12345 — ???'), 'ltr');
+});
+

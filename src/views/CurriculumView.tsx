@@ -214,7 +214,7 @@ export const CurriculumView: React.FC = () => {
               Close
             </button>
           </div>
-          <div className="display-title" style={{ fontSize: '1.35rem' }}>
+          <div className="display-title ltr-text" dir="ltr" style={{ fontSize: '1.35rem' }}>
             What does &ldquo;{practiceQuestions[quickQuizIdx].word}&rdquo; mean in Arabic?
           </div>
           <div className="grid-2" dir="rtl">
@@ -222,6 +222,7 @@ export const CurriculumView: React.FC = () => {
               <button
                 key={opt}
                 type="button"
+                dir="rtl"
                 className="btn btn-outline arabic-text"
                 onClick={() => {
                   const isRight = opt === practiceQuestions[quickQuizIdx].answer;
@@ -274,6 +275,7 @@ export const CurriculumView: React.FC = () => {
         </div>
         <input
           type="search"
+          dir="auto"
           className="field"
           style={{ maxWidth: 260 }}
           value={search}
@@ -291,10 +293,10 @@ export const CurriculumView: React.FC = () => {
           return (
             <div
               key={w.id}
-              className={`card stack-xs ${mastered ? 'card-soft-mint' : ''}`}
+              className={`card bilingual-pair ${mastered ? 'card-soft-mint' : ''}`}
             >
-              <div className="row-between">
-                <div className="row" style={{ gap: 6, minWidth: 0 }}>
+              <div className="row-between row-wrap" dir="ltr">
+                <div className="row ltr-text" style={{ gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
                   <strong className="card-title" style={{ margin: 0 }}>
                     {term}
                   </strong>
@@ -323,7 +325,9 @@ export const CurriculumView: React.FC = () => {
                 {w.arabic}
               </div>
               {w.storyLine || w.exampleSentence ? (
-                <div className="xs muted">{w.storyLine || w.exampleSentence}</div>
+                <div className="xs muted ltr-text" dir="ltr">
+                  {w.storyLine || w.exampleSentence}
+                </div>
               ) : null}
             </div>
           );

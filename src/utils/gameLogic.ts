@@ -58,6 +58,30 @@ export function isSystemControlMessage(text?: string | null): boolean {
   return trimmed.startsWith('[BUZZ|') || trimmed.startsWith('[LEAVE|');
 }
 
+const ARABIC_CHAR_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const LATIN_CHAR_RE = /[A-Za-z\u00C0-\u024F]/;
+
+export function hasArabicChars(text?: string | null): boolean {
+  return ARABIC_CHAR_RE.test(String(text || ''));
+}
+
+export function hasLatinChars(text?: string | null): boolean {
+  return LATIN_CHAR_RE.test(String(text || ''));
+}
+
+/**
+ * Resolves base paragraph direction using Unicode UAX #9 first-strong-character heuristic.
+ * Ensures Arabic, English, and mixed EN+AR strings align predictably with punctuation intact.
+ */
+export function resolveTextDirection(text?: string | null): 'rtl' | 'ltr' {
+  const str = String(text || '');
+  for (const ch of str) {
+    if (ARABIC_CHAR_RE.test(ch)) return 'rtl';
+    if (LATIN_CHAR_RE.test(ch)) return 'ltr';
+  }
+  return 'ltr';
+}
+
 export const STICKER_CATEGORIES: Array<{ id: StickerCategoryId; label: string; icon: string }> = [
   { id: 'RECENTS', label: 'Recents', icon: '🕒' },
   { id: 'MASCOT', label: 'Mascot', icon: '🦉' },

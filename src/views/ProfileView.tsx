@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   CEFR_LABELS,
@@ -20,10 +20,14 @@ export const ProfileView: React.FC = () => {
     signInWithGoogle,
     signOut,
     sfx,
+    toggleSfxMuted,
     navigate,
   } = useApp();
 
   const [nameInput, setNameInput] = useState(profile.displayName);
+  useEffect(() => {
+    setNameInput(profile.displayName);
+  }, [profile.displayName]);
   const rank = computePlayerRank(profile.xp);
   const initials = (profile.displayName || 'EX').trim().slice(0, 2).toUpperCase();
 
@@ -115,7 +119,7 @@ export const ProfileView: React.FC = () => {
               <button
                 type="button"
                 className={`chip ${!sfx.muted ? 'selected' : ''}`}
-                onClick={sfx.toggleMute}
+                onClick={toggleSfxMuted}
               >
                 {sfx.muted ? '🔇 SFX Muted' : '🔊 SFX Active'}
               </button>
