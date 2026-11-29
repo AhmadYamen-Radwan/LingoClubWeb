@@ -7,9 +7,11 @@ import {
   SENTENCE_PUZZLES,
 } from '../data/curatedContent';
 import { CefrBadge } from '../components/CefrBadge';
+import { STUDIO_MEDIA_PRESETS } from '../utils/constants';
 import { shuffleAvoidingFirst, shuffleWithRng } from '../utils/randomization';
+import { normalizeAnswerText, sanitizeMediaUrl } from '../utils/quizLogic';
 
-type PuzzleTab = 'SENTENCE' | 'MATCH' | 'CLOZE';
+type PuzzleTab = 'MIXED' | 'SENTENCE' | 'MATCH' | 'CLOZE';
 
 function shuffleTokens(tokens: string[]): string[] {
   return shuffleWithRng(tokens);
@@ -17,7 +19,14 @@ function shuffleTokens(tokens: string[]): string[] {
 
 export const PuzzlesView: React.FC = () => {
   const { awardActivity, recordMistake, sfx, toast, triggerConfetti, navigate } = useApp();
-  const [tab, setTab] = useState<PuzzleTab>('SENTENCE');
+  const [tab, setTab] = useState<PuzzleTab>('MIXED');
+  const [mixedRound, setMixedRound] = useState(0);
+  const [mixedScore, setMixedScore] = useState(0);
+  const [mixedStreak, setMixedStreak] = useState(0);
+  const [mixedDone, setMixedDone] = useState(false);
+  const [mixedTyped, setMixedTyped] = useState('');
+  const [mixedSelectedChoice, setMixedSelectedChoice] = useState<string | null>(null);
+  const [mixedPickedIndices, setMixedPickedIndices] = useState<number[]>([]);
 
   // Randomized Puzzle Queues
   const [sentenceQueue, setSentenceQueue] = useState(() => shuffleWithRng(SENTENCE_PUZZLES));
@@ -51,6 +60,22 @@ export const PuzzlesView: React.FC = () => {
   const shuffledClozeOpts = useMemo(() => shuffleWithRng(curCloze.options), [curCloze]);
   const [clozePick, setClozePick] = useState<string | null>(null);
 
+  const curMixedKind = (
+    ['SENTENCE', 'CLOZE_CHOICE', 'IMAGE_CLUE', 'TRUE_FALSE', 'TIP_SLIDE', 'TYPE_BLANK'] as const
+  )[mixedRound % 6];
+  const curMixedSentence = sentenceQueue[mixedRound % sentenceQueue.length];
+  const curMixedCloze = clozeQueue[mixedRound % clozeQueue.length];
+  const curMixedMatch = matchQueue[mixedRound % matchQueue.length];
+  const curMixedPool = useMemo(() => shuffleTokens(curMixedSentence.tokens), [curMixedSentence]);
+  const curMixedClozeOpts = useMemo(() => shuffleWithRng(curMixedCloze.options), [curMixedCloze]);
+  const curSceneMedia = STUDIO_MEDIA_PRESETS[mixedRound % STUDIO_MEDIA_PRESETS.length];
+  const curSceneOpts = useMemo(() => {
+    const distractors = shuffleWithRng(
+      STUDIO_MEDIA_PRESETS.filter((p) => p.id !== curSceneMedia.id).map((p) => p.label)
+    ).slice(0, 3);
+    return shuffleWithRng([curSceneMedia.label, ...distractors]);
+  }, [curSceneMedia]);
+
   const builtSentence = pickedIndices.map((i) => initialPool[i]).join(' ');
 
   const reshuffleAllPuzzles = () => {
@@ -74,6 +99,11 @@ export const PuzzlesView: React.FC = () => {
     setSelLeft(null);
     setClozeIdx(0);
     setClozePick(null);
+    setMixedRound(0);
+    setMixedDone(false);
+    setMixedTyped('');
+    setMixedSelectedChoice(null);
+    setMixedPickedIndices([]);
   };
 
   return (
@@ -105,6 +135,17 @@ export const PuzzlesView: React.FC = () => {
       <div className="scroll-x">
         <button
           type="button"
+          className={`chip ${tab === 'MIXED' ? 'selected' : ''}`}
+          data-testid="puzzle-tab-mixed"
+          onClick={() => {
+            sfx.playClick();
+            setTab('MIXED');
+          }}
+        >
+          🎭 Mixed Forge (All Types)
+        </button>
+        <button
+          type="button"
           className={`chip ${tab === 'SENTENCE' ? 'selected' : ''}`}
           onClick={() => {
             sfx.playClick();
@@ -134,6 +175,375 @@ export const PuzzlesView: React.FC = () => {
           ✏️ Cloze Fill ({CLOZE_PUZZLES.length})
         </button>
       </div>
+
+      {tab === 'MIXED' ? (() => {
+        const completeMixedChallenge = (correct: boolean, titleLabel: string, explanationText: string, expectedAns: string, userAns: string) => {
+          setMixedDone(true);
+          if (correct) {
+            sfx.playSuccess();
+            const nextStreak = mixedStreak + 1;
+            const pts = 80 + Math.min(nextStreak, 5) * 15;
+            setMixedStreak(nextStreak);
+            setMixedScore((s) => s + pts);
+            triggerConfetti();
+            void awardActivity({
+              activityType: ActivityType.PUZZLE,
+              title: `Mixed Forge · ${titleLabel}`,
+              cefrLevel: curMixedSentence.cefrLevel,
+              score: pts,
+              xpDelta: 30,
+              wordsPracticed: 2,
+            });
+            toast(`Solved! +${pts} pts (+30 XP)`, 'info');
+          } else {
+            sfx.playError();
+            setMixedStreak(0);
+            recordMistake({
+              source: 'PUZZLE',
+              prompt: `Mixed Forge (${titleLabel})`,
+              correctAnswer: expectedAns,
+              userAnswer: userAns || '(blank)',
+              explanation: explanationText,
+              cefrLevel: String(curMixedCloze.cefrLevel),
+            });
+            toast(`Not quite — correct answer: ${expectedAns}`, 'error');
+          }
+        };
+
+        const advanceMixedRound = () => {
+          sfx.playClick();
+          setMixedRound((r) => r + 1);
+          setMixedDone(false);
+          setMixedTyped('');
+          setMixedSelectedChoice(null);
+          setMixedPickedIndices([]);
+        };
+
+        const tfPair = curMixedMatch.pairs[0] || { left: 'figure', right: 'out' };
+        const tfAlt = curMixedMatch.pairs[1] || { left: 'break', right: 'down' };
+        const tfShowValid = mixedRound % 2 === 0;
+        const tfShownRight = tfShowValid ? tfPair.right : tfAlt.right;
+        const clozeTarget = curMixedCloze.answer || curMixedCloze.correctWord || '';
+
+        const mixedKindLabel =
+          curMixedKind === 'SENTENCE'
+            ? '🧱 Sentence Order'
+            : curMixedKind === 'CLOZE_CHOICE'
+            ? '✏️ Cloze 4-Choice'
+            : curMixedKind === 'IMAGE_CLUE'
+            ? '🖼️ Visual Scene Match'
+            : curMixedKind === 'TRUE_FALSE'
+            ? '✓✕ Collocation True/False'
+            : curMixedKind === 'TIP_SLIDE'
+            ? '🎞️ Bilingual Strategy Slide'
+            : '⌨️ Type Missing Word';
+
+        return (
+          <section className="card stack-md" data-testid="puzzle-mixed-panel">
+            <div className="row-between row-wrap">
+              <div className="row-wrap">
+                <span className="badge-pill card-soft-primary mono">Round #{mixedRound + 1}</span>
+                <span className="badge-pill badge-indigo">{mixedKindLabel}</span>
+              </div>
+              <div className="row-wrap">
+                <span className="badge-pill card-soft-mint mono">Score: {mixedScore}</span>
+                {mixedStreak >= 2 ? (
+                  <span className="badge-pill card-soft-amber">🔥 {mixedStreak}x</span>
+                ) : null}
+              </div>
+            </div>
+
+            {curMixedKind === 'SENTENCE' ? (
+              <div className="stack-md">
+                <p className="small muted" style={{ margin: 0 }}>
+                  Hint: {curMixedSentence.hint || curMixedSentence.promptHint || 'Arrange the words naturally'}
+                </p>
+                <div className="card card-soft-primary row-wrap" style={{ minHeight: 62, alignItems: 'center' }}>
+                  {mixedPickedIndices.length === 0 ? (
+                    <span className="small muted">Tap tiles below in order...</span>
+                  ) : (
+                    mixedPickedIndices.map((poolIdx, pos) => (
+                      <button
+                        key={`${poolIdx}_${pos}`}
+                        type="button"
+                        disabled={mixedDone}
+                        className="chip selected"
+                        onClick={() => setMixedPickedIndices((prev) => prev.filter((_, p) => p !== pos))}
+                      >
+                        {curMixedPool[poolIdx]}
+                      </button>
+                    ))
+                  )}
+                </div>
+                <div className="row-wrap">
+                  {curMixedPool.map((tok, i) => {
+                    const used = mixedPickedIndices.includes(i);
+                    return (
+                      <button
+                        key={`${tok}_${i}`}
+                        type="button"
+                        disabled={used || mixedDone}
+                        className="btn btn-outline btn-sm"
+                        style={{ opacity: used ? 0.35 : 1 }}
+                        onClick={() => {
+                          sfx.playPop();
+                          setMixedPickedIndices((prev) => [...prev, i]);
+                        }}
+                      >
+                        {tok}
+                      </button>
+                    );
+                  })}
+                </div>
+                {!mixedDone ? (
+                  <div className="row-between">
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => setMixedPickedIndices([])}>
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={mixedPickedIndices.length === 0}
+                      onClick={() => {
+                        const built = mixedPickedIndices.map((i) => curMixedPool[i]).join(' ');
+                        const expected = curMixedSentence.tokens.join(' ');
+                        completeMixedChallenge(
+                          normalizeAnswerText(built) === normalizeAnswerText(expected),
+                          'Sentence Order',
+                          curMixedSentence.explanation || 'Check natural word order.',
+                          expected,
+                          built
+                        );
+                      }}
+                    >
+                      Check Sentence
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : curMixedKind === 'CLOZE_CHOICE' ? (
+              <div className="stack-md">
+                <div className="card card-soft-primary" style={{ fontSize: '1.12rem', lineHeight: 1.6 }}>
+                  {curMixedCloze.before || curMixedCloze.beforeBlank || ''}{' '}
+                  <strong style={{ color: 'var(--primary)', textDecoration: 'underline' }}>
+                    {mixedSelectedChoice || '_____'}
+                  </strong>{' '}
+                  {curMixedCloze.after || curMixedCloze.afterBlank || ''}
+                </div>
+                <div className="grid-2">
+                  {curMixedClozeOpts.map((opt, idx) => (
+                    <button
+                      key={`mcloze-${mixedRound}-${idx}`}
+                      type="button"
+                      disabled={mixedDone}
+                      className={`btn btn-outline ${
+                        mixedDone ? (opt === clozeTarget ? 'card-soft-mint' : mixedSelectedChoice === opt ? 'card-soft-secondary' : '') : ''
+                      }`}
+                      onClick={() => {
+                        setMixedSelectedChoice(opt);
+                        completeMixedChallenge(
+                          opt === clozeTarget,
+                          'Cloze Fill',
+                          curMixedCloze.explanation || '',
+                          clozeTarget,
+                          opt
+                        );
+                      }}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : curMixedKind === 'IMAGE_CLUE' ? (
+              <div className="stack-md">
+                <div className="quiz-media-banner" data-testid="puzzle-image-banner">
+                  <img
+                    src={sanitizeMediaUrl(curSceneMedia.url)}
+                    alt={curSceneMedia.label}
+                    className="quiz-media-img"
+                  />
+                  <div className="quiz-media-caption bilingual-pair" style={{ gap: 2 }}>
+                    <span className="ltr-text">{curSceneMedia.sceneHint}</span>
+                    <span dir="rtl" className="arabic-text">
+                      {curSceneMedia.arHint}
+                    </span>
+                  </div>
+                </div>
+                <p className="small muted" style={{ margin: 0 }}>
+                  Which LingoClub visual scene matches the picture &amp; clue above?
+                </p>
+                <div className="grid-2">
+                  {curSceneOpts.map((opt, idx) => (
+                    <button
+                      key={`mimg-${mixedRound}-${idx}`}
+                      type="button"
+                      disabled={mixedDone}
+                      className={`btn btn-outline ${
+                        mixedDone
+                          ? opt === curSceneMedia.label
+                            ? 'card-soft-mint'
+                            : mixedSelectedChoice === opt
+                            ? 'card-soft-secondary'
+                            : ''
+                          : ''
+                      }`}
+                      onClick={() => {
+                        setMixedSelectedChoice(opt);
+                        completeMixedChallenge(
+                          opt === curSceneMedia.label,
+                          'Visual Scene Match',
+                          curSceneMedia.sceneHint,
+                          curSceneMedia.label,
+                          opt
+                        );
+                      }}
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : curMixedKind === 'TIP_SLIDE' ? (
+              <div className="quiz-slide-stage" data-testid="puzzle-tip-slide">
+                <div className="row-between row-wrap">
+                  <span className="badge-pill badge-indigo">🎞️ Vocabulary Coaching Slide</span>
+                  <span className="badge-pill card-soft-mint">Zero Penalty · +40 pts</span>
+                </div>
+                <h2 className="card-title" style={{ margin: 0 }}>
+                  {curMixedMatch.title}
+                </h2>
+                <p className="small muted" style={{ margin: 0 }}>
+                  {curMixedMatch.teachingTip || 'Master natural English collocations by pairing verbs with exact nouns.'}
+                </p>
+                <ul className="quiz-slide-bullets">
+                  {curMixedMatch.pairs.slice(0, 3).map((pair) => (
+                    <li key={pair.left}>
+                      <strong>{pair.left}</strong> + <strong>{pair.right}</strong>
+                    </li>
+                  ))}
+                </ul>
+                <div className="row-between row-wrap">
+                  <span className="xs muted">Study these pairings — ready for the next challenge?</span>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    data-testid="puzzle-slide-continue-btn"
+                    onClick={() => {
+                      sfx.playReveal();
+                      setMixedScore((s) => s + 40);
+                      void awardActivity({
+                        activityType: ActivityType.PUZZLE,
+                        title: `Mixed Forge · Slide Study`,
+                        cefrLevel: curMixedMatch.cefrLevel,
+                        score: 40,
+                        xpDelta: 15,
+                        wordsPracticed: 3,
+                      });
+                      toast('Slide reviewed! +40 pts (+15 XP)', 'info');
+                      advanceMixedRound();
+                    }}
+                  >
+                    👍 Got It · Next Challenge →
+                  </button>
+                </div>
+              </div>
+            ) : curMixedKind === 'TRUE_FALSE' ? (
+              <div className="stack-md">
+                <div className="card card-soft-primary stack-xs">
+                  <span className="xs muted">{curMixedMatch.title}</span>
+                  <h2 className="card-title" style={{ margin: 0 }}>
+                    True or False: &ldquo;{tfPair.left}&rdquo; naturally pairs with &ldquo;{tfShownRight}&rdquo;
+                  </h2>
+                </div>
+                <div className="grid-2">
+                  {[
+                    { label: '✓ True', val: true },
+                    { label: '✕ False', val: false },
+                  ].map((c) => (
+                    <button
+                      key={c.label}
+                      type="button"
+                      disabled={mixedDone}
+                      className="btn btn-outline"
+                      style={{ minHeight: 54, fontWeight: 800 }}
+                      onClick={() => {
+                        setMixedSelectedChoice(c.label);
+                        completeMixedChallenge(
+                          c.val === tfShowValid,
+                          'Collocation Check',
+                          curMixedMatch.teachingTip || `"${tfPair.left}" pairs with "${tfPair.right}".`,
+                          tfShowValid ? 'True' : 'False',
+                          c.label
+                        );
+                      }}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="stack-md">
+                <div className="card card-soft-primary" style={{ fontSize: '1.12rem', lineHeight: 1.6 }}>
+                  {curMixedCloze.before || curMixedCloze.beforeBlank || ''}{' '}
+                  <strong style={{ color: 'var(--primary)', textDecoration: 'underline' }}>
+                    {mixedDone ? clozeTarget : `(${clozeTarget[0]}___ · ${clozeTarget.length} chars)`}
+                  </strong>{' '}
+                  {curMixedCloze.after || curMixedCloze.afterBlank || ''}
+                </div>
+                <form
+                  className="row"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (mixedDone || !mixedTyped.trim()) return;
+                    completeMixedChallenge(
+                      normalizeAnswerText(mixedTyped) === normalizeAnswerText(clozeTarget),
+                      'Type Missing Word',
+                      curMixedCloze.explanation || '',
+                      clozeTarget,
+                      mixedTyped
+                    );
+                  }}
+                >
+                  <input
+                    type="text"
+                    className="field flex-1"
+                    disabled={mixedDone}
+                    value={mixedTyped}
+                    onChange={(e) => setMixedTyped(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing && e.key === 'Enter') e.preventDefault();
+                    }}
+                    placeholder={`Type the ${clozeTarget.length}-letter word...`}
+                    aria-label="Type missing cloze word"
+                  />
+                  <button type="submit" className="btn btn-primary" disabled={mixedDone || !mixedTyped.trim()}>
+                    Check
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {mixedDone && curMixedKind !== 'TIP_SLIDE' ? (
+              <div className="row-between row-wrap">
+                <span className="small muted">
+                  {curMixedKind === 'SENTENCE'
+                    ? curMixedSentence.explanation
+                    : curMixedKind === 'TRUE_FALSE'
+                    ? curMixedMatch.teachingTip
+                    : curMixedKind === 'IMAGE_CLUE'
+                    ? curSceneMedia.sceneHint
+                    : curMixedCloze.explanation}
+                </span>
+                <button type="button" className="btn btn-primary" onClick={advanceMixedRound}>
+                  Next Mixed Challenge →
+                </button>
+              </div>
+            ) : null}
+          </section>
+        );
+      })() : null}
 
       {tab === 'SENTENCE' ? (
         <section className="card stack-md">

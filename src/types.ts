@@ -67,10 +67,30 @@ export interface DifficultyPreset {
   description: string;
 }
 
+export type QuizQuestionType =
+  | 'MULTIPLE_CHOICE'
+  | 'TRUE_FALSE'
+  | 'TYPE_ANSWER'
+  | 'CLOZE'
+  | 'ORDER_WORDS'
+  | 'IMAGE_CHOICE'
+  | 'SLIDE';
+
 export interface QuizQuestion {
   prompt: string;
   options: string[];
   correctIndex: number;
+  questionType?: QuizQuestionType;
+  acceptedAnswers?: string[];
+  beforeBlank?: string;
+  afterBlank?: string;
+  tokens?: string[];
+  imageUrl?: string;
+  imageCaption?: string;
+  optionImages?: string[];
+  slideTitle?: string;
+  slideBody?: string;
+  slideBullets?: string[];
   timeLimitSec?: number;
   tip?: string;
 }

@@ -1,4 +1,4 @@
-import { AppRoute, CefrLevel, QuizPack, QuizQuestion, StickerCategoryId, StickerItem } from '../types';
+import { AppRoute, CefrLevel, QuizPack, QuizQuestion, QuizQuestionType, StickerCategoryId, StickerItem } from '../types';
 
 export type VaultCellState = 'exact' | 'present' | 'absent';
 
@@ -374,25 +374,82 @@ function csvEscapeCell(value: unknown): string {
   return str;
 }
 
+const VALID_Q_TYPES = new Set<QuizQuestionType>([
+  'MULTIPLE_CHOICE',
+  'IMAGE_CHOICE',
+  'SLIDE',
+  'TRUE_FALSE',
+  'TYPE_ANSWER',
+  'CLOZE',
+  'ORDER_WORDS',
+]);
+
 export function quizToKahootCsv(quiz: Partial<QuizPack> | { questions?: QuizQuestion[] }): string {
   const questions = Array.isArray(quiz?.questions) ? quiz.questions : [];
   const rows: string[][] = [
-    ['Question', 'Answer 1', 'Answer 2', 'Answer 3', 'Answer 4', 'Time limit (sec)', 'Correct answer(s)', 'Tip'],
+    [
+      'Question',
+      'Answer 1',
+      'Answer 2',
+      'Answer 3',
+      'Answer 4',
+      'Time limit (sec)',
+      'Correct answer(s)',
+      'Tip',
+      'Question type',
+      'Type data',
+    ],
   ];
 
   for (const q of questions) {
     const opts = Array.isArray(q?.options) ? q.options : [];
     const timeLimit = Math.max(5, Math.min(240, Number(q?.timeLimitSec) || 20));
-    const correct1Based = Math.min(Math.max((Number(q?.correctIndex) || 0) + 1, 1), 4);
+    const qType: QuizQuestionType =
+      q?.questionType && VALID_Q_TYPES.has(q.questionType) ? q.questionType : 'MULTIPLE_CHOICE';
+    const maxCorrectCol = qType === 'TRUE_FALSE' ? 2 : qType === 'SLIDE' ? 1 : 4;
+    const correct1Based = Math.min(Math.max((Number(q?.correctIndex) || 0) + 1, 1), maxCorrectCol);
+    const meta: Record<string, unknown> = {};
+    if (Array.isArray(q?.acceptedAnswers) && q.acceptedAnswers.length) {
+      meta.acceptedAnswers = q.acceptedAnswers;
+    }
+    if (typeof q?.beforeBlank === 'string' && q.beforeBlank) {
+      meta.beforeBlank = q.beforeBlank;
+    }
+    if (typeof q?.afterBlank === 'string' && q.afterBlank) {
+      meta.afterBlank = q.afterBlank;
+    }
+    if (Array.isArray(q?.tokens) && q.tokens.length) {
+      meta.tokens = q.tokens;
+    }
+    if (typeof q?.imageUrl === 'string' && q.imageUrl.trim()) {
+      meta.imageUrl = q.imageUrl.trim();
+    }
+    if (typeof q?.imageCaption === 'string' && q.imageCaption.trim()) {
+      meta.imageCaption = q.imageCaption.trim();
+    }
+    if (Array.isArray(q?.optionImages) && q.optionImages.some((u) => Boolean(String(u || '').trim()))) {
+      meta.optionImages = q.optionImages.slice(0, 4).map((u) => String(u || '').trim());
+    }
+    if (typeof q?.slideTitle === 'string' && q.slideTitle.trim()) {
+      meta.slideTitle = q.slideTitle.trim();
+    }
+    if (typeof q?.slideBody === 'string' && q.slideBody.trim()) {
+      meta.slideBody = q.slideBody.trim();
+    }
+    if (Array.isArray(q?.slideBullets) && q.slideBullets.length) {
+      meta.slideBullets = q.slideBullets.map((b) => String(b || '').trim()).filter(Boolean);
+    }
     rows.push([
-      String(q?.prompt || '').trim(),
-      String(opts[0] ?? '').trim(),
+      String(q?.prompt || q?.slideTitle || '').trim(),
+      String(opts[0] ?? (qType === 'SLIDE' ? 'Continue' : '')).trim(),
       String(opts[1] ?? '').trim(),
       String(opts[2] ?? '').trim(),
       String(opts[3] ?? '').trim(),
       String(timeLimit),
       String(correct1Based),
       String(q?.tip ?? '').trim(),
+      qType,
+      Object.keys(meta).length ? JSON.stringify(meta) : '',
     ]);
   }
 
@@ -471,24 +528,104 @@ export function parseKahootCsv(
     const prompt = String(r[0] || '').trim();
     const rawOpts = [r[1], r[2], r[3], r[4]].map((v) => String(v || '').trim());
     const validOpts = rawOpts.filter(Boolean);
-    if (!prompt || validOpts.length < 2) continue;
-    while (validOpts.length < 4) validOpts.push('None of the above');
+    const rawType = String(r[8] || '').trim().toUpperCase() as QuizQuestionType;
+    let parsedMeta: Record<string, unknown> = {};
+    if (r[9]) {
+      try {
+        const obj = JSON.parse(String(r[9]));
+        if (obj && typeof obj === 'object') parsedMeta = obj as Record<string, unknown>;
+      } catch {
+        // Ignore malformed optional JSON column
+      }
+    }
+
+    let questionType: QuizQuestionType = VALID_Q_TYPES.has(rawType) ? rawType : 'MULTIPLE_CHOICE';
+    if (!VALID_Q_TYPES.has(rawType) && validOpts.length === 2) {
+      const joined = validOpts.map((o) => o.toLowerCase()).join('|');
+      if (joined === 'true|false' || joined === 'false|true' || joined === 'صح|خطأ' || joined === 'خطأ|صح') {
+        questionType = 'TRUE_FALSE';
+      }
+    }
+
+    if (!prompt) continue;
+    if (questionType === 'SLIDE') {
+      // Info slides do not require multiple choice answers
+    } else if (questionType === 'TYPE_ANSWER' && validOpts.length >= 1) {
+      while (validOpts.length < 2) validOpts.push('—');
+    } else if (questionType === 'ORDER_WORDS') {
+      const tokens = Array.isArray(parsedMeta.tokens)
+        ? parsedMeta.tokens.map((t) => String(t).trim()).filter(Boolean)
+        : String(validOpts[0] || prompt).split(/\s+/).filter(Boolean);
+      if (tokens.length < 2) continue;
+      if (validOpts.length < 1) validOpts.push(tokens.join(' '));
+      while (validOpts.length < 2) validOpts.push([...tokens].reverse().join(' '));
+      parsedMeta.tokens = tokens;
+    } else {
+      if (validOpts.length < 2) continue;
+      if (questionType !== 'TRUE_FALSE') {
+        while (validOpts.length < 4) validOpts.push('None of the above');
+      }
+    }
 
     const timeLimit = Math.max(5, Math.min(120, Number(r[5]) || 20));
     const rawCorrect = String(r[6] || '1').split(/[,;|/\s]+/)[0];
     const parsedNum = Number(rawCorrect);
     let correctIndex = 0;
-    if (Number.isFinite(parsedNum)) {
-      correctIndex = parsedNum === 0 ? 0 : Math.min(Math.max(parsedNum - 1, 0), 3);
+    if (Number.isFinite(parsedNum) && questionType !== 'SLIDE') {
+      const maxIdx = questionType === 'TRUE_FALSE' ? 1 : 3;
+      correctIndex = parsedNum === 0 ? 0 : Math.min(Math.max(parsedNum - 1, 0), maxIdx);
     }
     const tip = String(r[7] || '').trim();
-    questions.push({
+    const item: QuizQuestion = {
       prompt,
-      options: validOpts.slice(0, 4),
+      options:
+        questionType === 'SLIDE'
+          ? ['Continue']
+          : questionType === 'TRUE_FALSE'
+          ? validOpts.slice(0, 2)
+          : validOpts.slice(0, 4),
       correctIndex,
+      questionType,
       timeLimitSec: timeLimit,
       tip,
-    });
+    };
+    if (Array.isArray(parsedMeta.acceptedAnswers)) {
+      item.acceptedAnswers = parsedMeta.acceptedAnswers.map((a) => String(a).trim()).filter(Boolean);
+    }
+    if (typeof parsedMeta.beforeBlank === 'string') {
+      item.beforeBlank = parsedMeta.beforeBlank;
+    }
+    if (typeof parsedMeta.afterBlank === 'string') {
+      item.afterBlank = parsedMeta.afterBlank;
+    }
+    if (Array.isArray(parsedMeta.tokens)) {
+      item.tokens = parsedMeta.tokens.map((t) => String(t).trim()).filter(Boolean);
+    }
+    if (typeof parsedMeta.imageUrl === 'string' && parsedMeta.imageUrl.trim()) {
+      item.imageUrl = parsedMeta.imageUrl.trim();
+    }
+    if (typeof parsedMeta.imageCaption === 'string' && parsedMeta.imageCaption.trim()) {
+      item.imageCaption = parsedMeta.imageCaption.trim();
+    }
+    if (Array.isArray(parsedMeta.optionImages)) {
+      item.optionImages = parsedMeta.optionImages.slice(0, 4).map((u) => String(u || '').trim());
+    }
+    if (typeof parsedMeta.slideTitle === 'string' && parsedMeta.slideTitle.trim()) {
+      item.slideTitle = parsedMeta.slideTitle.trim();
+    }
+    if (typeof parsedMeta.slideBody === 'string' && parsedMeta.slideBody.trim()) {
+      item.slideBody = parsedMeta.slideBody.trim();
+    }
+    if (Array.isArray(parsedMeta.slideBullets)) {
+      item.slideBullets = parsedMeta.slideBullets.map((b) => String(b || '').trim()).filter(Boolean);
+    }
+    if (questionType === 'SLIDE' && !item.slideTitle) {
+      item.slideTitle = prompt;
+    }
+    if (questionType === 'SLIDE' && !item.slideBody) {
+      item.slideBody = validOpts[0] && validOpts[0] !== 'Continue' ? validOpts[0] : tip || prompt;
+    }
+    questions.push(item);
   }
 
   if (!questions.length) {

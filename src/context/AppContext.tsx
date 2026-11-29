@@ -167,6 +167,7 @@ export interface AppContextValue {
   completeWeeklySession: (weekNumber: number, sessionNumber: number, wordIds: string[]) => Promise<void>;
   recordWeeklyGamePlayed: (weekNumber: number) => Promise<void>;
   saveCustomQuiz: (quiz: Omit<QuizPack, 'id'>) => Promise<void>;
+  updateCustomQuiz: (quizId: string, quiz: Omit<QuizPack, 'id'>) => Promise<void>;
   deleteCustomQuiz: (quizId: string) => Promise<void>;
   saveCustomDeck: (deck: Omit<FlashcardDeck, 'id'>) => Promise<void>;
   updateCustomDeck: (deckId: string, deck: Omit<FlashcardDeck, 'id'>) => Promise<void>;
@@ -1293,6 +1294,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await firebaseClient.saveCustomQuiz(quiz);
       }
       toast('Saved quiz to your library!', 'info');
+    },
+    [isOfflineMode, toast]
+  );
+
+  const updateCustomQuiz = useCallback(
+    async (quizId: string, quiz: Omit<QuizPack, 'id'>) => {
+      if (isOfflineMode) {
+        setCustomQuizzes(offlineStore.saveCustomQuiz({ ...quiz, id: quizId, createdAtMs: Date.now() }));
+      } else {
+        await firebaseClient.updateCustomQuiz(quizId, quiz);
+      }
+      toast('Quiz updated!', 'info');
     },
     [isOfflineMode, toast]
   );
@@ -2613,6 +2626,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     completeWeeklySession,
     recordWeeklyGamePlayed,
     saveCustomQuiz,
+    updateCustomQuiz,
     deleteCustomQuiz,
     saveCustomDeck,
     updateCustomDeck,

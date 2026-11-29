@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DifficultyLevel } from '../types';
-import { DIFFICULTY_CONFIG } from '../utils/constants';
+import { DIFFICULTY_CONFIG, STUDIO_MEDIA_PRESETS } from '../utils/constants';
 import { hasArabicChars, hasLatinChars, resolveTextDirection } from '../utils/gameLogic';
+import { normalizeAnswerText, sanitizeMediaUrl, shuffleArray } from '../utils/quizLogic';
 import { shuffleWithRng } from '../utils/randomization';
 import { useSound } from '../hooks/useSound';
 
@@ -31,21 +32,22 @@ interface ObbyChallenge {
   englishHint: string;
   options: string[];
   answer: string;
+  orderTokens?: string[];
 }
 
 const OBBY_POOL: ObbyChallenge[] = [
-  { stageNum: 1, zoneName: 'Spawn Lobby · Neon Pad', prompt: 'Pick the synonym of "BRAVE" to jump onto the neon truss!', englishHint: 'شجاع / جريء', options: ['Courageous', 'Sleepy', 'Fragile', 'Silent'], answer: 'Courageous' },
-  { stageNum: 2, zoneName: 'Laser Grid Alley', prompt: 'Choose the correct past tense of "RUN" before the laser sweeps!', englishHint: 'جرى / ركض', options: ['Ran', 'Runned', 'Running', 'Runs'], answer: 'Ran' },
-  { stageNum: 3, zoneName: 'Spinning Kill-Brick Bridge', prompt: 'Which word means "مخطوطة نادرة" in English?', englishHint: 'Museum clue', options: ['Manuscript', 'Sidewalk', 'Calendar', 'Receipt'], answer: 'Manuscript' },
-  { stageNum: 4, zoneName: 'Wall-Hop Neon Shaft', prompt: 'Complete: "Jump ___ the glowing checkpoint pad!"', englishHint: 'Preposition boost', options: ['onto', 'between', 'underneath', 'beside'], answer: 'onto' },
-  { stageNum: 5, zoneName: 'Conveyor Turbo Belt', prompt: 'Spot the antonym of "ANCIENT" to reverse the belt speed!', englishHint: 'عكس قديم جداً', options: ['Modern', 'Historic', 'Dusty', 'Antique'], answer: 'Modern' },
-  { stageNum: 6, zoneName: 'Disappearing Stud Tiles', prompt: 'What does "INVESTIGATE" mean in Arabic?', englishHint: 'Action verb', options: ['يحقق / يتحرى', 'يهرب بعيداً', 'ينام مبكراً', 'يتجاهل الدليل'], answer: 'يحقق / يتحرى' },
-  { stageNum: 7, zoneName: 'Sky Glass Bridge', prompt: 'Pick the word meaning "صامت / هادئ تماماً":', englishHint: 'Stealth clue', options: ['Silent', 'Crowded', 'Noisy', 'Visible'], answer: 'Silent' },
-  { stageNum: 8, zoneName: 'Crown Spire Summit', prompt: 'Final Leap! Choose the meaning of "VICTORY":', englishHint: 'Summit flag', options: ['النصر / الفوز', 'الهزيمة', 'الانسحاب', 'الانتظار'], answer: 'النصر / الفوز' },
-  { stageNum: 9, zoneName: 'Plasma Trampoline Deck', prompt: 'Choose the synonym of "SWIFT" to clear the double bounce!', englishHint: 'سريع وخفيف', options: ['Rapid', 'Heavy', 'Clumsy', 'Delayed'], answer: 'Rapid' },
-  { stageNum: 10, zoneName: 'Floating Prism Steps', prompt: 'What is the opposite of "GENEROUS"?', englishHint: 'عكس كريم', options: ['Selfish', 'Helpful', 'Cheerful', 'Polite'], answer: 'Selfish' },
-  { stageNum: 11, zoneName: 'Zero-G Checkpoints', prompt: 'Pick the English word for "دليل قاطع":', englishHint: 'Case proof', options: ['Evidence', 'Mistake', 'Rumor', 'Guess'], answer: 'Evidence' },
-  { stageNum: 12, zoneName: 'Neon Rail Grind', prompt: 'Complete: "Stay calm ___ pressure to clear the final beam!"', englishHint: 'Idiom phrase', options: ['under', 'behind', 'inside', 'across'], answer: 'under' },
+  { stageNum: 1, zoneName: 'Spawn Lobby · Neon Pad', prompt: 'Pick the synonym of "BRAVE" to jump onto the neon truss!', englishHint: 'شجاع / جريء', options: ['Courageous', 'Sleepy', 'Fragile', 'Silent'], answer: 'Courageous', orderTokens: ['Stay', 'courageous', 'on', 'the', 'tower'] },
+  { stageNum: 2, zoneName: 'Laser Grid Alley', prompt: 'Choose the correct past tense of "RUN" before the laser sweeps!', englishHint: 'جرى / ركض', options: ['Ran', 'Runned', 'Running', 'Runs'], answer: 'Ran', orderTokens: ['She', 'ran', 'past', 'the', 'laser'] },
+  { stageNum: 3, zoneName: 'Spinning Kill-Brick Bridge', prompt: 'Which word means "مخطوطة نادرة" in English?', englishHint: 'Museum clue', options: ['Manuscript', 'Sidewalk', 'Calendar', 'Receipt'], answer: 'Manuscript', orderTokens: ['Read', 'the', 'ancient', 'manuscript', 'carefully'] },
+  { stageNum: 4, zoneName: 'Wall-Hop Neon Shaft', prompt: 'Complete: "Jump ___ the glowing checkpoint pad!"', englishHint: 'Preposition boost', options: ['onto', 'between', 'underneath', 'beside'], answer: 'onto', orderTokens: ['Jump', 'onto', 'the', 'glowing', 'pad'] },
+  { stageNum: 5, zoneName: 'Conveyor Turbo Belt', prompt: 'Spot the antonym of "ANCIENT" to reverse the belt speed!', englishHint: 'عكس قديم جداً', options: ['Modern', 'Historic', 'Dusty', 'Antique'], answer: 'Modern', orderTokens: ['Build', 'a', 'modern', 'neon', 'bridge'] },
+  { stageNum: 6, zoneName: 'Disappearing Stud Tiles', prompt: 'What does "INVESTIGATE" mean in Arabic?', englishHint: 'Action verb', options: ['يحقق / يتحرى', 'يهرب بعيداً', 'ينام مبكراً', 'يتجاهل الدليل'], answer: 'يحقق / يتحرى', orderTokens: ['Detectives', 'investigate', 'every', 'hidden', 'clue'] },
+  { stageNum: 7, zoneName: 'Sky Glass Bridge', prompt: 'Pick the word meaning "صامت / هادئ تماماً":', englishHint: 'Stealth clue', options: ['Silent', 'Crowded', 'Noisy', 'Visible'], answer: 'Silent', orderTokens: ['Keep', 'steps', 'silent', 'on', 'glass'] },
+  { stageNum: 8, zoneName: 'Crown Spire Summit', prompt: 'Final Leap! Choose the meaning of "VICTORY":', englishHint: 'Summit flag', options: ['النصر / الفوز', 'الهزيمة', 'الانسحاب', 'الانتظار'], answer: 'النصر / الفوز', orderTokens: ['Claim', 'your', 'victory', 'at', 'summit'] },
+  { stageNum: 9, zoneName: 'Plasma Trampoline Deck', prompt: 'Choose the synonym of "SWIFT" to clear the double bounce!', englishHint: 'سريع وخفيف', options: ['Rapid', 'Heavy', 'Clumsy', 'Delayed'], answer: 'Rapid', orderTokens: ['Make', 'a', 'rapid', 'double', 'bounce'] },
+  { stageNum: 10, zoneName: 'Floating Prism Steps', prompt: 'What is the opposite of "GENEROUS"?', englishHint: 'عكس كريم', options: ['Selfish', 'Helpful', 'Cheerful', 'Polite'], answer: 'Selfish', orderTokens: ['Never', 'be', 'selfish', 'in', 'teamplay'] },
+  { stageNum: 11, zoneName: 'Zero-G Checkpoints', prompt: 'Pick the English word for "دليل قاطع":', englishHint: 'Case proof', options: ['Evidence', 'Mistake', 'Rumor', 'Guess'], answer: 'Evidence', orderTokens: ['Collect', 'solid', 'evidence', 'every', 'round'] },
+  { stageNum: 12, zoneName: 'Neon Rail Grind', prompt: 'Complete: "Stay calm ___ pressure to clear the final beam!"', englishHint: 'Idiom phrase', options: ['under', 'behind', 'inside', 'across'], answer: 'under', orderTokens: ['Stay', 'calm', 'under', 'heavy', 'pressure'] },
 ];
 
 interface Mm2MapCase {
@@ -130,17 +132,18 @@ interface DoorsRoomPrompt {
   prompt: string;
   options: string[];
   answer: string;
+  orderTokens?: string[];
 }
 
 const DOORS_ROOMS: DoorsRoomPrompt[] = [
-  { doorFrom: 1, doorTo: 12, flickerAlert: false, entityName: 'Hotel Lobby Desk', clueTitle: 'Reception Key Cipher', prompt: 'Pick the English word for "مفتاح الغرفة" to unlock Door 12:', options: ['Room Key', 'Locked Window', 'Elevator Bell', 'Broken Lamp'], answer: 'Room Key' },
-  { doorFrom: 12, doorTo: 24, flickerAlert: true, entityName: '⚡ RUSH FLICKER!', clueTitle: 'Closet Escape Check', prompt: 'Lights flickered! Hide in the Wardrobe OR pick what "WARDROBE / CLOSET" means:', options: ['خزانة الملابس للاختباء', 'نافذة الممر السريع', 'سجادة الاستقبال', 'مصباح السقف'], answer: 'خزانة الملابس للاختباء' },
-  { doorFrom: 24, doorTo: 38, flickerAlert: false, entityName: 'Dupe Twin-Door Trick', clueTitle: 'Number Logic Check', prompt: 'You exited Door 24. Which numbered door comes NEXT after +14?', options: ['Door 38', 'Door 29', 'Door 42', 'Door 34'], answer: 'Door 38' },
-  { doorFrom: 38, doorTo: 50, flickerAlert: true, entityName: '👁️ EYES IN THE HALL!', clueTitle: 'Dark Hallway Warning', prompt: 'Do NOT stare! Choose the opposite of "BLIND / DARKNESS":', options: ['Illumination', 'Shadow', 'Silence', 'Fog'], answer: 'Illumination' },
-  { doorFrom: 50, doorTo: 65, flickerAlert: false, entityName: 'The Library Padlock', clueTitle: 'Figure Codebook', prompt: 'Solve the library book code: Which word means "لغز / شيفرة سرية"?', options: ['Cipher', 'Blanket', 'Luggage', 'Corridor'], answer: 'Cipher' },
-  { doorFrom: 65, doorTo: 78, flickerAlert: true, entityName: '⚡ AMBUSH WARNING!', clueTitle: 'Speed Survival Reflex', prompt: 'Choose the exact Arabic meaning of "EVADE / DODGE":', options: ['يتفادى / يراوغ', 'ينتظر في الوسط', 'يفتح الإنذار', 'يتوقف فوراً'], answer: 'يتفادى / يراوغ' },
-  { doorFrom: 78, doorTo: 90, flickerAlert: false, entityName: 'Greenhouse Mist', clueTitle: 'Listening Clue', prompt: 'Listen closely for snare traps! Pick the synonym of "CAUTIOUS":', options: ['Careful', 'Reckless', 'Noisy', 'Careless'], answer: 'Careful' },
-  { doorFrom: 90, doorTo: 100, flickerAlert: true, entityName: '⚡ DOOR 100 BREAKER!', clueTitle: 'Electrical Escape Elevator', prompt: 'Power the Breaker Box! Pick the meaning of "ESCAPE / BREAKOUT":', options: ['الهروب / النجاة', 'الانغلاق التام', 'البداية من الصفر', 'التجمد مكانه'], answer: 'الهروب / النجاة' },
+  { doorFrom: 1, doorTo: 12, flickerAlert: false, entityName: 'Hotel Lobby Desk', clueTitle: 'Reception Key Cipher', prompt: 'Pick the English word for "مفتاح الغرفة" to unlock Door 12:', options: ['Room Key', 'Locked Window', 'Elevator Bell', 'Broken Lamp'], answer: 'Room Key', orderTokens: ['Find', 'the', 'brass', 'room', 'key'] },
+  { doorFrom: 12, doorTo: 24, flickerAlert: true, entityName: '⚡ RUSH FLICKER!', clueTitle: 'Closet Escape Check', prompt: 'Lights flickered! Hide in the Wardrobe OR pick what "WARDROBE / CLOSET" means:', options: ['خزانة الملابس للاختباء', 'نافذة الممر السريع', 'سجادة الاستقبال', 'مصباح السقف'], answer: 'خزانة الملابس للاختباء', orderTokens: ['Hide', 'inside', 'the', 'wooden', 'wardrobe'] },
+  { doorFrom: 24, doorTo: 38, flickerAlert: false, entityName: 'Dupe Twin-Door Trick', clueTitle: 'Number Logic Check', prompt: 'You exited Door 24. Which numbered door comes NEXT after +14?', options: ['Door 38', 'Door 29', 'Door 42', 'Door 34'], answer: 'Door 38', orderTokens: ['Open', 'the', 'numbered', 'door', 'thirty-eight'] },
+  { doorFrom: 38, doorTo: 50, flickerAlert: true, entityName: '👁️ EYES IN THE HALL!', clueTitle: 'Dark Hallway Warning', prompt: 'Do NOT stare! Choose the opposite of "BLIND / DARKNESS":', options: ['Illumination', 'Shadow', 'Silence', 'Fog'], answer: 'Illumination', orderTokens: ['Follow', 'bright', 'illumination', 'ahead'] },
+  { doorFrom: 50, doorTo: 65, flickerAlert: false, entityName: 'The Library Padlock', clueTitle: 'Figure Codebook', prompt: 'Solve the library book code: Which word means "لغز / شيفرة سرية"?', options: ['Cipher', 'Blanket', 'Luggage', 'Corridor'], answer: 'Cipher', orderTokens: ['Solve', 'the', 'library', 'padlock', 'cipher'] },
+  { doorFrom: 65, doorTo: 78, flickerAlert: true, entityName: '⚡ AMBUSH WARNING!', clueTitle: 'Speed Survival Reflex', prompt: 'Choose the exact Arabic meaning of "EVADE / DODGE":', options: ['يتفادى / يراوغ', 'ينتظر في الوسط', 'يفتح الإنذار', 'يتوقف فوراً'], answer: 'يتفادى / يراوغ', orderTokens: ['Evade', 'the', 'ambush', 'in', 'time'] },
+  { doorFrom: 78, doorTo: 90, flickerAlert: false, entityName: 'Greenhouse Mist', clueTitle: 'Listening Clue', prompt: 'Listen closely for snare traps! Pick the synonym of "CAUTIOUS":', options: ['Careful', 'Reckless', 'Noisy', 'Careless'], answer: 'Careful', orderTokens: ['Always', 'stay', 'careful', 'in', 'mist'] },
+  { doorFrom: 90, doorTo: 100, flickerAlert: true, entityName: '⚡ DOOR 100 BREAKER!', clueTitle: 'Electrical Escape Elevator', prompt: 'Power the Breaker Box! Pick the meaning of "ESCAPE / BREAKOUT":', options: ['الهروب / النجاة', 'الانغلاق التام', 'البداية من الصفر', 'التجمد مكانه'], answer: 'الهروب / النجاة', orderTokens: ['Reach', 'the', 'elevator', 'and', 'escape'] },
 ];
 
 interface RobloxStageProps {
@@ -213,6 +216,10 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
     }));
   });
 
+  const [mixedTypes, setMixedTypes] = useState<boolean>(true);
+  const [stageTypedInput, setStageTypedInput] = useState<string>('');
+  const [stagePickedTokens, setStagePickedTokens] = useState<number[]>([]);
+
   // Obby state
   const [obbyIdx, setObbyIdx] = useState(0);
   const [obbyHearts, setObbyHearts] = useState(difficulty === DifficultyLevel.HARD ? 2 : 3);
@@ -223,6 +230,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   const [mm2Coins, setMm2Coins] = useState(0);
   const [mm2ScannedIds, setMm2ScannedIds] = useState<string[]>([]);
   const [mm2AccusedId, setMm2AccusedId] = useState<string | null>(null);
+  const [mm2AlibiSolvedCase, setMm2AlibiSolvedCase] = useState<number>(-1);
 
   // Doors state
   const [doorIdx, setDoorIdx] = useState(0);
@@ -259,6 +267,35 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   const curObby = obbyDeck[obbyIdx % obbyDeck.length];
   const curMm2 = mm2Deck[mm2CaseIdx % mm2Deck.length];
   const curDoor = doorsDeck[doorIdx % doorsDeck.length];
+
+  type StageChallengeMode = 'CHOICE' | 'IMAGE_CLUE' | 'TRUE_FALSE' | 'TYPE' | 'ORDER' | 'SLIDE_BRIEF';
+  const resolveStageMode = (index: number, answer: string, tokens?: string[]): StageChallengeMode => {
+    if (!mixedTypes) return 'CHOICE';
+    const slot = index % 6;
+    if (slot === 1) return 'IMAGE_CLUE';
+    if (slot === 2) return 'TRUE_FALSE';
+    if (slot === 3) return 'SLIDE_BRIEF';
+    if (slot === 4 && !hasArabicChars(answer) && !answer.includes('/') && answer.length <= 16) return 'TYPE';
+    if (slot === 5 && Array.isArray(tokens) && tokens.length >= 3) return 'ORDER';
+    return 'CHOICE';
+  };
+
+  const obbyStageMode = resolveStageMode(obbyIdx, curObby.answer, curObby.orderTokens);
+  const doorStageMode = resolveStageMode(doorIdx, curDoor.answer, curDoor.orderTokens);
+
+  const obbyOrderPool = useMemo(
+    () => shuffleArray(curObby.orderTokens || []),
+    [curObby]
+  );
+  const doorOrderPool = useMemo(
+    () => shuffleArray(curDoor.orderTokens || []),
+    [curDoor]
+  );
+
+  useEffect(() => {
+    setStageTypedInput('');
+    setStagePickedTokens([]);
+  }, [obbyIdx, doorIdx, mm2CaseIdx, mixedTypes, mode]);
 
   const coinPositions = useMemo(() => {
     const hash = (slot: number) => {
@@ -576,10 +613,10 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
 
   // ---------------- 1) ROBLOX TOWER OBBY ----------------
   if (mode === 'ROBLOX_OBBY') {
-    const pickObbyOption = (opt: string) => {
+    const submitObbyResult = (isCorrect: boolean, submittedLabel: string, expectedLabel: string) => {
       const nextAttempts = attempts + 1;
       setAttempts(nextAttempts);
-      if (opt === curObby.answer) {
+      if (isCorrect) {
         playGameSound('answer-correct');
         const nextStreak = streak + 1;
         const nextBest = Math.max(bestStreak, nextStreak);
@@ -603,12 +640,12 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         setStreak(0);
         onTaskRecord(false, 0, 0, `Fell onto kill-brick on Stage ${curObby.stageNum}`);
         onRecordMistake?.({
-          english: curObby.answer,
+          english: expectedLabel,
           arabic: curObby.englishHint,
           prompt: curObby.prompt,
-          source: 'Roblox Obby',
+          source: `Roblox Obby (${submittedLabel})`,
         });
-        toast(`Watch out! Right pad was: ${curObby.answer}`, 'error');
+        toast(`Watch out! Expected: ${expectedLabel}`, 'error');
         const rem = obbyHearts - 1;
         setObbyHearts(rem);
         if (rem <= 0) {
@@ -617,12 +654,55 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
       }
     };
 
+    const tfIsTrue = obbyIdx % 2 === 1;
+    const tfDistractor = curObby.options.find((o) => o !== curObby.answer) || curObby.options[0];
+    const tfShownWord = tfIsTrue ? curObby.answer : tfDistractor;
+    const obbyScene = STUDIO_MEDIA_PRESETS[obbyIdx % STUDIO_MEDIA_PRESETS.length];
+    const obbyModeBadge =
+      obbyStageMode === 'IMAGE_CLUE'
+        ? '🖼️ Visual Scene Pad'
+        : obbyStageMode === 'SLIDE_BRIEF'
+        ? '🎞️ Checkpoint Slide'
+        : obbyStageMode === 'TRUE_FALSE'
+        ? '✓✕ True/False Gate'
+        : obbyStageMode === 'TYPE'
+        ? '⌨️ Type Pad'
+        : obbyStageMode === 'ORDER'
+        ? '🧱 Word Order'
+        : '🔘 4-Pad Jump';
+
+    const acknowledgeObbySlide = () => {
+      playGameSound('answer-correct');
+      const nextScore = score + 35;
+      setScore(nextScore);
+      setJumpBoostUntil(Date.now() + 550);
+      onTaskRecord(true, 35, streak, `Reviewed Obby Stage ${curObby.stageNum} Slide`);
+      if (obbyIdx + 1 >= obbyDeck.length) {
+        onFinish('Roblox Tower Obby', nextScore, Math.round((correctCount / Math.max(1, attempts)) * 100), obbyDeck.length, bestStreak);
+      } else {
+        setObbyIdx((i) => i + 1);
+      }
+    };
+
     return (
       <div className="stack-md" data-testid="roblox-obby-stage">
         <div className="row-between row-wrap">
-          <span className="badge-pill card-soft-secondary mono">
-            {'❤️'.repeat(Math.max(0, obbyHearts))} · Stage {curObby.stageNum}/8
-          </span>
+          <div className="row-wrap">
+            <span className="badge-pill card-soft-secondary mono">
+              {'❤️'.repeat(Math.max(0, obbyHearts))} · Stage {curObby.stageNum}/8
+            </span>
+            <span className="badge-pill badge-indigo">{obbyModeBadge}</span>
+            <button
+              type="button"
+              className={`chip ${mixedTypes ? 'selected' : ''}`}
+              onClick={() => {
+                sfx.playClick();
+                setMixedTypes((v) => !v);
+              }}
+            >
+              {mixedTypes ? '🎭 Mixed On' : '🎯 Classic'}
+            </button>
+          </div>
           <span className="badge-pill card-soft-primary">🧱 {curObby.zoneName}</span>
           <span className="mono small" style={{ fontWeight: 800 }}>
             {score} pts · 🔥{streak}x
@@ -633,64 +713,234 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
           <canvas ref={canvasRef} />
         </div>
 
-        <div className="card card-soft-primary stack-xs">
-          <div className="row-between row-wrap">
-            <span className="xs muted ltr-text">CHECKPOINT CLUE · {playerName.toUpperCase()}</span>
-            <span
-              dir={resolveTextDirection(curObby.englishHint)}
-              className={`badge-pill card-soft-amber ${hasArabicChars(curObby.englishHint) ? 'arabic-text' : 'ltr-text'}`}
-            >
-              {curObby.englishHint}
-            </span>
+        {obbyStageMode === 'IMAGE_CLUE' ? (
+          <div className="arcade-media-banner" data-testid="roblox-obby-image-banner">
+            <img src={sanitizeMediaUrl(obbyScene.url)} alt={obbyScene.label} className="arcade-media-thumb" />
+            <div className="stack-xs" style={{ gap: 2 }}>
+              <strong className="small">🖼️ Visual Briefing: {obbyScene.label}</strong>
+              <span className="xs muted">{obbyScene.sceneHint}</span>
+            </div>
           </div>
-          <h2
-            dir={resolveTextDirection(curObby.prompt)}
-            className={`card-title bidi-auto ${hasArabicChars(curObby.prompt) && !hasLatinChars(curObby.prompt) ? 'arabic-text' : ''}`}
-            style={{ margin: 0 }}
-          >
-            {renderBidiInline(curObby.prompt)}
-          </h2>
-        </div>
+        ) : null}
 
-        <div className="grid-2" dir="ltr" key={`obby-grid-${obbyIdx}`}>
-          {curObby.options.map((opt, idx) => {
-            const optIsAr = hasArabicChars(opt);
-            return (
+        {obbyStageMode === 'SLIDE_BRIEF' ? (
+          <div className="quiz-slide-stage" data-testid="roblox-obby-slide">
+            <div className="row-between row-wrap">
+              <span className="badge-pill badge-indigo">🎞️ Checkpoint Briefing Slide</span>
+              <span className="badge-pill card-soft-mint">Safe Zone · +35 pts</span>
+            </div>
+            <h2 className="card-title" style={{ margin: 0 }}>
+              {curObby.zoneName} — Power-Up Hint
+            </h2>
+            <ul className="quiz-slide-bullets">
+              <li>
+                <strong>Key Target:</strong> {curObby.answer}
+              </li>
+              <li>
+                <strong>Bilingual Clue:</strong> {curObby.englishHint}
+              </li>
+              <li>
+                <strong>Bridge Order:</strong> {(curObby.orderTokens || [curObby.answer]).join(' ')}
+              </li>
+            </ul>
+            <div className="row-between row-wrap">
+              <span className="xs muted">Review this safe checkpoint before the next jump.</span>
+              <button type="button" className="btn btn-primary" onClick={acknowledgeObbySlide}>
+                👍 Got It · Advance (+35 pts) →
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="card card-soft-primary stack-xs">
+            <div className="row-between row-wrap">
+              <span className="xs muted ltr-text">CHECKPOINT CLUE · {playerName.toUpperCase()}</span>
+              <span
+                dir={resolveTextDirection(curObby.englishHint)}
+                className={`badge-pill card-soft-amber ${hasArabicChars(curObby.englishHint) ? 'arabic-text' : 'ltr-text'}`}
+              >
+                {curObby.englishHint}
+              </span>
+            </div>
+            <h2
+              dir={resolveTextDirection(curObby.prompt)}
+              className={`card-title bidi-auto ${hasArabicChars(curObby.prompt) && !hasLatinChars(curObby.prompt) ? 'arabic-text' : ''}`}
+              style={{ margin: 0 }}
+            >
+              {obbyStageMode === 'TRUE_FALSE'
+                ? `True or False: "${tfShownWord}" matches clue "${curObby.englishHint}"`
+                : obbyStageMode === 'TYPE'
+                ? `${curObby.prompt} (Type it: starts with "${curObby.answer[0]}", ${curObby.answer.length} chars)`
+                : obbyStageMode === 'ORDER'
+                ? 'Tap the word tiles in natural English order to cross the neon bridge!'
+                : renderBidiInline(curObby.prompt)}
+            </h2>
+          </div>
+        )}
+
+        {obbyStageMode === 'SLIDE_BRIEF' ? null : obbyStageMode === 'TRUE_FALSE' ? (
+          <div className="grid-2" dir="ltr" key={`obby-tf-${obbyIdx}`}>
+            {[
+              { label: '✓ True', val: true },
+              { label: '✕ False', val: false },
+            ].map((choice) => (
               <button
-                key={`obby-${obbyIdx}-${idx}`}
+                key={choice.label}
                 type="button"
-                dir="ltr"
                 className="btn btn-outline"
-                style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  pickObbyOption(opt);
+                style={{ minHeight: 56, fontWeight: 800 }}
+                onClick={() =>
+                  submitObbyResult(
+                    choice.val === tfIsTrue,
+                    choice.label,
+                    tfIsTrue ? 'True' : 'False'
+                  )
+                }
+              >
+                {choice.label}
+              </button>
+            ))}
+          </div>
+        ) : obbyStageMode === 'TYPE' ? (
+          <form
+            className="row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!stageTypedInput.trim()) return;
+              const ok = normalizeAnswerText(stageTypedInput) === normalizeAnswerText(curObby.answer);
+              submitObbyResult(ok, stageTypedInput, curObby.answer);
+            }}
+          >
+            <input
+              type="text"
+              dir="auto"
+              className="field flex-1"
+              value={stageTypedInput}
+              onChange={(e) => setStageTypedInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing && e.key === 'Enter') e.preventDefault();
+              }}
+              placeholder={`Type ${curObby.answer.length}-letter word...`}
+              aria-label="Type checkpoint answer"
+            />
+            <button type="submit" className="btn btn-primary" disabled={!stageTypedInput.trim()}>
+              Leap! →
+            </button>
+          </form>
+        ) : obbyStageMode === 'ORDER' ? (
+          <div className="stack-sm">
+            <div className="card card-soft-mint row-wrap" style={{ minHeight: 52, padding: 10 }}>
+              {stagePickedTokens.length === 0 ? (
+                <span className="xs muted">Tap word pads in order...</span>
+              ) : (
+                stagePickedTokens.map((pi, pos) => (
+                  <button
+                    key={`${pi}_${pos}`}
+                    type="button"
+                    className="chip selected"
+                    onClick={() => setStagePickedTokens((prev) => prev.filter((_, p) => p !== pos))}
+                  >
+                    {obbyOrderPool[pi]}
+                  </button>
+                ))
+              )}
+            </div>
+            <div className="row-wrap">
+              {obbyOrderPool.map((tok, ti) => {
+                const used = stagePickedTokens.includes(ti);
+                return (
+                  <button
+                    key={`${tok}_${ti}`}
+                    type="button"
+                    disabled={used}
+                    className="btn btn-outline btn-sm"
+                    style={{ opacity: used ? 0.35 : 1 }}
+                    onClick={() => {
+                      sfx.playPop();
+                      setStagePickedTokens((prev) => [...prev, ti]);
+                    }}
+                  >
+                    {tok}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="row-between">
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setStagePickedTokens([])}>
+                Reset
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={stagePickedTokens.length === 0}
+                onClick={() => {
+                  const built = stagePickedTokens.map((i) => obbyOrderPool[i]).join(' ');
+                  const expected = (curObby.orderTokens || []).join(' ');
+                  submitObbyResult(
+                    normalizeAnswerText(built) === normalizeAnswerText(expected),
+                    built,
+                    expected
+                  );
                 }}
               >
-                <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
-                <span
-                  dir={resolveTextDirection(opt)}
-                  className={`flex-1 ${optIsAr ? 'arabic-text' : 'ltr-text'}`}
-                  style={{ textAlign: 'center' }}
-                >
-                  {opt}
-                </span>
+                Cross Bridge →
               </button>
-            );
-          })}
-        </div>
+            </div>
+          </div>
+        ) : (
+          <div className="grid-2" dir="ltr" key={`obby-grid-${obbyIdx}`}>
+            {curObby.options.map((opt, idx) => {
+              const optIsAr = hasArabicChars(opt);
+              return (
+                <button
+                  key={`obby-${obbyIdx}-${idx}`}
+                  type="button"
+                  dir="ltr"
+                  className="btn btn-outline"
+                  style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    submitObbyResult(opt === curObby.answer, opt, curObby.answer);
+                  }}
+                >
+                  <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
+                  <span
+                    dir={resolveTextDirection(opt)}
+                    className={`flex-1 ${optIsAr ? 'arabic-text' : 'ltr-text'}`}
+                    style={{ textAlign: 'center' }}
+                  >
+                    {opt}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   }
 
   // ---------------- 2) ROBLOX MURDER MYSTERY 2 ----------------
   if (mode === 'ROBLOX_MM2') {
+    const culprit = curMm2.suspects.find((s) => s.isMurderer) || curMm2.suspects[0];
+    const mm2BonusIsType = mm2CaseIdx % 2 === 1;
     return (
       <div className="stack-md" data-testid="roblox-mm2-stage">
         <div className="row-between row-wrap">
-          <span className="badge-pill card-soft-secondary">
-            Round {mm2CaseIdx + 1}/{mm2Deck.length} · 🗺️ {curMm2.mapName}
-          </span>
+          <div className="row-wrap">
+            <span className="badge-pill card-soft-secondary">
+              Round {mm2CaseIdx + 1}/{mm2Deck.length} · 🗺️ {curMm2.mapName}
+            </span>
+            <button
+              type="button"
+              className={`chip ${mixedTypes ? 'selected' : ''}`}
+              onClick={() => {
+                sfx.playClick();
+                setMixedTypes((v) => !v);
+              }}
+            >
+              {mixedTypes ? '🎭 Mixed Forensic On' : '🎯 Classic'}
+            </button>
+          </div>
           <span className="badge-pill card-soft-amber mono">🪙 Coins: {mm2Coins}</span>
           <span className="mono small" style={{ fontWeight: 800 }}>
             {score} pts
@@ -709,6 +959,75 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
             🎯 Objective: {curMm2.missionObjective}
           </div>
         </div>
+
+        {mixedTypes && mm2AlibiSolvedCase !== mm2CaseIdx && culprit ? (
+          <div className="card card-soft-amber stack-xs">
+            <div className="row-between row-wrap">
+              <span className="badge-pill badge-indigo">
+                {mm2BonusIsType ? '⌨️ Forensic Sector Decode (+60 pts)' : '✓✕ Alibi Cross-Check (+60 pts)'}
+              </span>
+            </div>
+            {mm2BonusIsType ? (
+              <form
+                className="row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const targetWord = curMm2.mapName.split(' ')[0];
+                  if (normalizeAnswerText(stageTypedInput) === normalizeAnswerText(targetWord)) {
+                    sfx.playSuccess();
+                    setMm2AlibiSolvedCase(mm2CaseIdx);
+                    setScore((s) => s + 60);
+                    onTaskRecord(true, 60, streak, `Decoded MM2 map cipher (${targetWord})`);
+                    toast('+60 Forensic Bonus!', 'info');
+                  } else {
+                    sfx.playError();
+                    toast(`Hint: first word of the map is "${targetWord}"`, 'error');
+                  }
+                }}
+              >
+                <input
+                  type="text"
+                  className="field flex-1"
+                  value={stageTypedInput}
+                  onChange={(e) => setStageTypedInput(e.target.value)}
+                  placeholder={`Type first word of map (${curMm2.mapName.split(' ')[0][0]}...)`}
+                />
+                <button type="submit" className="btn btn-primary btn-sm">Verify</button>
+              </form>
+            ) : (
+              <div className="stack-xs">
+                <span className="small">
+                  True or False: &ldquo;{culprit.codename}&rdquo; claims to be Innocent because their clue is clean.
+                </span>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      sfx.playError();
+                      toast('Scan the clues — there is a hidden weapon!', 'error');
+                    }}
+                  >
+                    ✓ True (Innocent)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      sfx.playSuccess();
+                      setMm2AlibiSolvedCase(mm2CaseIdx);
+                      setScore((s) => s + 60);
+                      onTaskRecord(true, 60, streak, 'Spotted false MM2 alibi!');
+                      toast('Sharp eye! +60 Forensic Bonus!', 'info');
+                    }}
+                  >
+                    ✕ False (Suspicious!)
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : null}
 
         <div className="stack-xs">
           <span className="xs muted">Tap floating gold $ coins on the map for +25 bonus pts, then scan suspects below!</span>
@@ -837,12 +1156,97 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   }
 
   // ---------------- 3) ROBLOX DOORS ESCAPE ----------------
+  const submitDoorResult = (isCorrect: boolean, submittedLabel: string, expectedLabel: string) => {
+    const nextAttempts = attempts + 1;
+    setAttempts(nextAttempts);
+    if (isCorrect) {
+      playGameSound('answer-correct');
+      const nextStreak = streak + 1;
+      const nextBest = Math.max(bestStreak, nextStreak);
+      const pts = 110 + (closetSafe ? 25 : 0);
+      const nextScore = score + pts;
+      const nextCorrect = correctCount + 1;
+      setStreak(nextStreak);
+      setBestStreak(nextBest);
+      setCorrectCount(nextCorrect);
+      setScore(nextScore);
+      setClosetSafe(false);
+      onTaskRecord(true, pts, nextStreak, `Unlocked Door ${curDoor.doorTo}`);
+
+      if (doorIdx + 1 >= doorsDeck.length) {
+        onFinish('Roblox Doors Escape', nextScore, Math.round((nextCorrect / nextAttempts) * 100), doorsDeck.length, nextBest);
+      } else {
+        setDoorIdx((i) => i + 1);
+      }
+    } else {
+      playGameSound('answer-wrong');
+      setStreak(0);
+      setClosetSafe(false);
+      onTaskRecord(false, 0, 0, `Entity ambush at Door ${curDoor.doorTo}`);
+      onRecordMistake?.({
+        english: expectedLabel,
+        arabic: curDoor.clueTitle,
+        prompt: curDoor.prompt,
+        source: `Roblox Doors (${submittedLabel})`,
+      });
+      toast(`Wrong door! Expected: ${expectedLabel}`, 'error');
+      const rem = doorHearts - 1;
+      setDoorHearts(rem);
+      if (rem <= 0) {
+        onFinish('Roblox Doors Escape', score, Math.round((correctCount / nextAttempts) * 100), nextAttempts, bestStreak);
+      }
+    }
+  };
+
+  const doorTfIsTrue = doorIdx % 2 === 1;
+  const doorDistractor = curDoor.options.find((o) => o !== curDoor.answer) || curDoor.options[0];
+  const doorTfShown = doorTfIsTrue ? curDoor.answer : doorDistractor;
+  const doorScene = STUDIO_MEDIA_PRESETS[(doorIdx + 2) % STUDIO_MEDIA_PRESETS.length];
+  const doorModeBadge =
+    doorStageMode === 'IMAGE_CLUE'
+      ? '🖼️ Visual Hallway'
+      : doorStageMode === 'SLIDE_BRIEF'
+      ? '🎞️ Entity Guide Slide'
+      : doorStageMode === 'TRUE_FALSE'
+      ? '✓✕ Twin-Door T/F'
+      : doorStageMode === 'TYPE'
+      ? '⌨️ Padlock Code'
+      : doorStageMode === 'ORDER'
+      ? '🧱 Escape Order'
+      : '🚪 4-Door Lock';
+
+  const acknowledgeDoorSlide = () => {
+    playGameSound('answer-correct');
+    const nextScore = score + 35;
+    setScore(nextScore);
+    setClosetSafe(false);
+    onTaskRecord(true, 35, streak, `Reviewed Survival Slide for Door ${curDoor.doorTo}`);
+    if (doorIdx + 1 >= doorsDeck.length) {
+      onFinish('Roblox Doors Escape', nextScore, Math.round((correctCount / Math.max(1, attempts)) * 100), doorsDeck.length, bestStreak);
+    } else {
+      setDoorIdx((i) => i + 1);
+    }
+  };
+
   return (
     <div className="stack-md" data-testid="roblox-doors-stage">
       <div className="row-between row-wrap">
-        <span className="badge-pill card-soft-secondary mono">
-          {'❤️'.repeat(Math.max(0, doorHearts))} · Door {curDoor.doorFrom} → {curDoor.doorTo}
-        </span>
+        <div className="row-wrap">
+          <span className="badge-pill card-soft-secondary mono">
+            {'❤️'.repeat(Math.max(0, doorHearts))} · Door {curDoor.doorFrom} → {curDoor.doorTo}
+          </span>
+          <span className="badge-pill badge-indigo">{doorModeBadge}</span>
+          <button
+            type="button"
+            className={`chip ${mixedTypes ? 'selected' : ''}`}
+            onClick={() => {
+              sfx.playClick();
+              setMixedTypes((v) => !v);
+            }}
+          >
+            {mixedTypes ? '🎭 Mixed On' : '🎯 Classic'}
+          </button>
+        </div>
         <span className="badge-pill card-soft-amber">{curDoor.entityName}</span>
         <span className="mono small" style={{ fontWeight: 800 }}>
           {score} pts · 🔥{streak}x
@@ -853,7 +1257,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         <canvas ref={canvasRef} />
       </div>
 
-      {curDoor.flickerAlert && !closetSafe ? (
+      {curDoor.flickerAlert && !closetSafe && doorStageMode !== 'SLIDE_BRIEF' ? (
         <div className="card card-soft-secondary row-between row-wrap">
           <div className="stack-xs" style={{ gap: 2 }}>
             <strong className="small">⚡ Lights Flickering — Entity Approaching!</strong>
@@ -875,82 +1279,200 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         </div>
       ) : null}
 
-      <div className="card card-soft-primary stack-xs">
-        <span className="xs muted ltr-text">{curDoor.clueTitle.toUpperCase()}</span>
-        <h2
-          dir={resolveTextDirection(curDoor.prompt)}
-          className={`card-title bidi-auto ${hasArabicChars(curDoor.prompt) && !hasLatinChars(curDoor.prompt) ? 'arabic-text' : ''}`}
-          style={{ margin: 0 }}
-        >
-          {renderBidiInline(curDoor.prompt)}
-        </h2>
-      </div>
+      {doorStageMode === 'IMAGE_CLUE' ? (
+        <div className="arcade-media-banner" data-testid="roblox-doors-image-banner">
+          <img src={sanitizeMediaUrl(doorScene.url)} alt={doorScene.label} className="arcade-media-thumb" />
+          <div className="stack-xs" style={{ gap: 2 }}>
+            <strong className="small">🖼️ Corridor Visual: {doorScene.label}</strong>
+            <span className="xs muted">{doorScene.sceneHint}</span>
+          </div>
+        </div>
+      ) : null}
 
-      <div className="grid-2" dir="ltr" key={`door-grid-${doorIdx}`}>
-        {curDoor.options.map((opt, idx) => {
-          const optIsAr = hasArabicChars(opt);
-          return (
+      {doorStageMode === 'SLIDE_BRIEF' ? (
+        <div className="quiz-slide-stage" data-testid="roblox-doors-slide">
+          <div className="row-between row-wrap">
+            <span className="badge-pill badge-indigo">🎞️ Hotel Entity Guide Slide</span>
+            <span className="badge-pill card-soft-mint">Safe Room · +35 pts</span>
+          </div>
+          <h2 className="card-title" style={{ margin: 0 }}>
+            {curDoor.entityName} — {curDoor.clueTitle}
+          </h2>
+          <ul className="quiz-slide-bullets">
+            <li>
+              <strong>Key Survival Term:</strong> {curDoor.answer}
+            </li>
+            <li>
+              <strong>Corridor Note:</strong> Watch for flickering lights before advancing past Door {curDoor.doorTo}.
+            </li>
+            <li>
+              <strong>Escape Phrase:</strong> {(curDoor.orderTokens || [curDoor.answer]).join(' ')}
+            </li>
+          </ul>
+          <div className="row-between row-wrap">
+            <span className="xs muted">Study this hotel survival tip before opening the next door.</span>
+            <button type="button" className="btn btn-primary" onClick={acknowledgeDoorSlide}>
+              👍 Got It · Next Door (+35 pts) →
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="card card-soft-primary stack-xs">
+          <span className="xs muted ltr-text">{curDoor.clueTitle.toUpperCase()}</span>
+          <h2
+            dir={resolveTextDirection(curDoor.prompt)}
+            className={`card-title bidi-auto ${hasArabicChars(curDoor.prompt) && !hasLatinChars(curDoor.prompt) ? 'arabic-text' : ''}`}
+            style={{ margin: 0 }}
+          >
+            {doorStageMode === 'TRUE_FALSE'
+              ? `Dupe Twin-Door Check: Is "${doorTfShown}" the right unlock answer for "${curDoor.clueTitle}"?`
+              : doorStageMode === 'TYPE'
+              ? `${curDoor.prompt} (Type code: starts with "${curDoor.answer[0]}")`
+              : doorStageMode === 'ORDER'
+              ? 'Tap the words in right escape sequence to unlock the next door!'
+              : renderBidiInline(curDoor.prompt)}
+          </h2>
+        </div>
+      )}
+
+      {doorStageMode === 'SLIDE_BRIEF' ? null : doorStageMode === 'TRUE_FALSE' ? (
+        <div className="grid-2" dir="ltr" key={`door-tf-${doorIdx}`}>
+          {[
+            { label: '✓ True Door', val: true },
+            { label: '✕ Dupe / False', val: false },
+          ].map((choice) => (
             <button
-              key={`door-${doorIdx}-${idx}`}
+              key={choice.label}
               type="button"
-              dir="ltr"
               className="btn btn-outline"
-              style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                const nextAttempts = attempts + 1;
-                setAttempts(nextAttempts);
-                if (opt === curDoor.answer) {
-                  playGameSound('answer-correct');
-                  const nextStreak = streak + 1;
-                  const nextBest = Math.max(bestStreak, nextStreak);
-                  const pts = 110 + (closetSafe ? 25 : 0);
-                  const nextScore = score + pts;
-                  const nextCorrect = correctCount + 1;
-                  setStreak(nextStreak);
-                  setBestStreak(nextBest);
-                  setCorrectCount(nextCorrect);
-                  setScore(nextScore);
-                  setClosetSafe(false);
-                  onTaskRecord(true, pts, nextStreak, `Unlocked Door ${curDoor.doorTo}`);
-
-                  if (doorIdx + 1 >= doorsDeck.length) {
-                    onFinish('Roblox Doors Escape', nextScore, Math.round((nextCorrect / nextAttempts) * 100), doorsDeck.length, nextBest);
-                  } else {
-                    setDoorIdx((i) => i + 1);
-                  }
-                } else {
-                  playGameSound('answer-wrong');
-                  setStreak(0);
-                  setClosetSafe(false);
-                  onTaskRecord(false, 0, 0, `Entity ambush at Door ${curDoor.doorTo}`);
-                  onRecordMistake?.({
-                    english: curDoor.answer,
-                    arabic: curDoor.clueTitle,
-                    prompt: curDoor.prompt,
-                    source: 'Roblox Doors',
-                  });
-                  toast(`Wrong door! Safe answer: ${curDoor.answer}`, 'error');
-                  const rem = doorHearts - 1;
-                  setDoorHearts(rem);
-                  if (rem <= 0) {
-                    onFinish('Roblox Doors Escape', score, Math.round((correctCount / nextAttempts) * 100), nextAttempts, bestStreak);
-                  }
-                }
+              style={{ minHeight: 56, fontWeight: 800 }}
+              onClick={() =>
+                submitDoorResult(
+                  choice.val === doorTfIsTrue,
+                  choice.label,
+                  doorTfIsTrue ? 'True Door' : 'Dupe / False'
+                )
+              }
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
+      ) : doorStageMode === 'TYPE' ? (
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!stageTypedInput.trim()) return;
+            const ok = normalizeAnswerText(stageTypedInput) === normalizeAnswerText(curDoor.answer);
+            submitDoorResult(ok, stageTypedInput, curDoor.answer);
+          }}
+        >
+          <input
+            type="text"
+            dir="auto"
+            className="field flex-1"
+            value={stageTypedInput}
+            onChange={(e) => setStageTypedInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing && e.key === 'Enter') e.preventDefault();
+            }}
+            placeholder={`Type keypad unlock (${curDoor.answer.length} chars)...`}
+            aria-label="Type door padlock code"
+          />
+          <button type="submit" className="btn btn-primary" disabled={!stageTypedInput.trim()}>
+            Unlock →
+          </button>
+        </form>
+      ) : doorStageMode === 'ORDER' ? (
+        <div className="stack-sm">
+          <div className="card card-soft-mint row-wrap" style={{ minHeight: 52, padding: 10 }}>
+            {stagePickedTokens.length === 0 ? (
+              <span className="xs muted">Tap key words in order...</span>
+            ) : (
+              stagePickedTokens.map((pi, pos) => (
+                <button
+                  key={`${pi}_${pos}`}
+                  type="button"
+                  className="chip selected"
+                  onClick={() => setStagePickedTokens((prev) => prev.filter((_, p) => p !== pos))}
+                >
+                  {doorOrderPool[pi]}
+                </button>
+              ))
+            )}
+          </div>
+          <div className="row-wrap">
+            {doorOrderPool.map((tok, ti) => {
+              const used = stagePickedTokens.includes(ti);
+              return (
+                <button
+                  key={`${tok}_${ti}`}
+                  type="button"
+                  disabled={used}
+                  className="btn btn-outline btn-sm"
+                  style={{ opacity: used ? 0.35 : 1 }}
+                  onClick={() => {
+                    sfx.playPop();
+                    setStagePickedTokens((prev) => [...prev, ti]);
+                  }}
+                >
+                  {tok}
+                </button>
+              );
+            })}
+          </div>
+          <div className="row-between">
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setStagePickedTokens([])}>
+              Reset
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={stagePickedTokens.length === 0}
+              onClick={() => {
+                const built = stagePickedTokens.map((i) => doorOrderPool[i]).join(' ');
+                const expected = (curDoor.orderTokens || []).join(' ');
+                submitDoorResult(
+                  normalizeAnswerText(built) === normalizeAnswerText(expected),
+                  built,
+                  expected
+                );
               }}
             >
-              <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
-              <span
-                dir={resolveTextDirection(opt)}
-                className={`flex-1 ${optIsAr ? 'arabic-text' : 'ltr-text'}`}
-                style={{ textAlign: 'center' }}
-              >
-                {opt}
-              </span>
+              Open Door →
             </button>
-          );
-        })}
-      </div>
+          </div>
+        </div>
+      ) : (
+        <div className="grid-2" dir="ltr" key={`door-grid-${doorIdx}`}>
+          {curDoor.options.map((opt, idx) => {
+            const optIsAr = hasArabicChars(opt);
+            return (
+              <button
+                key={`door-${doorIdx}-${idx}`}
+                type="button"
+                dir="ltr"
+                className="btn btn-outline"
+                style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  submitDoorResult(opt === curDoor.answer, opt, curDoor.answer);
+                }}
+              >
+                <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
+                <span
+                  dir={resolveTextDirection(opt)}
+                  className={`flex-1 ${optIsAr ? 'arabic-text' : 'ltr-text'}`}
+                  style={{ textAlign: 'center' }}
+                >
+                  {opt}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

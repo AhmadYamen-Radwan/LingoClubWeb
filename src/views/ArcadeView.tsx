@@ -25,6 +25,7 @@ import {
   DIFFICULTY_CONFIG,
   DIFFICULTY_LEVELS,
   formatRelTime,
+  STUDIO_MEDIA_PRESETS,
 } from '../utils/constants';
 import {
   encodeStickerMessage,
@@ -35,6 +36,7 @@ import {
   resolveTextDirection,
   VaultCellState,
 } from '../utils/gameLogic';
+import { normalizeAnswerText, sanitizeMediaUrl } from '../utils/quizLogic';
 import {
   generateSolvableMazeTraps,
   shuffleAvoidingFirst,
@@ -113,15 +115,42 @@ function buildWordsPool(): PoolWord[] {
   ).filter((w) => w.english && w.arabic);
 }
 
+type ArcadeWaveKind =
+  | 'TRANSLATE'
+  | 'REVERSE'
+  | 'TRUE_FALSE'
+  | 'CLOZE'
+  | 'TYPE_ANSWER'
+  | 'ODD_CLUE'
+  | 'IMAGE_CLUE'
+  | 'SLIDE_TIP';
+
+const AR_SCENE_LABELS: Record<string, string> = {
+  quiz_arena: 'ساحة المسابقات',
+  roleplay_stage: 'مسرح الحوار',
+  party_cards: 'بطاقات الحفلة',
+  hero_studio: 'استوديو اللغة',
+  lingo_mascot: 'تميمة النادي',
+  club_emblem: 'شعار النادي',
+};
+
 interface CanvasWave {
+  kind?: ArcadeWaveKind;
+  kindBadge?: string;
   targetLabel: string;
   hintLabel?: string;
+  imageUrl?: string;
+  imageCaption?: string;
+  slideTitle?: string;
+  slideBody?: string;
+  slideBullets?: string[];
   scenarioTitle?: string;
   caseLocation?: string;
   caseTime?: string;
   missionObjective?: string;
   opts: string[];
   answer: string;
+  acceptedAnswers?: string[];
   speakText?: string;
 }
 
@@ -479,6 +508,7 @@ export const ArcadeView: React.FC = () => {
   const [hubLang, setHubLang] = useState<'ALL' | 'EN' | 'ROBLOX' | 'AR'>('ALL');
   const [hubCat, setHubCat] = useState<'ALL' | 'BLITZ' | 'DETECTIVE' | 'MEMORY' | 'ROBLOX'>('ALL');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>(DifficultyLevel.MEDIUM);
+  const [arcadeMixTypes, setArcadeMixTypes] = useState(true);
   const [multiplayerPanel, setMultiplayerPanel] = useState<'NONE' | 'HOST' | 'JOIN'>('NONE');
   const [hostSetupMode, setHostSetupMode] = useState<ArcadeModeId>('ROBLOX_OBBY');
   const [hostSetupRoomMode, setHostSetupRoomMode] = useState<'LOCAL' | 'CLOUD'>('LOCAL');
@@ -574,23 +604,37 @@ export const ArcadeView: React.FC = () => {
   const [vaultInput, setVaultInput] = useState('');
   const [vaultHintUsed, setVaultHintUsed] = useState(false);
 
+  // Shared mixed-type input & detective/crime/evidence bonus states
+  const [waveTypeInput, setWaveTypeInput] = useState('');
+  const [crimeBonusAnswered, setCrimeBonusAnswered] = useState(false);
+  const [crimeBonusChoice, setCrimeBonusChoice] = useState('');
+  const [evidenceTypeInput, setEvidenceTypeInput] = useState('');
+  const [detectiveClueMode, setDetectiveClueMode] = useState<'MEANING' | 'BLANK' | 'SYNONYM'>('MEANING');
+  const [vaultClueMode, setVaultClueMode] = useState<'MEANING' | 'PATTERN' | 'BILINGUAL'>('MEANING');
+
   // Duel EN & AR state
   const [duelRounds, setDuelRounds] = useState<
     Array<{
+      kind?: 'ODD_CLUE' | 'TRUE_FALSE' | 'CLOZE' | 'TYPE_ANSWER' | 'IMAGE_CLUE';
+      kindBadge?: string;
       scenarioTitle?: string;
       caseLocation?: string;
       caseTime?: string;
       missionObjective?: string;
+      imageUrl?: string;
+      imageCaption?: string;
       prompt: string;
       opts: string[];
       oddIndex: number;
+      answerText?: string;
       explanation: string;
     }>
   >([]);
   const [duelIdx, setDuelIdx] = useState(0);
+  const [duelTypeInput, setDuelTypeInput] = useState('');
 
   // Memory Flip state
-  const [memTiles, setMemTiles] = useState<Array<{ uid: string; pairId: number; text: string; kind: 'en' | 'ar' }>>([]);
+  const [memTiles, setMemTiles] = useState<Array<{ uid: string; pairId: number; text: string; kind: 'en' | 'ar'; tag?: string }>>([]);
   const [memFlipped, setMemFlipped] = useState<number[]>([]);
   const [memMatched, setMemMatched] = useState<number[]>([]);
   const [memMoves, setMemMoves] = useState(0);
@@ -709,11 +753,12 @@ export const ArcadeView: React.FC = () => {
   );
 
   const startMode = useCallback(
-    (modeId: ArcadeModeId) => {
+    (modeId: ArcadeModeId, mixOverride?: boolean) => {
       if (arcadeTimerRef.current !== null) {
         window.clearTimeout(arcadeTimerRef.current);
         arcadeTimerRef.current = null;
       }
+      const useMix = mixOverride !== undefined ? mixOverride : arcadeMixTypes;
       setActiveMode(modeId);
       setScore(0);
       setCombo(0);
@@ -726,6 +771,11 @@ export const ArcadeView: React.FC = () => {
       setUsed5050(false);
       setUsedFreeze(false);
       setFrozenUntilMs(0);
+      setWaveTypeInput('');
+      setDuelTypeInput('');
+      setCrimeBonusAnswered(false);
+      setCrimeBonusChoice('');
+      setEvidenceTypeInput('');
       playGameSound('button-click');
 
       const enPool = shuffleAvoidingFirst(wordsPool, lastOpenerRef.current[modeId], (w) => w.english);
@@ -734,10 +784,100 @@ export const ArcadeView: React.FC = () => {
       if (modeId === 'DASH' || modeId === 'BALLOON' || modeId === 'METEOR' || modeId === 'ROCKET') {
         if (enPool[0]) lastOpenerRef.current[modeId] = enPool[0].english;
         const count = modeId === 'DASH' ? 30 : modeId === 'ROCKET' ? 24 : 10;
+        const allowTyped = modeId === 'DASH' || modeId === 'ROCKET';
+        const enKinds: ArcadeWaveKind[] = allowTyped
+          ? ['TRANSLATE', 'IMAGE_CLUE', 'CLOZE', 'SLIDE_TIP', 'TRUE_FALSE', 'REVERSE', 'TYPE_ANSWER']
+          : ['TRANSLATE', 'IMAGE_CLUE', 'CLOZE', 'SLIDE_TIP', 'TRUE_FALSE', 'REVERSE'];
+
         const built: CanvasWave[] = Array.from({ length: count }, (_, idx) => {
           const target = enPool[idx % enPool.length];
           const distractors = shuffle(enPool.filter((w) => w.english !== target.english)).slice(0, 3);
+          const kind: ArcadeWaveKind = useMix ? enKinds[idx % enKinds.length] : 'TRANSLATE';
+
+          if (kind === 'IMAGE_CLUE') {
+            const media = STUDIO_MEDIA_PRESETS[idx % STUDIO_MEDIA_PRESETS.length];
+            const wrongLabels = shuffle(
+              STUDIO_MEDIA_PRESETS.filter((m) => m.id !== media.id).map((m) => m.label)
+            ).slice(0, 3);
+            return {
+              kind: 'IMAGE_CLUE',
+              kindBadge: '🖼️ Visual Scene',
+              targetLabel: 'Which studio scene is shown?',
+              hintLabel: media.sceneHint,
+              imageUrl: media.url,
+              imageCaption: media.sceneHint,
+              opts: shuffle([media.label, ...wrongLabels]),
+              answer: media.label,
+            };
+          }
+          if (kind === 'SLIDE_TIP') {
+            return {
+              kind: 'SLIDE_TIP',
+              kindBadge: '🎞️ Study Slide',
+              targetLabel: `${target.english} — ${target.arabic}`,
+              hintLabel: target.exampleSentence,
+              imageUrl: STUDIO_MEDIA_PRESETS[idx % STUDIO_MEDIA_PRESETS.length].url,
+              imageCaption: STUDIO_MEDIA_PRESETS[idx % STUDIO_MEDIA_PRESETS.length].label,
+              slideTitle: `Quick Spotlight: "${target.english}" (${target.cefrLevel})`,
+              slideBody: target.exampleSentence,
+              slideBullets: [
+                `Meaning: ${target.arabic}`,
+                `Starts with "${target.english[0].toUpperCase()}" (${target.english.length} letters)`,
+              ],
+              opts: [],
+              answer: target.english,
+            };
+          }
+          if (kind === 'REVERSE') {
+            return {
+              kind: 'REVERSE',
+              kindBadge: '🔁 AR → EN',
+              targetLabel: target.arabic,
+              hintLabel: 'Pick the matching English word',
+              opts: shuffle([target.english, ...distractors.map((d) => d.english)]),
+              answer: target.english,
+            };
+          }
+          if (kind === 'CLOZE') {
+            const masked = target.exampleSentence.replace(new RegExp(`\\b${target.english}\\b`, 'ig'), '_____');
+            const promptText = masked.includes('_____') ? masked : `Cloze: "${target.arabic}" -> _____`;
+            return {
+              kind: 'CLOZE',
+              kindBadge: '✏️ Fill Blank',
+              targetLabel: promptText,
+              hintLabel: `Meaning: ${target.arabic}`,
+              opts: shuffle([target.english, ...distractors.map((d) => d.english)]),
+              answer: target.english,
+            };
+          }
+          if (kind === 'TRUE_FALSE') {
+            const isTrue = idx % 2 === 0;
+            const fake = distractors[0]?.arabic || target.arabic;
+            const shownArabic = isTrue ? target.arabic : fake;
+            return {
+              kind: 'TRUE_FALSE',
+              kindBadge: '✓✕ True / False',
+              targetLabel: `"${target.english}" = "${shownArabic}"`,
+              hintLabel: 'Is this translation accurate?',
+              opts: ['True', 'False'],
+              answer: isTrue ? 'True' : 'False',
+              speakText: target.english,
+            };
+          }
+          if (kind === 'TYPE_ANSWER') {
+            return {
+              kind: 'TYPE_ANSWER',
+              kindBadge: '⌨️ Type Word',
+              targetLabel: `${target.arabic} (${target.english[0].toUpperCase()}... · ${target.english.length} letters)`,
+              hintLabel: target.exampleSentence.replace(new RegExp(`\\b${target.english}\\b`, 'ig'), '_____'),
+              opts: [target.english],
+              answer: target.english,
+              acceptedAnswers: [target.english],
+            };
+          }
           return {
+            kind: 'TRANSLATE',
+            kindBadge: '🇬🇧 EN → AR',
             targetLabel: target.english,
             hintLabel: target.exampleSentence,
             opts: shuffle([target.arabic, ...distractors.map((d) => d.arabic)]),
@@ -770,9 +910,15 @@ export const ArcadeView: React.FC = () => {
       } else if (modeId === 'AR_BLITZ' || modeId === 'AR_METEOR') {
         if (arPool[0]) lastOpenerRef.current[modeId] = arPool[0].word;
         const count = modeId === 'AR_BLITZ' ? 24 : 10;
+        const arKinds: ArcadeWaveKind[] =
+          modeId === 'AR_BLITZ'
+            ? ['TRANSLATE', 'IMAGE_CLUE', 'REVERSE', 'SLIDE_TIP', 'TRUE_FALSE', 'TYPE_ANSWER']
+            : ['TRANSLATE', 'IMAGE_CLUE', 'REVERSE', 'SLIDE_TIP', 'TRUE_FALSE'];
+
         const built: CanvasWave[] = Array.from({ length: count }, (_, idx) => {
           const target = arPool[idx % arPool.length];
-          const askAntonym = Math.random() > 0.5;
+          const kind: ArcadeWaveKind = useMix ? arKinds[idx % arKinds.length] : 'TRANSLATE';
+          const askAntonym = idx % 2 === 1;
           const answer = askAntonym ? target.antonym : target.synonym;
           const distractors = shuffle(
             arPool
@@ -780,7 +926,80 @@ export const ArcadeView: React.FC = () => {
               .map((w) => (askAntonym ? w.antonym : w.synonym))
               .filter((v) => v && v !== answer)
           ).slice(0, 3);
+
+          if (kind === 'IMAGE_CLUE') {
+            const media = STUDIO_MEDIA_PRESETS[idx % STUDIO_MEDIA_PRESETS.length];
+            const arLabel = AR_SCENE_LABELS[media.id] || media.label;
+            const wrongArLabels = shuffle(
+              STUDIO_MEDIA_PRESETS.filter((m) => m.id !== media.id).map((m) => AR_SCENE_LABELS[m.id] || m.label)
+            ).slice(0, 3);
+            return {
+              kind: 'IMAGE_CLUE',
+              kindBadge: '🖼️ مشهد بصري',
+              targetLabel: 'أي مشهد يظهر في الصورة؟',
+              hintLabel: media.arHint,
+              imageUrl: media.url,
+              imageCaption: media.arHint,
+              opts: shuffle([arLabel, ...wrongArLabels]),
+              answer: arLabel,
+            };
+          }
+          if (kind === 'SLIDE_TIP') {
+            return {
+              kind: 'SLIDE_TIP',
+              kindBadge: '🎞️ شريحة إثرائية',
+              targetLabel: target.word,
+              hintLabel: target.clue,
+              imageUrl: STUDIO_MEDIA_PRESETS[idx % STUDIO_MEDIA_PRESETS.length].url,
+              imageCaption: AR_SCENE_LABELS[STUDIO_MEDIA_PRESETS[idx % STUDIO_MEDIA_PRESETS.length].id],
+              slideTitle: `بطاقة معرفة سريعة: «${target.word}»`,
+              slideBody: target.clue,
+              slideBullets: [
+                `المرادف: ${target.synonym}`,
+                `الضد: ${target.antonym}`,
+              ],
+              opts: [],
+              answer: target.word,
+            };
+          }
+          if (kind === 'REVERSE') {
+            const wordDistractors = shuffle(arPool.filter((w) => w.word !== target.word).map((w) => w.word)).slice(0, 3);
+            return {
+              kind: 'REVERSE',
+              kindBadge: '✏️ وصف → كلمة',
+              targetLabel: target.clue,
+              hintLabel: `مرادفها: ${target.synonym}`,
+              opts: shuffle([target.word, ...wordDistractors]),
+              answer: target.word,
+            };
+          }
+          if (kind === 'TRUE_FALSE') {
+            const isTrue = idx % 2 === 0;
+            const fake = distractors[0] || target.antonym;
+            const shown = isTrue ? target.synonym : fake;
+            return {
+              kind: 'TRUE_FALSE',
+              kindBadge: '✓✕ صح أم خطأ',
+              targetLabel: `مرادف «${target.word}» هو «${shown}»`,
+              hintLabel: target.clue,
+              opts: ['صح', 'خطأ'],
+              answer: isTrue ? 'صح' : 'خطأ',
+            };
+          }
+          if (kind === 'TYPE_ANSWER') {
+            return {
+              kind: 'TYPE_ANSWER',
+              kindBadge: '⌨️ اكتب الكلمة',
+              targetLabel: `${target.clue} (مرادفها: ${target.synonym})`,
+              hintLabel: `تبدأ بحرف «${Array.from(target.word)[0] || ''}» · ${Array.from(target.word).length} حروف`,
+              opts: [target.word],
+              answer: target.word,
+              acceptedAnswers: [target.word],
+            };
+          }
           return {
+            kind: 'TRANSLATE',
+            kindBadge: askAntonym ? '⚡ ضد الكلمة' : '🔄 مرادف الكلمة',
             targetLabel: `${askAntonym ? 'ضد' : 'مرادف'}: ${target.word}`,
             hintLabel: target.clue,
             opts: shuffle([answer, ...distractors]),
@@ -801,22 +1020,63 @@ export const ArcadeView: React.FC = () => {
         if (shuffledRounds[0]) {
           lastOpenerRef.current.AR_RUNNER = shuffledRounds[0].scenarioTitle || shuffledRounds[0].scenarioPrompt;
         }
-        const built: CanvasWave[] = shuffledRounds
-          .slice(0, 8)
-          .map((r) => {
-            const answer = r.options[Number(r.oddIndex || 0)];
-            const wrong = shuffle(r.options.filter((_, idx) => idx !== Number(r.oddIndex || 0))).slice(0, 2);
+        const built: CanvasWave[] = shuffledRounds.slice(0, 8).map((r, idx) => {
+          if (useMix && idx % 4 === 1) {
+            const media = STUDIO_MEDIA_PRESETS[idx % STUDIO_MEDIA_PRESETS.length];
+            const arLabel = AR_SCENE_LABELS[media.id] || media.label;
+            const wrongLabels = shuffle(
+              STUDIO_MEDIA_PRESETS.filter((m) => m.id !== media.id).map((m) => AR_SCENE_LABELS[m.id] || m.label)
+            ).slice(0, 2);
             return {
-              scenarioTitle: r.scenarioTitle,
-              caseLocation: r.caseLocation,
-              caseTime: r.caseTime,
-              missionObjective: r.missionObjective,
-              targetLabel: r.scenarioPrompt,
-              hintLabel: r.explanation,
-              opts: shuffle([answer, ...wrong]),
-              answer,
+              kind: 'IMAGE_CLUE',
+              kindBadge: '🖼️ بوابة الصورة',
+              targetLabel: `اختر المسار المطابق للمشهد: ${media.arHint}`,
+              hintLabel: media.sceneHint,
+              imageUrl: media.url,
+              imageCaption: media.label,
+              opts: shuffle([arLabel, ...wrongLabels]),
+              answer: arLabel,
             };
-          });
+          }
+          if (useMix && idx % 4 === 2) {
+            const target = arPool[idx % arPool.length];
+            const wrong = shuffle(arPool.filter((w) => w.word !== target.word).map((w) => w.synonym)).slice(0, 2);
+            return {
+              kind: 'TRANSLATE',
+              kindBadge: '🔄 بوابة المرادف',
+              targetLabel: `اختر مرادف كلمة «${target.word}»`,
+              hintLabel: target.clue,
+              opts: shuffle([target.synonym, ...wrong]),
+              answer: target.synonym,
+            };
+          }
+          if (useMix && idx % 4 === 3) {
+            const target = arPool[idx % arPool.length];
+            const wrong = shuffle(arPool.filter((w) => w.word !== target.word).map((w) => w.word)).slice(0, 2);
+            return {
+              kind: 'CLOZE',
+              kindBadge: '✏️ بوابة المعنى',
+              targetLabel: target.clue,
+              hintLabel: `ضدها: ${target.antonym}`,
+              opts: shuffle([target.word, ...wrong]),
+              answer: target.word,
+            };
+          }
+          const answer = r.options[Number(r.oddIndex || 0)];
+          const wrong = shuffle(r.options.filter((_, oIdx) => oIdx !== Number(r.oddIndex || 0))).slice(0, 2);
+          return {
+            kind: 'ODD_CLUE',
+            kindBadge: '🔍 بوابة التحقيق',
+            scenarioTitle: r.scenarioTitle,
+            caseLocation: r.caseLocation,
+            caseTime: r.caseTime,
+            missionObjective: r.missionObjective,
+            targetLabel: r.scenarioPrompt,
+            hintLabel: r.explanation,
+            opts: shuffle([answer, ...wrong]),
+            answer,
+          };
+        });
         setWaves(built);
         setWaveIdx(0);
         setRunnerLane(1);
@@ -831,16 +1091,78 @@ export const ArcadeView: React.FC = () => {
         if (shuffledRounds[0]) {
           lastOpenerRef.current.AR_MAZE = shuffledRounds[0].scenarioTitle || shuffledRounds[0].scenarioPrompt;
         }
-        const built: CanvasWave[] = shuffledRounds.map((r) => ({
-          scenarioTitle: r.scenarioTitle,
-          caseLocation: r.caseLocation,
-          caseTime: r.caseTime,
-          missionObjective: r.missionObjective,
-          targetLabel: r.scenarioPrompt,
-          hintLabel: r.explanation,
-          opts: shuffle(r.options),
-          answer: r.options[Number(r.oddIndex || 0)],
-        }));
+        const built: CanvasWave[] = shuffledRounds.map((r, idx) => {
+          if (useMix && idx % 5 === 1) {
+            const media = STUDIO_MEDIA_PRESETS[idx % STUDIO_MEDIA_PRESETS.length];
+            const arLabel = AR_SCENE_LABELS[media.id] || media.label;
+            const wrongLabels = shuffle(
+              STUDIO_MEDIA_PRESETS.filter((m) => m.id !== media.id).map((m) => AR_SCENE_LABELS[m.id] || m.label)
+            ).slice(0, 3);
+            return {
+              kind: 'IMAGE_CLUE',
+              kindBadge: '🖼️ دليل مصوّر',
+              scenarioTitle: 'طابق الصورة لفتح بوابة المتاهة',
+              targetLabel: media.arHint,
+              hintLabel: media.sceneHint,
+              imageUrl: media.url,
+              imageCaption: media.label,
+              opts: shuffle([arLabel, ...wrongLabels]),
+              answer: arLabel,
+            };
+          }
+          if (useMix && idx % 5 === 2) {
+            const target = arPool[idx % arPool.length];
+            const isTrue = idx % 2 === 1;
+            const fake = arPool[(idx + 1) % arPool.length]?.synonym || target.antonym;
+            return {
+              kind: 'TRUE_FALSE',
+              kindBadge: '✓✕ صح أم خطأ',
+              scenarioTitle: 'تحقق سريع قبل عبور الممر',
+              targetLabel: `العبارة: «${target.word}» تعني «${isTrue ? target.synonym : fake}»`,
+              hintLabel: target.clue,
+              opts: ['صح', 'خطأ'],
+              answer: isTrue ? 'صح' : 'خطأ',
+            };
+          }
+          if (useMix && idx % 5 === 3) {
+            const target = arPool[idx % arPool.length];
+            const distractors = shuffle(arPool.filter((w) => w.word !== target.word).map((w) => w.antonym)).slice(0, 3);
+            return {
+              kind: 'TRANSLATE',
+              kindBadge: '⚡ لغز الأضداد',
+              scenarioTitle: 'مفتاح البوابة اللغوية',
+              targetLabel: `اختر ضد كلمة «${target.word}»`,
+              hintLabel: target.clue,
+              opts: shuffle([target.antonym, ...distractors]),
+              answer: target.antonym,
+            };
+          }
+          if (useMix && idx % 5 === 4) {
+            const target = arPool[idx % arPool.length];
+            return {
+              kind: 'TYPE_ANSWER',
+              kindBadge: '⌨️ اكتب الكلمة المفتاحية',
+              scenarioTitle: 'شفرة الخزنة السرية',
+              targetLabel: `${target.clue} (تبدأ بحرف «${Array.from(target.word)[0] || ''}»)` ,
+              hintLabel: `مرادفها: ${target.synonym}`,
+              opts: [target.word],
+              answer: target.word,
+              acceptedAnswers: [target.word],
+            };
+          }
+          return {
+            kind: 'ODD_CLUE',
+            kindBadge: '🔍 ملف التحقيق',
+            scenarioTitle: r.scenarioTitle,
+            caseLocation: r.caseLocation,
+            caseTime: r.caseTime,
+            missionObjective: r.missionObjective,
+            targetLabel: r.scenarioPrompt,
+            hintLabel: r.explanation,
+            opts: shuffle(r.options),
+            answer: r.options[Number(r.oddIndex || 0)],
+          };
+        });
         setWaves(built);
         setWaveIdx(0);
         setMazePos({ r: 0, c: 0 });
@@ -862,8 +1184,19 @@ export const ArcadeView: React.FC = () => {
         };
         lastOpenerRef.current.DETECTIVE = picked.english;
         const upper = picked.english.toUpperCase();
+        const modeRoll: 'MEANING' | 'BLANK' | 'SYNONYM' = !useMix
+          ? 'MEANING'
+          : (['MEANING', 'BLANK', 'SYNONYM'] as const)[Math.floor(Math.random() * 3)];
+        setDetectiveClueMode(modeRoll);
         setDetectiveTarget(upper);
-        setDetectiveMeaning(picked.arabic);
+        const scrambled = shuffle(upper.split('')).join(' · ');
+        setDetectiveMeaning(
+          modeRoll === 'SYNONYM'
+            ? `Anagram Clue: ${scrambled} (${picked.arabic})`
+            : modeRoll === 'BLANK'
+            ? `Fill Sentence (${picked.cefrLevel})`
+            : picked.arabic
+        );
         setDetectiveClue(picked.exampleSentence.replace(new RegExp(picked.english, 'ig'), '_____'));
         setDetectivePool(buildLetterPool(upper, EN_ALPHABET, 6));
         setDetectiveGuessed([]);
@@ -872,8 +1205,12 @@ export const ArcadeView: React.FC = () => {
       } else if (modeId === 'AR_DETECTIVE') {
         const picked = arPool[0];
         if (picked) lastOpenerRef.current.AR_DETECTIVE = picked.word;
+        const modeRoll: 'MEANING' | 'BLANK' | 'SYNONYM' = !useMix
+          ? 'MEANING'
+          : (['MEANING', 'SYNONYM'] as const)[Math.floor(Math.random() * 2)];
+        setDetectiveClueMode(modeRoll);
         setDetectiveTarget(picked.word.trim());
-        setDetectiveMeaning(picked.synonym);
+        setDetectiveMeaning(modeRoll === 'SYNONYM' ? `ضدها: ${picked.antonym}` : `مرادفها: ${picked.synonym}`);
         setDetectiveClue(picked.clue);
         setDetectivePool(buildLetterPool(picked.word.trim(), ARABIC_ALPHABET, 6));
         setDetectiveGuessed([]);
@@ -913,9 +1250,21 @@ export const ArcadeView: React.FC = () => {
           (item) => item.word
         )[0];
         if (c) lastOpenerRef.current.VAULT = c.word;
+        const vMode: 'MEANING' | 'PATTERN' | 'BILINGUAL' = !useMix
+          ? 'MEANING'
+          : (['MEANING', 'PATTERN', 'BILINGUAL'] as const)[Math.floor(Math.random() * 3)];
+        setVaultClueMode(vMode);
         setVaultWord(c.word.toUpperCase());
-        setVaultClue(c.clue);
-        setVaultArabicHint(c.arabic);
+        setVaultClue(
+          vMode === 'PATTERN'
+            ? `Pattern: ${c.word
+                .toUpperCase()
+                .split('')
+                .map((ch) => ('AEIOU'.includes(ch) ? ch : '_'))
+                .join(' ')} · ${c.clue}`
+            : c.clue
+        );
+        setVaultArabicHint(vMode === 'BILINGUAL' ? `${c.arabic} (Starts with ${c.word[0].toUpperCase()})` : c.arabic);
         setVaultGuesses([]);
         setVaultInput('');
         setVaultHintUsed(false);
@@ -926,8 +1275,13 @@ export const ArcadeView: React.FC = () => {
           (item) => item.word
         )[0];
         if (c) lastOpenerRef.current.AR_VAULT = c.word;
+        const vMode: 'MEANING' | 'PATTERN' | 'BILINGUAL' = !useMix
+          ? 'MEANING'
+          : (['MEANING', 'PATTERN'] as const)[Math.floor(Math.random() * 2)];
+        setVaultClueMode(vMode);
         setVaultWord(c.word.trim());
-        setVaultClue(c.arabicClue);
+        const firstCh = Array.from(c.word.trim())[0] || '';
+        setVaultClue(vMode === 'PATTERN' ? `${c.arabicClue} (تبدأ بحرف «${firstCh}»)` : c.arabicClue);
         setVaultArabicHint('');
         setVaultGuesses([]);
         setVaultInput('');
@@ -942,31 +1296,163 @@ export const ArcadeView: React.FC = () => {
         if (shuffledRounds[0]) {
           lastOpenerRef.current[modeId] = shuffledRounds[0].scenarioTitle || shuffledRounds[0].scenarioPrompt;
         }
-        setDuelRounds(
-          shuffledRounds.map((r) => {
-            const indexed = shuffleWithRng(r.options.map((opt, idx) => ({ opt, idx })));
+        const builtDuel = shuffledRounds.map((r, idx) => {
+          if (useMix && modeId === 'DUEL' && idx % 5 === 1) {
+            const media = STUDIO_MEDIA_PRESETS[idx % STUDIO_MEDIA_PRESETS.length];
+            const wrongLabels = shuffle(
+              STUDIO_MEDIA_PRESETS.filter((m) => m.id !== media.id).map((m) => m.label)
+            ).slice(0, 3);
+            const opts = shuffle([media.label, ...wrongLabels]);
             return {
-              scenarioTitle: r.scenarioTitle,
-              caseLocation: r.caseLocation,
-              caseTime: r.caseTime,
-              missionObjective: r.missionObjective,
-              prompt: r.scenarioPrompt,
-              opts: indexed.map((entry) => entry.opt),
-              oddIndex: Math.max(0, indexed.findIndex((entry) => entry.idx === Number(r.oddIndex))),
-              explanation: r.explanation,
+              kind: 'IMAGE_CLUE' as const,
+              kindBadge: '🖼️ Visual Forensic Match',
+              scenarioTitle: 'Visual Studio Exhibit',
+              imageUrl: media.url,
+              imageCaption: media.arHint,
+              prompt: `Which scene matches this clue: ${media.sceneHint}?`,
+              opts,
+              oddIndex: Math.max(0, opts.indexOf(media.label)),
+              explanation: `Exhibit shown: ${media.label}`,
             };
-          })
-        );
+          }
+          if (useMix && modeId === 'DUEL' && idx % 5 === 2) {
+            const w = enPool[idx % enPool.length];
+            const distractors = shuffle(enPool.filter((x) => x.english !== w.english)).slice(0, 3);
+            const masked = w.exampleSentence.replace(new RegExp(`\\b${w.english}\\b`, 'ig'), '_____');
+            const opts = shuffle([w.english, ...distractors.map((d) => d.english)]);
+            return {
+              kind: 'CLOZE' as const,
+              kindBadge: '✏️ Context Blank',
+              scenarioTitle: 'Forensic Sentence Gap',
+              prompt: masked.includes('_____') ? masked : `Complete the phrase for "${w.arabic}": _____`,
+              opts,
+              oddIndex: Math.max(0, opts.indexOf(w.english)),
+              explanation: `${w.english} = ${w.arabic}`,
+            };
+          }
+          if (useMix && modeId === 'DUEL' && idx % 5 === 3) {
+            const w = enPool[idx % enPool.length];
+            const isTrue = idx % 2 === 0;
+            const fake = enPool[(idx + 1) % enPool.length]?.arabic || w.arabic;
+            return {
+              kind: 'TRUE_FALSE' as const,
+              kindBadge: '✓✕ Fact Check',
+              scenarioTitle: 'Alibi Statement Check',
+              prompt: `True or False: "${w.english}" means "${isTrue ? w.arabic : fake}".`,
+              opts: ['True', 'False'],
+              oddIndex: isTrue ? 0 : 1,
+              explanation: `${w.english} means "${w.arabic}".`,
+            };
+          }
+          if (useMix && modeId === 'DUEL' && idx % 5 === 4) {
+            const w = enPool[idx % enPool.length];
+            return {
+              kind: 'TYPE_ANSWER' as const,
+              kindBadge: '⌨️ Rapid Recall',
+              scenarioTitle: 'Radio Code Input',
+              prompt: `Type the English word for "${w.arabic}" (${w.english[0].toUpperCase()}... · ${w.english.length} letters):`,
+              opts: [w.english],
+              oddIndex: 0,
+              answerText: w.english,
+              explanation: `${w.english} = ${w.arabic}`,
+            };
+          }
+          if (useMix && modeId === 'AR_DUEL' && idx % 4 === 1) {
+            const media = STUDIO_MEDIA_PRESETS[idx % STUDIO_MEDIA_PRESETS.length];
+            const arLabel = AR_SCENE_LABELS[media.id] || media.label;
+            const wrongLabels = shuffle(
+              STUDIO_MEDIA_PRESETS.filter((m) => m.id !== media.id).map((m) => AR_SCENE_LABELS[m.id] || m.label)
+            ).slice(0, 3);
+            const opts = shuffle([arLabel, ...wrongLabels]);
+            return {
+              kind: 'IMAGE_CLUE' as const,
+              kindBadge: '🖼️ دليل مصور',
+              scenarioTitle: 'مطابقة المشهد البصري',
+              imageUrl: media.url,
+              imageCaption: media.label,
+              prompt: media.arHint,
+              opts,
+              oddIndex: Math.max(0, opts.indexOf(arLabel)),
+              explanation: `${arLabel} — ${media.label}`,
+            };
+          }
+          if (useMix && modeId === 'AR_DUEL' && idx % 4 === 2) {
+            const w = arPool[idx % arPool.length];
+            const isTrue = idx % 2 === 1;
+            const fake = arPool[(idx + 1) % arPool.length]?.synonym || w.antonym;
+            return {
+              kind: 'TRUE_FALSE' as const,
+              kindBadge: '✓✕ صح أم خطأ',
+              scenarioTitle: 'تحقق لغوي سريع',
+              prompt: `هل مرادف كلمة «${w.word}» هو «${isTrue ? w.synonym : fake}»؟`,
+              opts: ['صح', 'خطأ'],
+              oddIndex: isTrue ? 0 : 1,
+              explanation: `${w.word}: مرادفها «${w.synonym}» وضدها «${w.antonym}».`,
+            };
+          }
+          if (useMix && modeId === 'AR_DUEL' && idx % 4 === 3) {
+            const w = arPool[idx % arPool.length];
+            return {
+              kind: 'TYPE_ANSWER' as const,
+              kindBadge: '⌨️ استدعاء سريع',
+              scenarioTitle: 'اكتب الكلمة المطابقة',
+              prompt: `${w.clue} (تبدأ بحرف «${Array.from(w.word)[0] || ''}»)` ,
+              opts: [w.word],
+              oddIndex: 0,
+              answerText: w.word,
+              explanation: `الإجابة: ${w.word} (${w.synonym})`,
+            };
+          }
+          const indexed = shuffleWithRng(r.options.map((opt, idx2) => ({ opt, idx: idx2 })));
+          return {
+            kind: 'ODD_CLUE' as const,
+            kindBadge: modeId === 'AR_DUEL' ? '🔍 الشذوذ الدليلي' : '🔍 Spot Odd Clue',
+            scenarioTitle: r.scenarioTitle,
+            caseLocation: r.caseLocation,
+            caseTime: r.caseTime,
+            missionObjective: r.missionObjective,
+            prompt: r.scenarioPrompt,
+            opts: indexed.map((entry) => entry.opt),
+            oddIndex: Math.max(0, indexed.findIndex((entry) => entry.idx === Number(r.oddIndex))),
+            explanation: r.explanation,
+          };
+        });
+        setDuelRounds(builtDuel);
         setDuelIdx(0);
         setTimeLeft(diffCfg.duelDurationSec);
       } else if (modeId === 'MEMORY') {
         if (enPool[0]) lastOpenerRef.current.MEMORY = enPool[0].english;
         const picked = enPool.slice(0, 6);
         const tiles = shuffle(
-          picked.flatMap((w, i) => [
-            { uid: `en_${i}`, pairId: i, text: w.english, kind: 'en' as const },
-            { uid: `ar_${i}`, pairId: i, text: w.arabic, kind: 'ar' as const },
-          ])
+          picked.flatMap((w, i) => {
+            if (useMix && (i === 3 || i === 4)) {
+              const masked = w.exampleSentence.replace(new RegExp(`\\b${w.english}\\b`, 'ig'), '_____');
+              const promptTxt =
+                masked.includes('_____') && masked.length <= 54
+                  ? masked
+                  : `Fill: "${w.arabic}" (${w.english[0].toUpperCase()}__)`;
+              return [
+                { uid: `en_${i}`, pairId: i, text: w.english, kind: 'en' as const, tag: '🔤 Word' },
+                { uid: `ar_${i}`, pairId: i, text: promptTxt, kind: 'en' as const, tag: '✏️ Cloze' },
+              ];
+            }
+            if (useMix && i === 5) {
+              return [
+                { uid: `en_${i}`, pairId: i, text: w.english, kind: 'en' as const, tag: '🔤 Word' },
+                {
+                  uid: `ar_${i}`,
+                  pairId: i,
+                  text: `${w.arabic} · ${w.english[0].toUpperCase()} (${w.english.length})`,
+                  kind: 'ar' as const,
+                  tag: '🧩 Hint',
+                },
+              ];
+            }
+            return [
+              { uid: `en_${i}`, pairId: i, text: w.english, kind: 'en' as const, tag: useMix ? '🇬🇧 EN' : undefined },
+              { uid: `ar_${i}`, pairId: i, text: w.arabic, kind: 'ar' as const, tag: useMix ? '🇸🇦 AR' : undefined },
+            ];
+          })
         );
         setMemTiles(tiles);
         setMemFlipped([]);
@@ -980,7 +1466,7 @@ export const ArcadeView: React.FC = () => {
         setWheelSpinning(false);
       }
     },
-    [diffCfg.dashDurationSec, diffCfg.duelDurationSec, difficulty, hostArcadeRoom, playGameSound, profile.displayName, wordsPool]
+    [arcadeMixTypes, diffCfg.dashDurationSec, diffCfg.duelDurationSec, difficulty, hostArcadeRoom, playGameSound, profile.displayName, wordsPool]
   );
 
   // Auto-launch host room's selected game when host transitions room from LOBBY -> PLAYING
@@ -1042,6 +1528,10 @@ export const ArcadeView: React.FC = () => {
     void completeArcadeRun(title, stats.score, acc, stats.totalAnswered, stats.bestCombo);
   }, [activeMode, completeArcadeRun, finished, timeLeft]);
 
+  // Keep motion tick paused while viewing SLIDE_TIP cards so players never drop a heart reading a study slide
+  const curWaveKindRef = useRef<ArcadeWaveKind | undefined>(undefined);
+  curWaveKindRef.current = waves[waveIdx]?.kind;
+
   // Motion tick for BALLOON / METEOR / AR_METEOR / AR_RUNNER
   useEffect(() => {
     if (!activeMode || finished) return;
@@ -1052,7 +1542,7 @@ export const ArcadeView: React.FC = () => {
     const speedPerStep = difficulty === DifficultyLevel.HARD ? 0.011 : difficulty === DifficultyLevel.EASY ? 0.0055 : 0.008;
     const resetVal = activeMode === 'BALLOON' ? 0.78 : activeMode === 'AR_RUNNER' ? 0.88 : 0.12;
     const id = window.setInterval(() => {
-      if (Date.now() < frozenUntilMs) return;
+      if (Date.now() < frozenUntilMs || curWaveKindRef.current === 'SLIDE_TIP') return;
       const next =
         activeMode === 'BALLOON' || activeMode === 'AR_RUNNER'
           ? progressNormRef.current - speedPerStep
@@ -1097,9 +1587,18 @@ export const ArcadeView: React.FC = () => {
     (opt: string) => {
       if (finished || !waves[waveIdx]) return;
       const cur = waves[waveIdx];
-      const isRight = opt === cur.answer;
+      const accepted =
+        cur.kind === 'TYPE_ANSWER'
+          ? (cur.acceptedAnswers && cur.acceptedAnswers.length > 0 ? cur.acceptedAnswers : [cur.answer])
+          : [cur.answer];
+      const isRight =
+        cur.kind === 'TYPE_ANSWER'
+          ? Boolean(normalizeAnswerText(opt)) &&
+            accepted.some((a) => normalizeAnswerText(a) === normalizeAnswerText(opt))
+          : opt === cur.answer;
       setTotalAnswered((n) => n + 1);
       setHiddenIndices([]);
+      setWaveTypeInput('');
 
       let nextScore = score;
       let nextBest = bestCombo;
@@ -1167,6 +1666,32 @@ export const ArcadeView: React.FC = () => {
     },
     [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, finished, hostArcadeRoom, playGameSound, profile.learningLevel, recordArcadeOutcome, recordMistake, score, toast, totalAnswered, waveIdx, waves]
   );
+
+  const handleSlideAdvance = useCallback(() => {
+    if (finished || !waves[waveIdx]) return;
+    playSoundEffect('answer-reveal');
+    setHiddenIndices([]);
+    setWaveTypeInput('');
+    const nextScore = score + 45;
+    setScore(nextScore);
+    recordArcadeOutcome(true, 45, combo, `Studied slide: ${waves[waveIdx].slideTitle || waves[waveIdx].targetLabel}`);
+    if (activeMode === 'ROCKET' && !hostArcadeRoom) {
+      setRocketLanes((prev) =>
+        prev.map((ln, idx) => (idx === 0 ? { ...ln, dist: Math.min(ln.goal, ln.dist + 90) } : ln))
+      );
+    }
+    const nextWave = waveIdx + 1;
+    const resetNorm = activeMode === 'BALLOON' ? 0.78 : activeMode === 'AR_RUNNER' ? 0.88 : 0.12;
+    progressNormRef.current = resetNorm;
+    setProgressNorm(resetNorm);
+    if (activeMode !== 'DASH' && activeMode !== 'AR_BLITZ' && nextWave >= waves.length) {
+      const title = cards.find((c) => c.id === activeMode)?.title || activeMode || 'Arcade';
+      const acc = totalAnswered > 0 ? Math.round((correctCount / totalAnswered) * 100) : 100;
+      void completeArcadeRun(title, nextScore, acc, Math.max(1, totalAnswered), bestCombo);
+    } else {
+      setWaveIdx(nextWave % waves.length);
+    }
+  }, [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, finished, hostArcadeRoom, playSoundEffect, recordArcadeOutcome, score, totalAnswered, waveIdx, waves]);
 
   const handleSendHostChat = (e?: React.FormEvent, customText?: string) => {
     if (e) e.preventDefault();
@@ -1478,9 +2003,9 @@ export const ArcadeView: React.FC = () => {
                 <button
                   type="button"
                   className="chip"
-                  disabled={used5050}
+                  disabled={used5050 || cur.opts.length <= 2 || cur.kind === 'TYPE_ANSWER'}
                   onClick={() => {
-                    if (used5050) return;
+                    if (used5050 || cur.opts.length <= 2 || cur.kind === 'TYPE_ANSWER') return;
                     const wrongIdxs = cur.opts
                       .map((o, i) => (o !== cur.answer ? i : -1))
                       .filter((i) => i >= 0);
@@ -1507,41 +2032,141 @@ export const ArcadeView: React.FC = () => {
                 </button>
               </div>
             </div>
-            <WordStageCanvas
-              title={cur.targetLabel}
-              subtitle={cur.hintLabel || 'Select the exact matching translation!'}
-              badgeText={isArabicMode ? 'عربي' : 'BLITZ'}
-            />
-            <div className="grid-2" dir="ltr" key={`blitz-grid-${waveIdx}`}>
-              {cur.opts.map((opt, idx) => (
-                <button
-                  key={`blitz-${waveIdx}-${idx}`}
-                  type="button"
-                  dir="ltr"
-                  disabled={hiddenIndices.includes(idx)}
-                  className="btn btn-outline"
-                  style={{
-                    minHeight: 56,
-                    opacity: hiddenIndices.includes(idx) ? 0.25 : 1,
-                    justifyContent: 'space-between',
-                    whiteSpace: 'normal',
-                  }}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    handleWaveOption(opt);
-                  }}
-                >
-                  <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
-                  <span
-                    dir={resolveTextDirection(opt)}
-                    className={`flex-1 ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
-                    style={{ textAlign: 'center' }}
-                  >
-                    {opt}
+            {cur.kind === 'SLIDE_TIP' ? (
+              <div className="quiz-slide-stage" dir={isArabicMode ? 'rtl' : 'ltr'} data-testid="arcade-blitz-slide">
+                <div className="row-between row-wrap">
+                  <span className="badge-pill badge-indigo">{cur.kindBadge || '🎞️ Study Slide'}</span>
+                  <span className="badge-pill card-soft-mint">
+                    {isArabicMode ? 'بدون خصم · +45 نقطة' : 'Zero Penalty · +45 pts'}
                   </span>
-                </button>
-              ))}
-            </div>
+                </div>
+                {cur.imageUrl ? (
+                  <div className="arcade-media-banner">
+                    <img
+                      src={sanitizeMediaUrl(cur.imageUrl)}
+                      alt={cur.imageCaption || cur.slideTitle || 'Study slide'}
+                      className="arcade-media-thumb"
+                    />
+                    <div className="stack-xs" style={{ gap: 2 }}>
+                      <strong className="small">{cur.slideTitle || cur.targetLabel}</strong>
+                      {cur.slideBody ? <span className="xs muted">{cur.slideBody}</span> : null}
+                    </div>
+                  </div>
+                ) : (
+                  <h2 className="card-title" style={{ margin: 0 }}>
+                    {cur.slideTitle || cur.targetLabel}
+                  </h2>
+                )}
+                {cur.slideBullets && cur.slideBullets.length > 0 ? (
+                  <ul className="quiz-slide-bullets">
+                    {cur.slideBullets.map((b, bi) => (
+                      <li key={bi}>{b}</li>
+                    ))}
+                  </ul>
+                ) : null}
+                <div className="row-between row-wrap">
+                  <span className="xs muted">
+                    {isArabicMode ? 'تعلّم سريع بدون خسارة نقاط أو سلسلة' : 'Quick study break — streak stays intact!'}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleSlideAdvance}
+                    data-testid="arcade-slide-continue-btn"
+                  >
+                    {isArabicMode ? '👍 فهمت · التالي (+45) ←' : '👍 Got It · Continue (+45) →'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {cur.imageUrl ? (
+                  <div className="arcade-media-banner" data-testid="arcade-blitz-image">
+                    <img
+                      src={sanitizeMediaUrl(cur.imageUrl)}
+                      alt={cur.imageCaption || cur.targetLabel}
+                      className="arcade-media-thumb"
+                    />
+                    <div className="stack-xs" style={{ gap: 2 }}>
+                      <strong className="small">{cur.kindBadge || '🖼️ Visual Scene'}</strong>
+                      {cur.imageCaption ? (
+                        <span
+                          dir={resolveTextDirection(cur.imageCaption)}
+                          className={`xs muted ${hasArabicChars(cur.imageCaption) ? 'arabic-text' : 'ltr-text'}`}
+                        >
+                          {cur.imageCaption}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+                <WordStageCanvas
+                  title={cur.targetLabel}
+                  subtitle={cur.hintLabel || 'Select the exact matching translation!'}
+                  badgeText={cur.kindBadge || (isArabicMode ? 'عربي' : 'BLITZ')}
+                />
+                {cur.kind === 'TYPE_ANSWER' ? (
+                  <form
+                    className="row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!waveTypeInput.trim()) return;
+                      handleWaveOption(waveTypeInput);
+                    }}
+                  >
+                    <input
+                      type="text"
+                      dir="auto"
+                      className="field flex-1"
+                      value={waveTypeInput}
+                      onChange={(e) => setWaveTypeInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.nativeEvent as KeyboardEvent).isComposing && e.key === 'Enter') {
+                          e.preventDefault();
+                        }
+                      }}
+                      placeholder={isArabicMode ? 'اكتب الكلمة هنا...' : 'Type your answer...'}
+                      aria-label="Type blitz answer"
+                      data-testid="arcade-blitz-type-input"
+                    />
+                    <button type="submit" className="btn btn-primary" disabled={!waveTypeInput.trim()}>
+                      ⚡ Check
+                    </button>
+                  </form>
+                ) : (
+                  <div className="grid-2" dir="ltr" key={`blitz-grid-${waveIdx}`}>
+                    {cur.opts.map((opt, idx) => (
+                      <button
+                        key={`blitz-${waveIdx}-${idx}`}
+                        type="button"
+                        dir="ltr"
+                        disabled={hiddenIndices.includes(idx)}
+                        className="btn btn-outline"
+                        style={{
+                          minHeight: 56,
+                          opacity: hiddenIndices.includes(idx) ? 0.25 : 1,
+                          justifyContent: 'space-between',
+                          whiteSpace: 'normal',
+                        }}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          handleWaveOption(opt);
+                        }}
+                      >
+                        <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
+                        <span
+                          dir={resolveTextDirection(opt)}
+                          className={`flex-1 ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
+                          style={{ textAlign: 'center' }}
+                        >
+                          {opt}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         );
       }
@@ -1593,77 +2218,186 @@ export const ArcadeView: React.FC = () => {
               </div>
             ) : null}
 
-            <div className="card card-soft-primary row-between">
-              <div className="stack-xs" style={{ gap: 2, flex: 1 }}>
-                <span className="xs muted ltr-text">
-                  {activeMode === 'BALLOON'
-                    ? 'Tap the matching balloon on the canvas or below:'
-                    : activeMode === 'AR_RUNNER'
-                    ? 'Tap the matching space lane on the canvas or buttons below:'
-                    : 'Choose the right target to fire!'}
-                </span>
-                <div
-                  dir={resolveTextDirection(cur.targetLabel)}
-                  className={`display-title ${hasArabicChars(cur.targetLabel) ? 'arabic-text' : 'ltr-text'}`}
-                  style={{ fontSize: '1.35rem' }}
-                >
-                  {cur.targetLabel}
+            {cur.kind === 'SLIDE_TIP' ? (
+              <div className="quiz-slide-stage" dir={isArabicMode ? 'rtl' : 'ltr'} data-testid="arcade-canvas-slide">
+                <div className="row-between row-wrap">
+                  <span className="badge-pill badge-indigo">{cur.kindBadge || '🎞️ Study Slide'}</span>
+                  <span className="badge-pill card-soft-mint">
+                    {isArabicMode ? 'وقفة آمنة · +45 نقطة' : 'Safe Checkpoint · +45 pts'}
+                  </span>
+                </div>
+                {cur.imageUrl ? (
+                  <div className="arcade-media-banner">
+                    <img
+                      src={sanitizeMediaUrl(cur.imageUrl)}
+                      alt={cur.imageCaption || cur.slideTitle || 'Slide visual'}
+                      className="arcade-media-thumb"
+                    />
+                    <div className="stack-xs" style={{ gap: 2 }}>
+                      <strong className="small">{cur.slideTitle || cur.targetLabel}</strong>
+                      {cur.slideBody ? <span className="xs muted">{cur.slideBody}</span> : null}
+                    </div>
+                  </div>
+                ) : (
+                  <h2 className="card-title" style={{ margin: 0 }}>
+                    {cur.slideTitle || cur.targetLabel}
+                  </h2>
+                )}
+                {cur.slideBullets && cur.slideBullets.length > 0 ? (
+                  <ul className="quiz-slide-bullets">
+                    {cur.slideBullets.map((b, bi) => (
+                      <li key={bi}>{b}</li>
+                    ))}
+                  </ul>
+                ) : null}
+                <div className="row-between row-wrap">
+                  <span className="xs muted">
+                    {isArabicMode ? 'المؤقت متوقف أثناء القراءة' : 'Wave timer paused while reading this card.'}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleSlideAdvance}
+                    data-testid="arcade-canvas-slide-btn"
+                  >
+                    {isArabicMode ? '👍 متابعة الموجة (+45) ←' : '👍 Got It · Next Wave (+45) →'}
+                  </button>
                 </div>
               </div>
-              {cur.speakText ? (
-                <button
-                  type="button"
-                  className="btn-icon"
-                  aria-label="Speak prompt"
-                  onClick={() => ttsSpeaker.speak(cur.speakText || '')}
-                >
-                  🔊
-                </button>
-              ) : null}
-            </div>
+            ) : (
+              <>
+                {cur.imageUrl ? (
+                  <div className="arcade-media-banner" data-testid="arcade-wave-image">
+                    <img
+                      src={sanitizeMediaUrl(cur.imageUrl)}
+                      alt={cur.imageCaption || cur.targetLabel}
+                      className="arcade-media-thumb"
+                    />
+                    <div className="stack-xs" style={{ gap: 2 }}>
+                      <strong className="small">{cur.kindBadge || '🖼️ Visual Scene'}</strong>
+                      {cur.imageCaption ? (
+                        <span
+                          dir={resolveTextDirection(cur.imageCaption)}
+                          className={`xs muted ${hasArabicChars(cur.imageCaption) ? 'arabic-text' : 'ltr-text'}`}
+                        >
+                          {cur.imageCaption}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
 
-            <AnimatedArcadeCanvas
-              kind={canvasKind}
-              wave={cur}
-              progressNorm={progressNorm}
-              hearts={hearts}
-              maxHearts={3}
-              lanes={rocketLanes}
-              runnerLane={runnerLane}
-              runnerOpts={cur.opts}
-              onCanvasOptionHit={handleWaveOption}
-              onRunnerLanePick={(laneIdx) => {
-                setRunnerLane(laneIdx);
-                const opt = cur.opts[laneIdx];
-                if (opt) handleWaveOption(opt);
-              }}
-            />
+                <div className="card card-soft-primary row-between">
+                  <div className="stack-xs" style={{ gap: 4, flex: 1 }}>
+                    <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+                      {cur.kindBadge ? (
+                        <span className="badge-pill card-soft-amber" style={{ fontSize: '0.72rem' }}>
+                          {cur.kindBadge}
+                        </span>
+                      ) : null}
+                      <span className="xs muted ltr-text">
+                        {activeMode === 'BALLOON'
+                          ? 'Tap the matching balloon on the canvas or below:'
+                          : activeMode === 'AR_RUNNER'
+                          ? 'Tap the matching space lane on the canvas or buttons below:'
+                          : cur.kind === 'TYPE_ANSWER'
+                          ? 'Type the matching word to boost your rocket:'
+                          : 'Choose the right target to fire!'}
+                      </span>
+                    </div>
+                    <div
+                      dir={resolveTextDirection(cur.targetLabel)}
+                      className={`display-title ${hasArabicChars(cur.targetLabel) ? 'arabic-text' : 'ltr-text'}`}
+                      style={{ fontSize: '1.35rem' }}
+                    >
+                      {cur.targetLabel}
+                    </div>
+                  </div>
+                  {cur.speakText ? (
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      aria-label="Speak prompt"
+                      onClick={() => ttsSpeaker.speak(cur.speakText || '')}
+                    >
+                      🔊
+                    </button>
+                  ) : null}
+                </div>
 
-            <div className="grid-2" dir="ltr" key={`wave-grid-${waveIdx}`}>
-              {cur.opts.map((opt, idx) => (
-                <button
-                  key={`wave-${waveIdx}-${idx}`}
-                  type="button"
-                  dir="ltr"
-                  className="btn btn-outline"
-                  style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    if (activeMode === 'AR_RUNNER') setRunnerLane(idx);
-                    handleWaveOption(opt);
+                <AnimatedArcadeCanvas
+                  kind={canvasKind}
+                  wave={cur}
+                  progressNorm={progressNorm}
+                  hearts={hearts}
+                  maxHearts={3}
+                  lanes={rocketLanes}
+                  runnerLane={runnerLane}
+                  runnerOpts={cur.opts}
+                  onCanvasOptionHit={handleWaveOption}
+                  onRunnerLanePick={(laneIdx) => {
+                    setRunnerLane(laneIdx);
+                    const opt = cur.opts[laneIdx];
+                    if (opt) handleWaveOption(opt);
                   }}
-                >
-                  <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
-                  <span
-                    dir={resolveTextDirection(opt)}
-                    className={`flex-1 ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
-                    style={{ textAlign: 'center' }}
+                />
+
+                {cur.kind === 'TYPE_ANSWER' ? (
+                  <form
+                    className="row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!waveTypeInput.trim()) return;
+                      handleWaveOption(waveTypeInput);
+                    }}
                   >
-                    {opt}
-                  </span>
-                </button>
-              ))}
-            </div>
+                    <input
+                      type="text"
+                      dir="auto"
+                      className="field flex-1"
+                      value={waveTypeInput}
+                      onChange={(e) => setWaveTypeInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.nativeEvent as KeyboardEvent).isComposing && e.key === 'Enter') {
+                          e.preventDefault();
+                        }
+                      }}
+                      placeholder={isArabicMode ? 'اكتب الكلمة...' : 'Type word to launch rocket...'}
+                      aria-label="Type rocket answer"
+                    />
+                    <button type="submit" className="btn btn-primary" disabled={!waveTypeInput.trim()}>
+                      🚀 Boost
+                    </button>
+                  </form>
+                ) : (
+                  <div className="grid-2" dir="ltr" key={`wave-grid-${waveIdx}`}>
+                    {cur.opts.map((opt, idx) => (
+                      <button
+                        key={`wave-${waveIdx}-${idx}`}
+                        type="button"
+                        dir="ltr"
+                        className="btn btn-outline"
+                        style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          if (activeMode === 'AR_RUNNER') setRunnerLane(idx);
+                          handleWaveOption(opt);
+                        }}
+                      >
+                        <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
+                        <span
+                          dir={resolveTextDirection(opt)}
+                          className={`flex-1 ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
+                          style={{ textAlign: 'center' }}
+                        >
+                          {opt}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         );
       }
@@ -1709,7 +2443,12 @@ export const ArcadeView: React.FC = () => {
             </div>
 
             <div className="card card-soft-primary bilingual-pair">
-              <span className="xs muted ltr-text">CLUE</span>
+              <div className="row-between">
+                <span className="xs muted ltr-text">CLUE</span>
+                <span className="badge-pill card-soft-amber" style={{ fontSize: '0.68rem' }}>
+                  {detectiveClueMode === 'SYNONYM' ? '🧩 Mixed Clue' : detectiveClueMode === 'BLANK' ? '✏️ Context Blank' : '🔤 Meaning'}
+                </span>
+              </div>
               <div className="bilingual-split">
                 <span
                   dir={resolveTextDirection(detectiveMeaning)}
@@ -1841,6 +2580,18 @@ export const ArcadeView: React.FC = () => {
                   🎯 Mission Objective: {curCase.missionObjective}
                 </div>
               ) : null}
+              {arcadeMixTypes ? (() => {
+                const crimePhoto = STUDIO_MEDIA_PRESETS[caseIdx % STUDIO_MEDIA_PRESETS.length];
+                return (
+                  <div className="arcade-media-banner" style={{ marginTop: 6 }}>
+                    <img src={sanitizeMediaUrl(crimePhoto.url)} alt={crimePhoto.label} className="arcade-media-thumb" />
+                    <div className="stack-xs" style={{ gap: 2 }}>
+                      <strong className="xs">🖼️ Visual Exhibit: {crimePhoto.label}</strong>
+                      <span className="xs muted">{crimePhoto.sceneHint}</span>
+                    </div>
+                  </div>
+                );
+              })() : null}
             </div>
 
             <div className="card stack-xs">
@@ -1961,6 +2712,97 @@ export const ArcadeView: React.FC = () => {
               })}
             </div>
 
+            {arcadeMixTypes ? (
+              <div className="card card-soft-amber stack-xs">
+                <div className="row-between row-wrap">
+                  <strong className="xs" style={{ textTransform: 'uppercase' }}>
+                    {caseIdx % 2 === 0 ? '✓✕ Mixed Forensic Alibi Check (+80 Bonus)' : '⌨️ Mixed Forensic Keyword (+80 Bonus)'}
+                  </strong>
+                  <span className="badge-pill card-soft-primary">Bonus Round</span>
+                </div>
+                {caseIdx % 2 === 0 ? (() => {
+                  const isTrueClaim = caseIdx % 4 === 0;
+                  const altLocation = casesPool[(caseIdx + 1) % casesPool.length]?.caseLocation || 'Cairo Terminal 3';
+                  const claimedLocation = isTrueClaim ? curCase.caseLocation || 'the crime scene' : altLocation;
+                  const expectedChoice = isTrueClaim ? 'True' : 'False';
+                  return (
+                    <>
+                      <div className="small">
+                        True or False: This incident took place at <strong>{claimedLocation}</strong>.
+                      </div>
+                      <div className="row">
+                        {['True', 'False'].map((choice) => (
+                          <button
+                            key={choice}
+                            type="button"
+                            disabled={crimeBonusAnswered}
+                            className={`btn btn-sm ${
+                              crimeBonusChoice === choice
+                                ? choice === expectedChoice
+                                  ? 'btn-primary'
+                                  : 'btn-danger-soft'
+                                : 'btn-outline'
+                            }`}
+                            onClick={() => {
+                              setCrimeBonusChoice(choice);
+                              setCrimeBonusAnswered(true);
+                              if (choice === expectedChoice) {
+                                sfx.playSuccess();
+                                setScore((s) => s + 80);
+                                recordArcadeOutcome(true, 80, combo + 1, 'Alibi verification bonus');
+                                toast('Alibi check verified! +80 pts', 'info');
+                              } else {
+                                sfx.playError();
+                                toast('Check the Case Scenario Briefing header!', 'error');
+                              }
+                            }}
+                          >
+                            {choice}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  );
+                })() : (
+                  <form
+                    className="row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (crimeBonusAnswered || !crimeBonusChoice.trim()) return;
+                      const guiltySus = curCase.suspects.find((s) => s.isGuilty);
+                      const firstName = (guiltySus?.name || '').split(' ')[0] || '';
+                      const isOk =
+                        normalizeAnswerText(crimeBonusChoice) === normalizeAnswerText(guiltySus?.name) ||
+                        (firstName && normalizeAnswerText(crimeBonusChoice) === normalizeAnswerText(firstName));
+                      setCrimeBonusAnswered(true);
+                      if (isOk) {
+                        sfx.playSuccess();
+                        setScore((s) => s + 80);
+                        recordArcadeOutcome(true, 80, combo + 1, 'Forensic name match bonus');
+                        toast('Forensic name matched! +80 pts', 'info');
+                      } else {
+                        sfx.playError();
+                        toast(`Suspect hint: ${firstName}`, 'info');
+                      }
+                    }}
+                  >
+                    <input
+                      type="text"
+                      className="field flex-1"
+                      disabled={crimeBonusAnswered}
+                      value={crimeBonusChoice}
+                      onChange={(e) => setCrimeBonusChoice(e.target.value)}
+                      placeholder="Type the guilty suspect's first name once spotted..."
+                      aria-label="Crime bonus suspect name"
+                    />
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={crimeBonusAnswered || !crimeBonusChoice.trim()}>
+                      Verify +80
+                    </button>
+                  </form>
+                )}
+              </div>
+            ) : null}
+
             {pickedSuspectId ? (
               <div className="row-between">
                 <button
@@ -1995,6 +2837,8 @@ export const ArcadeView: React.FC = () => {
                       setInterrogatedIds([]);
                       setPickedSuspectId(null);
                       setShowCaseTip(false);
+                      setCrimeBonusAnswered(false);
+                      setCrimeBonusChoice('');
                     }
                   }}
                 >
@@ -2048,6 +2892,18 @@ export const ArcadeView: React.FC = () => {
                   🎯 Objective: {selected.missionObjective}
                 </div>
               ) : null}
+              {arcadeMixTypes ? (() => {
+                const evPhoto = STUDIO_MEDIA_PRESETS[Math.max(0, linkedIdx) % STUDIO_MEDIA_PRESETS.length];
+                return (
+                  <div className="arcade-media-banner" style={{ marginTop: 6 }}>
+                    <img src={sanitizeMediaUrl(evPhoto.url)} alt={evPhoto.label} className="arcade-media-thumb" />
+                    <div className="stack-xs" style={{ gap: 2 }}>
+                      <strong className="xs">🖼️ Evidence Photo: {evPhoto.label}</strong>
+                      <span className="xs muted">{evPhoto.sceneHint}</span>
+                    </div>
+                  </div>
+                );
+              })() : null}
             </div>
 
             <div className="card stack-sm">
@@ -2094,11 +2950,113 @@ export const ArcadeView: React.FC = () => {
                   className="btn btn-secondary"
                   onClick={() => {
                     setEvidenceScanned(true);
+                    setEvidenceTypeInput('');
                     playSoundEffect('answer-reveal');
                   }}
                 >
                   🔬 Run Forensic Lab Scan
                 </button>
+              ) : arcadeMixTypes && linkedIdx % 3 === 1 ? (() => {
+                const isTrueClaim = linkedIdx % 2 === 0;
+                const innocentName = linkedCase.suspects.find((s) => !s.isGuilty)?.name || culprit;
+                const claimedSuspect = isTrueClaim ? culprit : innocentName;
+                const expectedChoice = isTrueClaim ? 'True' : 'False';
+                return (
+                  <div className="stack-xs">
+                    <div className="xs muted" style={{ fontWeight: 800 }}>
+                      ✓✕ FORENSIC VERIFICATION — LINKED CASE: {linkedCase.title}
+                    </div>
+                    <div className="small">
+                      True or False: Forensic analysis links <strong>{selected.title}</strong> to <strong>{claimedSuspect}</strong>.
+                    </div>
+                    <div className="row">
+                      {['True', 'False'].map((choice) => (
+                        <button
+                          key={choice}
+                          type="button"
+                          disabled={Boolean(pickedEvidenceCulprit) || isSolved}
+                          className={`btn btn-outline ${
+                            pickedEvidenceCulprit === choice
+                              ? choice === expectedChoice
+                                ? 'card-soft-mint'
+                                : 'card-soft-secondary'
+                              : ''
+                          }`}
+                          onClick={() => {
+                            setPickedEvidenceCulprit(choice);
+                            setTotalAnswered((n) => n + 1);
+                            if (choice === expectedChoice) {
+                              sfx.playSuccess();
+                              const nextC = combo + 1;
+                              setCombo(nextC);
+                              setBestCombo((b) => Math.max(b, nextC));
+                              setEvidenceSolvedIds((p) => [...new Set([...p, selected.id])]);
+                              setCorrectCount((c) => c + 1);
+                              setScore((sc) => sc + 160);
+                              recordArcadeOutcome(true, 160, nextC, `Verified ${selected.title}`);
+                              toast(`Forensic match verified (${culprit})!`, 'info');
+                            } else {
+                              sfx.playError();
+                              setCombo(0);
+                              recordArcadeOutcome(false, 0, 0, `Misverified ${selected.title}`);
+                              toast(`Clue actually confirms ${culprit}!`, 'error');
+                            }
+                          }}
+                        >
+                          {choice}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })() : arcadeMixTypes && linkedIdx % 3 === 2 ? (
+                <form
+                  className="stack-xs"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!evidenceTypeInput.trim() || pickedEvidenceCulprit || isSolved) return;
+                    const firstName = culprit.split(' ')[0] || culprit;
+                    const ok =
+                      normalizeAnswerText(evidenceTypeInput) === normalizeAnswerText(culprit) ||
+                      normalizeAnswerText(evidenceTypeInput) === normalizeAnswerText(firstName);
+                    setPickedEvidenceCulprit(evidenceTypeInput);
+                    setTotalAnswered((n) => n + 1);
+                    if (ok) {
+                      sfx.playSuccess();
+                      const nextC = combo + 1;
+                      setCombo(nextC);
+                      setBestCombo((b) => Math.max(b, nextC));
+                      setEvidenceSolvedIds((p) => [...new Set([...p, selected.id])]);
+                      setCorrectCount((c) => c + 1);
+                      setScore((sc) => sc + 180);
+                      recordArcadeOutcome(true, 180, nextC, `Typed culprit for ${selected.title}`);
+                      toast(`Matched evidence to ${culprit}! +180 pts`, 'info');
+                    } else {
+                      sfx.playError();
+                      setCombo(0);
+                      recordArcadeOutcome(false, 0, 0, `Misidentified ${selected.title}`);
+                      toast(`Culprit was ${culprit}.`, 'error');
+                    }
+                  }}
+                >
+                  <div className="xs muted" style={{ fontWeight: 800 }}>
+                    ⌨️ TYPE CULPRIT NAME ({linkedCase.suspects.map((s) => s.name.split(' ')[0]).join(' / ')})
+                  </div>
+                  <div className="row">
+                    <input
+                      type="text"
+                      className="field flex-1"
+                      disabled={Boolean(pickedEvidenceCulprit) || isSolved}
+                      value={evidenceTypeInput}
+                      onChange={(e) => setEvidenceTypeInput(e.target.value)}
+                      placeholder="Type culprit's first or full name..."
+                      aria-label="Type culprit name"
+                    />
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={Boolean(pickedEvidenceCulprit) || isSolved || !evidenceTypeInput.trim()}>
+                      Submit
+                    </button>
+                  </div>
+                </form>
               ) : (
                 <div className="stack-xs">
                   <div className="xs muted" style={{ fontWeight: 800 }}>
@@ -2266,7 +3224,12 @@ export const ArcadeView: React.FC = () => {
               </button>
             </div>
             <div className="card card-soft-amber bilingual-pair">
-              <span className="xs muted ltr-text">CIPHER CLUE</span>
+              <div className="row-between">
+                <span className="xs muted ltr-text">CIPHER CLUE</span>
+                <span className="badge-pill card-soft-primary" style={{ fontSize: '0.68rem' }}>
+                  {vaultClueMode === 'PATTERN' ? '🧩 Pattern Clue' : vaultClueMode === 'BILINGUAL' ? '🌐 Bilingual Hint' : '🔤 Meaning'}
+                </span>
+              </div>
               <div className="bilingual-split">
                 <strong
                   dir={resolveTextDirection(vaultClue)}
@@ -2392,8 +3355,31 @@ export const ArcadeView: React.FC = () => {
               </div>
             ) : null}
 
+            {round.imageUrl ? (
+              <div className="arcade-media-banner" dir={isArabicMode ? 'rtl' : 'ltr'} data-testid="duel-image-banner">
+                <img
+                  src={sanitizeMediaUrl(round.imageUrl)}
+                  alt={round.imageCaption || round.scenarioTitle || 'Duel clue'}
+                  className="arcade-media-thumb"
+                />
+                <div className="stack-xs" style={{ gap: 2 }}>
+                  <strong className="small">{round.kindBadge || '🖼️ Visual Exhibit'}</strong>
+                  {round.imageCaption ? (
+                    <span
+                      dir={resolveTextDirection(round.imageCaption)}
+                      className={`xs muted ${hasArabicChars(round.imageCaption) ? 'arabic-text' : 'ltr-text'}`}
+                    >
+                      {round.imageCaption}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
             <div className="card card-soft-primary stack-xs" dir={isArabicMode ? 'rtl' : 'ltr'}>
-              <span className="xs muted">{isArabicMode ? 'اختر الإجابة الدقيقة' : 'SPOT THE ODD CLUE'}</span>
+              <span className="xs muted">
+                {round.kindBadge || (isArabicMode ? 'اختر الإجابة الدقيقة' : 'SPOT THE ODD CLUE')}
+              </span>
               <h2
                 dir={resolveTextDirection(round.prompt)}
                 className={`card-title ${hasArabicChars(round.prompt) ? 'arabic-text' : 'ltr-text'}`}
@@ -2402,47 +3388,105 @@ export const ArcadeView: React.FC = () => {
                 {round.prompt}
               </h2>
             </div>
-            <div className="grid-2" dir={isArabicMode ? 'rtl' : 'ltr'} key={`duel-grid-${duelIdx}`}>
-              {round.opts.map((opt, idx) => (
-                <button
-                  key={`duel-${duelIdx}-${idx}`}
-                  type="button"
-                  dir={resolveTextDirection(opt)}
-                  className={`btn btn-outline ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
-                  style={{ minHeight: 58, whiteSpace: 'normal' }}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    setTotalAnswered((n) => n + 1);
-                    if (idx === round.oddIndex) {
-                      sfx.playSuccess();
-                      const nextC = combo + 1;
-                      setCombo(nextC);
-                      setBestCombo((b) => Math.max(b, nextC));
-                      setCorrectCount((c) => c + 1);
-                      const pts = 90 + Math.min(nextC, 4) * 20;
-                      setScore((s) => s + pts);
-                      recordArcadeOutcome(true, pts, nextC, round.scenarioTitle || 'Duel hit');
-                    } else {
-                      sfx.playError();
-                      setCombo(0);
-                      recordArcadeOutcome(false, 0, 0, round.scenarioTitle || 'Duel miss');
-                      recordMistake({
-                        source: 'ARCADE',
-                        prompt: round.prompt,
-                        correctAnswer: round.opts[round.oddIndex] || '',
-                        userAnswer: opt,
-                        explanation: round.explanation,
-                        cefrLevel: String(profile.learningLevel),
-                      });
-                      toast(round.explanation, 'error');
+            {round.kind === 'TYPE_ANSWER' ? (
+              <form
+                className="row"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!duelTypeInput.trim()) return;
+                  setTotalAnswered((n) => n + 1);
+                  const expected = round.answerText || round.opts[0] || '';
+                  const isOk =
+                    Boolean(normalizeAnswerText(duelTypeInput)) &&
+                    normalizeAnswerText(duelTypeInput) === normalizeAnswerText(expected);
+                  if (isOk) {
+                    sfx.playSuccess();
+                    const nextC = combo + 1;
+                    setCombo(nextC);
+                    setBestCombo((b) => Math.max(b, nextC));
+                    setCorrectCount((c) => c + 1);
+                    const pts = 110 + Math.min(nextC, 4) * 20;
+                    setScore((s) => s + pts);
+                    recordArcadeOutcome(true, pts, nextC, round.scenarioTitle || 'Duel typed hit');
+                  } else {
+                    sfx.playError();
+                    setCombo(0);
+                    recordArcadeOutcome(false, 0, 0, round.scenarioTitle || 'Duel miss');
+                    recordMistake({
+                      source: 'ARCADE',
+                      prompt: round.prompt,
+                      correctAnswer: expected,
+                      userAnswer: duelTypeInput,
+                      explanation: round.explanation,
+                      cefrLevel: String(profile.learningLevel),
+                    });
+                    toast(round.explanation, 'error');
+                  }
+                  setDuelTypeInput('');
+                  setDuelIdx((i) => i + 1);
+                }}
+              >
+                <input
+                  type="text"
+                  dir="auto"
+                  className="field flex-1"
+                  value={duelTypeInput}
+                  onChange={(e) => setDuelTypeInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.nativeEvent as KeyboardEvent).isComposing && e.key === 'Enter') {
+                      e.preventDefault();
                     }
-                    setDuelIdx((i) => i + 1);
                   }}
-                >
-                  {opt}
+                  placeholder={isArabicMode ? 'اكتب الإجابة...' : 'Type your answer...'}
+                  aria-label="Type duel answer"
+                />
+                <button type="submit" className="btn btn-primary" disabled={!duelTypeInput.trim()}>
+                  ⚔️ Strike
                 </button>
-              ))}
-            </div>
+              </form>
+            ) : (
+              <div className="grid-2" dir={isArabicMode ? 'rtl' : 'ltr'} key={`duel-grid-${duelIdx}`}>
+                {round.opts.map((opt, idx) => (
+                  <button
+                    key={`duel-${duelIdx}-${idx}`}
+                    type="button"
+                    dir={resolveTextDirection(opt)}
+                    className={`btn btn-outline ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
+                    style={{ minHeight: 58, whiteSpace: 'normal' }}
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setTotalAnswered((n) => n + 1);
+                      if (idx === round.oddIndex) {
+                        sfx.playSuccess();
+                        const nextC = combo + 1;
+                        setCombo(nextC);
+                        setBestCombo((b) => Math.max(b, nextC));
+                        setCorrectCount((c) => c + 1);
+                        const pts = 90 + Math.min(nextC, 4) * 20;
+                        setScore((s) => s + pts);
+                        recordArcadeOutcome(true, pts, nextC, round.scenarioTitle || 'Duel hit');
+                      } else {
+                        sfx.playError();
+                        setCombo(0);
+                        recordArcadeOutcome(false, 0, 0, round.scenarioTitle || 'Duel miss');
+                        recordMistake({
+                          source: 'ARCADE',
+                          prompt: round.prompt,
+                          correctAnswer: round.opts[round.oddIndex] || '',
+                          userAnswer: opt,
+                          explanation: round.explanation,
+                          cefrLevel: String(profile.learningLevel),
+                        });
+                        toast(round.explanation, 'error');
+                      }
+                      setDuelIdx((i) => i + 1);
+                    }}
+                  >
+                    {opt}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         );
       }
@@ -2516,8 +3560,14 @@ export const ArcadeView: React.FC = () => {
                         className={`memory-face memory-front ${tile.kind === 'ar' ? 'ar arabic-text' : 'ltr-text'} ${
                           isMatched ? 'matched' : ''
                         }`}
+                        style={{ flexDirection: 'column', gap: 4, padding: 6 }}
                       >
-                        {tile.text}
+                        {tile.tag ? (
+                          <span className="xs muted" style={{ fontSize: '0.66rem', fontWeight: 700 }}>
+                            {tile.tag}
+                          </span>
+                        ) : null}
+                        <span style={{ fontSize: tile.text.length > 26 ? '0.78rem' : undefined }}>{tile.text}</span>
                       </div>
                     </div>
                   </button>
@@ -2683,48 +3733,116 @@ export const ArcadeView: React.FC = () => {
                     </div>
                   </div>
                 ) : null}
-                <div className="card card-soft-primary arabic-text">
+                {curQ.imageUrl ? (
+                  <div className="arcade-media-banner" data-testid="maze-image-banner">
+                    <img
+                      src={sanitizeMediaUrl(curQ.imageUrl)}
+                      alt={curQ.imageCaption || curQ.targetLabel}
+                      className="arcade-media-thumb"
+                    />
+                    <div className="stack-xs" style={{ gap: 2 }}>
+                      <strong className="small">{curQ.kindBadge || '🖼️ دليل بصري'}</strong>
+                      {curQ.imageCaption ? <span className="xs muted">{curQ.imageCaption}</span> : null}
+                    </div>
+                  </div>
+                ) : null}
+                <div className="card card-soft-primary stack-xs arabic-text">
+                  {curQ.kindBadge ? (
+                    <span className="badge-pill card-soft-amber" style={{ alignSelf: 'flex-start', fontSize: '0.72rem' }}>
+                      {curQ.kindBadge}
+                    </span>
+                  ) : null}
                   <strong>{curQ.targetLabel}</strong>
                 </div>
-                <div className="grid-2" key={`maze-grid-${waveIdx}`}>
-                  {curQ.opts.map((opt, idx) => (
-                    <button
-                      key={`maze-${waveIdx}-${idx}`}
-                      type="button"
-                      className="btn btn-outline arabic-text"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        setTotalAnswered((n) => n + 1);
-                        if (opt === curQ.answer) {
-                          sfx.playSuccess();
-                          const nextC = combo + 1;
-                          setCombo(nextC);
-                          setBestCombo((b) => Math.max(b, nextC));
-                          setScore((s) => s + 95);
-                          setCorrectCount((c) => c + 1);
-                          recordArcadeOutcome(true, 95, nextC, curQ.scenarioTitle || 'Maze clue unlocked');
-                          setMazeAwaitingMove(true);
-                        } else {
-                          sfx.playError();
-                          setCombo(0);
-                          recordArcadeOutcome(false, 0, 0, curQ.scenarioTitle || 'Maze clue missed');
-                          recordMistake({
-                            source: 'ARCADE',
-                            prompt: curQ.targetLabel,
-                            correctAnswer: curQ.answer,
-                            userAnswer: opt,
-                            explanation: curQ.hintLabel,
-                            cefrLevel: String(profile.learningLevel),
-                          });
-                          setHearts((h) => Math.max(0, h - 1));
-                          setWaveIdx((w) => w + 1);
+                {curQ.kind === 'TYPE_ANSWER' ? (
+                  <form
+                    className="row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!waveTypeInput.trim()) return;
+                      setTotalAnswered((n) => n + 1);
+                      const isOk =
+                        Boolean(normalizeAnswerText(waveTypeInput)) &&
+                        normalizeAnswerText(waveTypeInput) === normalizeAnswerText(curQ.answer);
+                      if (isOk) {
+                        sfx.playSuccess();
+                        const nextC = combo + 1;
+                        setCombo(nextC);
+                        setBestCombo((b) => Math.max(b, nextC));
+                        setScore((s) => s + 115);
+                        setCorrectCount((c) => c + 1);
+                        recordArcadeOutcome(true, 115, nextC, curQ.scenarioTitle || 'Maze cipher unlocked');
+                        setMazeAwaitingMove(true);
+                      } else {
+                        sfx.playError();
+                        setCombo(0);
+                        recordArcadeOutcome(false, 0, 0, curQ.scenarioTitle || 'Maze cipher missed');
+                        toast(`الإجابة الصحيحة: ${curQ.answer}`, 'error');
+                        setHearts((h) => Math.max(0, h - 1));
+                        setWaveIdx((w) => w + 1);
+                      }
+                      setWaveTypeInput('');
+                    }}
+                  >
+                    <input
+                      type="text"
+                      dir="rtl"
+                      className="field flex-1 arabic-text"
+                      value={waveTypeInput}
+                      onChange={(e) => setWaveTypeInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if ((e.nativeEvent as KeyboardEvent).isComposing && e.key === 'Enter') {
+                          e.preventDefault();
                         }
                       }}
-                    >
-                      {opt}
+                      placeholder="اكتب الكلمة هنا..."
+                      aria-label="Type maze Arabic answer"
+                    />
+                    <button type="submit" className="btn btn-primary" disabled={!waveTypeInput.trim()}>
+                      فتح البوابة ←
                     </button>
-                  ))}
-                </div>
+                  </form>
+                ) : (
+                  <div className="grid-2" key={`maze-grid-${waveIdx}`}>
+                    {curQ.opts.map((opt, idx) => (
+                      <button
+                        key={`maze-${waveIdx}-${idx}`}
+                        type="button"
+                        className="btn btn-outline arabic-text"
+                        onClick={(e) => {
+                          e.currentTarget.blur();
+                          setTotalAnswered((n) => n + 1);
+                          if (opt === curQ.answer) {
+                            sfx.playSuccess();
+                            const nextC = combo + 1;
+                            setCombo(nextC);
+                            setBestCombo((b) => Math.max(b, nextC));
+                            setScore((s) => s + 95);
+                            setCorrectCount((c) => c + 1);
+                            recordArcadeOutcome(true, 95, nextC, curQ.scenarioTitle || 'Maze clue unlocked');
+                            setMazeAwaitingMove(true);
+                          } else {
+                            sfx.playError();
+                            setCombo(0);
+                            recordArcadeOutcome(false, 0, 0, curQ.scenarioTitle || 'Maze clue missed');
+                            recordMistake({
+                              source: 'ARCADE',
+                              prompt: curQ.targetLabel,
+                              correctAnswer: curQ.answer,
+                              userAnswer: opt,
+                              explanation: curQ.hintLabel,
+                              cefrLevel: String(profile.learningLevel),
+                            });
+                            setHearts((h) => Math.max(0, h - 1));
+                            setWaveIdx((w) => w + 1);
+                          }
+                        }}
+                      >
+                        {opt}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             ) : null}
           </div>
@@ -2744,7 +3862,21 @@ export const ArcadeView: React.FC = () => {
           >
             {activeDef?.icon} {activeDef?.title}
           </h1>
-          <div className="row">
+          <div className="row row-wrap">
+            {activeMode !== 'ROBLOX_OBBY' && activeMode !== 'ROBLOX_MM2' && activeMode !== 'ROBLOX_DOORS' && activeMode !== 'WHEEL' ? (
+              <button
+                type="button"
+                className={`chip ${arcadeMixTypes ? 'selected' : ''}`}
+                onClick={() => {
+                  const nextMix = !arcadeMixTypes;
+                  setArcadeMixTypes(nextMix);
+                  startMode(activeMode, nextMix);
+                }}
+                data-testid="arcade-stage-mix-toggle"
+              >
+                {arcadeMixTypes ? '🎭 Mixed Types ON' : '🎯 Classic Mode'}
+              </button>
+            ) : null}
             <button
               type="button"
               className="btn btn-outline btn-sm"
@@ -3187,6 +4319,17 @@ export const ArcadeView: React.FC = () => {
           </div>
 
           <div className="row-wrap">
+            <button
+              type="button"
+              className={`chip ${arcadeMixTypes ? 'selected' : ''}`}
+              onClick={() => {
+                sfx.playClick();
+                setArcadeMixTypes((v) => !v);
+              }}
+              data-testid="arcade-hub-mix-toggle"
+            >
+              {arcadeMixTypes ? '🎭 Mixed Types ON' : '🎯 Classic Mode'}
+            </button>
             {DIFFICULTY_LEVELS.map((lvl) => (
               <button
                 key={lvl}

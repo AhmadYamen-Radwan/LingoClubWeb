@@ -81,6 +81,30 @@ async function startServer() {
     const customPrompt = clampString(body.customPrompt || '', 400);
     const cefrLevel = normalizeCefr(body.cefrLevel);
     const language = body.language;
+    const VALID_TYPES = [
+      'MULTIPLE_CHOICE',
+      'IMAGE_CHOICE',
+      'SLIDE',
+      'TRUE_FALSE',
+      'TYPE_ANSWER',
+      'CLOZE',
+      'ORDER_WORDS',
+    ];
+    const STUDIO_IMAGES = [
+      '/assets/img_quiz_arena.jpg',
+      '/assets/img_roleplay_stage.jpg',
+      '/assets/img_party_cards.jpg',
+      '/assets/img_hero_studio.jpg',
+      '/assets/img_3d_lingo_mascot.jpg',
+    ];
+    const requestedTypesRaw: string[] = Array.isArray(body.questionTypes)
+      ? body.questionTypes.map((t: unknown) => String(t || '').trim().toUpperCase())
+      : typeof body.questionTypes === 'string' && body.questionTypes.trim() && body.questionTypes.trim().toUpperCase() !== 'MIXED'
+      ? [body.questionTypes.trim().toUpperCase()]
+      : [];
+    const activeTypes = requestedTypesRaw.filter((t) => VALID_TYPES.includes(t));
+    const typesToUse = activeTypes.length > 0 ? activeTypes : VALID_TYPES;
+
     if (!resolvedTopic && !customPrompt) {
       res.status(400).json({ error: 'Please provide a quiz topic or prompt.' });
       return;
@@ -105,21 +129,40 @@ async function startServer() {
 
       for (let b = 0; b < batches; b++) {
         const needed = Math.min(batchSize, count - allQuestions.length);
+        const typeListLabel = typesToUse.join(', ');
         const promptText = isArabic
           ? [
-              `أنشئ اختباراً تفاعلياً ممتعاً باللغة العربية الفصحى المبسطة من ${needed} سؤال متعدد الخيارات.`,
+              `أنشئ اختباراً تفاعلياً ممتعاً باللغة العربية الفصحى المبسطة من ${needed} عنصر متنوع.`,
               `المجال: ${resolvedTopic || 'ألغاز الجرائم والعلوم والفضاء'}`,
               customPrompt ? `تعليمات إضافية: ${customPrompt}` : '',
+              `الأنواع المطلوبة بالتناوب: ${typeListLabel}.`,
               `تجنب أسئلة الإعراب والنحو المعقد تماماً. ركّز على المعلومات المشوقة والمنطق والاكتشافات.`,
-              `لكل سؤال: prompt واضح، 4 خيارات (options)، فهرس الإجابة الصحيحة (correctIndex من 0 إلى 3)، وقت (timeLimitSec = 20)، وتلميح قصير (tip).`
+              `قواعد كل نوع:`,
+              `- MULTIPLE_CHOICE: prompt و4 خيارات options و correctIndex (0..3).`,
+              `- IMAGE_CHOICE: سؤال بصري مع imageUrl من [${STUDIO_IMAGES.join(', ')}] و imageCaption قصير و4 خيارات options و correctIndex (0..3).`,
+              `- SLIDE: شريحة معرفية بدون خطأ أو عقوبة: slideTitle و slideBody و slideBullets (2-3 نقاط) و imageUrl اختياري من [${STUDIO_IMAGES.join(', ')}] و options = ["Continue"] و correctIndex = 0.`,
+              `- TRUE_FALSE: عبارة للتحقق في prompt، و options = ["صح", "خطأ"]، و correctIndex = 0 (صح) أو 1 (خطأ).`,
+              `- TYPE_ANSWER: سؤال مباشر في prompt، و acceptedAnswers (1-3 إجابات قصيرة مقبولة)، و options = [الإجابة الصحيحة، "—"]، و correctIndex = 0.`,
+              `- CLOZE: جملة فيها فراغ: beforeBlank و afterBlank و4 خيارات options و correctIndex (0..3).`,
+              `- ORDER_WORDS: ترتيب جملة قصيرة من 4 إلى 6 كلمات: tokens (الكلمات بالترتيب الصحيح)، و options = [الجملة المرتبة]، و correctIndex = 0.`,
+              `أضف دائماً questionType و timeLimitSec (15-25) و tip قصيرة.`
             ]
               .filter(Boolean)
               .join('\n')
           : [
-              `Create an engaging CEFR ${cefrLevel} English learning quiz with exactly ${needed} multiple-choice questions.`,
+              `Create an engaging CEFR ${cefrLevel} English learning quiz with exactly ${needed} varied items.`,
               `Topic: ${resolvedTopic || 'Everyday English & Idioms'}`,
               customPrompt ? `Extra instructions: ${customPrompt}` : '',
-              `Each question must have a clear prompt, 4 distinct options, correctIndex (0-3), timeLimitSec (15-25), and a friendly teaching tip.`
+              `Rotate through these questionType values: ${typeListLabel}.`,
+              `Rules per questionType:`,
+              `- MULTIPLE_CHOICE: clear prompt, 4 distinct options, correctIndex (0-3).`,
+              `- IMAGE_CHOICE: visual prompt referencing a studio imageUrl chosen from [${STUDIO_IMAGES.join(', ')}], short imageCaption, 4 distinct options, correctIndex (0-3).`,
+              `- SLIDE: friendly teaching/briefing slide (no wrong answer): slideTitle, slideBody, slideBullets (2-3 short tips), optional imageUrl from [${STUDIO_IMAGES.join(', ')}], options = ["Continue"], correctIndex = 0.`,
+              `- TRUE_FALSE: statement to judge in prompt, options = ["True", "False"], correctIndex = 0 for True or 1 for False.`,
+              `- TYPE_ANSWER: prompt asking learner to type a short word/phrase, acceptedAnswers (1-3 valid answers), options = [primaryAnswer, "—"], correctIndex = 0.`,
+              `- CLOZE: prompt + beforeBlank + afterBlank (sentence split around blank), 4 options, correctIndex (0-3).`,
+              `- ORDER_WORDS: short 4-6 word natural English sentence to arrange: tokens (ordered array of words), options = [joined sentence], correctIndex = 0.`,
+              `Always include questionType, timeLimitSec (15-25), and a friendly teaching tip.`
             ]
               .filter(Boolean)
               .join('\n');
@@ -138,9 +181,19 @@ async function startServer() {
                   items: {
                     type: Type.OBJECT,
                     properties: {
+                      questionType: { type: Type.STRING },
                       prompt: { type: Type.STRING },
                       options: { type: Type.ARRAY, items: { type: Type.STRING } },
                       correctIndex: { type: Type.INTEGER },
+                      acceptedAnswers: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      beforeBlank: { type: Type.STRING },
+                      afterBlank: { type: Type.STRING },
+                      tokens: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      imageUrl: { type: Type.STRING },
+                      imageCaption: { type: Type.STRING },
+                      slideTitle: { type: Type.STRING },
+                      slideBody: { type: Type.STRING },
+                      slideBullets: { type: Type.ARRAY, items: { type: Type.STRING } },
                       timeLimitSec: { type: Type.INTEGER },
                       tip: { type: Type.STRING }
                     },
@@ -159,14 +212,106 @@ async function startServer() {
         }
         if (Array.isArray(parsed.questions)) {
           for (const q of parsed.questions) {
-            if (q?.prompt && Array.isArray(q?.options) && q.options.length >= 2) {
-              const opts = q.options.slice(0, 4).map((o: unknown) => clampString(o, 140));
-              while (opts.length < 4) opts.push(`Option ${opts.length + 1}`);
-              const correctIndex = Math.max(0, Math.min(3, Number(q.correctIndex || 0)));
+            if (!q?.prompt && !q?.slideTitle) continue;
+            const rawType = String(q.questionType || 'MULTIPLE_CHOICE').trim().toUpperCase();
+            const qType = VALID_TYPES.includes(rawType) ? rawType : 'MULTIPLE_CHOICE';
+            const cleanImg =
+              typeof q.imageUrl === 'string' &&
+              (q.imageUrl.startsWith('/assets/') || q.imageUrl.startsWith('https://'))
+                ? clampString(q.imageUrl, 240)
+                : '';
+            const cleanCaption = q.imageCaption ? clampString(q.imageCaption, 140) : '';
+
+            if (qType === 'SLIDE') {
+              const slideTitle = clampString(q.slideTitle || q.prompt, 180);
+              const slideBody = clampString(q.slideBody || q.tip || q.prompt, 320);
+              const slideBullets = Array.isArray(q.slideBullets)
+                ? q.slideBullets.map((b: unknown) => clampString(b, 140)).filter(Boolean).slice(0, 5)
+                : [];
               allQuestions.push({
+                questionType: 'SLIDE',
+                prompt: slideTitle,
+                slideTitle,
+                slideBody,
+                ...(slideBullets.length > 0 ? { slideBullets } : {}),
+                ...(cleanImg ? { imageUrl: cleanImg } : { imageUrl: STUDIO_IMAGES[allQuestions.length % STUDIO_IMAGES.length] }),
+                ...(cleanCaption ? { imageCaption: cleanCaption } : {}),
+                options: ['Continue'],
+                correctIndex: 0,
+                timeLimitSec: Math.max(10, Math.min(60, Number(q.timeLimitSec || 20))),
+                tip: clampString(q.tip || '', 220)
+              });
+            } else if (qType === 'TRUE_FALSE') {
+              const opts = isArabic ? ['صح', 'خطأ'] : ['True', 'False'];
+              const correctIndex = Number(q.correctIndex) === 1 ? 1 : 0;
+              allQuestions.push({
+                questionType: 'TRUE_FALSE',
                 prompt: clampString(q.prompt, 240),
                 options: opts,
                 correctIndex,
+                ...(cleanImg ? { imageUrl: cleanImg } : {}),
+                ...(cleanCaption ? { imageCaption: cleanCaption } : {}),
+                timeLimitSec: Math.max(10, Math.min(60, Number(q.timeLimitSec || 15))),
+                tip: clampString(q.tip || '', 220)
+              });
+            } else if (qType === 'TYPE_ANSWER') {
+              const accepted = (Array.isArray(q.acceptedAnswers) ? q.acceptedAnswers : [])
+                .map((a: unknown) => clampString(a, 80))
+                .filter(Boolean)
+                .slice(0, 5);
+              const primary = accepted[0] || clampString(q.options?.[0] || '', 80);
+              if (!primary) continue;
+              if (!accepted.length) accepted.push(primary);
+              allQuestions.push({
+                questionType: 'TYPE_ANSWER',
+                prompt: clampString(q.prompt, 240),
+                options: [primary, '—'],
+                correctIndex: 0,
+                acceptedAnswers: accepted,
+                ...(cleanImg ? { imageUrl: cleanImg } : {}),
+                ...(cleanCaption ? { imageCaption: cleanCaption } : {}),
+                timeLimitSec: Math.max(12, Math.min(60, Number(q.timeLimitSec || 22))),
+                tip: clampString(q.tip || '', 220)
+              });
+            } else if (qType === 'ORDER_WORDS') {
+              const tokens = (Array.isArray(q.tokens) ? q.tokens : String(q.options?.[0] || '').split(/\s+/))
+                .map((t: unknown) => clampString(t, 40))
+                .filter(Boolean)
+                .slice(0, 12);
+              if (tokens.length < 2) continue;
+              const sentence = tokens.join(' ');
+              allQuestions.push({
+                questionType: 'ORDER_WORDS',
+                prompt: clampString(q.prompt, 240),
+                options: [sentence, [...tokens].reverse().join(' ')],
+                correctIndex: 0,
+                tokens,
+                ...(cleanImg ? { imageUrl: cleanImg } : {}),
+                ...(cleanCaption ? { imageCaption: cleanCaption } : {}),
+                timeLimitSec: Math.max(15, Math.min(60, Number(q.timeLimitSec || 25))),
+                tip: clampString(q.tip || '', 220)
+              });
+            } else if (Array.isArray(q.options) && q.options.length >= 2) {
+              const opts = q.options.slice(0, 4).map((o: unknown) => clampString(o, 140));
+              while (opts.length < 4) opts.push(`Option ${opts.length + 1}`);
+              const correctIndex = Math.max(0, Math.min(3, Number(q.correctIndex || 0)));
+              const imgForChoice =
+                qType === 'IMAGE_CHOICE'
+                  ? cleanImg || STUDIO_IMAGES[allQuestions.length % STUDIO_IMAGES.length]
+                  : cleanImg;
+              allQuestions.push({
+                questionType: qType,
+                prompt: clampString(q.prompt, 240),
+                options: opts,
+                correctIndex,
+                ...(imgForChoice ? { imageUrl: imgForChoice } : {}),
+                ...(cleanCaption ? { imageCaption: cleanCaption } : {}),
+                ...(qType === 'CLOZE'
+                  ? {
+                      beforeBlank: clampString(q.beforeBlank || q.prompt, 180),
+                      afterBlank: clampString(q.afterBlank || '', 180)
+                    }
+                  : {}),
                 timeLimitSec: Math.max(10, Math.min(60, Number(q.timeLimitSec || 20))),
                 tip: clampString(q.tip || '', 220)
               });

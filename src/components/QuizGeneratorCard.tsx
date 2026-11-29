@@ -1,18 +1,22 @@
 import React, { useState } from 'react';
-import { CefrLevel, QuizPack } from '../types';
+import { CefrLevel, QuizPack, QuizQuestionType } from '../types';
 import { CEFR_LEVELS } from '../utils/constants';
 import { aiService } from '../services/aiService';
 import { useApp } from '../context/AppContext';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
+import { ALL_QUIZ_QUESTION_TYPES, QUIZ_QUESTION_TYPE_META, summarizeQuizTypes } from '../utils/quizLogic';
 
 export const QuizGeneratorCard: React.FC<{
   onGenerated?: (quiz: QuizPack) => void;
   onStartNow?: (quiz: QuizPack) => void;
-}> = ({ onGenerated, onStartNow }) => {
+  onEditDraft?: (quiz: QuizPack) => void;
+}> = ({ onGenerated, onStartNow, onEditDraft }) => {
   const { profile, saveCustomQuiz, toast, sfx } = useApp();
   const [prompt, setPrompt] = useState('');
   const [cefr, setCefr] = useState<string>(profile.learningLevel || CefrLevel.B1);
   const [count, setCount] = useState<number>(5);
+  const [mixAllTypes, setMixAllTypes] = useState<boolean>(true);
+  const [selectedTypes, setSelectedTypes] = useState<QuizQuestionType[]>([...ALL_QUIZ_QUESTION_TYPES]);
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<QuizPack | null>(null);
 
@@ -22,6 +26,30 @@ export const QuizGeneratorCard: React.FC<{
     'Detective mystery clues & crime vocabulary',
     'ألغاز ذكاء وعلوم الفضاء الممتعة',
   ];
+
+  const toggleType = (qType: QuizQuestionType) => {
+    sfx.playClick();
+    if (mixAllTypes) {
+      setMixAllTypes(false);
+      setSelectedTypes([qType]);
+      return;
+    }
+    setSelectedTypes((prev) => {
+      if (prev.includes(qType)) {
+        const remaining = prev.filter((t) => t !== qType);
+        if (remaining.length === 0) {
+          setMixAllTypes(true);
+          return [...ALL_QUIZ_QUESTION_TYPES];
+        }
+        return remaining;
+      }
+      const next = [...prev, qType];
+      if (next.length === ALL_QUIZ_QUESTION_TYPES.length) {
+        setMixAllTypes(true);
+      }
+      return next;
+    });
+  };
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,6 +64,7 @@ export const QuizGeneratorCard: React.FC<{
         prompt,
         cefrLevel: cefr,
         questionCount: count,
+        questionTypes: mixAllTypes ? 'MIXED' : selectedTypes,
       });
       setDraft(quiz);
       onGenerated?.(quiz);
@@ -48,6 +77,8 @@ export const QuizGeneratorCard: React.FC<{
     }
   };
 
+  const draftTypeStats = draft ? summarizeQuizTypes(draft.questions) : [];
+
   return (
     <section className="card stack-md" aria-label="Prompt Quiz Studio">
       <div className="row-between row-wrap">
@@ -56,7 +87,7 @@ export const QuizGeneratorCard: React.FC<{
             Live Quiz Prompt Studio
           </h3>
           <span className="small muted">
-            Create an English or Arabic quiz round instantly (cloud AI when configured, offline fallback always ready).
+            Create an English or Arabic quiz round with multiple question types (cloud AI or offline fallback).
           </span>
         </div>
       </div>
@@ -94,6 +125,38 @@ export const QuizGeneratorCard: React.FC<{
           />
         </div>
 
+        <div className="stack-xs">
+          <span className="field-label">Question Types Included</span>
+          <div className="row-wrap" data-testid="quiz-gen-type-selector">
+            <button
+              type="button"
+              className={`chip ${mixAllTypes ? 'selected' : ''}`}
+              onClick={() => {
+                sfx.playClick();
+                setMixAllTypes(true);
+                setSelectedTypes([...ALL_QUIZ_QUESTION_TYPES]);
+              }}
+            >
+              🎭 Mixed All Types
+            </button>
+            {ALL_QUIZ_QUESTION_TYPES.map((qType) => {
+              const meta = QUIZ_QUESTION_TYPE_META[qType];
+              const isSelected = !mixAllTypes && selectedTypes.includes(qType);
+              return (
+                <button
+                  key={qType}
+                  type="button"
+                  className={`chip ${isSelected ? 'selected' : ''}`}
+                  onClick={() => toggleType(qType)}
+                  title={meta.desc}
+                >
+                  {meta.icon} {meta.short}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="grid-2">
           <div className="stack-xs">
             <label htmlFor="quiz-gen-cefr" className="field-label">
@@ -122,7 +185,7 @@ export const QuizGeneratorCard: React.FC<{
               value={count}
               onChange={(e) => setCount(Number(e.target.value))}
             >
-              {[4, 5, 6, 8, 10].map((n) => (
+              {[4, 5, 6, 8, 10, 12].map((n) => (
                 <option key={n} value={n}>
                   {n} questions
                 </option>
@@ -139,7 +202,7 @@ export const QuizGeneratorCard: React.FC<{
       {draft ? (
         <div className="card card-soft-primary stack-sm" style={{ padding: 14 }}>
           <div className="row-between row-wrap">
-            <div>
+            <div className="stack-xs" style={{ gap: 4 }}>
               <strong
                 dir={resolveTextDirection(draft.title)}
                 className={hasArabicChars(draft.title) ? 'arabic-text' : ''}
@@ -149,8 +212,24 @@ export const QuizGeneratorCard: React.FC<{
               <div className="xs muted">
                 {draft.questions.length} questions · {draft.cefrLevel} · {draft.source || 'OFFLINE'}
               </div>
+              <div className="row-wrap">
+                {draftTypeStats.map((st) => (
+                  <span key={st.type} className="badge-pill" style={{ background: 'var(--surface)' }}>
+                    {st.icon} {st.short} ×{st.count}
+                  </span>
+                ))}
+              </div>
             </div>
             <div className="row-wrap">
+              {onEditDraft ? (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => onEditDraft(draft)}
+                >
+                  ✏️ Customize Qs
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-outline btn-sm"

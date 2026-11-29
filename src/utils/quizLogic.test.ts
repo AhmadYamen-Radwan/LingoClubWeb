@@ -143,3 +143,128 @@ test('detectDepartedPlayers notifies host ONLY and ignores non-host viewers', ()
   assert.equal(departed.length, 1);
   assert.equal(departed[0].nickname, 'Sam');
 });
+
+test('multi-type quiz helpers normalize, preserve on shuffle, summarize, and evaluate all 5 types', async () => {
+  const {
+    normalizeQuizQuestionType,
+    normalizeAnswerText,
+    normalizeQuizQuestion,
+    evaluateQuizQuestionAnswer,
+    summarizeQuizTypes,
+  } = await import('./quizLogic');
+
+  assert.equal(normalizeAnswerText('  Break the Ice! '), 'break the ice');
+  assert.equal(normalizeAnswerText('إشارةُ الْمَرورِ،'), 'اشاره المرور');
+
+  const tfQ = normalizeQuizQuestion({
+    questionType: 'TRUE_FALSE',
+    prompt: '"Alibi" means proof you were somewhere else.',
+    options: ['True', 'False'],
+    correctIndex: 0,
+  });
+  assert.equal(normalizeQuizQuestionType(tfQ), 'TRUE_FALSE');
+  assert.equal(evaluateQuizQuestionAnswer(tfQ, { selectedIndex: 0 }).isCorrect, true);
+  assert.equal(evaluateQuizQuestionAnswer(tfQ, { selectedIndex: 1 }).isCorrect, false);
+
+  const typeQ = normalizeQuizQuestion({
+    questionType: 'TYPE_ANSWER',
+    prompt: 'Type the word meaning proof at a crime scene:',
+    acceptedAnswers: ['Evidence', 'clue'],
+  });
+  assert.equal(evaluateQuizQuestionAnswer(typeQ, { text: '  evidence! ' }).isCorrect, true);
+  assert.equal(evaluateQuizQuestionAnswer(typeQ, { text: 'CLUE' }).isCorrect, true);
+  assert.equal(evaluateQuizQuestionAnswer(typeQ, { text: 'wrong' }).telemetryOptionIndex, 1);
+
+  const clozeQ = normalizeQuizQuestion({
+    questionType: 'CLOZE',
+    prompt: 'Complete the idiom:',
+    beforeBlank: 'Do not spill the',
+    afterBlank: 'before Friday.',
+    options: ['beans', 'water', 'shoes', 'keys'],
+    correctIndex: 0,
+  });
+  assert.equal(evaluateQuizQuestionAnswer(clozeQ, { selectedIndex: 0 }).isCorrect, true);
+
+  const orderQ = normalizeQuizQuestion({
+    questionType: 'ORDER_WORDS',
+    prompt: 'Build the sentence:',
+    tokens: ['She', 'works', 'here'],
+  });
+  assert.equal(
+    evaluateQuizQuestionAnswer(orderQ, { orderedTokens: ['She', 'works', 'here'] }).isCorrect,
+    true
+  );
+  assert.equal(
+    evaluateQuizQuestionAnswer(orderQ, { orderedTokens: ['works', 'She', 'here'] }).isCorrect,
+    false
+  );
+
+  const prepared = prepareDynamicQuizQuestions([tfQ, typeQ, clozeQ, orderQ]);
+  assert.equal(prepared.length, 4);
+  const summary = summarizeQuizTypes([tfQ, typeQ, clozeQ, orderQ]);
+  assert.equal(summary.length, 4);
+});
+
+test('SLIDE and IMAGE_CHOICE quiz helpers sanitize media, preserve optionImages on shuffle, and exclude slides from graded counts', async () => {
+  const {
+    sanitizeMediaUrl,
+    isSlideQuizQuestion,
+    countGradedQuizQuestions,
+    normalizeQuizQuestion,
+    evaluateQuizQuestionAnswer,
+    prepareDynamicQuizQuestions,
+    summarizeQuizTypes,
+  } = await import('./quizLogic');
+
+  assert.equal(sanitizeMediaUrl('/assets/img_quiz_arena.jpg'), '/assets/img_quiz_arena.jpg');
+  assert.equal(sanitizeMediaUrl('https://example.com/photo.png'), 'https://example.com/photo.png');
+  assert.equal(sanitizeMediaUrl('javascript:alert(1)'), '');
+  assert.equal(sanitizeMediaUrl('data:text/html,<script>'), '');
+  assert.equal(sanitizeMediaUrl('data:image/jpeg;base64,ABC123'), 'data:image/jpeg;base64,ABC123');
+
+  const slideQ = normalizeQuizQuestion({
+    questionType: 'SLIDE',
+    prompt: 'Welcome Briefing',
+    slideTitle: 'Studio Vocabulary Spotlight',
+    slideBody: 'Study these key idioms before answering.',
+    slideBullets: ['Break the ice = start a chat', 'Under the weather = sick'],
+    imageUrl: '/assets/img_hero_studio.jpg',
+    imageCaption: 'Hero Studio',
+  });
+  assert.equal(isSlideQuizQuestion(slideQ), true);
+  assert.equal(slideQ.slideTitle, 'Studio Vocabulary Spotlight');
+  assert.deepEqual(slideQ.slideBullets, ['Break the ice = start a chat', 'Under the weather = sick']);
+  assert.equal(evaluateQuizQuestionAnswer(slideQ, { selectedIndex: 0 }).isCorrect, true);
+  assert.equal(evaluateQuizQuestionAnswer(slideQ, { selectedIndex: 0 }).telemetryOptionIndex, 0);
+
+  const imgQ = normalizeQuizQuestion({
+    questionType: 'IMAGE_CHOICE',
+    prompt: 'Which scene matches the live buzzer stage?',
+    imageUrl: '/assets/img_quiz_arena.jpg',
+    imageCaption: 'Arena Spotlight',
+    options: ['Quiz Arena Stage', 'Party Cards', 'Roleplay Stage', 'Lingo Mascot'],
+    optionImages: [
+      '/assets/img_quiz_arena.jpg',
+      '/assets/img_party_cards.jpg',
+      '/assets/img_roleplay_stage.jpg',
+      '/assets/img_3d_lingo_mascot.jpg',
+    ],
+    correctIndex: 0,
+  });
+  assert.equal(isSlideQuizQuestion(imgQ), false);
+  assert.equal(imgQ.imageUrl, '/assets/img_quiz_arena.jpg');
+  assert.equal(countGradedQuizQuestions([slideQ, imgQ]), 1);
+
+  const prepared = prepareDynamicQuizQuestions([slideQ, imgQ]);
+  assert.equal(prepared.length, 2);
+  // Slide order & content remain untouched
+  assert.equal(prepared[0].questionType, 'SLIDE');
+  assert.equal(prepared[0].slideTitle, 'Studio Vocabulary Spotlight');
+  // Synchronized optionImages follow shuffled options accurately
+  const prepImg = prepared[1];
+  assert.equal(prepImg.options[prepImg.correctIndex], 'Quiz Arena Stage');
+  assert.equal(prepImg.optionImages?.[prepImg.correctIndex], '/assets/img_quiz_arena.jpg');
+  assert.equal(summarizeQuizTypes(prepared).length, 2);
+});
+
+

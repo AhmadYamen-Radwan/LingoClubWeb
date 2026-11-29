@@ -761,6 +761,47 @@ class FirebaseClient {
     }
   }
 
+  async updateCustomQuiz(
+    quizId: string,
+    {
+      title,
+      topic,
+      cefrLevel,
+      language,
+      customPrompt,
+      questions,
+    }: {
+      title: string;
+      topic: string;
+      cefrLevel: CefrLevel | string;
+      language?: 'EN' | 'AR';
+      customPrompt?: string;
+      questions: QuizQuestion[];
+    }
+  ): Promise<void> {
+    const uid = this.requireUid();
+    const clean = sanitizeId(quizId);
+    const path = `users/${uid}/custom_quizzes/${clean}`;
+    const payload: Record<string, unknown> = {
+      title: String(title || 'Custom Quiz').trim().slice(0, 80),
+      topic: String(topic || 'English').trim().slice(0, 40) || 'English',
+      cefrLevel,
+      questions: (questions || []).slice(0, 60),
+      updatedAt: serverTimestamp(),
+    };
+    if (language === 'EN' || language === 'AR') {
+      payload.language = language;
+    }
+    if (typeof customPrompt === 'string' && customPrompt.trim()) {
+      payload.customPrompt = customPrompt.trim().slice(0, 400);
+    }
+    try {
+      await updateDoc(doc(db, 'users', uid, 'custom_quizzes', clean), payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }
+
   async deleteCustomQuiz(quizId: string): Promise<void> {
     const uid = this.requireUid();
     const clean = sanitizeId(quizId);
