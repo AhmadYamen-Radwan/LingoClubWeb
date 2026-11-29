@@ -207,20 +207,28 @@ class PreloadedSoundManager {
     }
 
     if (ctx && this.rawBytesCache.has(event)) {
-      void this.ensureDecodedForContext(event, ctx).then((decoded) => {
-        if (!decoded || soundEngine.isMuted() || soundEngine.getVolume() <= 0) return;
-        try {
-          const src = ctx.createBufferSource();
-          const gain = ctx.createGain();
-          src.buffer = decoded;
-          gain.gain.setValueAtTime(Math.max(0, Math.min(1, soundEngine.getVolume() / 100)) * 0.9, ctx.currentTime);
-          src.connect(gain);
-          gain.connect(ctx.destination);
-          src.start(0);
-        } catch {
-          // Ignore
-        }
-      });
+      void this.ensureDecodedForContext(event, ctx)
+        .then((decoded) => {
+          if (soundEngine.isMuted() || soundEngine.getVolume() <= 0) return;
+          if (decoded) {
+            const src = ctx.createBufferSource();
+            const gain = ctx.createGain();
+            src.buffer = decoded;
+            gain.gain.setValueAtTime(
+              Math.max(0, Math.min(1, soundEngine.getVolume() / 100)) * 0.9,
+              ctx.currentTime
+            );
+            src.connect(gain);
+            gain.connect(ctx.destination);
+            src.start(0);
+            return;
+          }
+          playSynthFallback(event);
+        })
+        .catch(() => {
+          playSynthFallback(event);
+        });
+      return true;
     }
 
     const el = this.htmlElements.get(event);

@@ -104,7 +104,7 @@ export function buildProficiencyMilestones(
     sessions.filter((s) => types.includes(String(s.activityType || '').toUpperCase()));
 
   const quizSessions = countByType([ActivityType.QUIZ]);
-  const speakingSessions = countByType([ActivityType.ROLEPLAY]);
+  const speakingSessions = countByType([ActivityType.ROLEPLAY, ActivityType.SPEAKING]);
   const storySessions = countByType([ActivityType.AUDIOBOOK]);
   const arcadeSessions = countByType([ActivityType.GAME, ActivityType.PUZZLE, ActivityType.GUESSING]);
   const vocabSessions = countByType([ActivityType.CARDS, ActivityType.WEEKLY_SESSION]);

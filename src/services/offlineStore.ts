@@ -1,7 +1,10 @@
 import {
   CefrLevel,
   ChatMessage,
+  ActiveRoomBookmark,
+  CardMasteryState,
   FlashcardDeck,
+  MistakeReviewItem,
   QuizPack,
   RoleplayScenario,
   ScoreRecord,
@@ -16,9 +19,13 @@ import { createDefaultProfile } from '../utils/constants';
 
 const KEYS = {
   theme: 'lingoclub_v1_theme',
+  reduceEffects: 'lingoclub_v1_reduce_effects',
   profile: 'lingoclub_v1_profile',
   sessions: 'lingoclub_v1_sessions',
   weekly: 'lingoclub_v1_weekly',
+  cardMastery: 'lingoclub_v1_card_mastery',
+  mistakes: 'lingoclub_v1_mistakes',
+  activeRoom: 'lingoclub_v1_active_room',
   customDecks: 'lingoclub_v1_custom_decks',
   customQuizzes: 'lingoclub_v1_custom_quizzes',
   customRoleplays: 'lingoclub_v1_custom_roleplays',
@@ -112,6 +119,22 @@ export const offlineStore = {
     }
   },
 
+  getReduceEffects(): boolean {
+    try {
+      return localStorage.getItem(KEYS.reduceEffects) === '1';
+    } catch {
+      return false;
+    }
+  },
+
+  setReduceEffects(enabled: boolean): void {
+    try {
+      localStorage.setItem(KEYS.reduceEffects, enabled ? '1' : '0');
+    } catch {
+      // Ignore storage errors
+    }
+  },
+
   getProfile(fallbackName = 'Offline Explorer'): UserProfile {
     const saved = safeGet<Partial<UserProfile> | null>(KEYS.profile, null);
     if (!saved) return createDefaultProfile({ displayName: fallbackName });
@@ -120,6 +143,9 @@ export const offlineStore = {
       ...saved,
       earnedBadges: Array.isArray(saved.earnedBadges) ? saved.earnedBadges : [],
       pinnedEvidenceIds: Array.isArray(saved.pinnedEvidenceIds) ? saved.pinnedEvidenceIds : [],
+      completedAudiobookChapters: Array.isArray(saved.completedAudiobookChapters)
+        ? saved.completedAudiobookChapters
+        : [],
     };
   },
 
@@ -420,5 +446,56 @@ export const offlineStore = {
     const next = [stickerId, ...prev].slice(0, 12);
     safeSet(KEYS.recentStickers, next);
     return next;
+  },
+
+  getCardMasteryMap(): Record<string, CardMasteryState> {
+    return safeGet<Record<string, CardMasteryState>>(KEYS.cardMastery, {});
+  },
+
+  saveCardMasteryState(state: CardMasteryState): Record<string, CardMasteryState> {
+    const all = this.getCardMasteryMap();
+    all[state.cardKey] = state;
+    safeSet(KEYS.cardMastery, all);
+    return all;
+  },
+
+  getMistakes(): MistakeReviewItem[] {
+    return safeGet<MistakeReviewItem[]>(KEYS.mistakes, []);
+  },
+
+  addMistake(item: MistakeReviewItem): MistakeReviewItem[] {
+    const cleanPrompt = String(item.prompt || '').trim();
+    if (!cleanPrompt) return this.getMistakes();
+    const existing = this.getMistakes().filter(
+      (m) => m.id !== item.id && m.prompt.toLowerCase() !== cleanPrompt.toLowerCase()
+    );
+    const next = [item, ...existing].slice(0, 40);
+    safeSet(KEYS.mistakes, next);
+    return next;
+  },
+
+  removeMistake(id: string): MistakeReviewItem[] {
+    const next = this.getMistakes().filter((m) => m.id !== id);
+    safeSet(KEYS.mistakes, next);
+    return next;
+  },
+
+  clearMistakes(): MistakeReviewItem[] {
+    safeSet(KEYS.mistakes, []);
+    return [];
+  },
+
+  getActiveRoomBookmark(): ActiveRoomBookmark | null {
+    const bm = safeGet<ActiveRoomBookmark | null>(KEYS.activeRoom, null);
+    if (!bm) return null;
+    if (Date.now() - Number(bm.updatedAtMs || 0) > 6 * 3600 * 1000) {
+      safeSet(KEYS.activeRoom, null);
+      return null;
+    }
+    return bm;
+  },
+
+  saveActiveRoomBookmark(bookmark: ActiveRoomBookmark | null): void {
+    safeSet(KEYS.activeRoom, bookmark);
   },
 };

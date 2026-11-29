@@ -5,6 +5,8 @@ import { DailyGoalRingCanvas, LanguageCubeCanvas } from '../components/Canvas3D'
 import { GlobalTeamLeaderboard } from '../components/GlobalTeamLeaderboard';
 import { CefrBadge } from '../components/CefrBadge';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
+import { DAILY_XP_TARGET, buildDailyQuests, epochDayNow } from '../utils/constants';
+import { ttsSpeaker } from '../services/speechMedia';
 import { useSound } from '../hooks/useSound';
 
 interface ModeTile {
@@ -33,6 +35,13 @@ const MODE_TILES: ModeTile[] = [
 export const HomeView: React.FC = () => {
   const {
     profile,
+    sessions,
+    mistakes,
+    resolveMistake,
+    clearMistakes,
+    activeRoomBookmark,
+    setRoomBookmark,
+    rejoinBookmarkedRoom,
     navigate,
     joinRoomByPin,
     joinHostArcadeRoom,
@@ -44,9 +53,19 @@ export const HomeView: React.FC = () => {
   const { play: playGameSound } = useSound();
   const [pinInput, setPinInput] = useState('');
   const [joining, setJoining] = useState(false);
+  const [mistakesOpen, setMistakesOpen] = useState(false);
 
-  const dailyTargetXp = 250;
-  const dailyPct = Math.min(100, Math.round(((profile.xp % dailyTargetXp) / dailyTargetXp) * 100) || (profile.xp > 0 ? 100 : 12));
+  const todayEpoch = epochDayNow();
+  const dailyXpToday =
+    profile.dailyXpEpochDay === todayEpoch ? Math.max(0, Number(profile.dailyXp || 0)) : 0;
+  const dailyPct = Math.min(100, Math.round((dailyXpToday / DAILY_XP_TARGET) * 100));
+  const dailyQuests = buildDailyQuests({ profile, sessions, nowEpochDay: todayEpoch });
+
+  const showBookmarkBanner = Boolean(
+    activeRoomBookmark &&
+      !(activeRoomBookmark.kind === 'QUIZ' && roomSession?.room && roomSession.roomCode === activeRoomBookmark.roomCode) &&
+      !(activeRoomBookmark.kind === 'ARCADE' && hostArcadeRoom && hostArcadeRoom.roomCode === activeRoomBookmark.roomCode)
+  );
 
   const handleQuickJoin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,7 +87,7 @@ export const HomeView: React.FC = () => {
         return;
       } catch {
         // Fallback: check if PIN belongs to a Host Multiplayer Arcade Room
-        joinHostArcadeRoom({
+        await joinHostArcadeRoom({
           roomCode: clean,
           nickname: profile.displayName,
         });
@@ -121,10 +140,46 @@ export const HomeView: React.FC = () => {
                 </button>
               </div>
             </div>
-            <LanguageCubeCanvas size={96} />
+            <div className="hero-cube-slot">
+              <LanguageCubeCanvas size={96} />
+            </div>
           </div>
         </div>
       </section>
+
+      {/* Rejoin Bookmarked Room Banner */}
+      {showBookmarkBanner && activeRoomBookmark ? (
+        <div className="rejoin-banner" data-testid="rejoin-room-banner">
+          <div className="stack-xs" style={{ gap: 2 }}>
+            <div className="row-wrap" style={{ gap: 6 }}>
+              <span className="badge-pill card-soft-primary mono">
+                {activeRoomBookmark.kind} · {activeRoomBookmark.roomCode}
+              </span>
+              <span className="xs muted">
+                {activeRoomBookmark.mode === 'CLOUD' ? '☁️ Cloud Room' : '📡 Local Room'}
+              </span>
+            </div>
+            <strong>Rejoin {activeRoomBookmark.title}</strong>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => void rejoinBookmarkedRoom()}
+            >
+              Rejoin Room →
+            </button>
+            <button
+              type="button"
+              className="btn-icon"
+              aria-label="Dismiss room bookmark"
+              onClick={() => setRoomBookmark(null)}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {/* Active Live Room Banners if inside a hosted room */}
       {roomSession?.room ? (
@@ -164,12 +219,12 @@ export const HomeView: React.FC = () => {
         <div className="card row" style={{ gap: 14 }}>
           <DailyGoalRingCanvas
             progressPct={dailyPct}
-            centerLabel={`${profile.xp}`}
+            centerLabel={`${dailyXpToday}/${DAILY_XP_TARGET}`}
             size={92}
           />
           <div className="stack-xs flex-1">
             <span className="xs muted" style={{ fontWeight: 700, textTransform: 'uppercase' }}>
-              Player Progress
+              Today&apos;s XP Goal
             </span>
             <div className="row-wrap">
               <strong className="tabular-nums">{profile.weeklyWordsMastered} words</strong>
@@ -177,14 +232,22 @@ export const HomeView: React.FC = () => {
               <strong className="tabular-nums">{profile.earnedBadges.length} badges</strong>
             </div>
             <p className="xs muted" style={{ margin: 0 }}>
-              {profile.quizzesPlayed} quizzes played · {profile.sessionsCompleted} quest rounds done
+              {profile.xp.toLocaleString()} total XP · {profile.quizzesPlayed} quizzes · {profile.sessionsCompleted} quests
             </p>
             <div className="row-wrap">
               <button type="button" className="btn btn-soft btn-sm" onClick={() => navigate('profile')}>
-                👤 My Profile
+                👤 Profile
               </button>
               <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('leaderboard')}>
                 🏆 Ranks
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${mistakes.length > 0 ? 'btn-secondary' : 'btn-outline'}`}
+                onClick={() => setMistakesOpen(true)}
+                data-testid="open-mistakes-btn"
+              >
+                📝 Mistakes ({mistakes.length})
               </button>
             </div>
           </div>
@@ -233,10 +296,61 @@ export const HomeView: React.FC = () => {
         </form>
       </div>
 
+      {/* Today's Quests */}
+      <section className="stack-sm" aria-label="Today's quests" data-testid="daily-quests-section">
+        <div className="row-between">
+          <h2 className="section-title" style={{ margin: 0 }}>
+            Today&apos;s Quests
+          </h2>
+          <span className="badge-pill card-soft-primary mono">
+            {dailyQuests.filter((q) => q.completed).length}/{dailyQuests.length} done
+          </span>
+        </div>
+        <div className="quest-grid">
+          {dailyQuests.map((q) => {
+            const pct = Math.min(100, Math.round((q.current / Math.max(1, q.target)) * 100));
+            return (
+              <div
+                key={q.id}
+                className={`quest-card ${q.completed ? 'is-done' : ''}`}
+                data-testid={`quest-card-${q.id}`}
+              >
+                <div className="row-between">
+                  <strong className="small">{q.title}</strong>
+                  <span className="badge-pill card-soft-amber mono">
+                    {q.completed ? '✓ Done' : `+${q.rewardXp} XP`}
+                  </span>
+                </div>
+                <p className="xs muted" style={{ margin: 0 }}>
+                  {q.description}
+                </p>
+                <div className="stack-xs" style={{ gap: 4 }}>
+                  <div className="progress-track">
+                    <div className="progress-fill mint" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="row-between">
+                    <span className="xs mono tabular-nums">
+                      {q.current}/{q.target}
+                    </span>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${q.completed ? 'btn-outline' : 'btn-primary'}`}
+                      onClick={() => navigate(q.route)}
+                    >
+                      {q.completed ? 'Play Again' : 'Go →'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Global Team Standings */}
       <GlobalTeamLeaderboard />
 
-      {/* All 11 Club Studios & Games */}
+      {/* All 12 Club Studios & Games */}
       <section className="stack-sm" aria-label="Club studios and games">
         <div className="row-between">
           <h2 className="section-title" style={{ margin: 0 }}>
@@ -277,6 +391,99 @@ export const HomeView: React.FC = () => {
           ))}
         </div>
       </section>
+
+      {/* Mistakes & Review Queue Modal */}
+      {mistakesOpen ? (
+        <div
+          className="modal-root"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mistake review queue"
+          onClick={() => setMistakesOpen(false)}
+          data-testid="mistakes-modal"
+        >
+          <div className="modal-card stack-md" onClick={(e) => e.stopPropagation()}>
+            <div className="row-between row-wrap">
+              <h2 className="card-title" style={{ margin: 0 }}>
+                📝 Mistakes &amp; Review ({mistakes.length})
+              </h2>
+              <div className="row" style={{ gap: 6 }}>
+                {mistakes.length > 0 ? (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => clearMistakes()}
+                  >
+                    Clear All
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn-icon"
+                  aria-label="Close mistakes modal"
+                  onClick={() => setMistakesOpen(false)}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {mistakes.length === 0 ? (
+              <p className="small muted" style={{ margin: 0 }}>
+                Zero mistakes queued right now — any missed prompt from Quiz Clash, Word Forge, or Arcade lands here for fast review!
+              </p>
+            ) : (
+              <div className="stack-sm" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
+                {mistakes.map((m) => (
+                  <div key={m.id} className="mistake-row">
+                    <div className="row-between row-wrap">
+                      <div className="row" style={{ gap: 6 }}>
+                        <span className="badge-pill card-soft-secondary mono">{m.source}</span>
+                        <CefrBadge level={m.cefrLevel} />
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-mint btn-sm"
+                        onClick={() => resolveMistake(m.id)}
+                      >
+                        ✓ Mark Reviewed
+                      </button>
+                    </div>
+                    <div
+                      dir={resolveTextDirection(m.prompt)}
+                      className={`small ${hasArabicChars(m.prompt) ? 'arabic-text' : ''}`}
+                      style={{ fontWeight: 700 }}
+                    >
+                      {m.prompt}
+                    </div>
+                    <div className="row-between row-wrap">
+                      <div className="row-wrap" style={{ gap: 8 }}>
+                        <span className="small" style={{ color: 'var(--tertiary)', fontWeight: 800 }}>
+                          ✓ {m.correctAnswer}
+                        </span>
+                        {m.userAnswer ? (
+                          <span className="xs muted">(Picked: {m.userAnswer})</span>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        aria-label={`Speak correct answer ${m.correctAnswer}`}
+                        onClick={() => ttsSpeaker.speak(m.correctAnswer)}
+                      >
+                        🔊
+                      </button>
+                    </div>
+                    {m.explanation ? (
+                      <div className="xs muted">{m.explanation}</div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 };

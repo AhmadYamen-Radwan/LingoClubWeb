@@ -51,6 +51,12 @@ const ConfettiOverlay: React.FC<{ trigger: number }> = ({ trigger }) => {
 
   useEffect(() => {
     if (!trigger) return;
+    if (
+      document.documentElement.classList.contains('reduce-effects') ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');

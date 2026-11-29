@@ -23,6 +23,8 @@ export const ProfileView: React.FC = () => {
     signOut,
     sfx,
     toggleSfxMuted,
+    reduceEffects,
+    toggleReduceEffects,
     navigate,
   } = useApp();
 
@@ -121,7 +123,7 @@ export const ProfileView: React.FC = () => {
           </form>
 
           <div className="stack-xs">
-            <span className="field-label">Audio &amp; Account Sync</span>
+            <span className="field-label">Audio, Motion &amp; Account Sync</span>
             <div className="row-wrap">
               <button
                 type="button"
@@ -129,6 +131,15 @@ export const ProfileView: React.FC = () => {
                 onClick={toggleSfxMuted}
               >
                 {sfx.muted ? '🔇 SFX Muted' : '🔊 SFX Active'}
+              </button>
+              <button
+                type="button"
+                aria-pressed={reduceEffects}
+                className={`switch-btn ${reduceEffects ? 'is-on' : ''}`}
+                onClick={toggleReduceEffects}
+                data-testid="reduce-effects-toggle"
+              >
+                {reduceEffects ? '🐢 Reduced Effects: ON' : '✨ Reduced Effects: OFF'}
               </button>
               {isOfflineMode ? (
                 <button type="button" className="btn btn-soft btn-sm" onClick={() => void signInWithGoogle()}>
@@ -177,6 +188,12 @@ export const ProfileView: React.FC = () => {
         <div className="stat-box card-soft-secondary">
           <span className="xs muted" style={{ fontWeight: 700 }}>Best Quiz Score</span>
           <span className="stat-num mono tabular-nums">{profile.bestLiveQuizScore.toLocaleString()}</span>
+        </div>
+        <div className="stat-box card-soft-amber">
+          <span className="xs muted" style={{ fontWeight: 700 }}>Pronunciation Streak</span>
+          <span className="stat-num mono tabular-nums" data-testid="stat-pronunciation-streak">
+            {profile.pronunciationStreak || 0}
+          </span>
         </div>
       </section>
 

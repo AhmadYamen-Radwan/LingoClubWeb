@@ -78,6 +78,26 @@
           "type": "integer",
           "description": "Global master volume percentage (0 to 100) for application sound effects."
         },
+        "reduceEffects": {
+          "type": "boolean",
+          "description": "Accessibility toggle to disable continuous animations and backdrop blur effects."
+        },
+        "dailyXp": {
+          "type": "integer",
+          "description": "XP accumulated during the current UTC epoch day."
+        },
+        "dailyXpEpochDay": {
+          "type": "integer",
+          "description": "UTC epoch day corresponding to dailyXp."
+        },
+        "pronunciationStreak": {
+          "type": "integer",
+          "description": "Best pronunciation combo streak achieved in the Speaking Lab."
+        },
+        "completedAudiobookChapters": {
+          "type": "array",
+          "description": "List of completed audiobook chapter keys (max 200)."
+        },
         "lastActiveEpochDay": {
           "type": "integer",
           "description": "UTC epoch day of last recorded activity."
@@ -214,7 +234,7 @@
       "properties": {
         "activityType": {
           "type": "string",
-          "enum": ["QUIZ", "PUZZLE", "CARDS", "GUESSING", "ROLEPLAY", "AUDIOBOOK", "WEEKLY_SESSION", "GAME"],
+          "enum": ["QUIZ", "PUZZLE", "CARDS", "GUESSING", "ROLEPLAY", "SPEAKING", "AUDIOBOOK", "WEEKLY_SESSION", "GAME"],
           "description": "Category of game or learning activity."
         },
         "title": {
@@ -335,11 +355,15 @@
     },
     "CardMastery": {
       "title": "CardMastery",
-      "description": "Per-card mastery and review count tracking record for flashcards.",
+      "description": "Per-card mastery and spaced-repetition (SRS) tracking record for flashcards.",
       "type": "object",
       "properties": {
+        "cardKey": { "type": "string" },
         "deckId": { "type": "string" },
         "mastered": { "type": "boolean" },
+        "srsBox": { "type": "integer" },
+        "nextReviewAtMs": { "type": "integer" },
+        "lastReviewedAtMs": { "type": "integer" },
         "reviewCount": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -425,12 +449,82 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "playerName", "avatarColor", "quizTitle", "cefrLevel", "score", "accuracyPct", "streak", "gameMode", "createdAt", "updatedAt"]
+    },
+    "TeamContribution": {
+      "title": "TeamContribution",
+      "description": "Points contributed by players to shared battle teams across quizzes and arcade games.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["CLUB"] },
+        "userId": { "type": "string" },
+        "teamId": { "type": "string" },
+        "teamName": { "type": "string" },
+        "playerName": { "type": "string" },
+        "avatarColor": { "type": "string" },
+        "points": { "type": "integer" },
+        "title": { "type": "string" },
+        "gameMode": { "type": "string" },
+        "cefrLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2"] },
+        "accuracyPct": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "userId", "teamId", "teamName", "playerName", "avatarColor", "points", "title", "gameMode", "cefrLevel", "accuracyPct", "createdAt", "updatedAt"]
+    },
+    "ArcadeRoom": {
+      "title": "ArcadeRoom",
+      "description": "Live multiplayer host arcade battle room synced across devices via Firestore.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["CLUB"] },
+        "roomCode": { "type": "string" },
+        "hostUid": { "type": "string" },
+        "hostName": { "type": "string" },
+        "gameMode": { "type": "string" },
+        "gameTitle": { "type": "string" },
+        "status": { "type": "string", "enum": ["LOBBY", "PLAYING", "FINISHED"] },
+        "teamCount": { "type": "integer" },
+        "targetTasks": { "type": "integer" },
+        "teams": { "type": "array" },
+        "teamMetrics": { "type": "object" },
+        "players": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "roomCode", "hostUid", "hostName", "gameMode", "gameTitle", "status", "teamCount", "targetTasks", "teams", "teamMetrics", "players", "createdAt", "updatedAt"]
+    },
+    "SpeakingRoom": {
+      "title": "SpeakingRoom",
+      "description": "Live multiplayer Speaking Lab competition room synced across devices via Firestore.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["CLUB"] },
+        "roomCode": { "type": "string" },
+        "hostUid": { "type": "string" },
+        "hostName": { "type": "string" },
+        "status": { "type": "string", "enum": ["LOBBY", "ACTIVE", "FINISHED"] },
+        "roundNumber": { "type": "integer" },
+        "totalRounds": { "type": "integer" },
+        "turnDurationSec": { "type": "integer" },
+        "cefrFilter": { "type": "string" },
+        "categoryFilter": { "type": "string" },
+        "challengeId": { "type": "string" },
+        "players": { "type": "object" },
+        "turns": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "roomCode", "hostUid", "hostName", "status", "roundNumber", "totalRounds", "turnDurationSec", "cefrFilter", "categoryFilter", "challengeId", "players", "turns", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/scores/{scoreId}": {
       "schema": { "$ref": "#/entities/ScoreRecord" },
       "description": "Global leaderboard scores for live quizzes and competitive arcade games."
+    },
+    "/team_contributions/{contribId}": {
+      "schema": { "$ref": "#/entities/TeamContribution" },
+      "description": "Cross-device team point contributions from quizzes, arcade battles, and buzzers."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
@@ -474,7 +568,7 @@
     },
     "/users/{userId}/card_mastery/{cardKey}": {
       "schema": { "$ref": "#/entities/CardMastery" },
-      "description": "Mastery and review count status for individual flashcards."
+      "description": "Spaced-repetition mastery and review count status for individual flashcards."
     },
     "/quiz_rooms/{roomCode}": {
       "schema": { "$ref": "#/entities/QuizRoom" },
@@ -487,6 +581,18 @@
     "/quiz_rooms/{roomCode}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/RoomChatMessage" },
       "description": "Real-time in-game chat messages, stickers, and quick reactions during live quiz games."
+    },
+    "/arcade_rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/ArcadeRoom" },
+      "description": "Cross-device multiplayer Host Arcade battle rooms."
+    },
+    "/arcade_rooms/{roomCode}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/RoomChatMessage" },
+      "description": "Real-time chat and reactions inside a Host Arcade battle room."
+    },
+    "/speaking_rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/SpeakingRoom" },
+      "description": "Cross-device multiplayer Speaking Competition rooms."
     }
   }
 }

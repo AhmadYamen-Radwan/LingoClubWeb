@@ -930,6 +930,25 @@ class NearbySyncService {
     this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
   }
 
+  deleteLocalRoomMessage({
+    roomCode,
+    messageId,
+  }: {
+    roomCode: string;
+    messageId: string;
+  }): LocalQuizRoomState | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    if (!clean || !messageId) return null;
+    const state = readHubState();
+    const room = state.rooms[clean];
+    if (!room) return null;
+    room.messages = (room.messages || []).filter((m) => m.id !== messageId);
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
+    return room;
+  }
+
   rematchLocalQuizRoom({
     roomCode,
     questions,

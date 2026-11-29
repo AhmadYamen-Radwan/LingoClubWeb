@@ -1060,7 +1060,21 @@ textarea.field {
   z-index: 1;
   padding: 20px;
   width: 100%;
+  gap: 16px;
   background: linear-gradient(180deg, rgba(23, 22, 37, 0.25) 0%, rgba(23, 22, 37, 0.72) 55%, rgba(86, 58, 228, 0.92) 100%);
+}
+
+.hero-cube-slot {
+  display: none;
+  flex-shrink: 0;
+}
+
+@media (min-width: 540px) {
+  .hero-cube-slot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 
 /* Translatable Word Span */
@@ -2348,5 +2362,332 @@ textarea.field {
   background: var(--surface);
   font-size: 0.86rem;
   min-height: 42px;
+}
+
+/* 5-Word Pronunciation Milestone Celebration */
+.speaking-milestone-card {
+  border: 2px solid var(--tertiary);
+  animation: milestonePopIn 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.milestone-hero-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+}
+
+.milestone-crest-wrap {
+  position: relative;
+  width: 112px;
+  height: 112px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+
+.milestone-halo {
+  position: absolute;
+  inset: 0;
+  color: var(--accent);
+  animation: milestoneHaloSpin 14s linear infinite;
+}
+
+.milestone-crest-badge {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, var(--tertiary) 0%, var(--primary) 100%);
+  color: #FFFFFF;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 10px 26px rgba(14, 159, 110, 0.32);
+  animation: milestoneCrestBounce 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.milestone-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 440px) {
+  .milestone-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.milestone-word-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.milestone-word-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: var(--r-md);
+  background: var(--tertiary-soft);
+  color: var(--on-tertiary-soft);
+  border: 1.5px solid var(--tertiary);
+  animation: milestoneWordRise 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.lab-milestone-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--r-md);
+  background: var(--tertiary-soft);
+  color: var(--on-tertiary-soft);
+  border: 1.5px solid var(--tertiary);
+  animation: milestonePopIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes milestonePopIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes milestoneCrestBounce {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) rotate(-10deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.08) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes milestoneWordRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes milestoneHaloSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Reduced Effects Mode & Performance Guardrails */
+@media (prefers-reduced-motion: reduce) {
+  .popover-root,
+  .modal-root,
+  .buzzer-root {
+    backdrop-filter: none;
+  }
+}
+
+:root.reduce-effects *,
+:root.reduce-effects *::before,
+:root.reduce-effects *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+:root.reduce-effects .popover-root,
+:root.reduce-effects .modal-root,
+:root.reduce-effects .buzzer-root {
+  backdrop-filter: none !important;
+}
+
+/* Live Mic Waveform Meter */
+.voice-waveform {
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 6px 16px;
+  align-self: flex-start;
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  border: 1px solid var(--outline-soft);
+}
+
+.voice-wave-bar {
+  width: 8px;
+  flex: 0 0 8px;
+  min-height: 4px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(180deg, var(--primary) 0%, var(--tertiary) 100%);
+  transition: height 0.08s ease;
+}
+
+/* Daily Quests Grid & Cards */
+.quest-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+@media (min-width: 680px) {
+  .quest-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.quest-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px 14px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1.5px solid var(--outline-soft);
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+
+.quest-card.is-done {
+  background: var(--tertiary-soft);
+  color: var(--on-tertiary-soft);
+  border-color: var(--tertiary);
+}
+
+/* Rejoin Active Room Banner */
+.rejoin-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: var(--r-lg);
+  background: linear-gradient(135deg, var(--primary-soft) 0%, var(--accent-soft) 100%);
+  border: 1.5px solid var(--primary);
+  box-shadow: var(--shadow-sm);
+}
+
+/* SRS Pills & Mistake Review Rows */
+.srs-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: var(--surface-variant);
+  color: var(--ink);
+  border: 1px solid var(--outline-soft);
+}
+
+.srs-pill.srs-due {
+  background: var(--accent-soft);
+  color: var(--on-accent-soft);
+  border-color: var(--accent);
+}
+
+.mistake-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-variant);
+  border: 1px solid var(--outline-soft);
+}
+
+/* Speaking Milestone Tier Badges */
+.tier-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.tier-BRONZE {
+  background: #FDE8D8;
+  color: #7C2D12;
+  border: 1px solid #EA580C;
+}
+
+.tier-SILVER {
+  background: #E2E8F0;
+  color: #1E293B;
+  border: 1px solid #64748B;
+}
+
+.tier-GOLD {
+  background: #FEF3C7;
+  color: #78350F;
+  border: 1px solid #D97706;
+}
+
+.target-word-replay-slow {
+  border: 1px solid var(--outline-soft);
+  background: var(--surface-variant);
+  color: var(--ink);
+  border-radius: 8px;
+  height: 30px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.target-word-replay-slow:hover {
+  background: var(--accent-soft);
+}
+
+/* Settings Switch Button */
+.switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--r-pill);
+  border: 1.5px solid var(--outline);
+  background: var(--surface-variant);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.switch-btn.is-on {
+  background: var(--primary-soft);
+  color: var(--on-primary-soft);
+  border-color: var(--primary);
 }
 

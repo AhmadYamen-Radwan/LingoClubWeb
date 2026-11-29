@@ -160,6 +160,11 @@ const AnimatedArcadeCanvas: React.FC<{
     const box = boxRef.current;
     if (!canvas || !box) return;
     let raf = 0;
+    let inView = true;
+
+    const isReduced = () =>
+      document.documentElement.classList.contains('reduce-effects') ||
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
     const draw = (now: number) => {
       const { kind: k, wave: wv, progressNorm: pn, lanes: ln, runnerLane: rl, runnerOpts: ro } = propsRef.current;
@@ -366,11 +371,45 @@ const AnimatedArcadeCanvas: React.FC<{
       }
 
       ctx.restore();
+      if (!document.hidden && inView && !isReduced()) {
+        raf = requestAnimationFrame(draw);
+      }
+    };
+
+    const startOrSingleFrame = () => {
+      cancelAnimationFrame(raf);
       raf = requestAnimationFrame(draw);
     };
 
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    const onVisibility = () => {
+      if (!document.hidden && inView) {
+        startOrSingleFrame();
+      } else {
+        cancelAnimationFrame(raf);
+      }
+    };
+
+    let io: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      io = new IntersectionObserver(
+        (entries) => {
+          inView = Boolean(entries[0]?.isIntersecting ?? true);
+          if (inView && !document.hidden) startOrSingleFrame();
+          else cancelAnimationFrame(raf);
+        },
+        { threshold: 0.05 }
+      );
+      io.observe(box);
+    }
+
+    document.addEventListener('visibilitychange', onVisibility);
+    startOrSingleFrame();
+
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVisibility);
+      io?.disconnect();
+    };
   }, []);
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -412,14 +451,17 @@ export const ArcadeView: React.FC = () => {
   const {
     profile,
     currentUid,
+    isOfflineMode,
     navigate,
     sfx,
     toast,
     triggerConfetti,
     awardActivity,
+    recordMistake,
     togglePinEvidence,
     openTeamBuzzer,
     hostArcadeRoom,
+    hostArcadeMode,
     createHostArcadeRoom,
     joinHostArcadeRoom,
     switchHostArcadeTeam,
@@ -439,8 +481,10 @@ export const ArcadeView: React.FC = () => {
   const [difficulty, setDifficulty] = useState<DifficultyLevel>(DifficultyLevel.MEDIUM);
   const [multiplayerPanel, setMultiplayerPanel] = useState<'NONE' | 'HOST' | 'JOIN'>('NONE');
   const [hostSetupMode, setHostSetupMode] = useState<ArcadeModeId>('ROBLOX_OBBY');
+  const [hostSetupRoomMode, setHostSetupRoomMode] = useState<'LOCAL' | 'CLOUD'>('LOCAL');
   const [hostSetupTeams, setHostSetupTeams] = useState<number>(2);
   const [hostSetupTasks, setHostSetupTasks] = useState<number>(8);
+  const [hostActionBusy, setHostActionBusy] = useState<boolean>(false);
   const [joinPinInput, setJoinPinInput] = useState('');
   const [joinNickInput, setJoinNickInput] = useState(profile.displayName || 'Explorer');
   const [showLiveDashInGame, setShowLiveDashInGame] = useState(false);
@@ -1091,6 +1135,14 @@ export const ArcadeView: React.FC = () => {
         playGameSound('answer-wrong');
         setCombo(0);
         recordArcadeOutcome(false, 0, 0, `Missed: ${cur.targetLabel}`);
+        recordMistake({
+          source: 'ARCADE',
+          prompt: cur.targetLabel,
+          correctAnswer: cur.answer,
+          userAnswer: opt,
+          explanation: cur.hintLabel,
+          cefrLevel: String(profile.learningLevel),
+        });
         if (activeMode === 'BALLOON' || activeMode === 'METEOR' || activeMode === 'AR_METEOR') {
           setHearts((h) => Math.max(0, h - 1));
         } else if (activeMode === 'ROCKET' && !hostArcadeRoom) {
@@ -1113,7 +1165,7 @@ export const ArcadeView: React.FC = () => {
         setWaveIdx(nextWave % waves.length);
       }
     },
-    [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, finished, hostArcadeRoom, playGameSound, recordArcadeOutcome, score, toast, totalAnswered, waveIdx, waves]
+    [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, finished, hostArcadeRoom, playGameSound, profile.learningLevel, recordArcadeOutcome, recordMistake, score, toast, totalAnswered, waveIdx, waves]
   );
 
   const handleSendHostChat = (e?: React.FormEvent, customText?: string) => {
@@ -1389,6 +1441,15 @@ export const ArcadeView: React.FC = () => {
             difficulty={difficulty}
             playerName={profile.displayName || 'Player'}
             onTaskRecord={(correct, pts, st, label) => recordArcadeOutcome(correct, pts, st, label)}
+            onRecordMistake={(m) =>
+              recordMistake({
+                source: 'ARCADE',
+                prompt: m.prompt,
+                correctAnswer: m.english,
+                explanation: m.arabic ? `${m.source}: ${m.arabic}` : m.source,
+                cefrLevel: String(profile.learningLevel),
+              })
+            }
             onFinish={(title, finalScore, accuracyPct, tasksTotal, bestS) => {
               setScore(finalScore);
               setCorrectCount(Math.round((accuracyPct / 100) * Math.max(1, tasksTotal)));
@@ -1717,6 +1778,14 @@ export const ArcadeView: React.FC = () => {
                         setDetectiveWrong(nextWrong);
                         recordArcadeOutcome(false, 0, 0, `Wrong letter: ${ch}`);
                         if (nextWrong >= diffCfg.detectiveLives) {
+                          recordMistake({
+                            source: 'ARCADE',
+                            prompt: detectiveClue || detectiveMeaning,
+                            correctAnswer: detectiveTarget,
+                            userAnswer: nextGuessed.join(''),
+                            explanation: detectiveMeaning,
+                            cefrLevel: String(profile.learningLevel),
+                          });
                           toast(`Word was: ${detectiveTarget}`, 'error');
                           void completeArcadeRun(
                             isArabicMode ? 'كاشف الكلمة العربية' : 'Word Detective',
@@ -1860,6 +1929,15 @@ export const ArcadeView: React.FC = () => {
                               sfx.playError();
                               setCombo(0);
                               recordArcadeOutcome(false, 0, 0, `Wrong suspect on ${curCase.title}`);
+                              const guiltySuspect = curCase.suspects.find((s) => s.isGuilty);
+                              recordMistake({
+                                source: 'ARCADE',
+                                prompt: `Crime Mystery: ${curCase.title}`,
+                                correctAnswer: guiltySuspect?.name || 'Guilty Suspect',
+                                userAnswer: sus.name,
+                                explanation: curCase.detectiveClue,
+                                cefrLevel: String(curCase.cefrLevel),
+                              });
                               toast('Wrong suspect! Check the forensic tip.', 'error');
                             }
                           }}
@@ -2052,6 +2130,14 @@ export const ArcadeView: React.FC = () => {
                             sfx.playError();
                             setCombo(0);
                             recordArcadeOutcome(false, 0, 0, `Misidentified ${selected.title}`);
+                            recordMistake({
+                              source: 'ARCADE',
+                              prompt: `Evidence Board: ${selected.title}`,
+                              correctAnswer: culprit,
+                              userAnswer: s.name,
+                              explanation: selected.englishClue || selected.arabicMeaning,
+                              cefrLevel: String(selected.cefrLevel),
+                            });
                             toast(`Check the clue again — culprit was ${culprit}.`, 'error');
                           }
                         }}
@@ -2131,6 +2217,14 @@ export const ArcadeView: React.FC = () => {
           } else if (nextGuesses.length >= rowsCount) {
             sfx.playError();
             recordArcadeOutcome(false, 0, 0, 'Vault locked out');
+            recordMistake({
+              source: 'ARCADE',
+              prompt: vaultClue || 'Vault Codebreaker',
+              correctAnswer: vaultWord,
+              userAnswer: clean,
+              explanation: vaultArabicHint || undefined,
+              cefrLevel: String(profile.learningLevel),
+            });
             toast(`Vault code was: ${vaultWord}`, 'error');
             void completeArcadeRun(
               isArabicMode ? 'خزنة الحروف العربية' : 'Vault Codebreaker',
@@ -2327,6 +2421,14 @@ export const ArcadeView: React.FC = () => {
                       sfx.playError();
                       setCombo(0);
                       recordArcadeOutcome(false, 0, 0, round.scenarioTitle || 'Duel miss');
+                      recordMistake({
+                        source: 'ARCADE',
+                        prompt: round.prompt,
+                        correctAnswer: round.opts[round.oddIndex] || '',
+                        userAnswer: opt,
+                        explanation: round.explanation,
+                        cefrLevel: String(profile.learningLevel),
+                      });
                       toast(round.explanation, 'error');
                     }
                     setDuelIdx((i) => i + 1);
@@ -2600,6 +2702,14 @@ export const ArcadeView: React.FC = () => {
                           sfx.playError();
                           setCombo(0);
                           recordArcadeOutcome(false, 0, 0, curQ.scenarioTitle || 'Maze clue missed');
+                          recordMistake({
+                            source: 'ARCADE',
+                            prompt: curQ.targetLabel,
+                            correctAnswer: curQ.answer,
+                            userAnswer: opt,
+                            explanation: curQ.hintLabel,
+                            cefrLevel: String(profile.learningLevel),
+                          });
                           setHearts((h) => Math.max(0, h - 1));
                           setWaveIdx((w) => w + 1);
                         }
@@ -2730,6 +2840,9 @@ export const ArcadeView: React.FC = () => {
                 </span>
                 <div className="row-wrap" style={{ alignItems: 'center' }}>
                   <span className="host-pin-code mono">{hostArcadeRoom.roomCode}</span>
+                  <span className="badge-pill card-soft-primary">
+                    {hostArcadeMode === 'CLOUD' ? '☁️ Cloud Cross-Device' : '📡 Local Cross-Tab'}
+                  </span>
                   <button
                     type="button"
                     className="btn btn-soft btn-sm"
@@ -2888,8 +3001,28 @@ export const ArcadeView: React.FC = () => {
 
         {multiplayerPanel === 'HOST' ? (
           <div className="card card-soft-primary stack-sm" data-testid="host-arcade-setup">
-            <div className="card-title" style={{ margin: 0 }}>
-              Host Multiplayer Room Setup
+            <div className="row-between row-wrap">
+              <div className="card-title" style={{ margin: 0 }}>
+                Host Multiplayer Room Setup
+              </div>
+              <div className="row-wrap" style={{ gap: 6 }}>
+                <button
+                  type="button"
+                  className={`chip ${hostSetupRoomMode === 'LOCAL' || isOfflineMode ? 'selected' : ''}`}
+                  onClick={() => setHostSetupRoomMode('LOCAL')}
+                >
+                  📡 Local Cross-Tab
+                </button>
+                <button
+                  type="button"
+                  disabled={isOfflineMode}
+                  className={`chip ${hostSetupRoomMode === 'CLOUD' && !isOfflineMode ? 'selected' : ''}`}
+                  onClick={() => setHostSetupRoomMode('CLOUD')}
+                  title={isOfflineMode ? 'Sign in with Google to host Cloud Cross-Device rooms' : undefined}
+                >
+                  ☁️ Cloud Cross-Device
+                </button>
+              </div>
             </div>
             <div className="grid-2">
               <div className="stack-xs">
@@ -2938,18 +3071,28 @@ export const ArcadeView: React.FC = () => {
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => {
+              disabled={hostActionBusy}
+              onClick={async () => {
                 const chosen = cards.find((c) => c.id === hostSetupMode) || cards[0];
-                createHostArcadeRoom({
-                  gameMode: chosen.id,
-                  gameTitle: chosen.title,
-                  teamCount: hostSetupTeams,
-                  targetTasks: hostSetupTasks,
-                });
-                setMultiplayerPanel('NONE');
+                const mode = hostSetupRoomMode === 'CLOUD' && !isOfflineMode ? 'CLOUD' : 'LOCAL';
+                setHostActionBusy(true);
+                try {
+                  await createHostArcadeRoom({
+                    gameMode: chosen.id,
+                    gameTitle: chosen.title,
+                    teamCount: hostSetupTeams,
+                    targetTasks: hostSetupTasks,
+                    mode,
+                  });
+                  setMultiplayerPanel('NONE');
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : 'Could not open host lobby.', 'error');
+                } finally {
+                  setHostActionBusy(false);
+                }
               }}
             >
-              📡 Open Host PIN Lobby
+              {hostActionBusy ? 'Opening Lobby...' : '📡 Open Host PIN Lobby'}
             </button>
           </div>
         ) : null}
@@ -2957,10 +3100,11 @@ export const ArcadeView: React.FC = () => {
         {multiplayerPanel === 'JOIN' ? (
           <form
             className="card card-soft-primary stack-sm"
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
+              setHostActionBusy(true);
               try {
-                joinHostArcadeRoom({
+                await joinHostArcadeRoom({
                   roomCode: joinPinInput,
                   nickname: joinNickInput,
                 });
@@ -2968,6 +3112,8 @@ export const ArcadeView: React.FC = () => {
                 setJoinPinInput('');
               } catch (err) {
                 toast(err instanceof Error ? err.message : 'Unable to join room PIN.', 'error');
+              } finally {
+                setHostActionBusy(false);
               }
             }}
           >
@@ -2996,8 +3142,8 @@ export const ArcadeView: React.FC = () => {
                 maxLength={32}
               />
             </div>
-            <button type="submit" className="btn btn-primary">
-              🔑 Join Multiplayer Lobby
+            <button type="submit" className="btn btn-primary" disabled={hostActionBusy}>
+              {hostActionBusy ? 'Joining...' : '🔑 Join Multiplayer Lobby'}
             </button>
           </form>
         ) : null}

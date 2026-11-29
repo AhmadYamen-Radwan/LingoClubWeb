@@ -25,6 +25,12 @@ function useContainerSize(ref: React.RefObject<HTMLDivElement | null>, defaultW:
   return size;
 }
 
+function isEffectsReduced(): boolean {
+  if (typeof document === 'undefined') return false;
+  if (document.documentElement.classList.contains('reduce-effects')) return true;
+  return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+}
+
 export const LanguageCubeCanvas: React.FC<{ size?: number }> = ({ size = 140 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -39,7 +45,9 @@ export const LanguageCubeCanvas: React.FC<{ size?: number }> = ({ size = 140 }) 
     canvas.height = size * dpr;
 
     let raf = 0;
-    const render = (t: number) => {
+    let inView = true;
+
+    const drawFrame = (t: number) => {
       const s = t * 0.0011;
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -106,11 +114,44 @@ export const LanguageCubeCanvas: React.FC<{ size?: number }> = ({ size = 140 }) 
         ctx.fillText(f.label, mx, my);
       }
       ctx.restore();
-      raf = requestAnimationFrame(render);
     };
 
-    raf = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(raf);
+    const scheduleNext = () => {
+      cancelAnimationFrame(raf);
+      if (document.hidden || !inView || isEffectsReduced()) {
+        drawFrame(900);
+        return;
+      }
+      raf = requestAnimationFrame(loop);
+    };
+
+    const loop = (t: number) => {
+      drawFrame(t);
+      if (!document.hidden && inView && !isEffectsReduced()) {
+        raf = requestAnimationFrame(loop);
+      }
+    };
+
+    const onVis = () => scheduleNext();
+    document.addEventListener('visibilitychange', onVis);
+    const mo = new MutationObserver(() => scheduleNext());
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver((entries) => {
+            inView = entries[0]?.isIntersecting ?? true;
+            scheduleNext();
+          })
+        : null;
+    io?.observe(canvas);
+
+    scheduleNext();
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVis);
+      mo.disconnect();
+      io?.disconnect();
+    };
   }, [size]);
 
   return (
@@ -205,8 +246,10 @@ export const TrophyCanvas: React.FC<{ size?: number }> = ({ size = 110 }) => {
     canvas.height = size * dpr;
 
     let raf = 0;
-    const draw = (t: number) => {
-      const bob = Math.sin(t * 0.003) * 3;
+    let inView = true;
+
+    const drawFrame = (t: number) => {
+      const bob = isEffectsReduced() ? 0 : Math.sin(t * 0.003) * 3;
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, size, size);
@@ -226,10 +269,44 @@ export const TrophyCanvas: React.FC<{ size?: number }> = ({ size = 110 }) => {
       ctx.textBaseline = 'middle';
       ctx.fillText('🏆', cx, cy);
       ctx.restore();
-      raf = requestAnimationFrame(draw);
     };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+
+    const scheduleNext = () => {
+      cancelAnimationFrame(raf);
+      if (document.hidden || !inView || isEffectsReduced()) {
+        drawFrame(0);
+        return;
+      }
+      raf = requestAnimationFrame(loop);
+    };
+
+    const loop = (t: number) => {
+      drawFrame(t);
+      if (!document.hidden && inView && !isEffectsReduced()) {
+        raf = requestAnimationFrame(loop);
+      }
+    };
+
+    const onVis = () => scheduleNext();
+    document.addEventListener('visibilitychange', onVis);
+    const mo = new MutationObserver(() => scheduleNext());
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver((entries) => {
+            inView = entries[0]?.isIntersecting ?? true;
+            scheduleNext();
+          })
+        : null;
+    io?.observe(canvas);
+
+    scheduleNext();
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVis);
+      mo.disconnect();
+      io?.disconnect();
+    };
   }, [size]);
 
   return <canvas ref={canvasRef} style={{ width: size, height: size }} aria-label="Champion trophy visual" />;
@@ -347,7 +424,9 @@ export const WordStageCanvas: React.FC<{
     canvas.style.height = `${h}px`;
 
     let raf = 0;
-    const draw = (t: number) => {
+    let inView = true;
+
+    const drawFrame = (t: number) => {
       ctx.save();
       ctx.scale(dpr, dpr);
       const grad = ctx.createLinearGradient(0, 0, w, h);
@@ -356,7 +435,6 @@ export const WordStageCanvas: React.FC<{
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
 
-      // Animated ambient wave dots
       for (let i = 0; i < 14; i++) {
         const px = ((i / 13) * w + t * 0.02) % w;
         const py = h * 0.5 + Math.sin(t * 0.0025 + i * 0.8) * 26;
@@ -383,11 +461,44 @@ export const WordStageCanvas: React.FC<{
       ctx.fillText(subtitle.slice(0, 62), 16, 98);
 
       ctx.restore();
-      raf = requestAnimationFrame(draw);
     };
 
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    const scheduleNext = () => {
+      cancelAnimationFrame(raf);
+      if (document.hidden || !inView || isEffectsReduced()) {
+        drawFrame(500);
+        return;
+      }
+      raf = requestAnimationFrame(loop);
+    };
+
+    const loop = (t: number) => {
+      drawFrame(t);
+      if (!document.hidden && inView && !isEffectsReduced()) {
+        raf = requestAnimationFrame(loop);
+      }
+    };
+
+    const onVis = () => scheduleNext();
+    document.addEventListener('visibilitychange', onVis);
+    const mo = new MutationObserver(() => scheduleNext());
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver((entries) => {
+            inView = entries[0]?.isIntersecting ?? true;
+            scheduleNext();
+          })
+        : null;
+    io?.observe(canvas);
+
+    scheduleNext();
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVis);
+      mo.disconnect();
+      io?.disconnect();
+    };
   }, [accentColor, badgeText, measured, subtitle, title]);
 
   return (
@@ -396,3 +507,4 @@ export const WordStageCanvas: React.FC<{
     </div>
   );
 };
+

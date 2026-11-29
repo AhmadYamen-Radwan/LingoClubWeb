@@ -288,7 +288,10 @@ class SoundEffectsEngine {
           gain.connect(ctx.destination);
           src.start(0);
         })
-        .catch(() => {});
+        .catch(() => {
+          this.playSynthForEvent(event);
+        });
+      return true;
     }
 
     const el = this.preloadedElements.get(event);

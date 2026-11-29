@@ -24,6 +24,7 @@ export enum ActivityType {
   CARDS = 'CARDS',
   GUESSING = 'GUESSING',
   ROLEPLAY = 'ROLEPLAY',
+  SPEAKING = 'SPEAKING',
   AUDIOBOOK = 'AUDIOBOOK',
   WEEKLY_SESSION = 'WEEKLY_SESSION',
   GAME = 'GAME',
@@ -85,6 +86,7 @@ export interface QuizPack {
   customPrompt?: string;
   questions: QuizQuestion[];
   source?: string;
+  isOfflineFallback?: boolean;
   createdAtMs?: number;
 }
 
@@ -191,6 +193,7 @@ export interface RoleplayScenario {
   roleBName: string;
   goal: string;
   source?: 'AI' | 'OFFLINE';
+  isOfflineFallback?: boolean;
   lines: RoleplayLine[];
   plotTwists: string[];
   createdAtMs?: number;
@@ -344,7 +347,51 @@ export interface UserProfile {
   teamName: string;
   sfxMuted?: boolean;
   sfxVolume?: number;
+  reduceEffects?: boolean;
+  dailyXp?: number;
+  dailyXpEpochDay?: number;
+  pronunciationStreak?: number;
+  completedAudiobookChapters?: string[];
   lastActiveEpochDay: number;
+}
+
+export interface CardMasteryState {
+  cardKey: string;
+  mastered: boolean;
+  srsBox: number;
+  nextReviewAtMs: number;
+  lastReviewedAtMs: number;
+  reviewCount: number;
+}
+
+export interface MistakeReviewItem {
+  id: string;
+  source: 'QUIZ' | 'PUZZLE' | 'ARCADE';
+  prompt: string;
+  correctAnswer: string;
+  userAnswer?: string;
+  explanation?: string;
+  cefrLevel: string;
+  createdAtMs: number;
+}
+
+export interface DailyQuestItem {
+  id: string;
+  title: string;
+  description: string;
+  route: AppRoute;
+  current: number;
+  target: number;
+  rewardXp: number;
+  completed: boolean;
+}
+
+export interface ActiveRoomBookmark {
+  kind: 'QUIZ' | 'ARCADE' | 'SPEAKING';
+  mode: 'LOCAL' | 'CLOUD';
+  roomCode: string;
+  title: string;
+  updatedAtMs: number;
 }
 
 export interface TeamMember {
@@ -631,4 +678,8 @@ export interface ToastItem {
   id: string;
   message: string;
   kind: 'info' | 'badge' | 'error';
+}
+
+export interface SpeechEvaluationApiResult extends SpeechEvaluationResult {
+  isOfflineFallback?: boolean;
 }

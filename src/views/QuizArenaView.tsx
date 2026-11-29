@@ -132,6 +132,7 @@ interface SoloRunState {
   lastPointsEarned: number;
   lastCorrect: boolean;
   timeRemaining: number;
+  activeLimitSec: number;
   finished: boolean;
 }
 
@@ -143,6 +144,7 @@ export const QuizArenaView: React.FC = () => {
     saveCustomQuiz,
     deleteCustomQuiz,
     awardActivity,
+    recordMistake,
     isOfflineMode,
     currentUid,
     roomSession,
@@ -219,6 +221,26 @@ export const QuizArenaView: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [playEffect, sfx, sfxMuted, soloFinished, soloIndex, soloRevealed]);
 
+  const loggedTimeoutKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (!soloRun || !soloRun.revealed || soloRun.lastCorrect || soloRun.selectedOption !== null || soloRun.finished) {
+      return;
+    }
+    const key = `${soloRun.quiz.id}_${soloRun.index}`;
+    if (loggedTimeoutKeyRef.current === key) return;
+    loggedTimeoutKeyRef.current = key;
+    const q = soloRun.quiz.questions[soloRun.index];
+    if (!q) return;
+    recordMistake({
+      source: 'QUIZ',
+      prompt: q.prompt,
+      correctAnswer: q.options[Number(q.correctIndex)] || '',
+      userAnswer: 'Time expired',
+      explanation: q.tip || `Quiz: ${soloRun.quiz.title}`,
+      cefrLevel: String(soloRun.quiz.cefrLevel),
+    });
+  }, [recordMistake, soloRun]);
+
   const roomStatus = roomSession?.room?.status;
   const roomQuestionIndex = roomSession?.room?.currentQuestionIndex ?? 0;
   const roomQuestionStartedAtMs = roomSession?.room?.questionStartedAtMs;
@@ -230,10 +252,10 @@ export const QuizArenaView: React.FC = () => {
     roomChatFeedRef.current.scrollTop = roomChatFeedRef.current.scrollHeight;
   }, [roomMsgCount, roomSession?.roomCode]);
 
-  // Live room question countdown clock
+  // Live room question countdown clock (consistent limit across host and contenders)
   useEffect(() => {
     if (roomStatus !== RoomStatus.QUESTION) return;
-    const limit = resolveQuestionLimitSec(roomCurrentQuestion, difficulty);
+    const limit = resolveQuestionLimitSec(roomCurrentQuestion, DifficultyLevel.MEDIUM);
     const startedAt = roomQuestionStartedAtMs || Date.now();
     const update = () => {
       const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
@@ -242,7 +264,7 @@ export const QuizArenaView: React.FC = () => {
     update();
     const id = window.setInterval(update, 400);
     return () => window.clearInterval(id);
-  }, [difficulty, roomCurrentQuestion, roomQuestionStartedAtMs, roomStatus]);
+  }, [roomCurrentQuestion, roomQuestionStartedAtMs, roomStatus]);
 
   const startSoloBlitz = (pack: QuizPack) => {
     const prepared = {
@@ -262,6 +284,7 @@ export const QuizArenaView: React.FC = () => {
       lastPointsEarned: 0,
       lastCorrect: false,
       timeRemaining: firstLimit,
+      activeLimitSec: firstLimit,
       finished: false,
     });
   };
@@ -270,14 +293,25 @@ export const QuizArenaView: React.FC = () => {
     if (!soloRun || soloRun.revealed || soloRun.finished) return;
     const q = soloRun.quiz.questions[soloRun.index];
     const isCorrect = optIdx === Number(q.correctIndex);
-    const limit = resolveQuestionLimitSec(q, difficulty);
+    const limit = soloRun.activeLimitSec;
     const nextStreak = isCorrect ? soloRun.streak + 1 : 0;
     const earned = computeQuizPointsEarned(isCorrect, soloRun.timeRemaining, limit, nextStreak);
     const diffMult = DIFFICULTY_CONFIG[difficulty].xpMultiplier;
     const finalEarned = Math.round(earned * diffMult);
 
-    if (isCorrect) play('answer-correct');
-    else play('answer-wrong');
+    if (isCorrect) {
+      play('answer-correct');
+    } else {
+      play('answer-wrong');
+      recordMistake({
+        source: 'QUIZ',
+        prompt: q.prompt,
+        correctAnswer: q.options[Number(q.correctIndex)] || '',
+        userAnswer: q.options[optIdx] || '',
+        explanation: q.tip || `Quiz: ${soloRun.quiz.title}`,
+        cefrLevel: String(soloRun.quiz.cefrLevel),
+      });
+    }
 
     setSoloRun({
       ...soloRun,
@@ -327,6 +361,7 @@ export const QuizArenaView: React.FC = () => {
       lastPointsEarned: 0,
       lastCorrect: false,
       timeRemaining: nextLimit,
+      activeLimitSec: nextLimit,
     });
   };
 
@@ -431,9 +466,19 @@ export const QuizArenaView: React.FC = () => {
       const curStreak = Number(me?.streak || 0);
       const isCorrect = optIdx === Number(q.correctIndex);
       const nextStreak = isCorrect ? curStreak + 1 : 0;
-      const limit = resolveQuestionLimitSec(q, difficulty);
+      const limit = resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM);
       const points = computeQuizPointsEarned(isCorrect, roomTimeLeft, limit, nextStreak);
       play(isCorrect ? 'answer-correct' : 'answer-wrong');
+      if (!isCorrect) {
+        recordMistake({
+          source: 'QUIZ',
+          prompt: q.prompt,
+          correctAnswer: q.options[Number(q.correctIndex)] || '',
+          userAnswer: q.options[optIdx] || '',
+          explanation: q.tip || `Room Quiz: ${room.quizTitle}`,
+          cefrLevel: String(room.cefrLevel),
+        });
+      }
       await submitRoomAnswer(optIdx, isCorrect, points, nextStreak);
     };
 
@@ -648,7 +693,7 @@ export const QuizArenaView: React.FC = () => {
                   <div
                     className="progress-fill"
                     style={{
-                      width: `${Math.min(100, Math.round((roomTimeLeft / resolveQuestionLimitSec(q, difficulty)) * 100))}%`,
+                      width: `${Math.min(100, Math.round((roomTimeLeft / resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM)) * 100))}%`,
                     }}
                   />
                 </div>
@@ -1000,7 +1045,7 @@ export const QuizArenaView: React.FC = () => {
   // --- SOLO BLITZ ACTIVE VIEW ---
   if (soloRun) {
     const q = soloRun.quiz.questions[soloRun.index];
-    const limit = resolveQuestionLimitSec(q, difficulty);
+    const limit = soloRun.activeLimitSec;
 
     if (soloRun.finished) {
       const accuracy = Math.round((soloRun.correctCount / soloRun.quiz.questions.length) * 100);
@@ -1041,6 +1086,9 @@ export const QuizArenaView: React.FC = () => {
               Q{soloRun.index + 1} / {soloRun.quiz.questions.length}
             </span>
             <CefrBadge level={soloRun.quiz.cefrLevel} />
+            {soloRun.quiz.isOfflineFallback ? (
+              <span className="badge-pill card-soft-amber">Offline Draft Mode</span>
+            ) : null}
             <span className="badge-pill tabular-nums">Score: {soloRun.score.toLocaleString()}</span>
             {soloRun.streak >= 2 ? (
               <span className="badge-pill" style={{ background: 'var(--accent-soft)', color: 'var(--on-accent-soft)' }}>
@@ -1059,7 +1107,7 @@ export const QuizArenaView: React.FC = () => {
         <div className="progress-track">
           <div
             className="progress-fill"
-            style={{ width: `${Math.min(100, Math.round((soloRun.timeRemaining / limit) * 100))}%` }}
+            style={{ width: `${Math.min(100, Math.round((soloRun.timeRemaining / Math.max(1, limit)) * 100))}%` }}
           />
         </div>
 
@@ -1301,6 +1349,9 @@ export const QuizArenaView: React.FC = () => {
                   <CefrBadge level={pack.cefrLevel} />
                   <span className="badge-pill">{pack.questions.length} Qs</span>
                   {pack.language === 'AR' ? <span className="badge-pill">AR</span> : null}
+                  {pack.isOfflineFallback ? (
+                    <span className="badge-pill card-soft-amber">Offline Draft Mode</span>
+                  ) : null}
                 </div>
                 {tab === 'CUSTOM' ? (
                   <button

@@ -16,7 +16,7 @@ function shuffleTokens(tokens: string[]): string[] {
 }
 
 export const PuzzlesView: React.FC = () => {
-  const { awardActivity, sfx, toast, triggerConfetti, navigate } = useApp();
+  const { awardActivity, recordMistake, sfx, toast, triggerConfetti, navigate } = useApp();
   const [tab, setTab] = useState<PuzzleTab>('SENTENCE');
 
   // Randomized Puzzle Queues
@@ -228,6 +228,14 @@ export const PuzzlesView: React.FC = () => {
                     toast('Spot on! +30 XP', 'info');
                   } else {
                     sfx.playError();
+                    recordMistake({
+                      source: 'PUZZLE',
+                      prompt: curSentence.hint || curSentence.promptHint || 'Sentence order puzzle',
+                      correctAnswer: target,
+                      userAnswer: builtSentence || '(empty)',
+                      explanation: curSentence.explanation || 'Arrange the tokens in natural English order.',
+                      cefrLevel: String(curSentence.cefrLevel),
+                    });
                     toast('Word order is not quite right yet — tap any placed tile to remove it.', 'error');
                   }
                 }}
@@ -262,7 +270,7 @@ export const PuzzlesView: React.FC = () => {
           {curMatch.teachingTip ? <p className="xs muted">{curMatch.teachingTip}</p> : null}
           <div className="grid-2">
             <div className="stack-xs">
-              {curMatch.pairs.map((p) => {
+              {shuffledLeft.map((p) => {
                 const done = matchedPairs.includes(p.left);
                 return (
                   <button
@@ -318,6 +326,16 @@ export const PuzzlesView: React.FC = () => {
                         }
                       } else {
                         sfx.playError();
+                        if (matchObj) {
+                          recordMistake({
+                            source: 'PUZZLE',
+                            prompt: `Pair Match: ${curMatch.title} — ${matchObj.left}`,
+                            correctAnswer: matchObj.right,
+                            userAnswer: rightText,
+                            explanation: curMatch.teachingTip,
+                            cefrLevel: String(curMatch.cefrLevel),
+                          });
+                        }
                         setSelLeft(null);
                         toast('Not a pair — try another combo!', 'error');
                       }
@@ -352,7 +370,7 @@ export const PuzzlesView: React.FC = () => {
         <section className="card stack-md">
           <div className="row-between">
             <span className="badge-pill card-soft-primary">
-              Cloze {(clozeIdx % CLOZE_PUZZLES.length) + 1}/{CLOZE_PUZZLES.length}
+              Cloze {(clozeIdx % clozeQueue.length) + 1}/{clozeQueue.length}
             </span>
             <CefrBadge level={curCloze.cefrLevel} />
           </div>
@@ -364,7 +382,7 @@ export const PuzzlesView: React.FC = () => {
             {curCloze.after || curCloze.afterBlank || ''}
           </div>
           <div className="grid-2">
-            {curCloze.options.map((opt) => {
+            {shuffledClozeOpts.map((opt) => {
               const target = curCloze.answer || curCloze.correctWord || '';
               const chosen = clozePick === opt;
               return (
@@ -389,6 +407,14 @@ export const PuzzlesView: React.FC = () => {
                       });
                     } else {
                       sfx.playError();
+                      recordMistake({
+                        source: 'PUZZLE',
+                        prompt: `${curCloze.before || curCloze.beforeBlank || ''} _____ ${curCloze.after || curCloze.afterBlank || ''}`,
+                        correctAnswer: target,
+                        userAnswer: opt,
+                        explanation: curCloze.explanation,
+                        cefrLevel: String(curCloze.cefrLevel),
+                      });
                     }
                   }}
                 >

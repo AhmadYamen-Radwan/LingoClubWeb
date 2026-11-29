@@ -8,7 +8,7 @@ import { TranslatableText } from '../components/TranslatableText';
 import { CEFR_LEVELS } from '../utils/constants';
 
 export const AudiobooksView: React.FC = () => {
-  const { awardActivity, sfx, toast, triggerConfetti, navigate } = useApp();
+  const { profile, awardActivity, markAudiobookChapterDone, sfx, toast, triggerConfetti, navigate } = useApp();
 
   const [cefrFilter, setCefrFilter] = useState<string>('ALL');
   const [bookId, setBookId] = useState(CURATED_AUDIOBOOKS[0]?.id || '');
@@ -17,7 +17,11 @@ export const AudiobooksView: React.FC = () => {
   const [showArabic, setShowArabic] = useState(true);
   const [activeParaIdx, setActiveParaIdx] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [completedChapterIds, setCompletedChapterIds] = useState<string[]>([]);
+
+  const completedChapterIds = useMemo(
+    () => profile.completedAudiobookChapters || [],
+    [profile.completedAudiobookChapters]
+  );
 
   const filteredBooks = useMemo(() => {
     if (cefrFilter === 'ALL') return CURATED_AUDIOBOOKS;
@@ -92,12 +96,15 @@ export const AudiobooksView: React.FC = () => {
   };
 
   const handleFinishChapter = async () => {
+    const chapKey = chapter?.id || `${book.id}_ch_${safeChapIdx}`;
+    if (completedChapterIds.includes(chapKey)) {
+      sfx.playClick();
+      toast('Chapter already completed — re-reading does not duplicate XP.', 'info');
+      return;
+    }
     sfx.playFanfare();
     triggerConfetti();
-    const chapKey = chapter?.id || `${book.id}_ch_${safeChapIdx}`;
-    setCompletedChapterIds((prev) =>
-      prev.includes(chapKey) ? prev : [...prev, chapKey]
-    );
+    await markAudiobookChapterDone(chapKey);
     await awardActivity({
       activityType: ActivityType.AUDIOBOOK,
       title: `${book.title} · ${chapter?.title || 'Chapter'}`,
@@ -359,9 +366,19 @@ export const AudiobooksView: React.FC = () => {
                 Next Chapter →
               </button>
             </div>
-            <button type="button" className="btn btn-primary" onClick={() => void handleFinishChapter()}>
-              ✓ Complete Chapter (+55 XP)
-            </button>
+            {(() => {
+              const chapKey = chapter?.id || `${book.id}_ch_${safeChapIdx}`;
+              const alreadyDone = completedChapterIds.includes(chapKey);
+              return (
+                <button
+                  type="button"
+                  className={`btn ${alreadyDone ? 'btn-mint' : 'btn-primary'}`}
+                  onClick={() => void handleFinishChapter()}
+                >
+                  {alreadyDone ? '✓ Chapter Completed' : '✓ Complete Chapter (+55 XP)'}
+                </button>
+              );
+            })()}
           </div>
         </div>
       ) : null}

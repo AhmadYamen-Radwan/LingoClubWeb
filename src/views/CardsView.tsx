@@ -13,6 +13,8 @@ export const CardsView: React.FC = () => {
     saveCustomDeck,
     deleteCustomDeck,
     awardActivity,
+    cardMasteryMap,
+    recordCardMastery,
     profile,
     sfx,
     toast,
@@ -24,6 +26,7 @@ export const CardsView: React.FC = () => {
   const [cardIdx, setCardIdx] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [masteredCount, setMasteredCount] = useState(0);
+  const [dueOnly, setDueOnly] = useState(false);
 
   // Create deck drawer
   const [creating, setCreating] = useState(false);
@@ -34,8 +37,21 @@ export const CardsView: React.FC = () => {
   );
 
   const activeDeck = allDecks.find((d) => d.id === selectedDeckId) || allDecks[0];
-  const cards = activeDeck?.cards || [];
+  const rawCards = useMemo(() => activeDeck?.cards || [], [activeDeck]);
+  const dueCards = useMemo(() => {
+    const now = Date.now();
+    return rawCards.filter((card) => {
+      const key = `${activeDeck?.id || 'deck'}::${card.term}`;
+      const st = cardMasteryMap[key];
+      return !st || st.nextReviewAtMs <= now;
+    });
+  }, [activeDeck?.id, cardMasteryMap, rawCards]);
+
+  const cards = dueOnly && dueCards.length > 0 ? dueCards : rawCards;
   const curCard: FlashcardItem | undefined = cards[cardIdx % Math.max(1, cards.length)];
+  const curCardKey = activeDeck && curCard ? `${activeDeck.id}::${curCard.term}` : '';
+  const curCardState = curCardKey ? cardMasteryMap[curCardKey] : undefined;
+  const curIsDue = !curCardState || curCardState.nextReviewAtMs <= Date.now();
   const isCustom = customDecks.some((d) => d.id === activeDeck?.id);
 
   const handleCreateDeck = async (e: React.FormEvent) => {
@@ -156,12 +172,30 @@ export const CardsView: React.FC = () => {
       {/* Active 3D Flip Stage */}
       {activeDeck && curCard ? (
         <div className="stack-md" style={{ maxWidth: 620, margin: '0 auto', width: '100%' }}>
-          <div className="row-between">
-            <div className="row">
+          <div className="row-between row-wrap">
+            <div className="row-wrap">
               <CefrBadge level={activeDeck.cefrLevel} />
               <span className="small muted mono">
                 Card {(cardIdx % cards.length) + 1} / {cards.length}
               </span>
+              <span className={`srs-pill ${curIsDue ? 'srs-due' : ''}`}>
+                Box {curCardState?.box || 1}/5 ·{' '}
+                {curIsDue
+                  ? 'Due Now'
+                  : `Due in ${Math.max(1, Math.round((curCardState.nextReviewAtMs - Date.now()) / (60 * 60 * 1000)))}h`}
+              </span>
+              <button
+                type="button"
+                className={`chip ${dueOnly ? 'selected' : ''}`}
+                style={{ minHeight: 32, padding: '3px 10px', fontSize: '0.76rem' }}
+                onClick={() => {
+                  setDueOnly((v) => !v);
+                  setCardIdx(0);
+                  setFlipped(false);
+                }}
+              >
+                Due ({dueCards.length}/{rawCards.length})
+              </button>
             </div>
             <div className="row">
               <button
@@ -260,29 +294,60 @@ export const CardsView: React.FC = () => {
             >
               ← Prev
             </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => {
-                sfx.playSuccess();
-                const nextMastered = masteredCount + 1;
-                setMasteredCount(nextMastered);
-                setFlipped(false);
-                setCardIdx((i) => (i + 1) % cards.length);
-                void awardActivity({
-                  activityType: ActivityType.CARDS,
-                  title: `${activeDeck.title} · Card Mastered`,
-                  cefrLevel: activeDeck.cefrLevel,
-                  score: 30,
-                  xpDelta: 15,
-                  cardsMasteredDelta: 1,
-                  wordsPracticed: 1,
-                });
-                toast(`Card mastered! (${nextMastered} this session)`, 'info');
-              }}
-            >
-              ✓ Mark Mastered (+15 XP)
-            </button>
+            <div className="row-wrap">
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => {
+                  sfx.playClick();
+                  void recordCardMastery({
+                    cardKey: curCardKey,
+                    term: curCard.term,
+                    deckId: activeDeck.id,
+                    gotIt: false,
+                  });
+                  setFlipped(false);
+                  setCardIdx((i) => (i + 1) % cards.length);
+                  toast('Card scheduled for quick repeat (Box 1).', 'info');
+                }}
+              >
+                🔄 Still Learning
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  sfx.playSuccess();
+                  const xpEligible = curIsDue;
+                  void recordCardMastery({
+                    cardKey: curCardKey,
+                    term: curCard.term,
+                    deckId: activeDeck.id,
+                    gotIt: true,
+                  });
+                  setFlipped(false);
+                  setCardIdx((i) => (i + 1) % cards.length);
+                  if (xpEligible) {
+                    const nextMastered = masteredCount + 1;
+                    setMasteredCount(nextMastered);
+                    void awardActivity({
+                      activityType: ActivityType.CARDS,
+                      title: `${activeDeck.title} · Card Mastered`,
+                      cefrLevel: activeDeck.cefrLevel,
+                      score: 30,
+                      xpDelta: 15,
+                      cardsMasteredDelta: 1,
+                      wordsPracticed: 1,
+                    });
+                    toast(`SRS Box ${Math.min(5, (curCardState?.box || 0) + 1)} unlocked! +15 XP`, 'info');
+                  } else {
+                    toast('Reviewed ahead of schedule (SRS interval updated).', 'info');
+                  }
+                }}
+              >
+                {curIsDue ? '✓ Mark Mastered (+15 XP)' : '✓ Reviewed'}
+              </button>
+            </div>
             <button
               type="button"
               className="btn btn-primary"

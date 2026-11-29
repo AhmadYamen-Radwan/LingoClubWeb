@@ -29,6 +29,7 @@ interface SpeechInputStartOptions {
   onTranscript?: (text: string) => void;
   onAnalysis?: (snapshot: LiveSpeechSnapshot) => void;
   onMicLevel?: (level: number) => void;
+  onFrequencyBands?: (bands: number[]) => void;
   onError?: (message: string) => void;
   onEnd?: () => void;
 }
@@ -217,6 +218,7 @@ export class SpeechInputController {
     onTranscript,
     onAnalysis,
     onMicLevel,
+    onFrequencyBands,
     onError,
     onEnd,
   }: SpeechInputStartOptions): Promise<void> {
@@ -253,6 +255,8 @@ export class SpeechInputController {
           analyser.fftSize = 256;
           src.connect(analyser);
           const buf = new Uint8Array(analyser.frequencyBinCount);
+          const bandCount = 10;
+          const step = Math.max(1, Math.floor(buf.length / bandCount));
           const pump = () => {
             if (!this.isListening) return;
             analyser.getByteFrequencyData(buf);
@@ -260,6 +264,17 @@ export class SpeechInputController {
             for (let i = 0; i < buf.length; i++) sum += buf[i];
             const level = Math.min(1, sum / buf.length / 90);
             onMicLevel?.(level);
+            if (onFrequencyBands) {
+              const bands: number[] = [];
+              for (let b = 0; b < bandCount; b++) {
+                let bSum = 0;
+                const start = b * step;
+                const end = Math.min(buf.length, start + step);
+                for (let j = start; j < end; j++) bSum += buf[j];
+                bands.push(Math.min(1, bSum / Math.max(1, end - start) / 140));
+              }
+              onFrequencyBands(bands);
+            }
             this.rafId = requestAnimationFrame(pump);
           };
           this.isListening = true;

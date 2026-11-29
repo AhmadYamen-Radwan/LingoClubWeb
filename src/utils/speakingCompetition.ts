@@ -334,8 +334,9 @@ export const SPEAKING_COMPETITION_CHALLENGES: SpeakingChallenge[] = [
     targetWords: ['productivity', 'staffing', 'burnout', 'flexible', 'sustainable'],
     recommendedSec: 60,
   },
-].map((challenge) => ({
+].map((challenge): SpeakingChallenge => ({
   ...challenge,
+  category: challenge.category as SpeakingChallengeCategory,
   targetWords: Array.from(new Set(challenge.targetWords)),
 }));
 
@@ -827,3 +828,73 @@ export function computeSpeakingStandings(
   });
   return rows;
 }
+
+export const SPEAKING_MILESTONE_TARGET = 5;
+export const SPEAKING_GOAL_OPTIONS = [3, 5, 8] as const;
+export type SpeakingMilestoneTier = 'BRONZE' | 'SILVER' | 'GOLD';
+
+export interface SpeakingMilestoneSummary {
+  speakerName: string;
+  matchedCount: number;
+  targetGoal: number;
+  tier: SpeakingMilestoneTier;
+  pronunciationAccuracyPct: number;
+  wpm: number;
+  projectedScore: number;
+  matchedWords: TargetWordValidation[];
+  headline: string;
+  subline: string;
+}
+
+export function getSpeakingMilestoneTier(
+  targetGoal: number,
+  pronunciationPct: number
+): SpeakingMilestoneTier {
+  if (targetGoal >= 8 || (targetGoal >= 5 && pronunciationPct >= 92)) return 'GOLD';
+  if (targetGoal >= 5 || pronunciationPct >= 88) return 'SILVER';
+  return 'BRONZE';
+}
+
+export function shouldTriggerSpeakingMilestone({
+  matchedCount,
+  alreadyCelebrated,
+  targetThreshold = SPEAKING_MILESTONE_TARGET,
+}: {
+  matchedCount: number;
+  alreadyCelebrated: boolean;
+  targetThreshold?: number;
+}): boolean {
+  if (alreadyCelebrated) return false;
+  const safeTarget = Math.max(1, Math.min(12, Math.round(targetThreshold)));
+  return matchedCount >= safeTarget;
+}
+
+export function buildSpeakingMilestoneSummary(
+  analysis: LiveVoiceAnalysis,
+  speakerName: string,
+  targetGoal: number = SPEAKING_MILESTONE_TARGET
+): SpeakingMilestoneSummary {
+  const cleanSpeaker = String(speakerName || 'Speaker').trim() || 'Speaker';
+  const safeTarget = Math.max(1, Math.min(12, Math.round(targetGoal)));
+  const matchedWords = analysis.wordValidations
+    .filter((v) => v.status === 'MATCHED')
+    .slice(0, Math.max(safeTarget, analysis.matchedCount));
+
+  const tier = getSpeakingMilestoneTier(safeTarget, analysis.pronunciationAccuracyPct);
+  const highPrecision = analysis.pronunciationAccuracyPct >= 90;
+  return {
+    speakerName: cleanSpeaker,
+    matchedCount: analysis.matchedCount,
+    targetGoal: safeTarget,
+    tier,
+    pronunciationAccuracyPct: analysis.pronunciationAccuracyPct,
+    wpm: analysis.wpm,
+    projectedScore: analysis.projectedScore,
+    matchedWords,
+    headline: highPrecision
+      ? `Flawless ${safeTarget}-Word Streak!`
+      : `${safeTarget}/${safeTarget} Target Words Mastered!`,
+    subline: `${cleanSpeaker} unlocked the ${tier} pronunciation milestone (${safeTarget} validated words live).`,
+  };
+}
+

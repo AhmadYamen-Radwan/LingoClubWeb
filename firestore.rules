@@ -39,7 +39,7 @@ service cloud.firestore {
     }
 
     function isValidActivityType(t) {
-      return t is string && t in ['QUIZ', 'PUZZLE', 'CARDS', 'GUESSING', 'ROLEPLAY', 'AUDIOBOOK', 'WEEKLY_SESSION', 'GAME'];
+      return t is string && t in ['QUIZ', 'PUZZLE', 'CARDS', 'GUESSING', 'ROLEPLAY', 'SPEAKING', 'AUDIOBOOK', 'WEEKLY_SESSION', 'GAME'];
     }
 
     function isValidRoleplaySource(src) {
@@ -75,10 +75,19 @@ service cloud.firestore {
                data.pinnedEvidenceIds.size() <= 50 &&
                (data.pinnedEvidenceIds.size() == 0 || data.pinnedEvidenceIds[0] is string)
              )) &&
+             (!('completedAudiobookChapters' in data) || (
+               data.completedAudiobookChapters is list &&
+               data.completedAudiobookChapters.size() <= 200 &&
+               (data.completedAudiobookChapters.size() == 0 || data.completedAudiobookChapters[0] is string)
+             )) &&
              (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128)) &&
              (!('teamName' in data) || (data.teamName is string && data.teamName.size() <= 50)) &&
              (!('sfxMuted' in data) || data.sfxMuted is bool) &&
              (!('sfxVolume' in data) || (data.sfxVolume is int && data.sfxVolume >= 0 && data.sfxVolume <= 100)) &&
+             (!('reduceEffects' in data) || data.reduceEffects is bool) &&
+             (!('dailyXp' in data) || (data.dailyXp is int && data.dailyXp >= 0 && data.dailyXp <= 1000000)) &&
+             (!('dailyXpEpochDay' in data) || (data.dailyXpEpochDay is int && data.dailyXpEpochDay >= 0 && data.dailyXpEpochDay <= 100000)) &&
+             (!('pronunciationStreak' in data) || (data.pronunciationStreak is int && data.pronunciationStreak >= 0 && data.pronunciationStreak <= 10000)) &&
              (!('lastActiveEpochDay' in data) || (data.lastActiveEpochDay is int && data.lastActiveEpochDay >= 0 && data.lastActiveEpochDay <= 100000)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -220,8 +229,12 @@ service cloud.firestore {
     }
 
     function isValidCardMastery(data) {
-      return data.deckId is string && data.deckId.size() >= 1 && data.deckId.size() <= 80 &&
+      return (!('cardKey' in data) || (data.cardKey is string && data.cardKey.size() >= 1 && data.cardKey.size() <= 128)) &&
+             data.deckId is string && data.deckId.size() >= 1 && data.deckId.size() <= 128 &&
              data.mastered is bool &&
+             (!('srsBox' in data) || (data.srsBox is int && data.srsBox >= 0 && data.srsBox <= 10)) &&
+             (!('nextReviewAtMs' in data) || (data.nextReviewAtMs is int && data.nextReviewAtMs >= 0)) &&
+             (!('lastReviewedAtMs' in data) || (data.lastReviewedAtMs is int && data.lastReviewedAtMs >= 0)) &&
              data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 100000 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -289,6 +302,59 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidTeamContribution(data) {
+      return data.visibility == 'CLUB' &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.teamId is string && data.teamId.size() >= 1 && data.teamId.size() <= 128 &&
+             data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 50 &&
+             data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 50 &&
+             data.avatarColor is string && data.avatarColor.size() >= 1 && data.avatarColor.size() <= 24 &&
+             data.points is int && data.points >= 1 && data.points <= 500000 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.gameMode is string && data.gameMode.size() >= 1 && data.gameMode.size() <= 40 &&
+             isValidCefrLevel(data.cefrLevel) &&
+             data.accuracyPct is int && data.accuracyPct >= 0 && data.accuracyPct <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidArcadeRoom(data) {
+      return data.visibility == 'CLUB' &&
+             isValidRoomCode(data.roomCode) &&
+             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 50 &&
+             data.gameMode is string && data.gameMode.size() >= 1 && data.gameMode.size() <= 40 &&
+             data.gameTitle is string && data.gameTitle.size() >= 1 && data.gameTitle.size() <= 80 &&
+             data.status is string && data.status in ['LOBBY', 'PLAYING', 'FINISHED'] &&
+             data.teamCount is int && data.teamCount >= 2 && data.teamCount <= 4 &&
+             data.targetTasks is int && data.targetTasks >= 1 && data.targetTasks <= 50 &&
+             data.teams is list && data.teams.size() >= 2 && data.teams.size() <= 4 &&
+             data.teams[0] is map &&
+             data.teamMetrics is map &&
+             data.players is map &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSpeakingRoom(data) {
+      return data.visibility == 'CLUB' &&
+             isValidRoomCode(data.roomCode) &&
+             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 50 &&
+             data.status is string && data.status in ['LOBBY', 'ACTIVE', 'FINISHED'] &&
+             data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 10 &&
+             data.totalRounds is int && data.totalRounds >= 1 && data.totalRounds <= 5 &&
+             data.turnDurationSec is int && data.turnDurationSec >= 15 && data.turnDurationSec <= 120 &&
+             data.cefrFilter is string && data.cefrFilter.size() >= 1 && data.cefrFilter.size() <= 16 &&
+             data.categoryFilter is string && data.categoryFilter.size() >= 1 && data.categoryFilter.size() <= 40 &&
+             data.challengeId is string && data.challengeId.size() >= 1 && data.challengeId.size() <= 80 &&
+             data.players is map &&
+             data.turns is list && data.turns.size() <= 80 &&
+             (data.turns.size() == 0 || data.turns[0] is map) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if isOwner(userId);
@@ -297,7 +363,7 @@ service cloud.firestore {
                        isOwner(userId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'teamId', 'teamName', 'lastActiveEpochDay', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'pinnedEvidenceIds', 'teamId', 'teamName', 'sfxMuted', 'sfxVolume', 'lastActiveEpochDay', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'pinnedEvidenceIds', 'completedAudiobookChapters', 'teamId', 'teamName', 'sfxMuted', 'sfxVolume', 'reduceEffects', 'dailyXp', 'dailyXpEpochDay', 'pronunciationStreak', 'lastActiveEpochDay', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming());
 
       allow update: if isValidId(userId) &&
@@ -305,7 +371,7 @@ service cloud.firestore {
                        isValidUserProfile(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'pinnedEvidenceIds', 'teamId', 'teamName', 'sfxMuted', 'sfxVolume', 'lastActiveEpochDay', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'pinnedEvidenceIds', 'completedAudiobookChapters', 'teamId', 'teamName', 'sfxMuted', 'sfxVolume', 'reduceEffects', 'dailyXp', 'dailyXpEpochDay', 'pronunciationStreak', 'lastActiveEpochDay', 'updatedAt']);
 
       allow delete: if isValidId(userId) && isOwner(userId);
 
@@ -407,7 +473,7 @@ service cloud.firestore {
         allow create: if isValidId(cardKey) &&
                          isOwner(userId) &&
                          incoming().keys().hasAll(['deckId', 'mastered', 'reviewCount', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['deckId', 'mastered', 'reviewCount', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['cardKey', 'deckId', 'mastered', 'srsBox', 'nextReviewAtMs', 'lastReviewedAtMs', 'reviewCount', 'createdAt', 'updatedAt']) &&
                          isValidCardMastery(incoming());
 
         allow update: if isValidId(cardKey) &&
@@ -415,7 +481,7 @@ service cloud.firestore {
                          isValidCardMastery(incoming()) &&
                          incoming().deckId == existing().deckId &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['mastered', 'reviewCount', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['cardKey', 'mastered', 'srsBox', 'nextReviewAtMs', 'lastReviewedAtMs', 'reviewCount', 'updatedAt']);
 
         allow delete: if isValidId(cardKey) && isOwner(userId);
       }
@@ -444,8 +510,13 @@ service cloud.firestore {
                          (existing().leaderUid == request.auth.uid &&
                           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'cefrLevel', 'motto', 'accentColor', 'memberCount', 'updatedAt'])) ||
                          (incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']) &&
-                          incoming().memberCount <= existing().memberCount + 1 &&
-                          incoming().memberCount >= existing().memberCount - 1)
+                          (incoming().memberCount == existing().memberCount + 1 ||
+                           incoming().memberCount == existing().memberCount - 1) &&
+                          incoming().name == existing().name &&
+                          incoming().cefrLevel == existing().cefrLevel &&
+                          incoming().motto == existing().motto &&
+                          incoming().accentColor == existing().accentColor &&
+                          incoming().leaderName == existing().leaderName)
                        );
 
       allow delete: if isValidId(teamId) &&
@@ -583,11 +654,11 @@ service cloud.firestore {
         allow get: if isValidRoomCode(roomCode) &&
                       isValidId(playerId) &&
                       isSignedIn() &&
-                      (request.auth.uid == playerId || (resource != null && existing().hostUid == request.auth.uid));
+                      (resource == null || existing().roomCode == roomCode);
 
         allow list: if isValidRoomCode(roomCode) &&
                        isSignedIn() &&
-                       (existing().hostUid == request.auth.uid || existing().playerUid == request.auth.uid);
+                       existing().roomCode == roomCode;
 
         allow create: if isValidRoomCode(roomCode) &&
                          isValidId(playerId) &&
@@ -652,6 +723,119 @@ service cloud.firestore {
                          isSignedIn() &&
                          (existing().senderUid == request.auth.uid || get(/databases/$(database)/documents/quiz_rooms/$(roomCode)).data.hostUid == request.auth.uid);
       }
+    }
+
+    match /arcade_rooms/{roomCode} {
+      allow get: if isValidRoomCode(roomCode) && isSignedIn();
+      allow list: if isSignedIn() && existing().visibility == 'CLUB';
+
+      allow create: if isValidRoomCode(roomCode) &&
+                       isSignedIn() &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().roomCode == roomCode &&
+                       incoming().status == 'LOBBY' &&
+                       incoming().keys().hasAll(['visibility', 'roomCode', 'hostUid', 'hostName', 'gameMode', 'gameTitle', 'status', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['visibility', 'roomCode', 'hostUid', 'hostName', 'gameMode', 'gameTitle', 'status', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'createdAt', 'updatedAt']) &&
+                       isValidArcadeRoom(incoming());
+
+      allow update: if isValidRoomCode(roomCode) &&
+                       isSignedIn() &&
+                       isValidArcadeRoom(incoming()) &&
+                       existing().status != 'FINISHED' &&
+                       incoming().visibility == existing().visibility &&
+                       incoming().roomCode == existing().roomCode &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().hostName == existing().hostName &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (existing().hostUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['gameMode', 'gameTitle', 'status', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'updatedAt'])) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['players', 'teamMetrics', 'updatedAt'])
+                       );
+
+      allow delete: if isValidRoomCode(roomCode) &&
+                       isSignedIn() &&
+                       existing().hostUid == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isValidRoomCode(roomCode) &&
+                      isValidId(messageId) &&
+                      isSignedIn() &&
+                      (resource == null || existing().roomCode == roomCode);
+
+        allow list: if isValidRoomCode(roomCode) &&
+                       isSignedIn() &&
+                       existing().roomCode == roomCode;
+
+        allow create: if isValidRoomCode(roomCode) &&
+                         isValidId(messageId) &&
+                         isSignedIn() &&
+                         incoming().senderUid == request.auth.uid &&
+                         incoming().roomCode == roomCode &&
+                         incoming().keys().hasAll(['roomCode', 'senderUid', 'senderName', 'avatarColor', 'hostSender', 'messageType', 'text', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['roomCode', 'senderUid', 'senderName', 'avatarColor', 'hostSender', 'messageType', 'text', 'createdAt', 'updatedAt']) &&
+                         isValidRoomChatMessage(incoming()) &&
+                         exists(/databases/$(database)/documents/arcade_rooms/$(roomCode)) &&
+                         (!incoming().hostSender || get(/databases/$(database)/documents/arcade_rooms/$(roomCode)).data.hostUid == request.auth.uid);
+
+        allow update: if false;
+
+        allow delete: if isValidRoomCode(roomCode) &&
+                         isValidId(messageId) &&
+                         isSignedIn() &&
+                         (existing().senderUid == request.auth.uid || get(/databases/$(database)/documents/arcade_rooms/$(roomCode)).data.hostUid == request.auth.uid);
+      }
+    }
+
+    match /speaking_rooms/{roomCode} {
+      allow get: if isValidRoomCode(roomCode) && isSignedIn();
+      allow list: if isSignedIn() && existing().visibility == 'CLUB';
+
+      allow create: if isValidRoomCode(roomCode) &&
+                       isSignedIn() &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().roomCode == roomCode &&
+                       incoming().status in ['LOBBY', 'ACTIVE'] &&
+                       incoming().keys().hasAll(['visibility', 'roomCode', 'hostUid', 'hostName', 'status', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['visibility', 'roomCode', 'hostUid', 'hostName', 'status', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'createdAt', 'updatedAt']) &&
+                       isValidSpeakingRoom(incoming());
+
+      allow update: if isValidRoomCode(roomCode) &&
+                       isSignedIn() &&
+                       isValidSpeakingRoom(incoming()) &&
+                       existing().status != 'FINISHED' &&
+                       incoming().visibility == existing().visibility &&
+                       incoming().roomCode == existing().roomCode &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().hostName == existing().hostName &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (existing().hostUid == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'updatedAt'])) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['players', 'turns', 'updatedAt'])
+                       );
+
+      allow delete: if isValidRoomCode(roomCode) &&
+                       isSignedIn() &&
+                       existing().hostUid == request.auth.uid;
+    }
+
+    match /team_contributions/{contribId} {
+      allow get: if isValidId(contribId) && isSignedIn() && (resource == null || existing().visibility == 'CLUB');
+      allow list: if isSignedIn() && existing().visibility == 'CLUB';
+
+      allow create: if isValidId(contribId) &&
+                       isSignedIn() &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['visibility', 'userId', 'teamId', 'teamName', 'playerName', 'avatarColor', 'points', 'title', 'gameMode', 'cefrLevel', 'accuracyPct', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['visibility', 'userId', 'teamId', 'teamName', 'playerName', 'avatarColor', 'points', 'title', 'gameMode', 'cefrLevel', 'accuracyPct', 'createdAt', 'updatedAt']) &&
+                       isValidTeamContribution(incoming());
+
+      allow update: if false;
+
+      allow delete: if isValidId(contribId) &&
+                       isSignedIn() &&
+                       isOwner(existing().userId);
     }
 
     match /scores/{scoreId} {

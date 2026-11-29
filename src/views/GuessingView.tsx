@@ -16,6 +16,7 @@ export const GuessingView: React.FC = () => {
   const [passCount, setPassCount] = useState(0);
   const [showHint, setShowHint] = useState(false);
   const [finished, setFinished] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const activePack: GuessingPack =
     GUESSING_PACKS.find((p) => p.id === selectedPackId) || GUESSING_PACKS[0];
@@ -50,25 +51,32 @@ export const GuessingView: React.FC = () => {
     setPassCount(0);
     setShowHint(false);
     setFinished(false);
+    setSaving(false);
     sfx.playClick();
   };
 
   const finishAndSave = async () => {
-    const score = gotCount * 100;
-    const total = Math.max(1, gotCount + passCount);
-    const acc = Math.round((gotCount / total) * 100);
-    await awardActivity({
-      activityType: ActivityType.GUESSING,
-      title: `Taboo & Act · ${activePack.title}`,
-      cefrLevel: activePack.cefrLevel,
-      score,
-      xpDelta: Math.max(20, gotCount * 18),
-      accuracyPct: acc,
-      wordsPracticed: total,
-    });
-    toast(`Saved ${gotCount} guessed cards!`, 'info');
-    setPlaying(false);
-    setFinished(false);
+    if (saving) return;
+    setSaving(true);
+    try {
+      const score = gotCount * 100;
+      const total = Math.max(1, gotCount + passCount);
+      const acc = Math.round((gotCount / total) * 100);
+      await awardActivity({
+        activityType: ActivityType.GUESSING,
+        title: `Taboo & Act · ${activePack.title}`,
+        cefrLevel: activePack.cefrLevel,
+        score,
+        xpDelta: Math.max(20, gotCount * 18),
+        accuracyPct: acc,
+        wordsPracticed: total,
+      });
+      toast(`Saved ${gotCount} guessed cards!`, 'info');
+      setPlaying(false);
+      setFinished(false);
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (playing) {
@@ -81,11 +89,28 @@ export const GuessingView: React.FC = () => {
             Got It: {gotCount} · Passed: {passCount}
           </p>
           <div className="row-between row-wrap">
-            <button type="button" className="btn btn-outline" onClick={() => setPlaying(false)}>
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={saving}
+              onClick={() => {
+                if (gotCount > 0) {
+                  void finishAndSave();
+                } else {
+                  setPlaying(false);
+                  setFinished(false);
+                }
+              }}
+            >
               Back to Packs
             </button>
-            <button type="button" className="btn btn-primary" onClick={() => void finishAndSave()}>
-              Save XP & Continue
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving}
+              onClick={() => void finishAndSave()}
+            >
+              {saving ? 'Saving...' : 'Save XP & Continue'}
             </button>
           </div>
         </div>

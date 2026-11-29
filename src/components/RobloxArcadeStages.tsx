@@ -148,6 +148,7 @@ interface RobloxStageProps {
   difficulty: DifficultyLevel;
   playerName: string;
   onTaskRecord: (correct: boolean, pointsDelta: number, streak: number, eventLabel: string) => void;
+  onRecordMistake?: (mistake: { english: string; arabic: string; prompt: string; source: string }) => void;
   onFinish: (title: string, finalScore: number, accuracyPct: number, tasksTotal: number, bestStreak: number) => void;
   sfx: {
     playClick: () => void;
@@ -164,6 +165,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   difficulty,
   playerName,
   onTaskRecord,
+  onRecordMistake,
   onFinish,
   sfx,
   toast,
@@ -229,33 +231,65 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
-  const stateRef = useRef({ mode, obbyIdx, jumpBoostUntil, mm2CaseIdx, mm2Coins, mm2AccusedId, doorIdx, closetSafe });
-  stateRef.current = { mode, obbyIdx, jumpBoostUntil, mm2CaseIdx, mm2Coins, mm2AccusedId, doorIdx, closetSafe };
+  const stateRef = useRef({
+    mode,
+    obbyIdx,
+    jumpBoostUntil,
+    mm2CaseIdx,
+    mm2Coins,
+    mm2AccusedId,
+    doorIdx,
+    closetSafe,
+    mm2Deck,
+    doorsDeck,
+  });
+  stateRef.current = {
+    mode,
+    obbyIdx,
+    jumpBoostUntil,
+    mm2CaseIdx,
+    mm2Coins,
+    mm2AccusedId,
+    doorIdx,
+    closetSafe,
+    mm2Deck,
+    doorsDeck,
+  };
 
   const curObby = obbyDeck[obbyIdx % obbyDeck.length];
   const curMm2 = mm2Deck[mm2CaseIdx % mm2Deck.length];
   const curDoor = doorsDeck[doorIdx % doorsDeck.length];
 
   const coinPositions = useMemo(() => {
-    const baseSlots = [
-      { id: 'c1', nx: 0.18 + Math.random() * 0.12, ny: 0.25 + Math.random() * 0.15 },
-      { id: 'c2', nx: 0.44 + Math.random() * 0.14, ny: 0.22 + Math.random() * 0.16 },
-      { id: 'c3', nx: 0.72 + Math.random() * 0.14, ny: 0.34 + Math.random() * 0.16 },
-      { id: 'c4', nx: 0.28 + Math.random() * 0.16, ny: 0.62 + Math.random() * 0.18 },
-      { id: 'c5', nx: 0.62 + Math.random() * 0.18, ny: 0.62 + Math.random() * 0.18 },
+    const hash = (slot: number) => {
+      const seed = (mm2CaseIdx + 1) * 97 + slot * 31;
+      return ((Math.sin(seed) * 10000) % 1 + 1) % 1;
+    };
+    return [
+      { id: 'c1', nx: 0.18 + hash(1) * 0.12, ny: 0.25 + hash(2) * 0.15 },
+      { id: 'c2', nx: 0.44 + hash(3) * 0.14, ny: 0.22 + hash(4) * 0.16 },
+      { id: 'c3', nx: 0.72 + hash(5) * 0.14, ny: 0.34 + hash(6) * 0.16 },
+      { id: 'c4', nx: 0.28 + hash(7) * 0.16, ny: 0.62 + hash(8) * 0.18 },
+      { id: 'c5', nx: 0.62 + hash(9) * 0.18, ny: 0.62 + hash(10) * 0.18 },
     ];
-    return baseSlots;
   }, [mm2CaseIdx]);
   const [grabbedCoinIds, setGrabbedCoinIds] = useState<string[]>([]);
   const grabbedCoinsRef = useRef<string[]>([]);
   grabbedCoinsRef.current = grabbedCoinIds;
 
-  // 60FPS Roblox Canvas Renderer
+  // 60FPS Roblox Canvas Renderer (pauses cleanly when hidden, off-screen, or reduced-effects)
   useEffect(() => {
     const canvas = canvasRef.current;
     const box = boxRef.current;
     if (!canvas || !box) return;
     let raf = 0;
+    let inView = true;
+
+    const isPaused = () =>
+      document.hidden ||
+      !inView ||
+      document.documentElement.classList.contains('reduce-effects') ||
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
     const draw = (now: number) => {
       const rect = box.getBoundingClientRect();
@@ -391,8 +425,8 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
           ctx.fillText('$', cx, cy + 0.5);
         });
 
-        // Draw 3 wandering blocky suspect avatars
-        const activeCase = MM2_CASES[s.mm2CaseIdx % MM2_CASES.length];
+        // Draw 3 wandering blocky suspect avatars from shuffled round deck
+        const activeCase = s.mm2Deck[s.mm2CaseIdx % s.mm2Deck.length] || MM2_CASES[0];
         activeCase.suspects.forEach((sus, idx) => {
           const sx = w * (0.24 + idx * 0.26) + Math.sin(now * 0.0018 + idx * 2.1) * 18;
           const sy = h * 0.52 + Math.cos(now * 0.0022 + idx * 1.7) * 16;
@@ -410,7 +444,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
           ctx.fillText(sus.codename, sx, sy + 26);
         });
       } else if (s.mode === 'ROBLOX_DOORS') {
-        const activeDoor = DOORS_ROOMS[s.doorIdx % DOORS_ROOMS.length];
+        const activeDoor = s.doorsDeck[s.doorIdx % s.doorsDeck.length] || DOORS_ROOMS[0];
         const flicker = activeDoor.flickerAlert && !s.closetSafe && Math.sin(now * 0.025) > 0.25;
 
         // 3D Perspective Hotel Corridor
@@ -483,11 +517,44 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
       }
 
       ctx.restore();
-      raf = requestAnimationFrame(draw);
     };
 
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
+    const scheduleNext = () => {
+      cancelAnimationFrame(raf);
+      if (isPaused()) {
+        draw(0);
+        return;
+      }
+      raf = requestAnimationFrame(loop);
+    };
+
+    const loop = (now: number) => {
+      draw(now);
+      if (!isPaused()) {
+        raf = requestAnimationFrame(loop);
+      }
+    };
+
+    const onVis = () => scheduleNext();
+    document.addEventListener('visibilitychange', onVis);
+    const mo = new MutationObserver(() => scheduleNext());
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    const io =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver((entries) => {
+            inView = entries[0]?.isIntersecting ?? true;
+            scheduleNext();
+          })
+        : null;
+    io?.observe(box);
+
+    scheduleNext();
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener('visibilitychange', onVis);
+      mo.disconnect();
+      io?.disconnect();
+    };
   }, [coinPositions]);
 
   const handleCanvasTap = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -535,6 +602,12 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         playGameSound('answer-wrong');
         setStreak(0);
         onTaskRecord(false, 0, 0, `Fell onto kill-brick on Stage ${curObby.stageNum}`);
+        onRecordMistake?.({
+          english: curObby.answer,
+          arabic: curObby.englishHint,
+          prompt: curObby.prompt,
+          source: 'Roblox Obby',
+        });
         toast(`Watch out! Right pad was: ${curObby.answer}`, 'error');
         const rem = obbyHearts - 1;
         setObbyHearts(rem);
@@ -847,6 +920,12 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                   setStreak(0);
                   setClosetSafe(false);
                   onTaskRecord(false, 0, 0, `Entity ambush at Door ${curDoor.doorTo}`);
+                  onRecordMistake?.({
+                    english: curDoor.answer,
+                    arabic: curDoor.clueTitle,
+                    prompt: curDoor.prompt,
+                    source: 'Roblox Doors',
+                  });
                   toast(`Wrong door! Safe answer: ${curDoor.answer}`, 'error');
                   const rem = doorHearts - 1;
                   setDoorHearts(rem);

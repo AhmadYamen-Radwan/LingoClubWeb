@@ -10,6 +10,39 @@ const PORT = Number((process.env.PORT && process.env.PORT !== '8080' ? process.e
 const IS_PROD = process.env.NODE_ENV === 'production';
 const MODEL_NAME = 'gemini-4-hydrogen';
 
+const VALID_CEFR_LEVELS = new Set(['A1', 'A2', 'B1', 'B2']);
+const AI_RATE_LIMIT_WINDOW_MS = 60_000;
+const AI_RATE_LIMIT_MAX_REQUESTS = 25;
+const aiRateBuckets = new Map<string, number[]>();
+
+function normalizeCefr(val: unknown): string {
+  const upper = String(val || 'B1').trim().toUpperCase();
+  return VALID_CEFR_LEVELS.has(upper) ? upper : 'B1';
+}
+
+function clampString(val: unknown, maxLen: number): string {
+  return String(val ?? '').trim().slice(0, maxLen);
+}
+
+function checkAiRateLimit(ip: string): boolean {
+  const now = Date.now();
+  if (aiRateBuckets.size > 500) {
+    for (const [k, stamps] of aiRateBuckets.entries()) {
+      const fresh = stamps.filter((t) => now - t < AI_RATE_LIMIT_WINDOW_MS);
+      if (fresh.length === 0) aiRateBuckets.delete(k);
+      else aiRateBuckets.set(k, fresh);
+    }
+  }
+  const stamps = (aiRateBuckets.get(ip) || []).filter((t) => now - t < AI_RATE_LIMIT_WINDOW_MS);
+  if (stamps.length >= AI_RATE_LIMIT_MAX_REQUESTS) {
+    aiRateBuckets.set(ip, stamps);
+    return false;
+  }
+  stamps.push(now);
+  aiRateBuckets.set(ip, stamps);
+  return true;
+}
+
 function getAiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || !apiKey.trim()) return null;
@@ -33,23 +66,33 @@ async function startServer() {
     res.json({ ok: true, aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()) });
   });
 
+  app.use('/api/ai', (req, res, next) => {
+    const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
+    if (!checkAiRateLimit(clientIp)) {
+      res.status(429).json({ error: 'Too many AI requests right now. Please wait a minute and try again.' });
+      return;
+    }
+    next();
+  });
+
   app.post('/api/ai/quiz', async (req, res) => {
+    const body = req.body || {};
+    const resolvedTopic = clampString(body.topic || body.prompt || '', 120);
+    const customPrompt = clampString(body.customPrompt || '', 400);
+    const cefrLevel = normalizeCefr(body.cefrLevel);
+    const language = body.language;
+    if (!resolvedTopic && !customPrompt) {
+      res.status(400).json({ error: 'Please provide a quiz topic or prompt.' });
+      return;
+    }
+
     const ai = getAiClient();
     if (!ai) {
       res.status(503).json({ error: 'Server AI key not configured' });
       return;
     }
 
-    const {
-      topic,
-      prompt,
-      cefrLevel = 'B1',
-      questionCount = 10,
-      language,
-      customPrompt = '',
-    } = req.body || {};
-    const resolvedTopic = String(topic || prompt || '').trim();
-    const count = clampQuestionCount(questionCount);
+    const count = clampQuestionCount(body.questionCount);
     const isArabic =
       language === 'AR' ||
       (language !== 'EN' && /[\u0600-\u06FF]/.test(`${resolvedTopic} ${customPrompt}`));
@@ -117,15 +160,15 @@ async function startServer() {
         if (Array.isArray(parsed.questions)) {
           for (const q of parsed.questions) {
             if (q?.prompt && Array.isArray(q?.options) && q.options.length >= 2) {
-              const opts = q.options.slice(0, 4).map(String);
+              const opts = q.options.slice(0, 4).map((o: unknown) => clampString(o, 140));
               while (opts.length < 4) opts.push(`Option ${opts.length + 1}`);
               const correctIndex = Math.max(0, Math.min(3, Number(q.correctIndex || 0)));
               allQuestions.push({
-                prompt: String(q.prompt),
+                prompt: clampString(q.prompt, 240),
                 options: opts,
                 correctIndex,
-                timeLimitSec: Number(q.timeLimitSec || 20),
-                tip: String(q.tip || '')
+                timeLimitSec: Math.max(10, Math.min(60, Number(q.timeLimitSec || 20))),
+                tip: clampString(q.tip || '', 220)
               });
             }
           }
@@ -139,10 +182,10 @@ async function startServer() {
 
       res.json({
         title: detectedTitle,
-        topic: String(resolvedTopic || (isArabic ? 'ثقافة وعلوم' : 'English')),
+        topic: String(resolvedTopic || (isArabic ? 'ثقافة وعلوم' : 'English')).slice(0, 60),
         cefrLevel,
         language: isArabic ? 'AR' : 'EN',
-        customPrompt: String(customPrompt || ''),
+        customPrompt,
         questions: allQuestions.slice(0, count),
         source: 'AI'
       });
@@ -152,13 +195,17 @@ async function startServer() {
   });
 
   app.post('/api/ai/roleplay', async (req, res) => {
+    const body = req.body || {};
+    const topic = clampString(body.topic || 'Café & Bakery Order', 120) || 'Café & Bakery Order';
+    const cefrLevel = normalizeCefr(body.cefrLevel);
+    const tone = clampString(body.tone || 'Friendly', 40) || 'Friendly';
+
     const ai = getAiClient();
     if (!ai) {
       res.status(503).json({ error: 'Server AI key not configured' });
       return;
     }
 
-    const { topic = 'Café & Bakery Order', cefrLevel = 'B1', tone = 'Friendly' } = req.body || {};
     try {
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
@@ -216,16 +263,21 @@ async function startServer() {
   });
 
   app.post('/api/ai/evaluate-speech', async (req, res) => {
+    const body = req.body || {};
+    const targetLine = clampString(body.expected ?? body.targetLine ?? '', 500);
+    const spokenText = clampString(body.spoken ?? body.spokenText ?? '', 500);
+    const cefrLevel = normalizeCefr(body.cefrLevel);
+    if (!targetLine || !spokenText) {
+      res.status(400).json({ error: 'Both expected line and spoken text are required.' });
+      return;
+    }
+
     const ai = getAiClient();
     if (!ai) {
       res.status(503).json({ error: 'Server AI key not configured' });
       return;
     }
 
-    const body = req.body || {};
-    const targetLine = String(body.expected ?? body.targetLine ?? '');
-    const spokenText = String(body.spoken ?? body.spokenText ?? '');
-    const cefrLevel = String(body.cefrLevel ?? 'B1');
     try {
       const response = await ai.models.generateContent({
         model: MODEL_NAME,

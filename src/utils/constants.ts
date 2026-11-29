@@ -1,4 +1,12 @@
-import { CefrLevel, DifficultyLevel, UserProfile } from '../types';
+import {
+  ActivityType,
+  CardMasteryState,
+  CefrLevel,
+  DailyQuestItem,
+  DifficultyLevel,
+  SessionRecord,
+  UserProfile,
+} from '../types';
 
 export const CEFR_LEVELS: CefrLevel[] = [
   CefrLevel.A1,
@@ -82,6 +90,7 @@ export const ACTIVITY_LABELS: Record<string, string> = {
   CARDS: 'Deck Studio',
   GUESSING: 'Taboo & Act',
   ROLEPLAY: 'Roleplay Stage',
+  SPEAKING: 'Speaking Lab',
   AUDIOBOOK: 'Audiobook',
   WEEKLY_SESSION: 'Weekly Quest',
   GAME: 'Arcade Game',
@@ -331,8 +340,131 @@ export function createDefaultProfile({
     teamName: '',
     sfxMuted: false,
     sfxVolume: 85,
+    reduceEffects: false,
+    dailyXp: 0,
+    dailyXpEpochDay: epochDayNow(),
+    pronunciationStreak: 0,
+    completedAudiobookChapters: [],
     lastActiveEpochDay: epochDayNow(),
   };
+}
+
+export interface StreakDailyResult {
+  streak: number;
+  dailyXp: number;
+  dailyXpEpochDay: number;
+  lastActiveEpochDay: number;
+}
+
+export function updateStreakAndDailyXp(
+  profile: Pick<UserProfile, 'streak' | 'lastActiveEpochDay' | 'dailyXp' | 'dailyXpEpochDay'>,
+  xpDelta: number,
+  nowEpochDay: number = epochDayNow()
+): StreakDailyResult {
+  const safeDelta = Math.max(0, Math.round(Number(xpDelta) || 0));
+  const prevActive = Number(profile.lastActiveEpochDay || 0);
+  const currentStreak = Math.max(1, Number(profile.streak || 1));
+
+  let nextStreak = currentStreak;
+  if (prevActive > 0 && nowEpochDay > prevActive) {
+    if (nowEpochDay === prevActive + 1) {
+      nextStreak = currentStreak + 1;
+    } else {
+      nextStreak = 1;
+    }
+  } else if (prevActive <= 0) {
+    nextStreak = 1;
+  }
+
+  const prevDailyDay = Number(profile.dailyXpEpochDay || 0);
+  const prevDailyXp = Math.max(0, Number(profile.dailyXp || 0));
+  const nextDailyXp =
+    prevDailyDay === nowEpochDay ? prevDailyXp + safeDelta : safeDelta;
+
+  return {
+    streak: nextStreak,
+    dailyXp: nextDailyXp,
+    dailyXpEpochDay: nowEpochDay,
+    lastActiveEpochDay: Math.max(prevActive, nowEpochDay),
+  };
+}
+
+const SRS_INTERVAL_DAYS = [0, 1, 3, 7, 14, 30];
+
+export function computeSrsCardUpdate(
+  prev: CardMasteryState | undefined,
+  known: boolean,
+  nowMs: number = Date.now(),
+  cardKey: string = prev?.cardKey || 'card'
+): CardMasteryState {
+  const curBox = prev?.srsBox ?? (prev?.mastered ? 2 : 0);
+  const nextBox = known ? Math.min(5, curBox + 1) : 1;
+  const days = known ? (SRS_INTERVAL_DAYS[nextBox] || 1) : 0;
+  const nextReviewAtMs = known ? nowMs + days * 86400000 : nowMs + 6 * 3600000;
+  return {
+    cardKey,
+    mastered: known && nextBox >= 1,
+    srsBox: nextBox,
+    nextReviewAtMs,
+    lastReviewedAtMs: nowMs,
+    reviewCount: (prev?.reviewCount || 0) + 1,
+  };
+}
+
+export const DAILY_XP_TARGET = 250;
+
+export function buildDailyQuests({
+  profile,
+  sessions,
+  nowEpochDay = epochDayNow(),
+}: {
+  profile: UserProfile;
+  sessions: readonly SessionRecord[];
+  nowEpochDay?: number;
+}): DailyQuestItem[] {
+  const dayStartMs = nowEpochDay * 86400000;
+  const todaySessions = sessions.filter((s) => Number(s.createdAtMs || 0) >= dayStartMs);
+  const todayQuizOrArcade = todaySessions.filter(
+    (s) => s.activityType === ActivityType.QUIZ || s.activityType === ActivityType.GAME || s.activityType === ActivityType.PUZZLE
+  ).length;
+  const todaySpeaking = todaySessions.filter(
+    (s) => s.activityType === ActivityType.SPEAKING || s.activityType === ActivityType.ROLEPLAY
+  ).length;
+  const dailyXpToday =
+    profile.dailyXpEpochDay === nowEpochDay ? Math.max(0, Number(profile.dailyXp || 0)) : 0;
+
+  return [
+    {
+      id: 'quest_daily_xp',
+      title: 'Daily XP Sprint',
+      description: `Earn ${DAILY_XP_TARGET} XP today across any studio`,
+      route: 'quiz',
+      current: Math.min(DAILY_XP_TARGET, dailyXpToday),
+      target: DAILY_XP_TARGET,
+      rewardXp: 50,
+      completed: dailyXpToday >= DAILY_XP_TARGET,
+    },
+    {
+      id: 'quest_speaking_turn',
+      title: 'Voice Spotlight',
+      description: 'Complete 1 Speaking Lab or Roleplay round today',
+      route: 'speaking',
+      current: Math.min(1, todaySpeaking),
+      target: 1,
+      rewardXp: 40,
+      completed: todaySpeaking >= 1,
+    },
+    {
+      id: 'quest_brain_mix',
+      title: 'Club Double Play',
+      description: 'Play 2 Quiz, Puzzle, or Arcade rounds today',
+      route: 'arcade',
+      current: Math.min(2, todayQuizOrArcade),
+      target: 2,
+      rewardXp: 45,
+      completed: todayQuizOrArcade >= 2,
+    },
+  ];
 }
 
 export interface PlayerRankInfo {

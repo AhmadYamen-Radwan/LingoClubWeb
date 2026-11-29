@@ -16,6 +16,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
@@ -28,9 +29,12 @@ import {
 } from 'firebase/firestore';
 import { OperationType, auth, db, googleProvider, handleFirestoreError } from '../firebase';
 import {
+  CardMasteryState,
   CefrLevel,
   ChatMessage,
   FlashcardDeck,
+  HostArcadeRoom,
+  HostArcadeTeamDef,
   QuizPack,
   QuizQuestion,
   QuizRoom,
@@ -41,16 +45,20 @@ import {
   ScoreRecord,
   SessionRecord,
   Team,
+  TeamContribution,
   TeamMember,
   UserProfile,
   WeeklyProgressRecord,
 } from '../types';
 import {
+  DEFAULT_BATTLE_TEAMS,
   DEFAULT_CLUB_LOUNGE_ID,
   epochDayNow,
   generatePin6,
   sanitizeId,
+  updateStreakAndDailyXp,
 } from '../utils/constants';
+import type { LocalSpeakingRoom } from './nearbySync';
 
 function toMillis(ts: unknown): number {
   if (!ts) return 0;
@@ -161,10 +169,15 @@ class FirebaseClient {
           bestLiveQuizScore: 0,
           earnedBadges: [],
           pinnedEvidenceIds: [],
+          completedAudiobookChapters: [],
           teamId: '',
           teamName: '',
           sfxMuted: false,
           sfxVolume: 85,
+          reduceEffects: false,
+          dailyXp: 0,
+          dailyXpEpochDay: today,
+          pronunciationStreak: 0,
           lastActiveEpochDay: today,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -180,21 +193,31 @@ class FirebaseClient {
         if (d.bestLiveQuizScore == null) patch.bestLiveQuizScore = 0;
         if (!Array.isArray(d.earnedBadges)) patch.earnedBadges = [];
         if (!Array.isArray(d.pinnedEvidenceIds)) patch.pinnedEvidenceIds = [];
+        if (!Array.isArray(d.completedAudiobookChapters)) patch.completedAudiobookChapters = [];
         if (d.teamId == null) patch.teamId = '';
         if (d.teamName == null) patch.teamName = '';
         if (typeof d.sfxMuted !== 'boolean') patch.sfxMuted = false;
         if (typeof d.sfxVolume !== 'number') patch.sfxVolume = 85;
+        if (typeof d.reduceEffects !== 'boolean') patch.reduceEffects = false;
+        if (typeof d.pronunciationStreak !== 'number') patch.pronunciationStreak = 0;
 
-        const lastDay = Number(d.lastActiveEpochDay || 0);
-        const curStreak = Number(d.streak || 1);
-        if (lastDay === 0) {
-          patch.lastActiveEpochDay = today;
-        } else if (today === lastDay + 1) {
-          patch.streak = Math.min(curStreak + 1, 10000);
-          patch.lastActiveEpochDay = today;
-        } else if (today > lastDay + 1) {
-          patch.streak = 1;
-          patch.lastActiveEpochDay = today;
+        const streakSync = updateStreakAndDailyXp(
+          {
+            streak: Number(d.streak || 1),
+            lastActiveEpochDay: Number(d.lastActiveEpochDay || 0),
+            dailyXp: Number(d.dailyXp || 0),
+            dailyXpEpochDay: Number(d.dailyXpEpochDay || 0),
+          },
+          0,
+          today
+        );
+        if (streakSync.streak !== Number(d.streak || 1)) patch.streak = Math.min(streakSync.streak, 10000);
+        if (streakSync.lastActiveEpochDay !== Number(d.lastActiveEpochDay || 0)) {
+          patch.lastActiveEpochDay = streakSync.lastActiveEpochDay;
+        }
+        if (streakSync.dailyXp !== Number(d.dailyXp || 0) || streakSync.dailyXpEpochDay !== Number(d.dailyXpEpochDay || 0)) {
+          patch.dailyXp = streakSync.dailyXp;
+          patch.dailyXpEpochDay = streakSync.dailyXpEpochDay;
         }
 
         if (Object.keys(patch).length > 0) {
@@ -271,6 +294,42 @@ class FirebaseClient {
     }
   }
 
+  async updateReduceEffects(reduceEffects: boolean): Promise<void> {
+    const uid = this.requireUid();
+    const path = `users/${uid}`;
+    try {
+      await updateDoc(doc(db, 'users', uid), {
+        reduceEffects: Boolean(reduceEffects),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }
+
+  async markAudiobookChapterDone(chapterKey: string): Promise<boolean> {
+    const uid = this.requireUid();
+    const cleanKey = sanitizeId(chapterKey);
+    const path = `users/${uid}`;
+    const ref = doc(db, 'users', uid);
+    try {
+      const snap = await getDoc(ref);
+      const existing: string[] = Array.isArray(snap.data()?.completedAudiobookChapters)
+        ? (snap.data()?.completedAudiobookChapters as string[])
+        : [];
+      if (existing.includes(cleanKey)) return false;
+      const next = [...existing, cleanKey].slice(-200);
+      await updateDoc(ref, {
+        completedAudiobookChapters: next,
+        updatedAt: serverTimestamp(),
+      });
+      return true;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+      return false;
+    }
+  }
+
   async awardProgress({
     xpDelta = 0,
     quizzesHostedDelta = 0,
@@ -280,6 +339,7 @@ class FirebaseClient {
     audiobooksFinishedDelta = 0,
     weeklyWordsMasteredDelta = 0,
     bestLiveQuizScoreCandidate = 0,
+    pronunciationStreakCandidate = 0,
     newEarnedBadgeIds = [],
   }: {
     xpDelta?: number;
@@ -290,25 +350,56 @@ class FirebaseClient {
     audiobooksFinishedDelta?: number;
     weeklyWordsMasteredDelta?: number;
     bestLiveQuizScoreCandidate?: number;
+    pronunciationStreakCandidate?: number;
     newEarnedBadgeIds?: string[];
   }): Promise<void> {
     const uid = this.requireUid();
     const path = `users/${uid}`;
     const ref = doc(db, 'users', uid);
     try {
-      const updates: Record<string, unknown> = { updatedAt: serverTimestamp() };
+      const snap = await getDoc(ref);
+      const data = snap.data() || {};
+      const today = Math.max(1, Math.min(100000, epochDayNow()));
+      const streakSync = updateStreakAndDailyXp(
+        {
+          streak: Number(data.streak || 1),
+          lastActiveEpochDay: Number(data.lastActiveEpochDay || 0),
+          dailyXp: Number(data.dailyXp || 0),
+          dailyXpEpochDay: Number(data.dailyXpEpochDay || 0),
+        },
+        xpDelta,
+        today
+      );
+
+      const updates: Record<string, unknown> = {
+        updatedAt: serverTimestamp(),
+        streak: Math.min(streakSync.streak, 10000),
+        dailyXp: Math.min(streakSync.dailyXp, 1000000),
+        dailyXpEpochDay: streakSync.dailyXpEpochDay,
+        lastActiveEpochDay: streakSync.lastActiveEpochDay,
+      };
       if (xpDelta > 0) updates.xp = increment(xpDelta);
       if (quizzesHostedDelta > 0) updates.quizzesHosted = increment(quizzesHostedDelta);
       if (quizzesPlayedDelta > 0) updates.quizzesPlayed = increment(quizzesPlayedDelta);
-      if (cardsMasteredDelta !== 0) updates.cardsMastered = increment(cardsMasteredDelta);
+      if (cardsMasteredDelta !== 0) {
+        const curCards = Number(data.cardsMastered || 0);
+        updates.cardsMastered = Math.max(0, curCards + cardsMasteredDelta);
+      }
       if (sessionsCompletedDelta > 0) updates.sessionsCompleted = increment(sessionsCompletedDelta);
       if (audiobooksFinishedDelta > 0) updates.audiobooksFinished = increment(audiobooksFinishedDelta);
-      if (weeklyWordsMasteredDelta !== 0) updates.weeklyWordsMastered = increment(weeklyWordsMasteredDelta);
+      if (weeklyWordsMasteredDelta !== 0) {
+        const curWeekly = Number(data.weeklyWordsMastered || 0);
+        updates.weeklyWordsMastered = Math.max(0, curWeekly + weeklyWordsMasteredDelta);
+      }
       if (bestLiveQuizScoreCandidate > 0) {
-        const snap = await getDoc(ref);
-        const curBest = Number(snap.data()?.bestLiveQuizScore || 0);
+        const curBest = Number(data.bestLiveQuizScore || 0);
         const bounded = Math.min(Math.max(0, bestLiveQuizScoreCandidate), 500000);
         if (bounded > curBest) updates.bestLiveQuizScore = bounded;
+      }
+      if (pronunciationStreakCandidate > 0) {
+        const curPron = Number(data.pronunciationStreak || 0);
+        const boundedPron = Math.min(Math.max(0, Math.round(pronunciationStreakCandidate)), 10000);
+        if (boundedPron > curPron) updates.pronunciationStreak = boundedPron;
       }
       if (newEarnedBadgeIds.length > 0) {
         updates.earnedBadges = arrayUnion(...newEarnedBadgeIds);
@@ -684,6 +775,73 @@ class FirebaseClient {
     }
   }
 
+  observeCardMastery(
+    uid: string,
+    onData: (map: Record<string, CardMasteryState>) => void,
+    onError?: (err: unknown) => void
+  ): () => void {
+    const path = `users/${uid}/card_mastery`;
+    return onSnapshot(
+      collection(db, 'users', uid, 'card_mastery'),
+      (snap) => {
+        const out: Record<string, CardMasteryState> = {};
+        snap.docs.forEach((d) => {
+          const raw = d.data() || {};
+          const key = String(raw.cardKey || d.id);
+          out[key] = {
+            cardKey: key,
+            mastered: Boolean(raw.mastered),
+            srsBox: Number(raw.srsBox ?? (raw.mastered ? 2 : 0)),
+            nextReviewAtMs: Number(raw.nextReviewAtMs || 0),
+            lastReviewedAtMs: Number(raw.lastReviewedAtMs || 0),
+            reviewCount: Number(raw.reviewCount || 0),
+          };
+        });
+        onData(out);
+      },
+      (err) => {
+        if (onError) onError(err);
+        else handleFirestoreError(err, OperationType.LIST, path);
+      }
+    );
+  }
+
+  async saveCardMastery(state: CardMasteryState, deckId: string): Promise<void> {
+    const uid = this.requireUid();
+    const cleanKey = sanitizeId(state.cardKey);
+    const cleanDeck = sanitizeId(deckId);
+    const path = `users/${uid}/card_mastery/${cleanKey}`;
+    const ref = doc(db, 'users', uid, 'card_mastery', cleanKey);
+    try {
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          cardKey: cleanKey,
+          mastered: Boolean(state.mastered),
+          srsBox: Math.max(0, Math.min(10, Math.round(state.srsBox || 0))),
+          nextReviewAtMs: Math.max(0, Math.round(state.nextReviewAtMs || 0)),
+          lastReviewedAtMs: Math.max(0, Math.round(state.lastReviewedAtMs || Date.now())),
+          reviewCount: Math.max(0, Math.min(100000, Math.round(state.reviewCount || 0))),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          cardKey: cleanKey,
+          deckId: cleanDeck,
+          mastered: Boolean(state.mastered),
+          srsBox: Math.max(0, Math.min(10, Math.round(state.srsBox || 0))),
+          nextReviewAtMs: Math.max(0, Math.round(state.nextReviewAtMs || 0)),
+          lastReviewedAtMs: Math.max(0, Math.round(state.lastReviewedAtMs || Date.now())),
+          reviewCount: Math.max(0, Math.min(100000, Math.round(state.reviewCount || 0))),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  }
+
   // --- Live Quiz Rooms (Max 60 questions, Host-Only leave notifications) ---
 
   async createQuizRoom({
@@ -753,6 +911,14 @@ class FirebaseClient {
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) return;
     try {
+      const [playersSnap, messagesSnap] = await Promise.all([
+        getDocs(query(collection(db, 'quiz_rooms', clean, 'players'), where('roomCode', '==', clean))),
+        getDocs(query(collection(db, 'quiz_rooms', clean, 'messages'), where('roomCode', '==', clean))),
+      ]);
+      await Promise.all([
+        ...playersSnap.docs.map((d) => deleteDoc(d.ref).catch(() => {})),
+        ...messagesSnap.docs.map((d) => deleteDoc(d.ref).catch(() => {})),
+      ]);
       await deleteDoc(doc(db, 'quiz_rooms', clean));
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `quiz_rooms/${clean}`);
@@ -761,13 +927,13 @@ class FirebaseClient {
 
   observeRoomPlayers(
     roomCode: string,
-    hostUid: string,
+    _hostUid: string,
     onData: (players: RoomPlayer[]) => void,
     onError?: (err: unknown) => void
   ): () => void {
     const clean = String(roomCode || '').trim().toUpperCase();
     const path = `quiz_rooms/${clean}/players`;
-    const q = query(collection(db, 'quiz_rooms', clean, 'players'), where('hostUid', '==', hostUid));
+    const q = query(collection(db, 'quiz_rooms', clean, 'players'), where('roomCode', '==', clean));
     return onSnapshot(
       q,
       (snap: QuerySnapshot<DocumentData>) => {
@@ -1173,11 +1339,27 @@ class FirebaseClient {
   }
 
   async deleteTeam(teamId: string): Promise<void> {
-    this.requireUid();
+    const uid = this.requireUid();
     const clean = sanitizeId(teamId);
     const path = `teams/${clean}`;
     try {
+      const [msgsSnap, membersSnap, userSnap] = await Promise.all([
+        getDocs(query(collection(db, 'teams', clean, 'messages'), where('teamId', '==', clean))),
+        getDocs(query(collection(db, 'teams', clean, 'members'), where('teamId', '==', clean))),
+        getDoc(doc(db, 'users', uid)),
+      ]);
+      await Promise.all([
+        ...msgsSnap.docs.map((d) => deleteDoc(d.ref).catch(() => {})),
+        ...membersSnap.docs.map((d) => deleteDoc(d.ref).catch(() => {})),
+      ]);
       await deleteDoc(doc(db, 'teams', clean));
+      if (userSnap.exists() && userSnap.data()?.teamId === clean) {
+        await updateDoc(doc(db, 'users', uid), {
+          teamId: '',
+          teamName: '',
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, path);
     }
@@ -1496,6 +1678,503 @@ class FirebaseClient {
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  }
+
+  // --- Team Contributions ---
+
+  observeTeamContributions(
+    onData: (contribs: TeamContribution[]) => void,
+    onError?: (err: unknown) => void
+  ): () => void {
+    const q = query(collection(db, 'team_contributions'), where('visibility', '==', 'CLUB'), limit(120));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => mapSnapshotDoc<TeamContribution & Record<string, unknown>>(d))
+          .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+        onData(list);
+      },
+      (err) => {
+        if (onError) onError(err);
+        else handleFirestoreError(err, OperationType.LIST, 'team_contributions');
+      }
+    );
+  }
+
+  async addTeamContribution(contrib: TeamContribution): Promise<void> {
+    const uid = this.requireUid();
+    const path = 'team_contributions';
+    const allowedLevels = ['A1', 'A2', 'B1', 'B2'];
+    const level = allowedLevels.includes(String(contrib.cefrLevel).toUpperCase())
+      ? String(contrib.cefrLevel).toUpperCase()
+      : 'B1';
+    try {
+      await addDoc(collection(db, 'team_contributions'), {
+        visibility: 'CLUB',
+        userId: uid,
+        teamId: String(contrib.teamId || 'team_falcon').slice(0, 128) || 'team_falcon',
+        teamName: String(contrib.teamName || 'Club Team').trim().slice(0, 50) || 'Club Team',
+        playerName: String(contrib.playerName || 'Player').trim().slice(0, 50) || 'Player',
+        avatarColor: String(contrib.avatarColor || 'INDIGO').slice(0, 24),
+        points: Math.max(1, Math.min(500000, Math.round(Number(contrib.points || 1)))),
+        title: String(contrib.title || 'Activity').trim().slice(0, 100) || 'Activity',
+        gameMode: String(contrib.gameMode || 'ARCADE').trim().slice(0, 40) || 'ARCADE',
+        cefrLevel: level,
+        accuracyPct: Math.max(0, Math.min(100, Math.round(Number(contrib.accuracyPct ?? 100)))),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  }
+
+  // --- Cloud Host Arcade Rooms ---
+
+  observeCloudArcadeRooms(
+    onData: (rooms: HostArcadeRoom[]) => void,
+    onError?: (err: unknown) => void
+  ): () => void {
+    const q = query(collection(db, 'arcade_rooms'), where('visibility', '==', 'CLUB'), limit(20));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(d))
+          .filter((r) => r.status !== 'FINISHED');
+        onData(list);
+      },
+      (err) => {
+        if (onError) onError(err);
+        else handleFirestoreError(err, OperationType.LIST, 'arcade_rooms');
+      }
+    );
+  }
+
+  async createCloudArcadeRoom({
+    hostName,
+    gameMode,
+    gameTitle,
+    teamCount = 2,
+    targetTasks = 8,
+  }: {
+    hostName: string;
+    gameMode: string;
+    gameTitle: string;
+    teamCount?: number;
+    targetTasks?: number;
+  }): Promise<HostArcadeRoom> {
+    const uid = this.requireUid();
+    let code = '';
+    for (let i = 0; i < 5; i++) {
+      const candidate = generatePin6();
+      const snap = await getDoc(doc(db, 'arcade_rooms', candidate));
+      if (!snap.exists()) {
+        code = candidate;
+        break;
+      }
+    }
+    if (!code) throw new Error('Busy room codes right now. Please tap Host again.');
+
+    const clampedCount = Math.max(2, Math.min(4, teamCount));
+    const safeTarget = Math.max(1, Math.min(50, Math.round(targetTasks || 8)));
+    const teams: HostArcadeTeamDef[] = DEFAULT_BATTLE_TEAMS.slice(0, clampedCount).map((t) => ({
+      id: t.id,
+      name: t.name,
+      accentColor: t.accentColor,
+      motto: t.motto,
+    }));
+    const teamMetrics: HostArcadeRoom['teamMetrics'] = {};
+    for (const t of teams) {
+      teamMetrics[t.id] = {
+        teamId: t.id,
+        teamName: t.name,
+        accentColor: t.accentColor,
+        points: 0,
+        completedTasks: 0,
+        targetTasks: safeTarget,
+        attemptedTasks: 0,
+        correctTasks: 0,
+        accuracyPct: 100,
+        streak: 0,
+        memberNames: [],
+        lastEvent: 'Waiting for players',
+      };
+    }
+
+    const payload = {
+      visibility: 'CLUB',
+      roomCode: code,
+      hostUid: uid,
+      hostName: String(hostName || 'Host').trim().slice(0, 50) || 'Host',
+      gameMode: String(gameMode || 'ROBLOX_OBBY').slice(0, 40),
+      gameTitle: String(gameTitle || 'Arcade Room').trim().slice(0, 80) || 'Arcade Room',
+      status: 'LOBBY' as const,
+      teamCount: clampedCount,
+      targetTasks: safeTarget,
+      teams,
+      teamMetrics,
+      players: {},
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    const path = `arcade_rooms/${code}`;
+    try {
+      await setDoc(doc(db, 'arcade_rooms', code), payload);
+      return {
+        ...payload,
+        messages: [],
+        updatedAtMs: Date.now(),
+      };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+      throw err;
+    }
+  }
+
+  subscribeCloudArcadeRoom(
+    roomCode: string,
+    onData: (room: HostArcadeRoom | null) => void,
+    onError?: (err: unknown) => void
+  ): () => void {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    return onSnapshot(
+      doc(db, 'arcade_rooms', clean),
+      (snap) => {
+        if (!snap.exists()) {
+          onData(null);
+          return;
+        }
+        const mapped = mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(snap);
+        onData({ ...mapped, roomCode: clean, updatedAtMs: mapped.updatedAtMs || Date.now() });
+      },
+      (err) => {
+        if (onError) onError(err);
+        else handleFirestoreError(err, OperationType.GET, `arcade_rooms/${clean}`);
+      }
+    );
+  }
+
+  subscribeCloudArcadeMessages(
+    roomCode: string,
+    onData: (msgs: RoomChatMessage[]) => void
+  ): () => void {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const q = query(collection(db, 'arcade_rooms', clean, 'messages'), where('roomCode', '==', clean));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => mapSnapshotDoc<RoomChatMessage & Record<string, unknown>>(d))
+          .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+        onData(list);
+      },
+      () => {}
+    );
+  }
+
+  async updateCloudArcadeRoom(
+    roomCode: string,
+    updates: Partial<HostArcadeRoom>
+  ): Promise<void> {
+    this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const path = `arcade_rooms/${clean}`;
+    const payload: Record<string, unknown> = { ...updates, updatedAt: serverTimestamp() };
+    delete payload.messages;
+    delete payload.updatedAtMs;
+    delete payload.id;
+    delete payload.createdAtMs;
+    try {
+      await updateDoc(doc(db, 'arcade_rooms', clean), payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }
+
+  async joinCloudArcadeRoom({
+    roomCode,
+    nickname,
+    avatarColor = 'INDIGO',
+    preferredTeamId = '',
+  }: {
+    roomCode: string;
+    nickname: string;
+    avatarColor?: string;
+    preferredTeamId?: string;
+  }): Promise<HostArcadeRoom> {
+    const uid = this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(clean)) throw new Error('Enter a valid 6-character Room PIN.');
+    const ref = doc(db, 'arcade_rooms', clean);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error(`No Cloud Arcade room found for PIN ${clean}.`);
+    const room = mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(snap);
+    const players = { ...(room.players || {}) };
+    const existing = players[uid];
+    let chosenTeamId = existing?.teamId || '';
+    if (preferredTeamId && room.teams.some((t) => t.id === preferredTeamId)) {
+      chosenTeamId = preferredTeamId;
+    } else if (!chosenTeamId || !room.teams.some((t) => t.id === chosenTeamId)) {
+      const counts = room.teams.map((t) => ({
+        id: t.id,
+        count: Object.values(players).filter((p) => p.teamId === t.id).length,
+      }));
+      counts.sort((a, b) => a.count - b.count);
+      chosenTeamId = counts[0]?.id || room.teams[0].id;
+    }
+    players[uid] = {
+      playerUid: uid,
+      nickname: String(nickname || 'Player').trim().slice(0, 24) || 'Player',
+      avatarColor: avatarColor || 'INDIGO',
+      teamId: chosenTeamId,
+      points: existing?.points || 0,
+      completedTasks: existing?.completedTasks || 0,
+      correctTasks: existing?.correctTasks || 0,
+      attemptedTasks: existing?.attemptedTasks || 0,
+    };
+    const nextMetrics: HostArcadeRoom['teamMetrics'] = { ...(room.teamMetrics || {}) };
+    for (const t of room.teams) {
+      const members = Object.values(players).filter((p) => p.teamId === t.id);
+      const prevM = nextMetrics[t.id];
+      nextMetrics[t.id] = {
+        teamId: t.id,
+        teamName: t.name,
+        accentColor: t.accentColor,
+        points: members.reduce((s, p) => s + Number(p.points || 0), 0) || prevM?.points || 0,
+        completedTasks: members.reduce((s, p) => s + Number(p.completedTasks || 0), 0) || prevM?.completedTasks || 0,
+        targetTasks: Math.max(1, room.targetTasks || 8),
+        attemptedTasks: members.reduce((s, p) => s + Number(p.attemptedTasks || 0), 0) || prevM?.attemptedTasks || 0,
+        correctTasks: members.reduce((s, p) => s + Number(p.correctTasks || 0), 0) || prevM?.correctTasks || 0,
+        accuracyPct: prevM?.accuracyPct ?? 100,
+        streak: prevM?.streak || 0,
+        memberNames: members.map((m) => m.nickname),
+        lastEvent: members.length > 0 ? `${members.length} ready` : 'Waiting for players',
+      };
+    }
+    await updateDoc(ref, { players, teamMetrics: nextMetrics, updatedAt: serverTimestamp() });
+    return { ...room, roomCode: clean, players, teamMetrics: nextMetrics, updatedAtMs: Date.now() };
+  }
+
+  async sendCloudArcadeMessage({
+    roomCode,
+    senderName,
+    avatarColor,
+    hostSender,
+    messageType,
+    text,
+  }: {
+    roomCode: string;
+    senderName: string;
+    avatarColor: string;
+    hostSender: boolean;
+    messageType: 'TEXT' | 'REACTION';
+    text: string;
+  }): Promise<void> {
+    const uid = this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const cleanText = String(text || '').trim().slice(0, 240);
+    if (!cleanText) return;
+    try {
+      await addDoc(collection(db, 'arcade_rooms', clean, 'messages'), {
+        roomCode: clean,
+        senderUid: uid,
+        senderName: String(senderName || 'Player').trim().slice(0, 50) || 'Player',
+        avatarColor: String(avatarColor || 'INDIGO').slice(0, 20),
+        hostSender: Boolean(hostSender),
+        messageType: messageType === 'REACTION' ? 'REACTION' : 'TEXT',
+        text: cleanText,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `arcade_rooms/${clean}/messages`);
+    }
+  }
+
+  async deleteCloudArcadeMessage(roomCode: string, messageId: string): Promise<void> {
+    this.requireUid();
+    const cleanCode = String(roomCode || '').trim().toUpperCase();
+    const cleanId = sanitizeId(messageId);
+    try {
+      await deleteDoc(doc(db, 'arcade_rooms', cleanCode, 'messages', cleanId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `arcade_rooms/${cleanCode}/messages/${cleanId}`);
+    }
+  }
+
+  async closeCloudArcadeRoom(roomCode: string): Promise<void> {
+    this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(clean)) return;
+    try {
+      const msgsSnap = await getDocs(
+        query(collection(db, 'arcade_rooms', clean, 'messages'), where('roomCode', '==', clean))
+      );
+      await Promise.all(msgsSnap.docs.map((d) => deleteDoc(d.ref).catch(() => {})));
+      await deleteDoc(doc(db, 'arcade_rooms', clean));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `arcade_rooms/${clean}`);
+    }
+  }
+
+  // --- Cloud Speaking Competition Rooms ---
+
+  async createCloudSpeakingRoom({
+    hostName,
+    avatarColor,
+    challengeId,
+    cefrFilter = 'ALL',
+    categoryFilter = 'ALL',
+    totalRounds = 2,
+    turnDurationSec = 45,
+  }: {
+    hostName: string;
+    avatarColor: string;
+    challengeId: string;
+    cefrFilter?: string;
+    categoryFilter?: string;
+    totalRounds?: number;
+    turnDurationSec?: number;
+  }): Promise<LocalSpeakingRoom> {
+    const uid = this.requireUid();
+    let code = '';
+    for (let i = 0; i < 5; i++) {
+      const candidate = generatePin6();
+      const snap = await getDoc(doc(db, 'speaking_rooms', candidate));
+      if (!snap.exists()) {
+        code = candidate;
+        break;
+      }
+    }
+    if (!code) throw new Error('Busy room codes right now. Please tap Host again.');
+
+    const payload = {
+      visibility: 'CLUB',
+      roomCode: code,
+      hostUid: uid,
+      hostName: String(hostName || 'Host').trim().slice(0, 50) || 'Host',
+      status: 'ACTIVE' as const,
+      roundNumber: 1,
+      totalRounds: Math.min(5, Math.max(1, totalRounds)),
+      turnDurationSec: Math.min(120, Math.max(15, turnDurationSec)),
+      cefrFilter: String(cefrFilter || 'ALL').slice(0, 16),
+      categoryFilter: String(categoryFilter || 'ALL').slice(0, 40),
+      challengeId: String(challengeId || 'sp_1').slice(0, 80),
+      players: {
+        [uid]: {
+          playerUid: uid,
+          nickname: String(hostName || 'Host').trim().slice(0, 24) || 'Host',
+          avatarColor: avatarColor || 'INDIGO',
+          totalScore: 0,
+          turnsPlayed: 0,
+          bestTurnScore: 0,
+          bonusWordsMatched: 0,
+        },
+      },
+      turns: [],
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      await setDoc(doc(db, 'speaking_rooms', code), payload);
+      return { ...payload, updatedAtMs: Date.now() };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `speaking_rooms/${code}`);
+      throw err;
+    }
+  }
+
+  async joinCloudSpeakingRoom({
+    roomCode,
+    nickname,
+    avatarColor = 'CORAL',
+  }: {
+    roomCode: string;
+    nickname: string;
+    avatarColor?: string;
+  }): Promise<LocalSpeakingRoom> {
+    const uid = this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(clean)) throw new Error('Enter a valid 6-character Room PIN.');
+    const ref = doc(db, 'speaking_rooms', clean);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error(`No Speaking Competition room found for PIN ${clean}.`);
+    const room = mapSnapshotDoc<LocalSpeakingRoom & Record<string, unknown>>(snap);
+    const players = { ...(room.players || {}) };
+    if (!players[uid]) {
+      players[uid] = {
+        playerUid: uid,
+        nickname: String(nickname || 'Speaker').trim().slice(0, 24) || 'Speaker',
+        avatarColor: avatarColor || 'CORAL',
+        totalScore: 0,
+        turnsPlayed: 0,
+        bestTurnScore: 0,
+        bonusWordsMatched: 0,
+      };
+    } else {
+      players[uid] = {
+        ...players[uid],
+        nickname: String(nickname || players[uid].nickname).trim().slice(0, 24),
+        avatarColor: avatarColor || players[uid].avatarColor,
+      };
+    }
+    await updateDoc(ref, { players, updatedAt: serverTimestamp() });
+    return { ...room, roomCode: clean, players, updatedAtMs: Date.now() };
+  }
+
+  subscribeCloudSpeakingRoom(
+    roomCode: string,
+    onData: (room: LocalSpeakingRoom | null) => void,
+    onError?: (err: unknown) => void
+  ): () => void {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    return onSnapshot(
+      doc(db, 'speaking_rooms', clean),
+      (snap) => {
+        if (!snap.exists()) {
+          onData(null);
+          return;
+        }
+        const mapped = mapSnapshotDoc<LocalSpeakingRoom & Record<string, unknown>>(snap);
+        onData({ ...mapped, roomCode: clean, updatedAtMs: mapped.updatedAtMs || Date.now() });
+      },
+      (err) => {
+        if (onError) onError(err);
+        else handleFirestoreError(err, OperationType.GET, `speaking_rooms/${clean}`);
+      }
+    );
+  }
+
+  async updateCloudSpeakingRoom(
+    roomCode: string,
+    updates: Partial<LocalSpeakingRoom>
+  ): Promise<void> {
+    this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const payload: Record<string, unknown> = { ...updates, updatedAt: serverTimestamp() };
+    delete payload.updatedAtMs;
+    delete payload.id;
+    delete payload.createdAtMs;
+    try {
+      await updateDoc(doc(db, 'speaking_rooms', clean), payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `speaking_rooms/${clean}`);
+    }
+  }
+
+  async deleteCloudSpeakingRoom(roomCode: string): Promise<void> {
+    this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(clean)) return;
+    try {
+      await deleteDoc(doc(db, 'speaking_rooms', clean));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `speaking_rooms/${clean}`);
     }
   }
 }

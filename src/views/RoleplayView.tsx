@@ -69,8 +69,17 @@ export const RoleplayView: React.FC = () => {
         tone: genTone,
       });
       await saveCustomRoleplay(created);
+      setSelectedId(created.id);
       sfx.playSuccess();
       setGenTopic('');
+      toast(
+        created.isOfflineFallback
+          ? 'Saved scene using Offline Draft Mode.'
+          : 'Custom roleplay scene ready!',
+        'info'
+      );
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not generate roleplay scene.', 'error');
     } finally {
       setGenerating(false);
     }
@@ -103,6 +112,10 @@ export const RoleplayView: React.FC = () => {
   const handleEvaluateSpeech = async () => {
     const expected = targetLine || scenario?.lines[0]?.text || '';
     if (!expected) return;
+    if (!spokenText.trim()) {
+      toast('Speak into the microphone or type your response first.', 'error');
+      return;
+    }
     setEvaluating(true);
     try {
       const res = await aiService.evaluateSpeech({
@@ -125,6 +138,8 @@ export const RoleplayView: React.FC = () => {
         wordsPracticed: expected.split(/\s+/).length,
         roleplayCompleted: true,
       });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Unable to evaluate speech right now.', 'error');
     } finally {
       setEvaluating(false);
     }
@@ -231,8 +246,11 @@ export const RoleplayView: React.FC = () => {
                 </h2>
                 <span className="xs muted">{scenario.setting}</span>
               </div>
-              <div className="row">
+              <div className="row-wrap">
                 <CefrBadge level={scenario.cefrLevel} />
+                {scenario.isOfflineFallback ? (
+                  <span className="badge-pill card-soft-amber">Offline Draft Mode</span>
+                ) : null}
                 {isCustom ? (
                   <button
                     type="button"

@@ -1,4 +1,4 @@
-import { CefrLevel, QuizPack, QuizQuestion, RoleplayScenario, SpeechEvaluationResult } from '../types';
+import { CefrLevel, QuizPack, QuizQuestion, RoleplayScenario, SpeechEvaluationApiResult, SpeechEvaluationResult } from '../types';
 import { OfflineRoleplayGenerator } from '../data/curatedContent';
 import { isArabicText } from '../utils/constants';
 
@@ -61,6 +61,7 @@ export function buildOfflineQuizDraft({
       language: 'AR',
       questions: bank.slice(0, count),
       source: 'OFFLINE',
+      isOfflineFallback: true,
       createdAtMs: Date.now(),
     };
   }
@@ -149,6 +150,7 @@ export function buildOfflineQuizDraft({
     customPrompt: cleanPrompt,
     questions,
     source: 'OFFLINE',
+    isOfflineFallback: true,
     createdAtMs: Date.now(),
   };
 }
@@ -284,7 +286,10 @@ export const aiService = {
     } catch {
       // Fallback smoothly to offline generator
     }
-    return OfflineRoleplayGenerator.generate(cleanTopic, cefrLevel, tone);
+    return {
+      ...OfflineRoleplayGenerator.generate(cleanTopic, cefrLevel, tone),
+      isOfflineFallback: true,
+    };
   },
 
   async evaluateSpeech({
@@ -295,7 +300,7 @@ export const aiService = {
     expected: string;
     spoken: string;
     cefrLevel?: CefrLevel | string;
-  }): Promise<SpeechEvaluationResult> {
+  }): Promise<SpeechEvaluationApiResult> {
     try {
       const res = await fetch('/api/ai/evaluate-speech', {
         method: 'POST',
@@ -312,12 +317,16 @@ export const aiService = {
             clarityFeedback: `Matched ${Math.round(accuracy)}% of target words cleanly.`,
             naturalnessFeedback: accuracy >= 80 ? 'Natural pacing and clear stress.' : 'Keep steady pacing between phrases.',
             practiceTip: String(data.tip || 'Replay the prompt and shadow the rhythm once more.'),
+            isOfflineFallback: false,
           };
         }
       }
     } catch {
       // Fallback to deterministic local evaluation
     }
-    return evaluateSpeechDeterministically(expected, spoken);
+    return {
+      ...evaluateSpeechDeterministically(expected, spoken),
+      isOfflineFallback: true,
+    };
   },
 };
