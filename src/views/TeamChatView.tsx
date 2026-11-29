@@ -16,9 +16,6 @@ export const TeamChatView: React.FC = () => {
     toggleTeamMessagePin,
     deleteTeamMessage,
     currentUid,
-    hostedSquad,
-    hostLocalSquad,
-    stopHostingLocalSquad,
     navigate,
     sfx,
   } = useApp();
@@ -26,39 +23,41 @@ export const TeamChatView: React.FC = () => {
   const [text, setText] = useState('');
   const [showStickers, setShowStickers] = useState(false);
 
-  const activeTeam = teams.find((t) => t.id === activeTeamId) || teams[0];
-  const msgs = (activeTeam ? messagesByTeam[activeTeam.id] : []) || [];
+  const clubChannels = teams.filter((t) => !t.name.toLowerCase().includes('squad'));
+  const channelList = clubChannels.length > 0 ? clubChannels : teams;
+  const activeChannel = channelList.find((t) => t.id === activeTeamId) || channelList[0];
+  const msgs = (activeChannel ? messagesByTeam[activeChannel.id] : []) || [];
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeTeam || !text.trim()) return;
+    if (!activeChannel || !text.trim()) return;
     sfx.playClick();
-    await sendTeamMessage(activeTeam.id, text.trim());
+    await sendTeamMessage(activeChannel.id, text.trim());
     setText('');
   };
 
   return (
-    <div className="split-pane">
+    <div className="split-pane chat-split-pane" data-testid="club-chat-view">
       {/* Channels Sidebar */}
-      <aside className="card stack-sm" aria-label="Squad chat channels">
+      <aside className="card stack-sm chat-sidebar-pane" aria-label="Club chat channels">
         <div className="row-between">
           <h2 className="card-title" style={{ margin: 0 }}>
-            Channels
+            Club Channels
           </h2>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('teams')}>
-            + Squad
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('arcade')}>
+            🎮 Arcade
           </button>
         </div>
 
         <div className="stack-xs">
-          {teams.map((t) => (
+          {channelList.map((ch) => (
             <button
-              key={t.id}
+              key={ch.id}
               type="button"
-              className={`team-hud-pill ${activeTeam?.id === t.id ? 'active' : ''}`}
+              className={`team-hud-pill ${activeChannel?.id === ch.id ? 'active' : ''}`}
               onClick={() => {
                 sfx.playClick();
-                setActiveTeamId(t.id);
+                setActiveTeamId(ch.id);
               }}
             >
               <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
@@ -70,54 +69,47 @@ export const TeamChatView: React.FC = () => {
                     textOverflow: 'ellipsis',
                   }}
                 >
-                  {t.channelKind === 'CLUB' ? '📣 ' : '🛡️ '}
-                  {t.name}
+                  📣 {ch.name}
                 </strong>
-                <span className="xs muted">{t.memberCount} member(s)</span>
+                <span className="xs muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {ch.motto}
+                </span>
               </div>
-              <CefrBadge level={t.cefrLevel} />
+              <CefrBadge level={ch.cefrLevel} />
             </button>
           ))}
         </div>
 
-        {activeTeam ? (
-          <div className="card card-soft-primary stack-xs" style={{ padding: 12 }}>
-            <span className="xs" style={{ fontWeight: 700 }}>
-              Local Tab Radar
-            </span>
-            {hostedSquad?.id === activeTeam.id ? (
-              <button
-                type="button"
-                className="btn btn-danger-soft btn-sm"
-                onClick={stopHostingLocalSquad}
-              >
-                Stop Hosting Squad
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-soft btn-sm"
-                onClick={() => hostLocalSquad(activeTeam)}
-              >
-                📡 Broadcast Squad Nearby
-              </button>
-            )}
+        <div className="card card-soft-primary stack-xs" style={{ padding: 12 }}>
+          <span className="xs" style={{ fontWeight: 800 }}>
+            Host Multiplayer & Party Rooms
+          </span>
+          <span className="xs muted">
+            Looking to play teams? A Host sets up team matches in Quiz Clash or Interactive Arcade!
+          </span>
+          <div className="row-wrap">
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('quiz')}>
+              ⚡ Quiz Host
+            </button>
+            <button type="button" className="btn btn-mint btn-sm" onClick={() => navigate('arcade')}>
+              🎮 Arcade Host
+            </button>
           </div>
-        ) : null}
+        </div>
       </aside>
 
       {/* Main Message Feed & WhatsApp Stickers Drawer */}
-      <section className="card stack-sm" aria-label="Active squad messages">
-        {activeTeam ? (
+      <section className="card stack-sm chat-main-pane" aria-label="Active club messages">
+        {activeChannel ? (
           <>
             <div className="row-between row-wrap">
-              <div className="stack-xs" style={{ gap: 2 }}>
+              <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
                 <h1 className="section-title" style={{ margin: 0 }}>
-                  {activeTeam.name}
+                  {activeChannel.name}
                 </h1>
-                <span className="xs muted">{activeTeam.motto}</span>
+                <span className="xs muted">{activeChannel.motto}</span>
               </div>
-              <CefrBadge level={activeTeam.cefrLevel} />
+              <CefrBadge level={activeChannel.cefrLevel} />
             </div>
 
             <div className="chat-scroll card" style={{ padding: 12, minHeight: 280 }}>
@@ -136,26 +128,26 @@ export const TeamChatView: React.FC = () => {
                     >
                       <div className="row-between" style={{ gap: 10, marginBottom: 4 }}>
                         <span className="xs muted" style={{ fontWeight: 700 }}>
-                          {m.senderName} {m.senderRole === 'LEADER' ? '· Lead' : ''} · {formatRelTime(m.createdAtMs)}
+                          {m.senderName} {m.senderRole === 'LEADER' ? '· Host' : ''} · {formatRelTime(m.createdAtMs)}
                         </span>
                         <div className="row" style={{ gap: 4 }}>
-                          {(mine || activeTeam.leaderUid === currentUid) ? (
+                          {(mine || activeChannel.leaderUid === currentUid) ? (
                             <>
                               <button
                                 type="button"
                                 className="btn btn-ghost btn-sm"
-                                style={{ minHeight: 24, padding: '0 6px', fontSize: '0.72rem' }}
+                                style={{ minHeight: 28, padding: '0 6px', fontSize: '0.72rem' }}
                                 aria-label={m.pinned ? 'Unpin message' : 'Pin message'}
-                                onClick={() => void toggleTeamMessagePin(activeTeam.id, m.id, !m.pinned)}
+                                onClick={() => void toggleTeamMessagePin(activeChannel.id, m.id, !m.pinned)}
                               >
                                 {m.pinned ? '📌' : '📍'}
                               </button>
                               <button
                                 type="button"
                                 className="btn btn-ghost btn-sm"
-                                style={{ minHeight: 24, padding: '0 6px', fontSize: '0.72rem' }}
+                                style={{ minHeight: 28, padding: '0 6px', fontSize: '0.72rem' }}
                                 aria-label={`Delete message from ${m.senderName}`}
-                                onClick={() => void deleteTeamMessage(activeTeam.id, m.id)}
+                                onClick={() => void deleteTeamMessage(activeChannel.id, m.id)}
                               >
                                 ✕
                               </button>
@@ -182,7 +174,7 @@ export const TeamChatView: React.FC = () => {
               <StickerPickerDrawer
                 onClose={() => setShowStickers(false)}
                 onSelect={(st) => {
-                  void sendTeamMessage(activeTeam.id, encodeStickerMessage(st));
+                  void sendTeamMessage(activeChannel.id, encodeStickerMessage(st));
                   setShowStickers(false);
                 }}
               />
@@ -207,8 +199,8 @@ export const TeamChatView: React.FC = () => {
                 className="field flex-1"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder={`Write to ${activeTeam.name}... (tap any English word in chat to translate)`}
-                aria-label="Squad chat input"
+                placeholder={`Write to ${activeChannel.name}... (tap any English word to translate)`}
+                aria-label="Club chat input"
               />
               <button type="submit" className="btn btn-primary btn-sm">
                 Send
@@ -216,7 +208,7 @@ export const TeamChatView: React.FC = () => {
             </form>
           </>
         ) : (
-          <p className="muted">Select or create a squad first.</p>
+          <p className="muted">Select a club channel to chat.</p>
         )}
       </section>
     </div>

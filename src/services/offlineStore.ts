@@ -191,9 +191,13 @@ export const offlineStore = {
             name: 'Club Lounge — All Players',
             motto: 'Party rooms, word challenges, stickers & hangout chat!',
             leaderUid: 'club_lounge',
-            leaderName: 'Club Lounge',
+            leaderName: 'Club Host',
             channelKind: 'CLUB',
           };
+        }
+        if (t.name.includes('Squad')) {
+          migrated = true;
+          return { ...t, name: t.name.replace('Squad', 'Lounge'), channelKind: 'CLUB' };
         }
         return t;
       });
@@ -209,34 +213,34 @@ export const offlineStore = {
         motto: 'Party rooms, word challenges, stickers & hangout chat!',
         accentColor: 'INDIGO',
         leaderUid: 'club_lounge',
-        leaderName: 'Club Lounge',
+        leaderName: 'Club Host',
         channelKind: 'CLUB',
         memberCount: 1,
         createdAtMs: Date.now() - 86400000,
       },
       {
-        id: 'team_falcon',
+        id: 'club_mystery_room',
         visibility: 'CLUB',
-        name: 'Falcon Squad',
+        name: 'Mystery & Roblox Lounge',
         cefrLevel: CefrLevel.B1,
-        motto: 'Fast clues, bold guesses, zero hesitation!',
+        motto: 'Share detective theories, Roblox Obby times & stickers!',
         accentColor: 'MINT',
-        leaderUid: 'club_falcon',
-        leaderName: 'Falcon Lead',
-        channelKind: 'TEAM',
+        leaderUid: 'club_mystery',
+        leaderName: 'Mystery Host',
+        channelKind: 'CLUB',
         memberCount: 4,
         createdAtMs: Date.now() - 43200000,
       },
       {
-        id: 'team_aurora',
+        id: 'club_arabic_corner',
         visibility: 'CLUB',
-        name: 'Aurora Circle',
+        name: 'Arabic Trivia & Facts',
         cefrLevel: CefrLevel.B2,
-        motto: 'Sharp idioms and smooth conversations.',
+        motto: 'ألغاز الجرائم والعلوم والتاريخ باللغة العربية',
         accentColor: 'CORAL',
-        leaderUid: 'club_aurora',
-        leaderName: 'Aurora Lead',
-        channelKind: 'TEAM',
+        leaderUid: 'club_arabic',
+        leaderName: 'Club Host',
+        channelKind: 'CLUB',
         memberCount: 3,
         createdAtMs: Date.now() - 21600000,
       },

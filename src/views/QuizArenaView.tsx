@@ -10,6 +10,7 @@ import { useApp } from '../context/AppContext';
 import { ARABIC_QUIZ_PACKS, QUIZ_PACKS } from '../data/curatedContent';
 import {
   AVATAR_COLOR_HEX,
+  DEFAULT_BATTLE_TEAMS,
   DIFFICULTY_CONFIG,
   DIFFICULTY_LEVELS,
   avatarColorForTag,
@@ -28,6 +29,8 @@ import { CefrBadge, AppHeroBanner } from '../components/CefrBadge';
 import { QuizGeneratorCard } from '../components/QuizGeneratorCard';
 import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
 import { TrophyCanvas } from '../components/Canvas3D';
+import { ArcadeTeamProgress } from '../components/ArcadeTeamProgress';
+import { ArcadeTeamMetric } from '../types';
 
 const RANK_MEDAL = (rank: number): string => {
   if (rank === 1) return '🥇';
@@ -138,6 +141,7 @@ export const QuizArenaView: React.FC = () => {
     roomSession,
     hostRoom,
     joinRoomByPin,
+    setRoomPlayerTeam,
     leaveRoom,
     advanceRoomPhase,
     submitRoomAnswer,
@@ -424,51 +428,107 @@ export const QuizArenaView: React.FC = () => {
 
         {/* LOBBY PHASE */}
         {room.status === RoomStatus.LOBBY ? (
-          <div className="card stack-md">
-            <div className="row-between row-wrap">
-              <div>
-                <h2 className="card-title" style={{ margin: 0 }}>
-                  Waiting Lobby ({players.length} joined)
-                </h2>
-                <span className="small muted">
-                  Share PIN <strong className="mono">{room.roomCode}</strong> so friends can join from another tab or device.
-                </span>
+          <div className="stack-md">
+            <div className="card stack-md">
+              <div className="row-between row-wrap">
+                <div>
+                  <h2 className="card-title" style={{ margin: 0 }}>
+                    Waiting Lobby ({players.length} joined)
+                  </h2>
+                  <span className="small muted">
+                    Share PIN <strong className="mono">{room.roomCode}</strong> so friends can join from another tab or device.
+                  </span>
+                </div>
+                {isHost ? (
+                  <button
+                    type="button"
+                    className="btn btn-mint"
+                    onClick={() => void advanceRoomPhase(RoomStatus.QUESTION, 0)}
+                  >
+                    ▶ Start Question 1
+                  </button>
+                ) : (
+                  <span className="badge-pill">Waiting for host {room.hostName} to start...</span>
+                )}
               </div>
-              {isHost ? (
-                <button
-                  type="button"
-                  className="btn btn-mint"
-                  onClick={() => void advanceRoomPhase(RoomStatus.QUESTION, 0)}
-                >
-                  ▶ Start Question 1
-                </button>
+
+              {players.length === 0 ? (
+                <p className="small muted" style={{ margin: 0 }}>
+                  No contenders in the lobby yet. Invite friends with PIN {room.roomCode}!
+                </p>
               ) : (
-                <span className="badge-pill">Waiting for host {room.hostName} to start...</span>
+                <div className="row-wrap">
+                  {players.map((p) => (
+                    <div key={p.playerUid || p.uid} className="badge-pill" style={{ padding: '8px 12px' }}>
+                      <span
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: '50%',
+                          background: avatarColorForTag(p.avatarColor),
+                          display: 'inline-block',
+                        }}
+                      />
+                      <span>{p.nickname}</span>
+                      {p.teamName ? (
+                        <span className="xs muted">· {p.teamName}</span>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
 
-            {players.length === 0 ? (
-              <p className="small muted" style={{ margin: 0 }}>
-                No contenders in the lobby yet. Invite friends with PIN {room.roomCode}!
-              </p>
-            ) : (
-              <div className="row-wrap">
-                {players.map((p) => (
-                  <div key={p.playerUid || p.uid} className="badge-pill" style={{ padding: '8px 12px' }}>
-                    <span
-                      style={{
-                        width: 10,
-                        height: 10,
-                        borderRadius: '50%',
-                        background: avatarColorForTag(p.avatarColor),
-                        display: 'inline-block',
-                      }}
-                    />
-                    <span>{p.nickname}</span>
-                  </div>
-                ))}
-              </div>
-            )}
+            {(() => {
+              const lobbyTeams = DEFAULT_BATTLE_TEAMS.slice(0, 2);
+              const metrics: Record<string, ArcadeTeamMetric> = {};
+              const qTotal = Math.max(1, room.questions.length);
+              lobbyTeams.forEach((lt, idx) => {
+                const members = players.filter((pl, pIdx) =>
+                  pl.teamId ? pl.teamId === lt.id : pIdx % 2 === idx
+                );
+                const pts = members.reduce((s, pl) => s + Number(pl.score || 0), 0);
+                const attempted = members.reduce(
+                  (s, pl) => s + Math.max(0, Number(pl.lastAnsweredQuestion ?? -1) + 1),
+                  0
+                );
+                const completed = members.filter((pl) => pl.lastAnswerCorrect).length;
+                metrics[lt.id] = {
+                  teamId: lt.id,
+                  teamName: lt.name,
+                  accentColor: lt.accentColor,
+                  points: pts,
+                  completedTasks: completed,
+                  targetTasks: qTotal,
+                  attemptedTasks: attempted,
+                  correctTasks: completed,
+                  accuracyPct: attempted > 0 ? Math.round((completed / attempted) * 100) : 100,
+                  streak: members.reduce((mx, pl) => Math.max(mx, pl.streak || 0), 0),
+                  memberNames: members.map((m) => m.nickname),
+                  lastEvent: members.length > 0 ? `${members.length} contender(s) in lobby` : 'Open team slot',
+                };
+              });
+              const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
+              return (
+                <ArcadeTeamProgress
+                  title="Quiz Lobby Team Progress"
+                  roomCode={room.roomCode}
+                  hostName={room.hostName}
+                  status="LOBBY"
+                  teams={lobbyTeams}
+                  teamMetrics={metrics}
+                  myTeamId={me?.teamId}
+                  onSelectTeam={
+                    !isHost && roomSession.mode === 'LOCAL' && me
+                      ? (tid) => {
+                          const target = lobbyTeams.find((lt) => lt.id === tid);
+                          if (target) setRoomPlayerTeam(currentUid, target.id, target.name);
+                        }
+                      : undefined
+                  }
+                />
+              );
+            })()}
           </div>
         ) : null}
 

@@ -28,7 +28,7 @@ export const LeaderboardView: React.FC = () => {
               🏆 Global Hall of Fame
             </h1>
             <span className="small muted">
-              Live squad standings & top individual quiz & arcade champions
+              Live host team standings &amp; top individual quiz &amp; arcade champions
             </span>
           </div>
         </div>
@@ -37,7 +37,7 @@ export const LeaderboardView: React.FC = () => {
         </button>
       </div>
 
-      <GlobalTeamLeaderboard onJoinTeamsClick={() => navigate('teams')} />
+      <GlobalTeamLeaderboard onHostArcadeClick={() => navigate('arcade')} />
 
       <section className="card stack-sm">
         <div className="row-between row-wrap">

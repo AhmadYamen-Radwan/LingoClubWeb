@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import {
   CEFR_LABELS,
   CEFR_LEVELS,
+  computePlayerRank,
   formatRelTime,
   LINGO_BADGES,
 } from '../utils/constants';
@@ -23,6 +24,8 @@ export const ProfileView: React.FC = () => {
   } = useApp();
 
   const [nameInput, setNameInput] = useState(profile.displayName);
+  const rank = computePlayerRank(profile.xp);
+  const initials = (profile.displayName || 'EX').trim().slice(0, 2).toUpperCase();
 
   const handleSaveName = (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,6 +35,7 @@ export const ProfileView: React.FC = () => {
 
   return (
     <div className="stack-lg" data-testid="profile-view">
+      {/* Page Header */}
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className="display-title" style={{ margin: 0 }}>
@@ -39,8 +43,8 @@ export const ProfileView: React.FC = () => {
           </h1>
           <span className="small muted">
             {isOfflineMode
-              ? 'Offline Explorer Mode (Saved locally on this browser)'
-              : `Signed in as ${user?.email || profile.displayName}`}
+              ? 'Offline Explorer Mode (Saved locally in this browser)'
+              : `Cloud Account · ${user?.email || profile.displayName}`}
           </span>
         </div>
         <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
@@ -48,26 +52,88 @@ export const ProfileView: React.FC = () => {
         </button>
       </div>
 
-      {/* Identity & Level Settings */}
-      <section className="card stack-md">
-        <form onSubmit={handleSaveName} className="row row-wrap">
-          <input
-            type="text"
-            className="field flex-1"
-            value={nameInput}
-            onChange={(e) => setNameInput(e.target.value)}
-            placeholder="Your club nickname"
-            aria-label="Display name"
-          />
-          <button type="submit" className="btn btn-primary">
-            Update Name
-          </button>
-        </form>
+      {/* Player Identity Hero + Rank Progress */}
+      <section className="card profile-hero-card stack-md">
+        <div className="profile-hero-top">
+          <div className="profile-avatar-lg" aria-hidden="true">
+            {initials}
+          </div>
+          <div className="stack-xs flex-1" style={{ minWidth: 0 }}>
+            <div className="row-wrap">
+              <span className="badge-pill card-soft-primary">
+                {rank.icon} Lv.{rank.level} · {rank.title}
+              </span>
+              <CefrBadge level={profile.learningLevel} />
+              <span className="badge-pill card-soft-amber">🔥 {profile.streak} day streak</span>
+            </div>
+            <h2 className="section-title" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+              {profile.displayName}
+            </h2>
+            <div className="stack-xs" style={{ gap: 4 }}>
+              <div className="row-between">
+                <span className="xs muted">
+                  {rank.nextRankXp
+                    ? `${rank.currentXp.toLocaleString()} / ${rank.nextRankXp.toLocaleString()} XP to next rank`
+                    : `${rank.currentXp.toLocaleString()} XP · Max Rank Achieved`}
+                </span>
+                <span className="xs mono tabular-nums" style={{ fontWeight: 800 }}>
+                  {rank.progressPct}%
+                </span>
+              </div>
+              <div className="progress-track">
+                <div className="progress-fill mint" style={{ width: `${rank.progressPct}%` }} />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Settings & Account Controls */}
+        <div className="profile-settings-grid">
+          <form onSubmit={handleSaveName} className="stack-xs">
+            <label htmlFor="profile-name-input" className="field-label">
+              Display Nickname
+            </label>
+            <div className="row">
+              <input
+                id="profile-name-input"
+                type="text"
+                className="field flex-1"
+                value={nameInput}
+                onChange={(e) => setNameInput(e.target.value)}
+                placeholder="Your club nickname"
+                maxLength={40}
+              />
+              <button type="submit" className="btn btn-primary btn-sm">
+                Save
+              </button>
+            </div>
+          </form>
+
+          <div className="stack-xs">
+            <span className="field-label">Audio &amp; Account Sync</span>
+            <div className="row-wrap">
+              <button
+                type="button"
+                className={`chip ${!sfx.muted ? 'selected' : ''}`}
+                onClick={sfx.toggleMute}
+              >
+                {sfx.muted ? '🔇 SFX Muted' : '🔊 SFX Active'}
+              </button>
+              {isOfflineMode ? (
+                <button type="button" className="btn btn-soft btn-sm" onClick={() => void signInWithGoogle()}>
+                  ☁️ Connect Google Sync
+                </button>
+              ) : (
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => void signOut()}>
+                  Sign Out
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
 
         <div className="stack-xs">
-          <span className="xs muted" style={{ fontWeight: 800 }}>
-            ACTIVE CEFR TARGET LEVEL
-          </span>
+          <span className="field-label">Active CEFR Target Level</span>
           <div className="row-wrap">
             {CEFR_LEVELS.map((lvl) => (
               <button
@@ -81,55 +147,36 @@ export const ProfileView: React.FC = () => {
             ))}
           </div>
         </div>
-
-        <div className="row-between row-wrap">
-          <div className="row">
-            <span className="small muted">SFX Audio:</span>
-            <button
-              type="button"
-              className={`chip ${!sfx.muted ? 'selected' : ''}`}
-              onClick={sfx.toggleMute}
-            >
-              {sfx.muted ? '🔇 Muted' : '🔊 Enabled'}
-            </button>
-          </div>
-          {isOfflineMode ? (
-            <button type="button" className="btn btn-soft btn-sm" onClick={() => void signInWithGoogle()}>
-              Connect Google Cloud Sync
-            </button>
-          ) : (
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => void signOut()}>
-              Sign Out
-            </button>
-          )}
-        </div>
       </section>
 
-      {/* Lifetime Stats */}
-      <section className="stat-grid">
+      {/* Lifetime Stats Grid */}
+      <section className="stat-grid" aria-label="Player lifetime statistics">
         <div className="stat-box card-soft-primary">
-          <span className="xs muted">Total XP</span>
-          <span className="stat-num">{profile.xp.toLocaleString()}</span>
+          <span className="xs muted" style={{ fontWeight: 700 }}>Total XP</span>
+          <span className="stat-num mono tabular-nums">{profile.xp.toLocaleString()}</span>
         </div>
         <div className="stat-box card-soft-mint">
-          <span className="xs muted">Weekly Words</span>
-          <span className="stat-num">{profile.weeklyWordsMastered}</span>
+          <span className="xs muted" style={{ fontWeight: 700 }}>Weekly Words</span>
+          <span className="stat-num mono tabular-nums">{profile.weeklyWordsMastered}</span>
         </div>
         <div className="stat-box card-soft-amber">
-          <span className="xs muted">Quizzes Played</span>
-          <span className="stat-num">{profile.quizzesPlayed}</span>
+          <span className="xs muted" style={{ fontWeight: 700 }}>Quizzes Played</span>
+          <span className="stat-num mono tabular-nums">{profile.quizzesPlayed}</span>
         </div>
         <div className="stat-box card-soft-secondary">
-          <span className="xs muted">Best Quiz</span>
-          <span className="stat-num">{profile.bestLiveQuizScore.toLocaleString()}</span>
+          <span className="xs muted" style={{ fontWeight: 700 }}>Best Quiz Score</span>
+          <span className="stat-num mono tabular-nums">{profile.bestLiveQuizScore.toLocaleString()}</span>
         </div>
       </section>
 
       {/* Badges Grid */}
       <section className="card stack-sm">
-        <h2 className="card-title" style={{ margin: 0 }}>
-          🏅 Club Badges ({profile.earnedBadges.length}/{LINGO_BADGES.length})
-        </h2>
+        <div className="row-between row-wrap">
+          <h2 className="card-title" style={{ margin: 0 }}>
+            🏅 Club Badges ({profile.earnedBadges.length}/{LINGO_BADGES.length})
+          </h2>
+          <span className="xs muted">Earn XP &amp; complete quests to unlock all 12</span>
+        </div>
         <div className="grid-3">
           {LINGO_BADGES.map((badge) => {
             const earned = profile.earnedBadges.includes(badge.id);
@@ -137,11 +184,13 @@ export const ProfileView: React.FC = () => {
               <div
                 key={badge.id}
                 className={`card stack-xs ${earned ? 'card-soft-amber' : ''}`}
-                style={{ opacity: earned ? 1 : 0.56 }}
+                style={{ opacity: earned ? 1 : 0.62, padding: 14 }}
               >
                 <div className="row-between">
-                  <span style={{ fontSize: '1.6rem' }}>{badge.icon}</span>
-                  <span className="xs muted">{earned ? 'UNLOCKED' : 'LOCKED'}</span>
+                  <span style={{ fontSize: '1.55rem' }}>{badge.icon}</span>
+                  <span className="badge-pill" style={{ background: earned ? 'var(--accent)' : 'var(--surface-variant)', color: earned ? '#171625' : 'var(--muted)' }}>
+                    {earned ? 'UNLOCKED' : 'LOCKED'}
+                  </span>
                 </div>
                 <strong className="small">{badge.title}</strong>
                 <span className="xs muted">{badge.criteria}</span>
@@ -153,26 +202,29 @@ export const ProfileView: React.FC = () => {
 
       {/* Activity Log */}
       <section className="card stack-sm">
-        <h2 className="card-title" style={{ margin: 0 }}>
-          Recent Activity Log
-        </h2>
+        <div className="row-between row-wrap">
+          <h2 className="card-title" style={{ margin: 0 }}>
+            Recent Activity Log
+          </h2>
+          <span className="xs muted">{sessions.length} session(s) recorded</span>
+        </div>
         {sessions.length === 0 ? (
           <p className="small muted" style={{ margin: 0 }}>
-            Complete quizzes, weekly sessions, or arcade runs to build your timeline.
+            Complete quizzes, weekly quests, or arcade runs to build your timeline.
           </p>
         ) : (
           <div className="stack-xs">
             {sessions.slice(0, 12).map((s, idx) => (
-              <div key={s.id || idx} className="row-between card" style={{ padding: 10 }}>
-                <div className="stack-xs" style={{ gap: 2 }}>
-                  <strong className="small">{s.title}</strong>
+              <div key={s.id || idx} className="row-between row-wrap card" style={{ padding: 12 }}>
+                <div className="stack-xs" style={{ gap: 2, minWidth: 0, flex: 1 }}>
+                  <strong className="small" style={{ overflowWrap: 'anywhere' }}>{s.title}</strong>
                   <span className="xs muted">
                     {s.activityType} · {formatRelTime(s.createdAtMs)}
                   </span>
                 </div>
-                <div className="row">
+                <div className="row" style={{ flexShrink: 0 }}>
                   <CefrBadge level={s.cefrLevel} />
-                  <span className="mono small" style={{ fontWeight: 800 }}>
+                  <span className="mono small tabular-nums" style={{ fontWeight: 800 }}>
                     {s.score} pts
                   </span>
                 </div>

@@ -45,7 +45,6 @@ export type AppRoute =
   | 'quiz'
   | 'arcade'
   | 'leaderboard'
-  | 'teams'
   | 'curriculum'
   | 'audiobooks'
   | 'chat'
@@ -295,6 +294,10 @@ export interface CrimeCase {
   title: string;
   cefrLevel: CefrLevel | string;
   crimeType?: string;
+  caseLocation?: string;
+  caseTime?: string;
+  incidentBrief?: string;
+  missionObjective?: string;
   crimeSceneSummary?: string;
   summary?: string;
   clues?: string[];
@@ -310,6 +313,10 @@ export interface EvidenceCardItem {
   title: string;
   category: string;
   cefrLevel: CefrLevel | string;
+  caseLocation?: string;
+  caseTime?: string;
+  incidentBrief?: string;
+  missionObjective?: string;
   description?: string;
   englishClue?: string;
   arabicMeaning?: string;
@@ -477,6 +484,54 @@ export interface RevealStandingEntry {
   answeredThisQuestion: boolean;
   rank: number;
   isCurrentUser: boolean;
+}
+
+export interface ArcadeTeamMetric {
+  teamId: string;
+  teamName: string;
+  accentColor: string;
+  points: number;
+  completedTasks: number;
+  targetTasks: number;
+  attemptedTasks: number;
+  correctTasks: number;
+  accuracyPct: number;
+  streak: number;
+  memberNames: string[];
+  lastEvent?: string;
+}
+
+export interface HostArcadePlayer {
+  playerUid: string;
+  nickname: string;
+  avatarColor: string;
+  teamId: string;
+  points: number;
+  completedTasks: number;
+  correctTasks: number;
+  attemptedTasks: number;
+}
+
+export interface HostArcadeTeamDef {
+  id: string;
+  name: string;
+  accentColor: string;
+  motto: string;
+}
+
+export interface HostArcadeRoom {
+  roomCode: string;
+  hostUid: string;
+  hostName: string;
+  gameMode: string;
+  gameTitle: string;
+  status: 'LOBBY' | 'PLAYING' | 'FINISHED';
+  teamCount: number;
+  targetTasks: number;
+  teams: HostArcadeTeamDef[];
+  teamMetrics: Record<string, ArcadeTeamMetric>;
+  players: Record<string, HostArcadePlayer>;
+  updatedAtMs: number;
 }
 
 export interface GlobalTeamEntry {

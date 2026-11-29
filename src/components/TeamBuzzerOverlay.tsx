@@ -139,7 +139,7 @@ export const TeamBuzzerOverlay: React.FC = () => {
         ) : (
           <div className="card card-soft-mint" style={{ padding: '10px 14px' }}>
             <span className="small" style={{ fontWeight: 700 }}>
-              🟢 Floor open — tap your squad pad first to lock for 5.0 seconds!
+              🟢 Floor open — tap your team pad first to lock for 5.0 seconds!
             </span>
           </div>
         )}

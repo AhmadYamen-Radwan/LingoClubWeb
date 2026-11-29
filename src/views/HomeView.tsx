@@ -14,8 +14,8 @@ interface ModeTile {
 }
 
 const MODE_TILES: ModeTile[] = [
-  { route: 'quiz', title: 'Live Quiz Clash', subtitle: 'Party PIN rooms, Solo Blitz & CSV', icon: '⚡', accentBg: 'var(--primary-soft)' },
-  { route: 'arcade', title: 'Interactive Arcade', subtitle: '18 EN & AR games + Team Buzzer', icon: '🎮', accentBg: 'var(--secondary-soft)' },
+  { route: 'quiz', title: 'Live Quiz Clash', subtitle: 'Host PIN rooms, Solo Blitz & CSV', icon: '⚡', accentBg: 'var(--primary-soft)' },
+  { route: 'arcade', title: 'Interactive Arcade', subtitle: '21 EN, AR & Roblox games + Host Rooms', icon: '🎮', accentBg: 'var(--secondary-soft)' },
   { route: 'guessing', title: 'Taboo & Charades', subtitle: 'Hilarious party word guessing', icon: '🎭', accentBg: 'var(--purple-soft)' },
   { route: 'puzzles', title: 'Word Forge', subtitle: 'Brain-teaser puzzles & matches', icon: '🧩', accentBg: 'var(--sky-soft)' },
   { route: 'roleplay', title: 'Roleplay Stage', subtitle: 'Act out plots & voice coach', icon: '🎙️', accentBg: 'var(--blue-soft)' },
@@ -23,9 +23,8 @@ const MODE_TILES: ModeTile[] = [
   { route: 'cards', title: 'Flashcard Studio', subtitle: '3D flip decks & custom builder', icon: '🃏', accentBg: 'var(--accent-soft)' },
   { route: 'audiobooks', title: 'Bilingual Stories', subtitle: 'Listen & read EN + AR tales', icon: '🎧', accentBg: 'var(--tertiary-soft)' },
   { route: 'dictionary', title: '18.6K Dictionary', subtitle: 'Instant EN ↔ AR word lookup', icon: '📖', accentBg: 'var(--primary-soft)' },
-  { route: 'teams', title: 'Squads & Hangouts', subtitle: 'Team up & battle on radar', icon: '🛡️', accentBg: 'var(--accent-soft)' },
-  { route: 'chat', title: 'Squad Chat', subtitle: 'Stickers & tap-to-translate', icon: '💬', accentBg: 'var(--sky-soft)' },
-  { route: 'leaderboard', title: 'Hall of Fame', subtitle: 'Top players & squad standings', icon: '🏆', accentBg: 'var(--secondary-soft)' },
+  { route: 'chat', title: 'Club Lounge', subtitle: 'WhatsApp stickers & tap-to-translate', icon: '💬', accentBg: 'var(--sky-soft)' },
+  { route: 'leaderboard', title: 'Hall of Fame', subtitle: 'Top players & host team standings', icon: '🏆', accentBg: 'var(--secondary-soft)' },
 ];
 
 export const HomeView: React.FC = () => {
@@ -36,6 +35,7 @@ export const HomeView: React.FC = () => {
     toast,
     sfx,
     roomSession,
+    hostArcadeRoom,
     openTeamBuzzer,
   } = useApp();
   const [pinInput, setPinInput] = useState('');
@@ -71,7 +71,7 @@ export const HomeView: React.FC = () => {
     <div className="stack-lg">
       {/* Studio Hero Banner */}
       <section className="hero-banner">
-        <div className="hero-banner-media" style={{ minHeight: 205 }}>
+        <div className="hero-banner-media">
           <img src="/assets/img_hero_studio.jpg" alt="LingoClub studio workspace" />
           <div className="hero-banner-overlay row-between row-wrap">
             <div className="stack-xs" style={{ flex: 1, minWidth: 210 }}>
@@ -84,10 +84,8 @@ export const HomeView: React.FC = () => {
               <h1 className="display-title" style={{ color: '#FFFFFF', margin: 0 }}>
                 Hey {profile.displayName}!
               </h1>
-              <p className="small" style={{ color: 'rgba(255,255,255,0.9)', margin: 0 }}>
-                {profile.teamName
-                  ? `Playing with ${profile.teamName} · Jump into party quizzes, arcade games & English quests!`
-                  : 'Host a party PIN quiz, play 18 arcade games, or boost your English at your own pace.'}
+              <p className="small" style={{ color: 'rgba(255,255,255,0.92)', margin: 0 }}>
+                Host multiplayer Quiz &amp; Arcade rooms, explore 21 Roblox, Crime &amp; Arabic games, or boost your English daily.
               </p>
               <div className="row-wrap" style={{ paddingTop: 6 }}>
                 <button
@@ -107,17 +105,17 @@ export const HomeView: React.FC = () => {
                 </button>
               </div>
             </div>
-            <LanguageCubeCanvas size={108} />
+            <LanguageCubeCanvas size={96} />
           </div>
         </div>
       </section>
 
-      {/* Active Live Room Banner if already inside a room */}
+      {/* Active Live Room Banners if inside a hosted room */}
       {roomSession?.room ? (
         <div className="card card-soft-primary row-between row-wrap">
           <div>
             <strong>
-              Live Room {roomSession.roomCode} · {roomSession.room.quizTitle}
+              Live Quiz Room {roomSession.roomCode} · {roomSession.room.quizTitle}
             </strong>
             <div className="xs muted">
               Phase: {roomSession.room.status} · {roomSession.players.length} player(s) connected
@@ -129,13 +127,29 @@ export const HomeView: React.FC = () => {
         </div>
       ) : null}
 
+      {hostArcadeRoom ? (
+        <div className="card card-soft-mint row-between row-wrap">
+          <div>
+            <strong>
+              Host Arcade Room {hostArcadeRoom.roomCode} · {hostArcadeRoom.gameTitle}
+            </strong>
+            <div className="xs muted">
+              {hostArcadeRoom.status} · {Object.keys(hostArcadeRoom.players || {}).length} player(s) in teams
+            </div>
+          </div>
+          <button type="button" className="btn btn-mint btn-sm" onClick={() => navigate('arcade')}>
+            Return to Arcade →
+          </button>
+        </div>
+      ) : null}
+
       {/* Daily Progress Ring & Quick Room PIN Join */}
       <div className="grid-2">
         <div className="card row" style={{ gap: 14 }}>
           <DailyGoalRingCanvas
             progressPct={dailyPct}
             centerLabel={`${profile.xp}`}
-            size={98}
+            size={92}
           />
           <div className="stack-xs flex-1">
             <span className="xs muted" style={{ fontWeight: 700, textTransform: 'uppercase' }}>
@@ -150,8 +164,11 @@ export const HomeView: React.FC = () => {
               {profile.quizzesPlayed} quizzes played · {profile.sessionsCompleted} quest rounds done
             </p>
             <div className="row-wrap">
-              <button type="button" className="btn btn-soft btn-sm" onClick={() => navigate('leaderboard')}>
-                🏆 Hall of Fame
+              <button type="button" className="btn btn-soft btn-sm" onClick={() => navigate('profile')}>
+                👤 My Profile
+              </button>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('leaderboard')}>
+                🏆 Ranks
               </button>
             </div>
           </div>
@@ -169,7 +186,7 @@ export const HomeView: React.FC = () => {
                 openTeamBuzzer({
                   contextKey: 'home_quick_buzz',
                   title: 'Instant Room Buzzer',
-                  prompt: 'Tap a squad button first to lock for 5 seconds!',
+                  prompt: 'Tap a team button first to lock for 5 seconds!',
                 })
               }
             >
@@ -195,21 +212,21 @@ export const HomeView: React.FC = () => {
             </button>
           </div>
           <span className="xs muted">
-            Works across browser tabs locally or live via Firebase when signed in.
+            Join host Quiz Clash rooms or visit Interactive Arcade to join a Host Multiplayer PIN room.
           </span>
         </form>
       </div>
 
-      {/* Global Squad Standings */}
+      {/* Global Team Standings */}
       <GlobalTeamLeaderboard />
 
-      {/* All 12 Club Studios & Games */}
+      {/* All 11 Club Studios & Games */}
       <section className="stack-sm" aria-label="Club studios and games">
         <div className="row-between">
           <h2 className="section-title" style={{ margin: 0 }}>
             Explore All Studios
           </h2>
-          <span className="xs muted">12 interactive modes</span>
+          <span className="xs muted">11 interactive modes</span>
         </div>
 
         <div className="grid-modes">

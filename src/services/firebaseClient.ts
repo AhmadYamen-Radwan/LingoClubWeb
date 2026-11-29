@@ -1037,7 +1037,7 @@ class FirebaseClient {
         motto: String(motto || '').trim().slice(0, 120),
         accentColor: color,
         leaderUid: uid,
-        leaderName: String(creatorName || 'Squad Lead').trim().slice(0, 50) || 'Squad Lead',
+        leaderName: String(creatorName || 'Team Lead').trim().slice(0, 50) || 'Team Lead',
         channelKind: 'TEAM',
         memberCount: 1,
         createdAt: serverTimestamp(),
@@ -1045,7 +1045,7 @@ class FirebaseClient {
       });
       await setDoc(doc(db, 'teams', docRef.id, 'members', sanitizeId(uid)), {
         teamId: docRef.id,
-        displayName: String(creatorName || 'Squad Lead').trim().slice(0, 40) || 'Squad Lead',
+        displayName: String(creatorName || 'Team Lead').trim().slice(0, 40) || 'Team Lead',
         avatarColor: color,
         role: 'CAPTAIN',
         memberUid: uid,
@@ -1270,7 +1270,7 @@ class FirebaseClient {
     try {
       const teamRef = doc(db, 'teams', cleanTeam);
       const teamSnap = await getDoc(teamRef);
-      if (!teamSnap.exists()) throw new Error('Squad does not exist.');
+      if (!teamSnap.exists()) throw new Error('Channel does not exist.');
       const curCount = Number(teamSnap.data()?.memberCount || 0);
       await setDoc(doc(db, 'teams', cleanTeam, 'members', memberId), {
         teamId: cleanTeam,

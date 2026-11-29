@@ -48,14 +48,14 @@ export const InGameChatModal: React.FC<{
       className="modal-root"
       role="dialog"
       aria-modal="true"
-      aria-label="In-game Squad Chat"
+      aria-label="In-game Club Chat"
       onClick={onClose}
     >
       <div className="modal-card stack-sm" onClick={(e) => e.stopPropagation()}>
         <div className="row-between">
           <div>
             <h3 className="card-title" style={{ margin: 0 }}>
-              Squad Chat & Stickers
+              Club Lounge & Stickers
             </h3>
             <span className="xs muted">{activeTeam?.name || 'Club Channel'}</span>
           </div>
@@ -141,8 +141,8 @@ export const InGameChatModal: React.FC<{
             className="field flex-1"
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Message your squad..."
-            aria-label="Squad chat message"
+            placeholder="Message Club Lounge..."
+            aria-label="Club chat message"
           />
           <button type="submit" className="btn btn-primary btn-sm">
             Send

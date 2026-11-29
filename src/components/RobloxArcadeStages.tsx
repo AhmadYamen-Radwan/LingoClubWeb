@@ -1,0 +1,780 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { DifficultyLevel } from '../types';
+import { DIFFICULTY_CONFIG } from '../utils/constants';
+
+export type RobloxModeId = 'ROBLOX_OBBY' | 'ROBLOX_MM2' | 'ROBLOX_DOORS';
+
+interface ObbyChallenge {
+  stageNum: number;
+  zoneName: string;
+  prompt: string;
+  englishHint: string;
+  options: string[];
+  answer: string;
+}
+
+const OBBY_POOL: ObbyChallenge[] = [
+  { stageNum: 1, zoneName: 'Spawn Lobby · Neon Pad', prompt: 'Pick the synonym of "BRAVE" to jump onto the neon truss!', englishHint: 'شجاع / جريء', options: ['Courageous', 'Sleepy', 'Fragile', 'Silent'], answer: 'Courageous' },
+  { stageNum: 2, zoneName: 'Laser Grid Alley', prompt: 'Choose the correct past tense of "RUN" before the laser sweeps!', englishHint: 'جرى / ركض', options: ['Ran', 'Runned', 'Running', 'Runs'], answer: 'Ran' },
+  { stageNum: 3, zoneName: 'Spinning Kill-Brick Bridge', prompt: 'Which word means "مخطوطة نادرة" in English?', englishHint: 'Museum clue', options: ['Manuscript', 'Sidewalk', 'Calendar', 'Receipt'], answer: 'Manuscript' },
+  { stageNum: 4, zoneName: 'Wall-Hop Neon Shaft', prompt: 'Complete: "Jump ___ the glowing checkpoint pad!"', englishHint: 'Preposition boost', options: ['onto', 'between', 'underneath', 'beside'], answer: 'onto' },
+  { stageNum: 5, zoneName: 'Conveyor Conveyor Belt', prompt: 'Spot the antonym of "ANCIENT" to reverse the belt speed!', englishHint: 'عكس قديم جداً', options: ['Modern', 'Historic', 'Dusty', 'Antique'], answer: 'Modern' },
+  { stageNum: 6, zoneName: 'Disappearing Stud Tiles', prompt: 'What does "INVESTIGATE" mean in Arabic?', englishHint: 'Action verb', options: ['يحقق / يتحرى', 'يهرب بعيداً', 'ينام مبكراً', 'يتجاهل الدليل'], answer: 'يحقق / يتحرى' },
+  { stageNum: 7, zoneName: 'Sky Glass Bridge', prompt: 'Pick the word meaning "صامت / هادئ تماماً":', englishHint: 'Stealth clue', options: ['Silent', 'Crowded', 'Noisy', 'Visible'], answer: 'Silent' },
+  { stageNum: 8, zoneName: 'Crown Spire Summit', prompt: 'Final Leap! Choose the meaning of "VICTORY":', englishHint: 'Summit flag', options: ['النصر / الفوز', 'الهزيمة', 'الانسحاب', 'الانتظار'], answer: 'النصر / الفوز' },
+];
+
+interface Mm2MapCase {
+  id: string;
+  mapName: string;
+  caseLocation: string;
+  caseTime: string;
+  incidentBrief: string;
+  missionObjective: string;
+  suspects: Array<{
+    id: string;
+    codename: string;
+    avatarColor: string;
+    roleHint: string;
+    alibi: string;
+    clueFound: string;
+    isMurderer: boolean;
+  }>;
+}
+
+const MM2_CASES: Mm2MapCase[] = [
+  {
+    id: 'mm2_milbase',
+    mapName: 'MilBase Vault Sector',
+    caseLocation: 'Military Base · Underground Bunker B',
+    caseTime: 'Round Timer · 02:15 Remaining',
+    incidentBrief: 'The Sheriff badge dropped near the laser hangar while gold coins scattered across the catwalk.',
+    missionObjective: 'Grab floating coins, inspect all 3 blocky suspects, and eliminate the hidden Murderer.',
+    suspects: [
+      { id: 'r1', codename: 'BloxRunner_99', avatarColor: '#3B82F6', roleHint: 'Innocent · Coin Hunter', alibi: 'Was collecting coins by the helicopter helipad.', clueFound: 'Inventory holds only coins and a Flashlight.', isMurderer: false },
+      { id: 'r2', codename: 'CrimsonNoob_X', avatarColor: '#EF4444', roleHint: 'Suspicious · Vent Crawler', alibi: 'Claims they were AFK near Spawn Stairs.', clueFound: 'Fresh scratches on metal vent grille & hidden Prism Knife!', isMurderer: true },
+      { id: 'r3', codename: 'CobaltGuard', avatarColor: '#10B981', roleHint: 'Witness · Bunker Lookout', alibi: 'Was watching the upper security monitor.', clueFound: 'Spotted a red cape ducking into Air Vent #2.', isMurderer: false },
+    ],
+  },
+  {
+    id: 'mm2_mansion',
+    mapName: 'Mansion2 Grand Hall',
+    caseLocation: 'Haunted Mansion · Second-Floor Library',
+    caseTime: 'Round Timer · 01:45 Remaining',
+    incidentBrief: 'Chandelier flickered above the fireplace; one player switched avatars inside the secret bookshelf passage.',
+    missionObjective: 'Uncover who holds the disguised Chroma blade before the round clock runs out.',
+    suspects: [
+      { id: 'm1', codename: 'PixelChef_AR', avatarColor: '#F59E0B', roleHint: 'Innocent · Kitchen Zone', alibi: 'Was jumping on dining tables with 2 witnesses.', clueFound: 'Zero eliminations logged near Library.', isMurderer: false },
+      { id: 'm2', codename: 'ShadowBacon', avatarColor: '#8B5CF6', roleHint: 'Suspicious · Secret Passage', alibi: 'Swears they never entered the Library balcony.', clueFound: 'Left muddy stud footprints behind the rotating bookcase!', isMurderer: true },
+      { id: 'm3', codename: 'EmeraldHero', avatarColor: '#14B8A6', roleHint: 'Deputy · Hallway Scout', alibi: 'Was picking up dropped Gun Token in the foyer.', clueFound: 'Gun barrel is clean and unused.', isMurderer: false },
+    ],
+  },
+  {
+    id: 'mm2_biolab',
+    mapName: 'BioLab Containment',
+    caseLocation: 'BioLab Reactor · Acid Vats Deck',
+    caseTime: 'Round Timer · 01:30 Remaining',
+    incidentBrief: 'Containment siren tripped; someone sliced the main power conduit behind Reactor Core 3.',
+    missionObjective: 'Verify suspect logs on the lab floor and pinpoint the Saboteur Murderer.',
+    suspects: [
+      { id: 'b1', codename: 'NeonKnight7', avatarColor: '#6366F1', roleHint: 'Saboteur Suspect', alibi: 'Claims they stayed inside Observation Glass.', clueFound: 'Security cam caught NeonKnight7 holding a Darkbringer blade by Core 3!', isMurderer: true },
+      { id: 'b2', codename: 'SkyBuilder', avatarColor: '#0EA5E9', roleHint: 'Innocent · Hazmat Room', alibi: 'Was collecting coins near the locker stairs.', clueFound: 'Locker door jammed from the outside — trapped innocent.', isMurderer: false },
+      { id: 'b3', codename: 'DesertFox_K', avatarColor: '#22C55E', roleHint: 'Witness · Elevator Pad', alibi: 'Waited at the top lift with 4 coins.', clueFound: 'No weapons detected on avatar scan.', isMurderer: false },
+    ],
+  },
+  {
+    id: 'mm2_bank2',
+    mapName: 'Bank2 Lobby & Vault',
+    caseLocation: 'Metro Bank2 · Teller Mezzanine',
+    caseTime: 'Round Timer · 02:00 Remaining',
+    incidentBrief: 'Vault alarm rang while three blocky players dashed across the marble lobby.',
+    missionObjective: 'Trace the keycard override clue and fire the Sheriff shot at the real culprit.',
+    suspects: [
+      { id: 'k1', codename: 'MintySkater', avatarColor: '#06B6D4', roleHint: 'Innocent · Street Side', alibi: 'Was dancing on the sidewalk boombox.', clueFound: 'Always visible through glass entrance windows.', isMurderer: false },
+      { id: 'k2', codename: 'GoldDigger_Z', avatarColor: '#EAB308', roleHint: 'Innocent · Upper Balcony', alibi: 'Grabbed vault coins after the door opened.', clueFound: 'Empty weapon slot confirmed.', isMurderer: false },
+      { id: 'k3', codename: 'PhantomStud', avatarColor: '#EC4899', roleHint: 'Suspicious · Back Vault', alibi: 'Claimed the vault door opened itself.', clueFound: 'Held a silenced Corrupt Knife inside the dark safe corner!', isMurderer: true },
+    ],
+  },
+];
+
+interface DoorsRoomPrompt {
+  doorFrom: number;
+  doorTo: number;
+  flickerAlert: boolean;
+  entityName: string;
+  clueTitle: string;
+  prompt: string;
+  options: string[];
+  answer: string;
+}
+
+const DOORS_ROOMS: DoorsRoomPrompt[] = [
+  { doorFrom: 1, doorTo: 12, flickerAlert: false, entityName: 'Hotel Lobby Desk', clueTitle: 'Reception Key Cipher', prompt: 'Pick the English word for "مفتاح الغرفة" to unlock Door 12:', options: ['Room Key', 'Locked Window', 'Elevator Bell', 'Broken Lamp'], answer: 'Room Key' },
+  { doorFrom: 12, doorTo: 24, flickerAlert: true, entityName: '⚡ RUSH FLICKER!', clueTitle: 'Closet Escape Check', prompt: 'Lights flickered! Hide in the Wardrobe OR pick what "WARDROBE / CLOSET" means:', options: ['خزانة الملابس للاختباء', 'نافذة الممر السريع', 'سجادة الاستقبال', 'مصباح السقف'], answer: 'خزانة الملابس للاختباء' },
+  { doorFrom: 24, doorTo: 38, flickerAlert: false, entityName: 'Dupe Twin-Door Trick', clueTitle: 'Number Logic Check', prompt: 'You exited Door 24. Which numbered door comes NEXT after +14?', options: ['Door 38', 'Door 29', 'Door 42', 'Door 34'], answer: 'Door 38' },
+  { doorFrom: 38, doorTo: 50, flickerAlert: true, entityName: '👁️ EYES IN THE HALL!', clueTitle: 'Dark Hallway Warning', prompt: 'Do NOT stare! Choose the opposite of "BLIND / DARKNESS":', options: ['Illumination', 'Shadow', 'Silence', 'Fog'], answer: 'Illumination' },
+  { doorFrom: 50, doorTo: 65, flickerAlert: false, entityName: 'The Library Padlock', clueTitle: 'Figure Codebook', prompt: 'Solve the library book code: Which word means "لغز / شيفرة سرية"?', options: ['Cipher', 'Blanket', 'Luggage', 'Corridor'], answer: 'Cipher' },
+  { doorFrom: 65, doorTo: 78, flickerAlert: true, entityName: '⚡ AMBUSH WARNING!', clueTitle: 'Speed Survival Reflex', prompt: 'Choose the exact Arabic meaning of "EVADE / DODGE":', options: ['يتفادى / يراوغ', 'ينتظر في الوسط', 'يفتح الإنذار', 'يتوقف فوراً'], answer: 'يتفادى / يراوغ' },
+  { doorFrom: 78, doorTo: 90, flickerAlert: false, entityName: 'Greenhouse Mist', clueTitle: 'Listening Clue', prompt: 'Listen closely for snare traps! Pick the synonym of "CAUTIOUS":', options: ['Careful', 'Reckless', 'Noisy', 'Careless'], answer: 'Careful' },
+  { doorFrom: 90, doorTo: 100, flickerAlert: true, entityName: '⚡ DOOR 100 BREAKER!', clueTitle: 'Electrical Escape Elevator', prompt: 'Power the Breaker Box! Pick the meaning of "ESCAPE / BREAKOUT":', options: ['الهروب / النجاة', 'الانغلاق التام', 'البداية من الصفر', 'التجمد مكانه'], answer: 'الهروب / النجاة' },
+];
+
+interface RobloxStageProps {
+  mode: RobloxModeId;
+  difficulty: DifficultyLevel;
+  playerName: string;
+  onTaskRecord: (correct: boolean, pointsDelta: number, streak: number, eventLabel: string) => void;
+  onFinish: (title: string, finalScore: number, accuracyPct: number, tasksTotal: number, bestStreak: number) => void;
+  sfx: {
+    playClick: () => void;
+    playSuccess: () => void;
+    playError: () => void;
+    playPop: () => void;
+    playReveal: () => void;
+  };
+  toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
+}
+
+export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
+  mode,
+  difficulty,
+  playerName,
+  onTaskRecord,
+  onFinish,
+  sfx,
+  toast,
+}) => {
+  const diffCfg = DIFFICULTY_CONFIG[difficulty];
+  const [score, setScore] = useState(0);
+  const [streak, setStreak] = useState(0);
+  const [bestStreak, setBestStreak] = useState(0);
+  const [correctCount, setCorrectCount] = useState(0);
+  const [attempts, setAttempts] = useState(0);
+
+  // Obby state
+  const [obbyIdx, setObbyIdx] = useState(0);
+  const [obbyHearts, setObbyHearts] = useState(difficulty === DifficultyLevel.HARD ? 2 : 3);
+  const [jumpBoostUntil, setJumpBoostUntil] = useState(0);
+
+  // MM2 state
+  const [mm2CaseIdx, setMm2CaseIdx] = useState(0);
+  const [mm2Coins, setMm2Coins] = useState(0);
+  const [mm2ScannedIds, setMm2ScannedIds] = useState<string[]>([]);
+  const [mm2AccusedId, setMm2AccusedId] = useState<string | null>(null);
+
+  // Doors state
+  const [doorIdx, setDoorIdx] = useState(0);
+  const [doorHearts, setDoorHearts] = useState(3);
+  const [closetSafe, setClosetSafe] = useState(false);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const stateRef = useRef({ mode, obbyIdx, jumpBoostUntil, mm2CaseIdx, mm2Coins, mm2AccusedId, doorIdx, closetSafe });
+  stateRef.current = { mode, obbyIdx, jumpBoostUntil, mm2CaseIdx, mm2Coins, mm2AccusedId, doorIdx, closetSafe };
+
+  const curObby = OBBY_POOL[obbyIdx % OBBY_POOL.length];
+  const curMm2 = MM2_CASES[mm2CaseIdx % MM2_CASES.length];
+  const curDoor = DOORS_ROOMS[doorIdx % DOORS_ROOMS.length];
+
+  const coinPositions = useMemo(
+    () => [
+      { id: 'c1', nx: 0.22, ny: 0.34 },
+      { id: 'c2', nx: 0.52, ny: 0.28 },
+      { id: 'c3', nx: 0.78, ny: 0.42 },
+      { id: 'c4', nx: 0.36, ny: 0.72 },
+      { id: 'c5', nx: 0.68, ny: 0.68 },
+    ],
+    []
+  );
+  const [grabbedCoinIds, setGrabbedCoinIds] = useState<string[]>([]);
+  const grabbedCoinsRef = useRef<string[]>([]);
+  grabbedCoinsRef.current = grabbedCoinIds;
+
+  // 60FPS Roblox Canvas Renderer
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const box = boxRef.current;
+    if (!canvas || !box) return;
+    let raf = 0;
+
+    const draw = (now: number) => {
+      const rect = box.getBoundingClientRect();
+      const w = Math.max(260, Math.round(rect.width || 440));
+      const h = 236;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${h}px`;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const s = stateRef.current;
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      if (s.mode === 'ROBLOX_OBBY') {
+        // Neon Sky & Stud Backdrop
+        const bg = ctx.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, '#0F172A');
+        bg.addColorStop(0.55, '#1E1B4B');
+        bg.addColorStop(1, '#312E81');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Stud grid
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        for (let gx = 16; gx < w; gx += 28) {
+          for (let gy = 16; gy < h; gy += 28) {
+            ctx.beginPath();
+            ctx.arc(gx, gy, 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Lava kill-brick wave at bottom
+        const lavaPulse = Math.sin(now * 0.005) * 3;
+        ctx.fillStyle = '#EF4444';
+        ctx.fillRect(0, h - 18 + lavaPulse, w, 24);
+        ctx.fillStyle = '#FCD34D';
+        ctx.fillRect(0, h - 18 + lavaPulse, w, 3);
+
+        // Draw 8 Obby Neon Stage Platforms horizontally climbing upward
+        const count = 8;
+        const stepX = (w - 64) / (count - 1);
+        for (let i = 0; i < count; i++) {
+          const px = 32 + i * stepX;
+          const py = h - 42 - i * 21;
+          const passed = i <= s.obbyIdx;
+          ctx.fillStyle = i === count - 1 ? '#F59E0B' : passed ? '#10B981' : '#475569';
+          ctx.beginPath();
+          ctx.roundRect(px - 20, py, 40, 11, 4);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '800 9px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText(i === count - 1 ? '👑' : `${i + 1}`, px, py + 8.5);
+        }
+
+        // Moving Laser Beam Sweep
+        const laserX = ((now * 0.09) % (w - 40)) + 20;
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.72)';
+        ctx.fillRect(laserX, 20, 4, h - 40);
+
+        // Blocky Roblox R6 Avatar on current platform
+        const curIdx = Math.min(count - 1, s.obbyIdx);
+        const ax = 32 + curIdx * stepX;
+        const jumpArc = now < s.jumpBoostUntil ? Math.sin(((s.jumpBoostUntil - now) / 550) * Math.PI) * 26 : Math.abs(Math.sin(now * 0.004)) * 3;
+        const ay = h - 42 - curIdx * 21 - jumpArc;
+
+        // Legs
+        ctx.fillStyle = '#1D4ED8';
+        ctx.fillRect(ax - 7, ay - 11, 6, 11);
+        ctx.fillRect(ax + 1, ay - 11, 6, 11);
+        // Torso
+        ctx.fillStyle = '#563AE4';
+        ctx.fillRect(ax - 8, ay - 24, 16, 13);
+        // Yellow Head
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.roundRect(ax - 6, ay - 35, 12, 11, 3);
+        ctx.fill();
+      } else if (s.mode === 'ROBLOX_MM2') {
+        // Top-Down MM2 Arena Floor
+        ctx.fillStyle = '#18181B';
+        ctx.fillRect(0, 0, w, h);
+
+        // Tile grid
+        ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+        ctx.lineWidth = 1;
+        for (let x = 0; x < w; x += 32) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
+        }
+        for (let y = 0; y < h; y += 32) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+
+        // Arena Map Zone Banner
+        ctx.fillStyle = 'rgba(255,255,255,0.08)';
+        ctx.beginPath();
+        ctx.roundRect(14, 14, w - 28, h - 28, 14);
+        ctx.fill();
+
+        // Draw gold collectible coins
+        coinPositions.forEach((cp, idx) => {
+          if (grabbedCoinsRef.current.includes(cp.id)) return;
+          const cx = cp.nx * w;
+          const cy = cp.ny * h + Math.sin(now * 0.005 + idx) * 4;
+          ctx.fillStyle = '#FBBF24';
+          ctx.beginPath();
+          ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#FEF3C7';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = '#78350F';
+          ctx.font = '900 10px "JetBrains Mono", monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('$', cx, cy + 0.5);
+        });
+
+        // Draw 3 wandering blocky suspect avatars
+        const activeCase = MM2_CASES[s.mm2CaseIdx % MM2_CASES.length];
+        activeCase.suspects.forEach((sus, idx) => {
+          const sx = w * (0.24 + idx * 0.26) + Math.sin(now * 0.0018 + idx * 2.1) * 18;
+          const sy = h * 0.52 + Math.cos(now * 0.0022 + idx * 1.7) * 16;
+          ctx.fillStyle = sus.avatarColor;
+          ctx.beginPath();
+          ctx.roundRect(sx - 12, sy - 10, 24, 24, 5);
+          ctx.fill();
+          ctx.fillStyle = '#FDE047';
+          ctx.beginPath();
+          ctx.roundRect(sx - 7, sy - 22, 14, 12, 3);
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(sus.codename, sx, sy + 26);
+        });
+      } else if (s.mode === 'ROBLOX_DOORS') {
+        const activeDoor = DOORS_ROOMS[s.doorIdx % DOORS_ROOMS.length];
+        const flicker = activeDoor.flickerAlert && !s.closetSafe && Math.sin(now * 0.025) > 0.25;
+
+        // 3D Perspective Hotel Corridor
+        ctx.fillStyle = flicker ? '#09090B' : '#1E1B2E';
+        ctx.fillRect(0, 0, w, h);
+
+        // Perspective lines
+        ctx.strokeStyle = flicker ? 'rgba(239,68,68,0.45)' : 'rgba(245, 158, 11, 0.28)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(w * 0.28, h * 0.24);
+        ctx.moveTo(w, 0);
+        ctx.lineTo(w * 0.72, h * 0.24);
+        ctx.moveTo(0, h);
+        ctx.lineTo(w * 0.28, h * 0.78);
+        ctx.moveTo(w, h);
+        ctx.lineTo(w * 0.72, h * 0.78);
+        ctx.stroke();
+
+        // Red carpet runner
+        ctx.fillStyle = flicker ? '#450A0A' : '#7F1D1D';
+        ctx.beginPath();
+        ctx.moveTo(w * 0.2, h);
+        ctx.lineTo(w * 0.8, h);
+        ctx.lineTo(w * 0.6, h * 0.76);
+        ctx.lineTo(w * 0.4, h * 0.76);
+        ctx.closePath();
+        ctx.fill();
+
+        // Giant Wooden Numbered Door at far end
+        const dx = w * 0.38;
+        const dy = h * 0.22;
+        const dw = w * 0.24;
+        const dh = h * 0.54;
+        ctx.fillStyle = '#5C3A21';
+        ctx.beginPath();
+        ctx.roundRect(dx, dy, dw, dh, 6);
+        ctx.fill();
+        ctx.strokeStyle = '#F59E0B';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // Brass Door Plate
+        ctx.fillStyle = '#FBBF24';
+        ctx.beginPath();
+        ctx.roundRect(w / 2 - 28, dy + 16, 56, 22, 4);
+        ctx.fill();
+        ctx.fillStyle = '#1F2937';
+        ctx.font = '900 12px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`00${activeDoor.doorTo}`.slice(-3), w / 2, dy + 27);
+
+        // Chandelier glow
+        if (!flicker) {
+          const glow = ctx.createRadialGradient(w / 2, 24, 4, w / 2, 24, 72);
+          glow.addColorStop(0, 'rgba(253, 224, 71, 0.55)');
+          glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(w / 2, 24, 72, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = '#EF4444';
+          ctx.font = '900 13px "Outfit", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('⚠️ LIGHTS FLICKERING! HIDE OR ANSWER FAST!', w / 2, 24);
+        }
+      }
+
+      ctx.restore();
+      raf = requestAnimationFrame(draw);
+    };
+
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [coinPositions]);
+
+  const handleCanvasTap = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (mode !== 'ROBLOX_MM2' || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / Math.max(1, rect.width);
+    const ny = (e.clientY - rect.top) / Math.max(1, rect.height);
+    const hit = coinPositions.find(
+      (cp) => !grabbedCoinIds.includes(cp.id) && Math.hypot(nx - cp.nx, ny - cp.ny) < 0.09
+    );
+    if (hit) {
+      sfx.playPop();
+      setGrabbedCoinIds((prev) => [...prev, hit.id]);
+      setMm2Coins((c) => c + 1);
+      setScore((s) => s + 25);
+      onTaskRecord(true, 25, streak, `Grabbed MM2 Coin (+25 pts)`);
+    }
+  };
+
+  // ---------------- 1) ROBLOX TOWER OBBY ----------------
+  if (mode === 'ROBLOX_OBBY') {
+    const pickObbyOption = (opt: string) => {
+      const nextAttempts = attempts + 1;
+      setAttempts(nextAttempts);
+      if (opt === curObby.answer) {
+        sfx.playSuccess();
+        const nextStreak = streak + 1;
+        const nextBest = Math.max(bestStreak, nextStreak);
+        const pts = Math.round((85 + Math.min(nextStreak, 5) * 15) * diffCfg.xpMultiplier);
+        const nextScore = score + pts;
+        const nextCorrect = correctCount + 1;
+        setStreak(nextStreak);
+        setBestStreak(nextBest);
+        setCorrectCount(nextCorrect);
+        setScore(nextScore);
+        setJumpBoostUntil(Date.now() + 550);
+        onTaskRecord(true, pts, nextStreak, `Obby Stage ${curObby.stageNum} Cleared!`);
+
+        if (obbyIdx + 1 >= OBBY_POOL.length) {
+          onFinish('Roblox Tower Obby', nextScore, Math.round((nextCorrect / nextAttempts) * 100), OBBY_POOL.length, nextBest);
+        } else {
+          setObbyIdx((i) => i + 1);
+        }
+      } else {
+        sfx.playError();
+        setStreak(0);
+        onTaskRecord(false, 0, 0, `Fell onto kill-brick on Stage ${curObby.stageNum}`);
+        toast(`Watch out! Right pad was: ${curObby.answer}`, 'error');
+        const rem = obbyHearts - 1;
+        setObbyHearts(rem);
+        if (rem <= 0) {
+          onFinish('Roblox Tower Obby', score, Math.round((correctCount / nextAttempts) * 100), nextAttempts, bestStreak);
+        }
+      }
+    };
+
+    return (
+      <div className="stack-md" data-testid="roblox-obby-stage">
+        <div className="row-between row-wrap">
+          <span className="badge-pill card-soft-secondary mono">
+            {'❤️'.repeat(Math.max(0, obbyHearts))} · Stage {curObby.stageNum}/8
+          </span>
+          <span className="badge-pill card-soft-primary">🧱 {curObby.zoneName}</span>
+          <span className="mono small" style={{ fontWeight: 800 }}>
+            {score} pts · 🔥{streak}x
+          </span>
+        </div>
+
+        <div ref={boxRef} className="arcade-canvas-box" style={{ height: 236 }}>
+          <canvas ref={canvasRef} />
+        </div>
+
+        <div className="card card-soft-primary stack-xs">
+          <div className="row-between">
+            <span className="xs muted">CHECKPOINT CLUE · {playerName.toUpperCase()}</span>
+            <span className="badge-pill card-soft-amber arabic-text">{curObby.englishHint}</span>
+          </div>
+          <h2 className="card-title" style={{ margin: 0 }}>
+            {curObby.prompt}
+          </h2>
+        </div>
+
+        <div className="grid-2">
+          {curObby.options.map((opt, idx) => (
+            <button
+              key={opt}
+              type="button"
+              className="btn btn-outline arabic-text"
+              style={{ minHeight: 54, justifyContent: 'space-between' }}
+              onClick={() => pickObbyOption(opt)}
+            >
+              <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
+              <span className="flex-1" style={{ textAlign: 'center' }}>{opt}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // ---------------- 2) ROBLOX MURDER MYSTERY 2 ----------------
+  if (mode === 'ROBLOX_MM2') {
+    return (
+      <div className="stack-md" data-testid="roblox-mm2-stage">
+        <div className="row-between row-wrap">
+          <span className="badge-pill card-soft-secondary">
+            Round {mm2CaseIdx + 1}/{MM2_CASES.length} · 🗺️ {curMm2.mapName}
+          </span>
+          <span className="badge-pill card-soft-amber mono">🪙 Coins: {mm2Coins}</span>
+          <span className="mono small" style={{ fontWeight: 800 }}>
+            {score} pts
+          </span>
+        </div>
+
+        {/* Specific Crime Map Scenario Briefing */}
+        <div className="scenario-briefing-card stack-xs">
+          <div className="row-between row-wrap">
+            <strong className="small">🗺️ {curMm2.mapName} — Case Scenario Briefing</strong>
+            <span className="badge-pill card-soft-primary">{curMm2.caseTime}</span>
+          </div>
+          <div className="xs muted">📍 Location: {curMm2.caseLocation}</div>
+          <div className="small">{curMm2.incidentBrief}</div>
+          <div className="xs" style={{ fontWeight: 800, color: 'var(--primary)' }}>
+            🎯 Objective: {curMm2.missionObjective}
+          </div>
+        </div>
+
+        <div className="stack-xs">
+          <span className="xs muted">Tap floating gold $ coins on the map for +25 bonus pts, then scan suspects below!</span>
+          <div ref={boxRef} className="arcade-canvas-box" style={{ height: 236, cursor: 'pointer' }}>
+            <canvas ref={canvasRef} onClick={handleCanvasTap} />
+          </div>
+        </div>
+
+        <div className="stack-sm">
+          {curMm2.suspects.map((sus) => {
+            const scanned = mm2ScannedIds.includes(sus.id);
+            const chosen = mm2AccusedId === sus.id;
+            return (
+              <div
+                key={sus.id}
+                className={`card stack-xs ${
+                  mm2AccusedId
+                    ? sus.isMurderer
+                      ? 'card-soft-mint'
+                      : chosen
+                      ? 'card-soft-secondary'
+                      : ''
+                    : ''
+                }`}
+              >
+                <div className="row-between row-wrap">
+                  <div className="row" style={{ gap: 10 }}>
+                    <div
+                      style={{
+                        width: 28,
+                        height: 28,
+                        borderRadius: 6,
+                        background: sus.avatarColor,
+                        border: '2px solid rgba(255,255,255,0.5)',
+                      }}
+                    />
+                    <div>
+                      <strong className="small">{sus.codename}</strong>
+                      <div className="xs muted">{sus.roleHint}</div>
+                    </div>
+                  </div>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={() => {
+                        sfx.playClick();
+                        if (!scanned) setMm2ScannedIds((p) => [...p, sus.id]);
+                      }}
+                    >
+                      {scanned ? 'Scanned' : '🔍 Scan Clues'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={Boolean(mm2AccusedId)}
+                      onClick={() => {
+                        setMm2AccusedId(sus.id);
+                        const nextAttempts = attempts + 1;
+                        setAttempts(nextAttempts);
+                        if (sus.isMurderer) {
+                          sfx.playSuccess();
+                          const nextStreak = streak + 1;
+                          const nextBest = Math.max(bestStreak, nextStreak);
+                          const pts = 220;
+                          setStreak(nextStreak);
+                          setBestStreak(nextBest);
+                          setCorrectCount((c) => c + 1);
+                          setScore((sc) => sc + pts);
+                          onTaskRecord(true, pts, nextStreak, `Sheriff caught ${sus.codename}!`);
+                          toast(`Sheriff Victory! ${sus.codename} was the Murderer!`, 'info');
+                        } else {
+                          sfx.playError();
+                          setStreak(0);
+                          onTaskRecord(false, 0, 0, `Missed Sheriff shot on ${curMm2.mapName}`);
+                          toast(`Oops! ${sus.codename} was Innocent!`, 'error');
+                        }
+                      }}
+                    >
+                      🔫 Sheriff Shoot
+                    </button>
+                  </div>
+                </div>
+                <div className="xs muted">Alibi: {sus.alibi}</div>
+                {scanned ? (
+                  <div className="xs" style={{ fontWeight: 800, color: 'var(--secondary)' }}>
+                    Lab Clue: {sus.clueFound}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+
+        {mm2AccusedId ? (
+          <div className="row-between">
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() =>
+                onFinish('Roblox Murder Mystery 2', score, Math.round((correctCount / Math.max(1, attempts)) * 100), attempts, bestStreak)
+              }
+            >
+              Finish Match
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                if (mm2CaseIdx + 1 >= MM2_CASES.length) {
+                  onFinish('Roblox Murder Mystery 2', score, Math.round((correctCount / Math.max(1, attempts)) * 100), MM2_CASES.length, bestStreak);
+                } else {
+                  setMm2CaseIdx((i) => i + 1);
+                  setMm2ScannedIds([]);
+                  setMm2AccusedId(null);
+                  setGrabbedCoinIds([]);
+                }
+              }}
+            >
+              Next MM2 Map →
+            </button>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+
+  // ---------------- 3) ROBLOX DOORS ESCAPE ----------------
+  return (
+    <div className="stack-md" data-testid="roblox-doors-stage">
+      <div className="row-between row-wrap">
+        <span className="badge-pill card-soft-secondary mono">
+          {'❤️'.repeat(Math.max(0, doorHearts))} · Door {curDoor.doorFrom} → {curDoor.doorTo}
+        </span>
+        <span className="badge-pill card-soft-amber">{curDoor.entityName}</span>
+        <span className="mono small" style={{ fontWeight: 800 }}>
+          {score} pts · 🔥{streak}x
+        </span>
+      </div>
+
+      <div ref={boxRef} className="arcade-canvas-box" style={{ height: 236 }}>
+        <canvas ref={canvasRef} />
+      </div>
+
+      {curDoor.flickerAlert && !closetSafe ? (
+        <div className="card card-soft-secondary row-between row-wrap">
+          <div className="stack-xs" style={{ gap: 2 }}>
+            <strong className="small">⚡ Lights Flickering — Entity Approaching!</strong>
+            <span className="xs">Hop in the Wardrobe for +30 shield bonus before unlocking the door!</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              sfx.playReveal();
+              setClosetSafe(true);
+              setScore((s) => s + 30);
+              onTaskRecord(true, 30, streak, `Dodged entity in Wardrobe (Door ${curDoor.doorFrom})`);
+              toast('🛡️ Hidden safely inside Wardrobe! +30 pts', 'info');
+            }}
+          >
+            🚪 Hide in Wardrobe
+          </button>
+        </div>
+      ) : null}
+
+      <div className="card card-soft-primary stack-xs">
+        <span className="xs muted">{curDoor.clueTitle.toUpperCase()}</span>
+        <h2 className="card-title" style={{ margin: 0 }}>
+          {curDoor.prompt}
+        </h2>
+      </div>
+
+      <div className="grid-2">
+        {curDoor.options.map((opt, idx) => (
+          <button
+            key={opt}
+            type="button"
+            className="btn btn-outline arabic-text"
+            style={{ minHeight: 54, justifyContent: 'space-between' }}
+            onClick={() => {
+              const nextAttempts = attempts + 1;
+              setAttempts(nextAttempts);
+              if (opt === curDoor.answer) {
+                sfx.playSuccess();
+                const nextStreak = streak + 1;
+                const nextBest = Math.max(bestStreak, nextStreak);
+                const pts = 110 + (closetSafe ? 25 : 0);
+                const nextScore = score + pts;
+                const nextCorrect = correctCount + 1;
+                setStreak(nextStreak);
+                setBestStreak(nextBest);
+                setCorrectCount(nextCorrect);
+                setScore(nextScore);
+                setClosetSafe(false);
+                onTaskRecord(true, pts, nextStreak, `Unlocked Door ${curDoor.doorTo}`);
+
+                if (doorIdx + 1 >= DOORS_ROOMS.length) {
+                  onFinish('Roblox Doors Escape', nextScore, Math.round((nextCorrect / nextAttempts) * 100), DOORS_ROOMS.length, nextBest);
+                } else {
+                  setDoorIdx((i) => i + 1);
+                }
+              } else {
+                sfx.playError();
+                setStreak(0);
+                setClosetSafe(false);
+                onTaskRecord(false, 0, 0, `Entity ambush at Door ${curDoor.doorTo}`);
+                toast(`Wrong door! Safe answer: ${curDoor.answer}`, 'error');
+                const rem = doorHearts - 1;
+                setDoorHearts(rem);
+                if (rem <= 0) {
+                  onFinish('Roblox Doors Escape', score, Math.round((correctCount / nextAttempts) * 100), nextAttempts, bestStreak);
+                }
+              }
+            }}
+          >
+            <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
+            <span className="flex-1" style={{ textAlign: 'center' }}>{opt}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+};

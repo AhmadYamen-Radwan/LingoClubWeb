@@ -7,7 +7,6 @@ import { HomeView } from './views/HomeView';
 import { QuizArenaView } from './views/QuizArenaView';
 import { ArcadeView } from './views/ArcadeView';
 import { LeaderboardView } from './views/LeaderboardView';
-import { TeamsView } from './views/TeamsView';
 import { CurriculumView } from './views/CurriculumView';
 import { AudiobooksView } from './views/AudiobooksView';
 import { TeamChatView } from './views/TeamChatView';
@@ -38,8 +37,6 @@ const ActiveRouteView: React.FC = () => {
       return <ArcadeView />;
     case 'leaderboard':
       return <LeaderboardView />;
-    case 'teams':
-      return <TeamsView />;
     case 'curriculum':
       return <CurriculumView />;
     case 'audiobooks':

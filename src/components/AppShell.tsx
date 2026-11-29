@@ -15,8 +15,8 @@ const RAIL_ITEMS: NavItem[] = [
   { id: 'quiz', label: 'Quiz', icon: '⚡' },
   { id: 'arcade', label: 'Arcade', icon: '🎮' },
   { id: 'curriculum', label: '200 Words', icon: '📅' },
-  { id: 'teams', label: 'Teams', icon: '🛡️' },
-  { id: 'chat', label: 'Chat', icon: '💬' },
+  { id: 'leaderboard', label: 'Ranks', icon: '🏆' },
+  { id: 'chat', label: 'Lounge', icon: '💬' },
   { id: 'profile', label: 'Profile', icon: '👤' },
 ];
 
@@ -24,7 +24,7 @@ const MOBILE_TABS: NavItem[] = [
   { id: 'home', label: 'Home', icon: '🏠' },
   { id: 'quiz', label: 'Quiz', icon: '⚡' },
   { id: 'arcade', label: 'Arcade', icon: '🎮' },
-  { id: 'chat', label: 'Chat', icon: '💬' },
+  { id: 'chat', label: 'Lounge', icon: '💬' },
   { id: 'profile', label: 'Profile', icon: '👤' },
 ];
 
@@ -34,10 +34,9 @@ const ROUTE_TITLES: Record<AppRoute, string> = {
   quiz: 'Live Quiz Clash',
   arcade: 'Interactive Arcade',
   leaderboard: 'Global Hall of Fame',
-  teams: 'Squads & Hangouts',
   curriculum: 'Weekly 200-Word Quest',
   audiobooks: 'Bilingual Stories',
-  chat: 'Squad Chat & Stickers',
+  chat: 'Club Lounge & Stickers',
   profile: 'Player Profile & Badges',
   puzzles: 'Word Forge Puzzles',
   cards: 'Flashcard Studio',
@@ -109,7 +108,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     profile,
     setLearningLevel,
     isOfflineMode,
+    currentUid,
     roomSession,
+    hostArcadeRoom,
     hostAlerts,
     dismissHostAlert,
     toasts,
@@ -150,18 +151,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       <div className="main-column">
         {showNav ? (
-          <header
-            style={{
-              position: 'sticky',
-              top: 0,
-              zIndex: 40,
-              background: 'var(--bg)',
-              borderBottom: '1px solid var(--outline-soft)',
-              padding: '10px 14px',
-            }}
-          >
+          <header className="app-topbar">
             <div
-              className="row-between"
+              className="row-between app-topbar-inner"
               style={{ maxWidth: 1080, margin: '0 auto', width: '100%' }}
             >
               <div className="row" style={{ minWidth: 0 }}>
@@ -282,7 +274,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       ) : null}
 
       {/* Host-Only Floating Player Departure Notification Stack */}
-      {roomSession?.isHost && hostAlerts.length > 0 ? (
+      {(roomSession?.isHost || hostArcadeRoom?.hostUid === currentUid) && hostAlerts.length > 0 ? (
         <div
           className="host-alert-stack"
           role="status"

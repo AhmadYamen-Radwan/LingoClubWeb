@@ -1,22 +1,19 @@
 import {
+  ArcadeTeamMetric,
   CefrLevel,
   ChatMessage,
+  HostArcadeRoom,
+  HostArcadeTeamDef,
   QuizQuestion,
   QuizRoom,
   RoomChatMessage,
   RoomPlayer,
   RoomStatus,
-  Team,
 } from '../types';
-import { generatePin6 } from '../utils/constants';
+import { DEFAULT_BATTLE_TEAMS, generatePin6 } from '../utils/constants';
 
-const CHANNEL_NAME = 'lingoclub_nearby_channel_v1';
-const STATE_KEY = 'lingoclub_nearby_hub_state_v1';
-
-export interface LocalSquadRecord extends Team {
-  hostTabId?: string;
-  updatedAtMs?: number;
-}
+const CHANNEL_NAME = 'lingoclub_nearby_channel_v2';
+const STATE_KEY = 'lingoclub_nearby_hub_state_v2';
 
 export interface LocalArcadeRoom {
   id: string;
@@ -52,18 +49,17 @@ export interface LocalQuizRoomState extends QuizRoom {
 }
 
 interface HubStorageState {
-  squads: Record<string, LocalSquadRecord>;
   rooms: Record<string, LocalQuizRoomState>;
   arcadeRooms: Record<string, LocalArcadeRoom>;
+  hostArcadeRooms: Record<string, HostArcadeRoom>;
   buzzer: LocalBuzzerPacket | null;
 }
 
 export interface HubSnapshot {
-  squads: LocalSquadRecord[];
   rooms: Record<string, LocalQuizRoomState>;
   arcadeRooms: Record<string, LocalArcadeRoom>;
+  hostArcadeRooms: Record<string, HostArcadeRoom>;
   buzzer: LocalBuzzerPacket | null;
-  hostingSquadId: string | null;
 }
 
 export interface NearbyEvent {
@@ -72,7 +68,6 @@ export interface NearbyEvent {
   roomId?: string;
   buzz?: LocalBuzzerPacket | null;
   contextKey?: string | null;
-  squad?: LocalSquadRecord;
   message?: ChatMessage;
   fromTab?: string;
 }
@@ -80,31 +75,31 @@ export interface NearbyEvent {
 function readHubState(): HubStorageState {
   try {
     const raw = localStorage.getItem(STATE_KEY);
-    if (!raw) return { squads: {}, rooms: {}, arcadeRooms: {}, buzzer: null };
+    if (!raw) return { rooms: {}, arcadeRooms: {}, hostArcadeRooms: {}, buzzer: null };
     const parsed = JSON.parse(raw) as Partial<HubStorageState>;
     return {
-      squads: parsed.squads || {},
       rooms: parsed.rooms || {},
       arcadeRooms: parsed.arcadeRooms || {},
+      hostArcadeRooms: parsed.hostArcadeRooms || {},
       buzzer: parsed.buzzer || null,
     };
   } catch {
-    return { squads: {}, rooms: {}, arcadeRooms: {}, buzzer: null };
+    return { rooms: {}, arcadeRooms: {}, hostArcadeRooms: {}, buzzer: null };
   }
 }
 
 function writeHubState(state: HubStorageState): void {
   try {
     const cutoff = Date.now() - 6 * 3600 * 1000;
-    const arcadeCutoff = Date.now() - 30 * 60 * 1000;
-    for (const [id, sq] of Object.entries(state.squads || {})) {
-      if ((sq.updatedAtMs || 0) < cutoff) delete state.squads[id];
-    }
+    const arcadeCutoff = Date.now() - 60 * 60 * 1000;
     for (const [code, rm] of Object.entries(state.rooms || {})) {
       if ((rm.updatedAtMs || 0) < cutoff) delete state.rooms[code];
     }
     for (const [aid, ar] of Object.entries(state.arcadeRooms || {})) {
       if ((ar.updatedAtMs || 0) < arcadeCutoff) delete state.arcadeRooms[aid];
+    }
+    for (const [hcode, hr] of Object.entries(state.hostArcadeRooms || {})) {
+      if ((hr.updatedAtMs || 0) < cutoff) delete state.hostArcadeRooms[hcode];
     }
     if (state.buzzer && (state.buzzer.updatedAtMs || 0) < Date.now() - 5 * 60 * 1000) {
       state.buzzer = null;
@@ -115,11 +110,45 @@ function writeHubState(state: HubStorageState): void {
   }
 }
 
+function rebuildTeamMetrics(room: HostArcadeRoom): Record<string, ArcadeTeamMetric> {
+  const next: Record<string, ArcadeTeamMetric> = {};
+  for (const team of room.teams) {
+    const prev = room.teamMetrics?.[team.id];
+    const members = Object.values(room.players || {}).filter((p) => p.teamId === team.id);
+    const points = members.reduce((s, p) => s + Number(p.points || 0), 0) || prev?.points || 0;
+    const completedTasks =
+      members.reduce((s, p) => s + Number(p.completedTasks || 0), 0) || prev?.completedTasks || 0;
+    const attemptedTasks =
+      members.reduce((s, p) => s + Number(p.attemptedTasks || 0), 0) || prev?.attemptedTasks || 0;
+    const correctTasks =
+      members.reduce((s, p) => s + Number(p.correctTasks || 0), 0) || prev?.correctTasks || 0;
+    const accuracyPct =
+      attemptedTasks > 0
+        ? Math.min(100, Math.round((correctTasks / attemptedTasks) * 100))
+        : prev?.accuracyPct ?? 100;
+
+    next[team.id] = {
+      teamId: team.id,
+      teamName: team.name,
+      accentColor: team.accentColor,
+      points,
+      completedTasks,
+      targetTasks: Math.max(1, room.targetTasks || 8),
+      attemptedTasks,
+      correctTasks,
+      accuracyPct,
+      streak: prev?.streak || 0,
+      memberNames: members.map((m) => m.nickname),
+      lastEvent: prev?.lastEvent || (members.length > 0 ? `${members.length} ready` : 'Waiting for players'),
+    };
+  }
+  return next;
+}
+
 class NearbySyncService {
   public readonly tabId: string;
   private channel: BroadcastChannel | null;
   private listeners = new Set<(event: NearbyEvent, snapshot: HubSnapshot) => void>();
-  public hostingSquadId: string | null = null;
 
   constructor() {
     this.tabId = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -175,16 +204,281 @@ class NearbySyncService {
   getSnapshot(): HubSnapshot {
     const state = readHubState();
     return {
-      squads: Object.values(state.squads || {}).sort(
-        (a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0)
-      ),
       rooms: state.rooms || {},
       arcadeRooms: state.arcadeRooms || {},
+      hostArcadeRooms: state.hostArcadeRooms || {},
       buzzer: state.buzzer || null,
-      hostingSquadId: this.hostingSquadId,
     };
   }
 
+  // ---------------- HOST MULTIPLAYER ARCADE ROOMS ----------------
+  createHostArcadeRoom({
+    hostUid,
+    hostName,
+    gameMode,
+    gameTitle,
+    teamCount = 2,
+    targetTasks = 8,
+  }: {
+    hostUid: string;
+    hostName: string;
+    gameMode: string;
+    gameTitle: string;
+    teamCount?: number;
+    targetTasks?: number;
+  }): HostArcadeRoom {
+    const state = readHubState();
+    let code = generatePin6();
+    while (state.hostArcadeRooms[code] || state.rooms[code]) {
+      code = generatePin6();
+    }
+    const clampedCount = Math.max(2, Math.min(4, teamCount));
+    const teams: HostArcadeTeamDef[] = DEFAULT_BATTLE_TEAMS.slice(0, clampedCount).map((t) => ({
+      id: t.id,
+      name: t.name,
+      accentColor: t.accentColor,
+      motto: t.motto,
+    }));
+
+    const room: HostArcadeRoom = {
+      roomCode: code,
+      hostUid,
+      hostName: hostName || 'Host',
+      gameMode,
+      gameTitle,
+      status: 'LOBBY',
+      teamCount: clampedCount,
+      targetTasks: Math.max(3, targetTasks),
+      teams,
+      teamMetrics: {},
+      players: {},
+      updatedAtMs: Date.now(),
+    };
+    room.teamMetrics = rebuildTeamMetrics(room);
+
+    state.hostArcadeRooms[code] = room;
+    writeHubState(state);
+    this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: code });
+    return room;
+  }
+
+  getHostArcadeRoom(roomCode: string): HostArcadeRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    return readHubState().hostArcadeRooms[clean] || null;
+  }
+
+  joinHostArcadeRoom({
+    roomCode,
+    playerUid,
+    nickname,
+    avatarColor = 'INDIGO',
+    preferredTeamId = '',
+  }: {
+    roomCode: string;
+    playerUid: string;
+    nickname: string;
+    avatarColor?: string;
+    preferredTeamId?: string;
+  }): HostArcadeRoom {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.hostArcadeRooms[clean];
+    if (!room) throw new Error(`No Host Arcade room found for PIN ${clean}.`);
+
+    const existing = room.players[playerUid];
+    // Auto-balance team assignment if not explicitly picked
+    let chosenTeamId = existing?.teamId || '';
+    if (preferredTeamId && room.teams.some((t) => t.id === preferredTeamId)) {
+      chosenTeamId = preferredTeamId;
+    } else if (!chosenTeamId || !room.teams.some((t) => t.id === chosenTeamId)) {
+      const counts = room.teams.map((t) => ({
+        id: t.id,
+        count: Object.values(room.players).filter((p) => p.teamId === t.id).length,
+      }));
+      counts.sort((a, b) => a.count - b.count);
+      chosenTeamId = counts[0]?.id || room.teams[0].id;
+    }
+
+    room.players[playerUid] = {
+      playerUid,
+      nickname: (nickname || 'Player').trim().slice(0, 24) || 'Player',
+      avatarColor: avatarColor || 'INDIGO',
+      teamId: chosenTeamId,
+      points: existing?.points || 0,
+      completedTasks: existing?.completedTasks || 0,
+      correctTasks: existing?.correctTasks || 0,
+      attemptedTasks: existing?.attemptedTasks || 0,
+    };
+    room.teamMetrics = rebuildTeamMetrics(room);
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  assignHostArcadeTeam({
+    roomCode,
+    playerUid,
+    teamId,
+  }: {
+    roomCode: string;
+    playerUid: string;
+    teamId: string;
+  }): HostArcadeRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.hostArcadeRooms[clean];
+    if (!room || !room.players[playerUid]) return null;
+    if (!room.teams.some((t) => t.id === teamId)) return room;
+
+    room.players[playerUid].teamId = teamId;
+    room.teamMetrics = rebuildTeamMetrics(room);
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  startHostArcadeRoom({
+    roomCode,
+    gameMode,
+    gameTitle,
+    targetTasks,
+    teamCount,
+  }: {
+    roomCode: string;
+    gameMode?: string;
+    gameTitle?: string;
+    targetTasks?: number;
+    teamCount?: number;
+  }): HostArcadeRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.hostArcadeRooms[clean];
+    if (!room) return null;
+
+    if (typeof teamCount === 'number' && teamCount >= 2 && teamCount <= 4) {
+      room.teamCount = teamCount;
+      room.teams = DEFAULT_BATTLE_TEAMS.slice(0, teamCount).map((t) => ({
+        id: t.id,
+        name: t.name,
+        accentColor: t.accentColor,
+        motto: t.motto,
+      }));
+      // Re-home any player whose team disappeared
+      Object.values(room.players).forEach((p, idx) => {
+        if (!room.teams.some((t) => t.id === p.teamId)) {
+          p.teamId = room.teams[idx % room.teams.length].id;
+        }
+      });
+    }
+    if (gameMode) room.gameMode = gameMode;
+    if (gameTitle) room.gameTitle = gameTitle;
+    if (typeof targetTasks === 'number' && targetTasks > 0) room.targetTasks = targetTasks;
+    room.status = 'PLAYING';
+    room.teamMetrics = rebuildTeamMetrics(room);
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  recordHostArcadeTask({
+    roomCode,
+    playerUid,
+    teamIdFallback,
+    correct,
+    pointsDelta,
+    streak,
+    eventLabel,
+  }: {
+    roomCode: string;
+    playerUid: string;
+    teamIdFallback?: string;
+    correct: boolean;
+    pointsDelta: number;
+    streak?: number;
+    eventLabel?: string;
+  }): HostArcadeRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.hostArcadeRooms[clean];
+    if (!room) return null;
+
+    const player = room.players[playerUid];
+    const resolvedTeamId = player?.teamId || teamIdFallback || room.teams[0]?.id;
+    if (!resolvedTeamId) return room;
+
+    if (player) {
+      player.attemptedTasks = Number(player.attemptedTasks || 0) + 1;
+      if (correct) {
+        player.correctTasks = Number(player.correctTasks || 0) + 1;
+        player.completedTasks = Number(player.completedTasks || 0) + 1;
+      }
+      player.points = Math.max(0, Number(player.points || 0) + Math.max(0, pointsDelta));
+    } else if (room.teamMetrics[resolvedTeamId]) {
+      const m = room.teamMetrics[resolvedTeamId];
+      m.attemptedTasks += 1;
+      if (correct) {
+        m.correctTasks += 1;
+        m.completedTasks += 1;
+      }
+      m.points += Math.max(0, pointsDelta);
+      m.accuracyPct = m.attemptedTasks > 0 ? Math.round((m.correctTasks / m.attemptedTasks) * 100) : 100;
+    }
+
+    room.teamMetrics = rebuildTeamMetrics(room);
+    if (room.teamMetrics[resolvedTeamId]) {
+      if (typeof streak === 'number') {
+        room.teamMetrics[resolvedTeamId].streak = streak;
+      }
+      if (eventLabel) {
+        room.teamMetrics[resolvedTeamId].lastEvent = eventLabel;
+      } else {
+        room.teamMetrics[resolvedTeamId].lastEvent = correct
+          ? `+${pointsDelta} pts (${player?.nickname || 'Host'})`
+          : `Missed task (${player?.nickname || 'Host'})`;
+      }
+    }
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  leaveHostArcadeRoom({
+    roomCode,
+    playerUid,
+  }: {
+    roomCode: string;
+    playerUid: string;
+  }): HostArcadeRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.hostArcadeRooms[clean];
+    if (!room) return null;
+    if (room.players && room.players[playerUid]) {
+      delete room.players[playerUid];
+    }
+    room.teamMetrics = rebuildTeamMetrics(room);
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  closeHostArcadeRoom(roomCode: string): void {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    if (!clean) return;
+    const state = readHubState();
+    if (state.hostArcadeRooms[clean]) {
+      delete state.hostArcadeRooms[clean];
+      writeHubState(state);
+    }
+    this.broadcast({ type: 'HOST_ARCADE_CLOSED', roomCode: clean });
+  }
+
+  // ---------------- LEGACY / LIGHTWEIGHT ARCADE STANDINGS SYNC ----------------
   upsertActiveArcadeRoom({
     roomId,
     gameMode,
@@ -249,42 +543,11 @@ class NearbySyncService {
     }
   }
 
-  hostSquad({ team, hostName }: { team: Team; hostName: string }): LocalSquadRecord {
-    const state = readHubState();
-    const id = team.id;
-    state.squads[id] = {
-      ...team,
-      leaderName: hostName || team.leaderName || 'Squad Host',
-      accentColor: team.accentColor || 'INDIGO',
-      channelKind: team.channelKind || 'TEAM',
-      memberCount: team.memberCount || 1,
-      hostTabId: this.tabId,
-      updatedAtMs: Date.now(),
-    };
-    writeHubState(state);
-    this.hostingSquadId = id;
-    this.broadcast({ type: 'SQUAD_HOSTED', squad: state.squads[id] });
-    return state.squads[id];
+  sendClubMessage(message: ChatMessage): void {
+    this.broadcast({ type: 'CLUB_MESSAGE', message });
   }
 
-  stopHostingSquad(): void {
-    if (!this.hostingSquadId) return;
-    const state = readHubState();
-    delete state.squads[this.hostingSquadId];
-    writeHubState(state);
-    this.hostingSquadId = null;
-    this.broadcast({ type: 'STATE_SYNC' });
-  }
-
-  sendSquadMessage(message: ChatMessage): void {
-    const state = readHubState();
-    if (state.squads[message.teamId]) {
-      state.squads[message.teamId].updatedAtMs = Date.now();
-      writeHubState(state);
-    }
-    this.broadcast({ type: 'SQUAD_MESSAGE', message });
-  }
-
+  // ---------------- QUIZ ARENA LOCAL HOST ROOMS ----------------
   createLocalQuizRoom({
     hostUid,
     hostName,
@@ -300,7 +563,7 @@ class NearbySyncService {
   }): LocalQuizRoomState {
     const state = readHubState();
     let code = generatePin6();
-    while (state.rooms[code]) code = generatePin6();
+    while (state.rooms[code] || state.hostArcadeRooms[code]) code = generatePin6();
     const room: LocalQuizRoomState = {
       id: code,
       roomCode: code,
@@ -357,11 +620,13 @@ class NearbySyncService {
     const clean = String(roomCode || '').trim().toUpperCase();
     const state = readHubState();
     const room = state.rooms[clean];
-    if (!room) throw new Error(`No local squad room found for PIN ${clean}.`);
+    if (!room) throw new Error(`No local room found for PIN ${clean}.`);
     if (room.status === RoomStatus.PODIUM) {
       throw new Error('This quiz round has already finished.');
     }
     if (!room.players[playerUid]) {
+      const autoIdx = Object.keys(room.players).length % 2;
+      const defaultTeam = DEFAULT_BATTLE_TEAMS[autoIdx];
       room.players[playerUid] = {
         uid: playerUid,
         playerUid,
@@ -369,8 +634,8 @@ class NearbySyncService {
         hostUid: room.hostUid,
         nickname: nickname || 'Explorer',
         avatarColor: avatarColor || 'INDIGO',
-        teamId: String(teamId || ''),
-        teamName: String(teamName || ''),
+        teamId: String(teamId || defaultTeam.id),
+        teamName: String(teamName || defaultTeam.name),
         score: 0,
         streak: 0,
         lastAnswerIndex: -1,
@@ -388,6 +653,28 @@ class NearbySyncService {
     writeHubState(state);
     this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
     return room;
+  }
+
+  setLocalQuizPlayerTeam({
+    roomCode,
+    playerUid,
+    teamId,
+    teamName,
+  }: {
+    roomCode: string;
+    playerUid: string;
+    teamId: string;
+    teamName: string;
+  }): void {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.rooms[clean];
+    if (!room || !room.players[playerUid]) return;
+    room.players[playerUid].teamId = teamId;
+    room.players[playerUid].teamName = teamName;
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
   }
 
   /**
@@ -547,10 +834,6 @@ class NearbySyncService {
     writeHubState(state);
     this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
     return room;
-  }
-
-  broadcastSquadRosterUpdate(teamId: string): void {
-    this.broadcast({ type: 'SQUAD_ROSTER_SYNC', roomId: teamId });
   }
 }
 

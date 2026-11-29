@@ -40,21 +40,21 @@ export const AuthView: React.FC = () => {
   return (
     <div className="stack-lg" style={{ maxWidth: 680, margin: '20px auto' }}>
       <section className="hero-banner">
-        <div className="hero-banner-media" style={{ minHeight: 220 }}>
+        <div className="hero-banner-media">
           <img src="/assets/img_hero_studio.jpg" alt="LingoClub social English and Arabic learning studio" />
           <div className="hero-banner-overlay row-between row-wrap">
-            <div className="stack-xs" style={{ flex: 1, minWidth: 220 }}>
+            <div className="stack-xs" style={{ flex: 1, minWidth: 210 }}>
               <span className="xs" style={{ fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
                 LINGOCLUB STUDIO
               </span>
               <h1 className="display-title" style={{ color: '#FFFFFF', margin: 0 }}>
-                Play, Party & Level Up Your English
+                Play, Party &amp; Level Up Your English
               </h1>
-              <p className="small" style={{ color: 'rgba(255,255,255,0.9)', margin: 0 }}>
-                Live trivia rooms, detective mysteries, 18 arcade games, bilingual stories, and squad chat with stickers.
+              <p className="small" style={{ color: 'rgba(255,255,255,0.92)', margin: 0 }}>
+                Live trivia rooms, detective mysteries, Roblox &amp; Arabic arcade games, bilingual stories, and Club Lounge stickers.
               </p>
             </div>
-            <LanguageCubeCanvas size={108} />
+            <LanguageCubeCanvas size={98} />
           </div>
         </div>
       </section>

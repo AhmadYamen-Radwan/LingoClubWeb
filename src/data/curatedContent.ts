@@ -27,6 +27,10 @@ export interface CipherWordItem {
 }
 
 export interface OddClueRoundItem {
+  scenarioTitle?: string;
+  caseLocation?: string;
+  caseTime?: string;
+  missionObjective?: string;
   scenarioPrompt: string;
   options: string[];
   oddIndex: number;
@@ -1977,6 +1981,10 @@ export const CRIME_MYSTERY_CASES: CrimeCase[] = [
     "title": "The Missing Ancient Manuscript",
     "cefrLevel": "B1",
     "crimeType": "Theft & Burglary",
+    "caseLocation": "Oxford Bodleian Rare Books Wing",
+    "caseTime": "11:55 PM · Thunderstorms",
+    "incidentBrief": "Locked glass display smashed from inside during power flicker; rare illuminated folio vanished before midnight.",
+    "missionObjective": "Interrogate all three suspects, compare alibis against physical mud/key clues, and indict the true thief.",
     "crimeSceneSummary": "A rare 15th-century English manuscript vanished from the locked Oxford library showcase at midnight during a heavy thunderstorm.",
     "suspects": [
       {
@@ -2013,6 +2021,10 @@ export const CRIME_MYSTERY_CASES: CrimeCase[] = [
     "title": "The London Express Diamond Heist",
     "cefrLevel": "B2",
     "crimeType": "Train Robbery",
+    "caseLocation": "Carriage B · London–Edinburgh Night Express",
+    "caseTime": "01:20 AM · Crossing Yorkshire",
+    "incidentBrief": "Security cable severed on private vault compartment while train entered a 4-minute tunnel blackout.",
+    "missionObjective": "Spot who carried specialized jeweler tools and fabricated a dining-car timeline.",
     "crimeSceneSummary": "A priceless blue diamond necklace disappeared from carriage B of the midnight London-to-Edinburgh express train.",
     "suspects": [
       {
@@ -2049,6 +2061,10 @@ export const CRIME_MYSTERY_CASES: CrimeCase[] = [
     "title": "The Midnight Manor Murder",
     "cefrLevel": "B2",
     "crimeType": "Murder Mystery",
+    "caseLocation": "Harrington Estate Private Library",
+    "caseTime": "12:10 AM · Locked Study",
+    "incidentBrief": "Lord Harrington collapsed beside a crystal port goblet; bitter almond residue points to premeditated poisoning.",
+    "missionObjective": "Cross-check financial motive with toxin access to uncover the killer behind the locked doors.",
     "crimeSceneSummary": "Lord Harrington was found dead in his private library behind locked double doors. An antique crystal goblet on his desk contained traces of bitter almond poison.",
     "suspects": [
       {
@@ -2085,6 +2101,10 @@ export const CRIME_MYSTERY_CASES: CrimeCase[] = [
     "title": "The Art Gallery Forgery",
     "cefrLevel": "A2",
     "crimeType": "Counterfeit & Swap",
+    "caseLocation": "Westminster Modern Art Gallery",
+    "caseTime": "08:40 PM · Pre-Gala Viewing",
+    "incidentBrief": "Canvas swapped less than an hour before VIP doors opened; ultraviolet lamp reveals wet synthetic oil varnish.",
+    "missionObjective": "Trace fresh pigment stains to isolate the inside accomplice who painted and swapped the replica.",
     "crimeSceneSummary": "A master oil painting was swapped with a clever fake right before the museum's grand opening gala.",
     "suspects": [
       {
@@ -2121,6 +2141,10 @@ export const CRIME_MYSTERY_CASES: CrimeCase[] = [
     "title": "The Bank Vault Safe Cracker",
     "cefrLevel": "B1",
     "crimeType": "Bank Vault Breach",
+    "caseLocation": "Royal Midland Bank · Sub-Basement Level 3",
+    "caseTime": "02:30 AM · Silent Breach",
+    "incidentBrief": "Three million pounds in gold bullion vanished with zero acoustic vibration alerts on the main vault door.",
+    "missionObjective": "Determine which suspect had specialist acoustic knowledge and high-heat breaching gear.",
     "crimeSceneSummary": "Over three million pounds in gold bullion vanished from the subterranean vault of the Royal Midland Bank without triggering the acoustic alarms.",
     "suspects": [
       {
@@ -2157,6 +2181,10 @@ export const CRIME_MYSTERY_CASES: CrimeCase[] = [
     "title": "The Tower Crown Jewels Infiltration",
     "cefrLevel": "B2",
     "crimeType": "Grand Larceny",
+    "caseLocation": "White Tower Jewel House Skylight",
+    "caseTime": "09:15 PM · False Fire Evacuation",
+    "incidentBrief": "Smokescreen deployed inside the main hall while a thief descended via skylight rigging cables.",
+    "missionObjective": "Inspect infiltration gear and pinpoint who executed the aerial extraction during the drill.",
     "crimeSceneSummary": "A jewel-encrusted coronation orb was snatched from the Tower vault during a sudden false fire alarm and smoke screen.",
     "suspects": [
       {
@@ -2193,6 +2221,10 @@ export const CRIME_MYSTERY_CASES: CrimeCase[] = [
     "title": "The Cyber Crypto Embezzlement",
     "cefrLevel": "B1",
     "crimeType": "Cyber Crime & Theft",
+    "caseLocation": "FinPulse Server Room · Floor 14",
+    "caseTime": "03:14 AM · Server Maintenance",
+    "incidentBrief": "Air-gapped cold-storage ledger signed an unauthorized transfer of 10,000 ETH via direct SSH physical key.",
+    "missionObjective": "Audit terminal logs and encrypted hardware tokens to catch the insider behind the midnight transfer.",
     "crimeSceneSummary": "A fintech startup's cold storage cryptocurrency wallet holding 10,000 Ethereum coins was drained via an unauthorized physical key insertion.",
     "suspects": [
       {
@@ -2229,6 +2261,10 @@ export const CRIME_MYSTERY_CASES: CrimeCase[] = [
     "title": "The Orient Luxury Cruise Poisoning",
     "cefrLevel": "B2",
     "crimeType": "Murder on High Seas",
+    "caseLocation": "M/Y Aurelia · Captain's Gala Dining Deck",
+    "caseTime": "10:05 PM · International Waters",
+    "incidentBrief": "VIP investor poisoned via champagne flute; ship toxicologist isolated fast-acting aconite extract.",
+    "missionObjective": "Locate concealed toxin paraphernalia and uncover who slipped aconite into the toast glass.",
     "crimeSceneSummary": "Billionaire investor Simon Cross collapsed during the Captain's Gala dinner aboard the luxury Mediterranean yacht. Toxicologists detected aconite in his champagne.",
     "suspects": [
       {
@@ -2266,6 +2302,10 @@ export const CURATED_EVIDENCE_CARDS: EvidenceCardItem[] = [
     "id": "ev_library_catalog",
     "title": "Torn Catalog Card",
     "category": "Documents",
+    "caseLocation": "Oxford Rare Books Showcase",
+    "caseTime": "11:55 PM",
+    "incidentBrief": "Discovered wedged behind the shattered lock cylinder beside muddy boot marks.",
+    "missionObjective": "Scan the forged watermark and link it to the insider archivist case.",
     "description": "15th-century index card with a forged archival seal found near the unlocked display case.",
     "englishClue": "The date stamp is missing an official watermark.",
     "arabicMeaning": "بطاقة فهرسة ممزقة بخاتم مزيف",
@@ -2275,6 +2315,10 @@ export const CURATED_EVIDENCE_CARDS: EvidenceCardItem[] = [
     "id": "ev_wirecutters",
     "title": "Velvet Handbag with Cutters",
     "category": "Tools",
+    "caseLocation": "Carriage B · Seat 4B Floorboard",
+    "caseTime": "01:20 AM",
+    "incidentBrief": "Tucked beneath seat cushions right after the train exited the Yorkshire tunnel.",
+    "missionObjective": "Match diamond dust on the steel blades to the high-society train passenger.",
     "description": "Jeweler's wire cutters with blue diamond dust traces found under passenger seat 4B.",
     "englishClue": "The steel blades match the severed security wire.",
     "arabicMeaning": "حقيبة مخملية بداخلها قواطع أسلاك مجوهرات",
@@ -2284,6 +2328,10 @@ export const CURATED_EVIDENCE_CARDS: EvidenceCardItem[] = [
     "id": "ev_oil_smudge",
     "title": "Cobalt Blue Pigment Smudge",
     "category": "Forensics",
+    "caseLocation": "Westminster Gallery Back Studio",
+    "caseTime": "08:40 PM",
+    "incidentBrief": "Forensic swabs lifted from disposable latex gloves in the gallery prep bin.",
+    "missionObjective": "Confirm fresh pigment chemistry to expose the assistant curator.",
     "description": "Freshly mixed oil paint residue on an assistant curator's rubber gloves.",
     "englishClue": "The pigment was synthesized only two days ago.",
     "arabicMeaning": "بقعة طلاء زيتي أزرق كوبالت حديث التحضير",
@@ -2293,6 +2341,10 @@ export const CURATED_EVIDENCE_CARDS: EvidenceCardItem[] = [
     "id": "ev_poison_goblet",
     "title": "Antique Goblet Cyanide Trace",
     "category": "Tox-Screen",
+    "caseLocation": "Harrington Manor Study Desk",
+    "caseTime": "12:10 AM",
+    "incidentBrief": "Crystal chalice tested positive for volatile bitter-almond cyanide compound.",
+    "missionObjective": "Match crushed seed fragments in suspect outerwear to the lethal toxin.",
     "description": "Crystalline residue smelling of bitter almonds inside the lord's locked library.",
     "englishClue": "A lethal dose of cyanide dissolved in vintage port.",
     "arabicMeaning": "بقايا سم السيانيد داخل كأس نبيذ عتيق",
@@ -2302,6 +2354,10 @@ export const CURATED_EVIDENCE_CARDS: EvidenceCardItem[] = [
     "id": "ev_thermal_lance",
     "title": "Thermal Lance Cutting Tip",
     "category": "Burglary Tools",
+    "caseLocation": "Royal Midland Bank Air Vent",
+    "caseTime": "02:30 AM",
+    "incidentBrief": "Superheated slag droplets cooled inside the sub-basement exhaust duct.",
+    "missionObjective": "Identify which alarm engineer kept matching torch hardware in his locker.",
     "description": "An ultra-high temperature gas torch nozzle found discarded in the bank ventilation shaft.",
     "englishClue": "Used to melt the six-inch vault hinges silently.",
     "arabicMeaning": "فوهة شعلة حرارية لصهر مفصلات الخزينة",
@@ -2311,6 +2367,10 @@ export const CURATED_EVIDENCE_CARDS: EvidenceCardItem[] = [
     "id": "ev_grappling_hook",
     "title": "Titanium Grappling Hook",
     "category": "Infiltration",
+    "caseLocation": "White Tower South Parapet",
+    "caseTime": "09:15 PM",
+    "incidentBrief": "Kevlar cord anchored quietly above the laser grid during the smoke alarm evacuation.",
+    "missionObjective": "Link the acrobatic rigging gear to the rental vehicle outside the gate.",
     "description": "Silenced rope climber equipment found coiled on the Tower parapet.",
     "englishClue": "Allowed the cat burglar to rappel from the roof.",
     "arabicMeaning": "خطاف تسلق تيتانيوم صامت للهبوط من السطح",
@@ -2320,6 +2380,10 @@ export const CURATED_EVIDENCE_CARDS: EvidenceCardItem[] = [
     "id": "ev_crypto_ledger",
     "title": "Encrypted Cold Storage Token",
     "category": "Cyber",
+    "caseLocation": "FinPulse Server Rack #4",
+    "caseTime": "03:14 AM",
+    "incidentBrief": "Hardware security dongle logged an offline transfer signature bypassing cloud MFA.",
+    "missionObjective": "Trace the SSH private-key execution back to the backend developer.",
     "description": "USB hardware security key loaded with an unauthorized transaction script at 3:14 AM.",
     "englishClue": "The cryptographic signature traces to the engineer's laptop.",
     "arabicMeaning": "مفتاح أمان مشفر يحتوي على أمر تحويل رقمي",
@@ -2329,6 +2393,10 @@ export const CURATED_EVIDENCE_CARDS: EvidenceCardItem[] = [
     "id": "ev_tincture_bottle",
     "title": "Disguised Perfume Vial",
     "category": "Smuggling",
+    "caseLocation": "M/Y Aurelia · Crew Cabin 12",
+    "caseTime": "10:05 PM",
+    "incidentBrief": "Labeled as lavender mist, but mass spectrometry confirmed pure aconite extract.",
+    "missionObjective": "Connect the concealed poison vial to the casino hostess.",
     "description": "Vintage atomizer containing concentrated cardiac neurotoxin rather than lavender.",
     "englishClue": "Concealed in a locked dresser compartment on Deck 3.",
     "arabicMeaning": "قارورة عطر مموهة تحوي مادة سامة للقلب",
@@ -2339,7 +2407,7 @@ export const WHEEL_SLICES: WheelSliceItem[] = [
   {
     "shortLabel": "+25 XP",
     "title": "Say 3 Daily Sentences",
-    "challengePrompt": "Speak or type 3 sentences about your day in Squad Chat for +25 XP!",
+    "challengePrompt": "Speak or type 3 sentences about your day in Club Lounge for +25 XP!",
     "bonusXp": 25,
     "color": "#563AE4",
     "actionTarget": "NONE"
@@ -2355,7 +2423,7 @@ export const WHEEL_SLICES: WheelSliceItem[] = [
   {
     "shortLabel": "Idiom",
     "title": "Arabic ↔ English Swap",
-    "challengePrompt": "Share your favorite English idiom and its Arabic meaning with your squad!",
+    "challengePrompt": "Share your favorite English idiom and its Arabic meaning with your team!",
     "bonusXp": 20,
     "color": "#0E9F6E",
     "actionTarget": "NONE"
@@ -2395,7 +2463,7 @@ export const WHEEL_SLICES: WheelSliceItem[] = [
   {
     "shortLabel": "+35 XP",
     "title": "Team Cheer Boost",
-    "challengePrompt": "Drop an encouraging English message in Squad Chat to rally your team!",
+    "challengePrompt": "Drop an encouraging English message in Club Lounge to rally your team!",
     "bonusXp": 35,
     "color": "#DB2777",
     "actionTarget": "NONE"
@@ -2465,6 +2533,10 @@ export const CURATED_HEIST_CIPHERS: CipherWordItem[] = [
 ];
 export const CURATED_ODD_CLUE_ROUNDS: OddClueRoundItem[] = [
   {
+    "scenarioTitle": "Case Briefing #01 · Gallery Vault Break-In",
+    "caseLocation": "Royal Kensington Jewel Hall",
+    "caseTime": "11:50 PM",
+    "missionObjective": "Spot the alibi item that does not belong to the midnight jewel break-in.",
     "scenarioPrompt": "Three items belong to a jewel heist; tap the one that contradicts the suspect's alibi!",
     "options": [
       "Muddy hiking boots",
@@ -2477,6 +2549,10 @@ export const CURATED_ODD_CLUE_ROUNDS: OddClueRoundItem[] = [
     "level": "B1"
   },
   {
+    "scenarioTitle": "Case Briefing #02 · Counterfeit Ring Audit",
+    "caseLocation": "Metropolitan Forensics Desk",
+    "caseTime": "09:15 AM",
+    "missionObjective": "Distinguish official detective procedure from illegal forgery activity.",
     "scenarioPrompt": "Three words describe legal detective work; pick the thief action that does not belong.",
     "options": [
       "Investigate",
@@ -2489,6 +2565,10 @@ export const CURATED_ODD_CLUE_ROUNDS: OddClueRoundItem[] = [
     "level": "B2"
   },
   {
+    "scenarioTitle": "Case Briefing #03 · East Wing Crime Tape",
+    "caseLocation": "Old Town Clocktower Alley",
+    "caseTime": "10:40 PM",
+    "missionObjective": "Collect genuine forensic evidence and discard unrelated distractions.",
     "scenarioPrompt": "Spot the word that is NOT a crime-scene clue!",
     "options": [
       "Fingerprint",
@@ -2501,6 +2581,10 @@ export const CURATED_ODD_CLUE_ROUNDS: OddClueRoundItem[] = [
     "level": "A2"
   },
   {
+    "scenarioTitle": "Case Briefing #04 · Midnight Watchtower Log",
+    "caseLocation": "Dockyard Gatehouse",
+    "caseTime": "12:00 AM",
+    "missionObjective": "Catch the impossible timestamp inside the suspect testimony.",
     "scenarioPrompt": "Identify which suspect statement breaks the midnight timeline.",
     "options": [
       "Arrived at 11:45 PM",
@@ -2513,6 +2597,10 @@ export const CURATED_ODD_CLUE_ROUNDS: OddClueRoundItem[] = [
     "level": "B1"
   },
   {
+    "scenarioTitle": "Case Briefing #05 · Vault Alarm Sabotage",
+    "caseLocation": "State Antiquarian Museum",
+    "caseTime": "02:10 AM",
+    "missionObjective": "Separate breaching tools from the priceless stolen museum object.",
     "scenarioPrompt": "Three tools silence or bypass alarms; choose the ordinary museum piece.",
     "options": [
       "Thermal lance",
@@ -2525,6 +2613,10 @@ export const CURATED_ODD_CLUE_ROUNDS: OddClueRoundItem[] = [
     "level": "B2"
   },
   {
+    "scenarioTitle": "Case Briefing #06 · Witness Cross-Examination",
+    "caseLocation": "Central Courtroom B",
+    "caseTime": "03:00 PM",
+    "missionObjective": "Identify the word linked to deception under oath.",
     "scenarioPrompt": "Find the English word that does NOT mean honesty or truth.",
     "options": [
       "Evidence",
@@ -3089,6 +3181,10 @@ export const ARABIC_VAULT_WORDS: ArabicVaultWordItem[] = [
 ];
 export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
   {
+    "scenarioTitle": "ملف القضية #01 · سرقة جناح الألماس",
+    "caseLocation": "متحف اللوفر · قاعة المجوهرات",
+    "caseTime": "11:40 مساءً",
+    "missionObjective": "حلل البصمة الجنائية على خزانة الزجاج وحدد المنفذ الحقيقي.",
     "scenarioPrompt": "في مسرح جريمة غامض بمتحف اللوفر، وُجدت بصمة إصبع على زجاج الألماس المسروق. من هو السارق المحترف بحسب التحليل الجنائي؟",
     "options": [
       "خبير الخزنات المتخفي",
@@ -3101,6 +3197,10 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "level": "B1"
   },
   {
+    "scenarioTitle": "مهمة الفضاء #02 · كوكب الاحتباس الحراري",
+    "caseLocation": "مرصد المدار الشمسي",
+    "caseTime": "رحلة الاستكشاف",
+    "missionObjective": "اختر الكوكب صاحب أعلى حرارة سطحية في المجموعة الشمسية.",
     "scenarioPrompt": "ما هو الكوكب الأكثر سخونة في المجموعة الشمسية بسبب غلافه الجوي الكثيف المكون من ثاني أكسيد الكربون؟",
     "options": [
       "الزهرة",
@@ -3113,6 +3213,10 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "level": "A2"
   },
   {
+    "scenarioTitle": "أرشيف التاريخ #03 · الهبوط القمري",
+    "caseLocation": "مركز هيوستن الفضائي",
+    "caseTime": "مهمة أبولو 11",
+    "missionObjective": "توثيق عام الهبوط التاريخي الأول للإنسان على القمر.",
     "scenarioPrompt": "في أي عام هبط أول إنسان على سطح القمر في مهمة أبولو 11 التاريخية؟",
     "options": [
       "1969م",
@@ -3125,6 +3229,10 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "level": "B2"
   },
   {
+    "scenarioTitle": "ملف القضية #04 · مختبر الحمض النووي",
+    "caseLocation": "مختبر الأدلة الجنائية المركزي",
+    "caseTime": "09:00 صباحاً",
+    "missionObjective": "حدد العينة البيولوجية الصالحة لاستخراج الحمض النووي.",
     "scenarioPrompt": "ما المادة البيولوجية الأساسية التي تُستخدم في مختبرات الأدلة الجنائية لمطابقة الحمض النووي للمشتبه بهم؟",
     "options": [
       "الشعر أو الدم أو اللعاب",
@@ -3137,6 +3245,10 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "level": "B1"
   },
   {
+    "scenarioTitle": "تحدي الفيزياء #05 · أقصى سرعة كونية",
+    "caseLocation": "مختبر البصريات",
+    "caseTime": "تجربة الليزر",
+    "missionObjective": "حدد سرعة الضوء التقريبية في الفراغ.",
     "scenarioPrompt": "ما هي سرعة الضوء التقريبية في الفراغ والتي تُعد أقصى سرعة في الكون؟",
     "options": [
       "300 ألف كيلومتر في الثانية",
@@ -3149,6 +3261,10 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "level": "B1"
   },
   {
+    "scenarioTitle": "بعثة الآثار #06 · المدينة الوردية",
+    "caseLocation": "الشرق الأوسط الأثري",
+    "caseTime": "رحلة ميدانية",
+    "missionObjective": "حدد الدولة التي تقع فيها مدينة البتراء التاريخية.",
     "scenarioPrompt": "أين تقع مدينة البتراء الأثرية المنحوتة في الصخر والتي تعتبر إحدى عجائب الدنيا السبع الجديدة؟",
     "options": [
       "الأردن",
@@ -3161,6 +3277,10 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "level": "A2"
   },
   {
+    "scenarioTitle": "ملف القضية #07 · مطاردة الليلة الممطرة",
+    "caseLocation": "الزقاق الخلفي للبنك الوطني",
+    "caseTime": "01:15 فجراً",
+    "missionObjective": "تتبّع الأثر الفيزيائي المباشر لتحديد وجهة هروب الجاني.",
     "scenarioPrompt": "كيف استدل المحقق الجنائي على اتجاه هروب الجاني في ليلة ممطرة مظلمة؟",
     "options": [
       "آثار أقدام عميقة في الطين",
@@ -3173,6 +3293,10 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "level": "A2"
   },
   {
+    "scenarioTitle": "مهمة الفضاء #08 · أقرب مجرة عملاقة",
+    "caseLocation": "تلسكوب الفضاء العميق",
+    "caseTime": "رصد ليلي",
+    "missionObjective": "حدد المجرة الحلزونية الكبرى الأقرب لدرب التبانة.",
     "scenarioPrompt": "ما هي المجرة الكبرى الأقرب لمجرتنا درب التبانة؟",
     "options": [
       "أندروميدا (المرأة المسلسلة)",
@@ -3185,6 +3309,10 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "level": "B2"
   },
   {
+    "scenarioTitle": "ملف القضية #09 · لغز القراءة في الظلام",
+    "caseLocation": "مكتبة المخطوطات القديمة",
+    "caseTime": "12:30 منتصف الليل",
+    "missionObjective": "اكشف التناقض المنطقي في شهادة المشتبه به.",
     "scenarioPrompt": "في قضية سرقة مكتبة نادرة، ادعى المشتبه به أنه كان يقرأ في الظلام الدامس دون مصباح. كيف كشفه المحقق؟",
     "options": [
       "لا يمكن لأحد القراءة في ظلام دامس دون مصدر ضوء",
@@ -3197,6 +3325,10 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "level": "A2"
   },
   {
+    "scenarioTitle": "مختبر الأحياء #10 · ذكاء الأعماق",
+    "caseLocation": "أعماق المحيط الهادئ",
+    "caseTime": "غوص بحثي",
+    "missionObjective": "تعرّف على الكائن البحري ذي القلوب الثلاثة والدم الأزرق.",
     "scenarioPrompt": "ما اسم الكائن البحري الذكي الذي يمتلك ثلاثة قلوب ودماً أزرق اللون؟",
     "options": [
       "الأخطبوط",
@@ -3209,6 +3341,10 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "level": "B1"
   },
   {
+    "scenarioTitle": "أرشيف العلوم #11 · قوانين الجاذبية",
+    "caseLocation": "جامعة كامبريدج التاريخية",
+    "caseTime": "القرن السابع عشر",
+    "missionObjective": "تسمية العالم الذي صاغ قوانين الحركة والجاذبية.",
     "scenarioPrompt": "أي عالم وضع قوانين الحركة والجاذبية الشهيرة بعد تأمله في سقوط الأجسام وحركة الكواكب؟",
     "options": [
       "إسحاق نيوتن",
@@ -3221,6 +3357,10 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "level": "B1"
   },
   {
+    "scenarioTitle": "بعثة الآثار #12 · قناع الفرعون",
+    "caseLocation": "المتحف المصري الكبير",
+    "caseTime": "معاينة الكنوز",
+    "missionObjective": "تحديد المعدن النفيس المستخدم في صناعة قناع توت عنخ آمون.",
     "scenarioPrompt": "ما المعدن الثمين الذي استُخدم في صناعة قناع الملك توت عنخ آمون الشهير في مصر القديمة؟",
     "options": [
       "الذهب الخالص",

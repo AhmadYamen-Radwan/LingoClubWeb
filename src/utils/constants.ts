@@ -272,10 +272,10 @@ export function avatarColorForTag(tag?: string): string {
 export const DEFAULT_CLUB_LOUNGE_ID = 'club_general_lounge';
 
 export const DEFAULT_BATTLE_TEAMS = [
-  { id: 'team_falcon', name: 'Falcon Squad', motto: 'Fast clues & sharp banter', accentColor: 'INDIGO' as const },
-  { id: 'team_aurora', name: 'Aurora Circle', motto: 'Party trivia & quick vocabulary', accentColor: 'MINT' as const },
-  { id: 'team_nova', name: 'Nova Detectives', motto: 'Crack every mystery first', accentColor: 'CORAL' as const },
-  { id: 'team_cedar', name: 'Cedar Legends', motto: 'Daily streaks & arcade wins', accentColor: 'AMBER' as const },
+  { id: 'team_falcon', name: 'Team Falcon', motto: 'Fast clues & sharp banter', accentColor: 'INDIGO' as const },
+  { id: 'team_aurora', name: 'Team Aurora', motto: 'Party trivia & quick vocabulary', accentColor: 'MINT' as const },
+  { id: 'team_nova', name: 'Team Nova', motto: 'Crack every mystery first', accentColor: 'CORAL' as const },
+  { id: 'team_cedar', name: 'Team Cedar', motto: 'Daily streaks & arcade wins', accentColor: 'AMBER' as const },
 ];
 
 export function isArabicText(text?: string | null): boolean {
@@ -348,7 +348,7 @@ const PLAYER_RANK_TIERS = [
   { level: 1, minXp: 0, title: 'Rookie Explorer', icon: '🌱' },
   { level: 2, minXp: 250, title: 'Word Scout', icon: '🧭' },
   { level: 3, minXp: 750, title: 'Quiz Contender', icon: '⚡' },
-  { level: 4, minXp: 1500, title: 'Squad Ace', icon: '🛡️' },
+  { level: 4, minXp: 1500, title: 'Club Ace', icon: '🛡️' },
   { level: 5, minXp: 3000, title: 'Club Champion', icon: '🏆' },
   { level: 6, minXp: 6000, title: 'Grandmaster', icon: '👑' },
 ];

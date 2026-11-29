@@ -16,6 +16,7 @@ import {
   FlashcardDeck,
   GlobalTeamEntry,
   HostAlert,
+  HostArcadeRoom,
   QuizPack,
   QuizQuestion,
   RoleplayScenario,
@@ -51,7 +52,6 @@ const VALID_ROUTES = new Set<AppRoute>([
   'quiz',
   'arcade',
   'leaderboard',
-  'teams',
   'curriculum',
   'audiobooks',
   'chat',
@@ -98,8 +98,9 @@ export interface AppContextValue {
   globalScores: ScoreRecord[];
   teamContributions: TeamContribution[];
   activeArcadeRooms: LocalArcadeRoom[];
+  activeHostArcadeRooms: HostArcadeRoom[];
+  hostArcadeRoom: HostArcadeRoom | null;
   globalTeamLeaderboard: GlobalTeamEntry[];
-  hostedSquad: Team | null;
   roomSession: RoomSession | null;
   hostAlerts: HostAlert[];
   dismissHostAlert: (id: string) => void;
@@ -150,14 +151,9 @@ export interface AppContextValue {
   deleteCustomDeck: (deckId: string) => Promise<void>;
   saveCustomRoleplay: (rp: Omit<RoleplayScenario, 'id'>) => Promise<void>;
   deleteCustomRoleplay: (id: string) => Promise<void>;
-  createTeam: (input: { name: string; cefrLevel: string; motto: string; accentColor: string }) => Promise<void>;
-  joinTeam: (team: Team) => Promise<void>;
-  leaveTeam: () => Promise<void>;
   sendTeamMessage: (teamId: string, text: string, pinned?: boolean) => Promise<void>;
   toggleTeamMessagePin: (teamId: string, messageId: string, pinned: boolean) => Promise<void>;
   deleteTeamMessage: (teamId: string, messageId: string) => Promise<void>;
-  hostLocalSquad: (team: Team) => void;
-  stopHostingLocalSquad: () => void;
   // Live Quiz Rooms
   hostRoom: (params: {
     mode: 'LOCAL' | 'CLOUD';
@@ -171,11 +167,40 @@ export interface AppContextValue {
     avatarColor: string;
     preferredMode?: 'AUTO' | 'LOCAL' | 'CLOUD';
   }) => Promise<void>;
+  setRoomPlayerTeam: (playerUid: string, teamId: string, teamName: string) => void;
   leaveRoom: () => Promise<void>;
   advanceRoomPhase: (newStatus: RoomStatus | string, nextQuestionIndex?: number) => Promise<void>;
   submitRoomAnswer: (selectedIndex: number, isCorrect: boolean, pointsEarned: number, newStreak: number) => Promise<void>;
   sendRoomChatMessage: (text: string, messageType?: 'TEXT' | 'REACTION') => Promise<void>;
   deleteRoomChatMessage: (messageId: string) => Promise<void>;
+  // Host Multiplayer Arcade Rooms
+  createHostArcadeRoom: (params: {
+    gameMode: string;
+    gameTitle: string;
+    teamCount?: number;
+    targetTasks?: number;
+  }) => HostArcadeRoom;
+  joinHostArcadeRoom: (params: {
+    roomCode: string;
+    nickname?: string;
+    avatarColor?: string;
+    preferredTeamId?: string;
+  }) => HostArcadeRoom;
+  switchHostArcadeTeam: (teamId: string, targetPlayerUid?: string) => void;
+  startHostArcadeRoom: (params?: {
+    gameMode?: string;
+    gameTitle?: string;
+    targetTasks?: number;
+    teamCount?: number;
+  }) => void;
+  recordHostArcadeTask: (params: {
+    correct: boolean;
+    pointsDelta: number;
+    streak?: number;
+    eventLabel?: string;
+    teamIdFallback?: string;
+  }) => void;
+  leaveHostArcadeRoom: () => void;
   // Team Buzzer & Global Teams
   openTeamBuzzer: (params: {
     contextKey: string;
@@ -234,7 +259,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeArcadeRooms, setActiveArcadeRooms] = useState<LocalArcadeRoom[]>(() =>
     Object.values(nearbySync.getSnapshot().arcadeRooms)
   );
-  const [hostedSquad, setHostedSquad] = useState<Team | null>(null);
+  const [activeHostArcadeRooms, setActiveHostArcadeRooms] = useState<HostArcadeRoom[]>(() =>
+    Object.values(nearbySync.getSnapshot().hostArcadeRooms)
+  );
+  const [hostArcadeRoom, setHostArcadeRoom] = useState<HostArcadeRoom | null>(null);
+  const prevArcadePlayersRef = useRef<Record<string, Array<{ playerUid: string; nickname: string }>>>({});
 
   const [roomSession, setRoomSession] = useState<RoomSession | null>(null);
   const [hostAlerts, setHostAlerts] = useState<HostAlert[]>([]);
@@ -253,7 +282,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       motto: t.motto,
       accentColor: t.accentColor,
       leaderUid: 'club',
-      leaderName: 'Squad Lead',
+      leaderName: 'Team Lead',
       channelKind: 'TEAM',
       memberCount: 4,
     })),
@@ -413,18 +442,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Cross-tab BroadcastChannel & Storage listener for local rooms, squads, buzzer, & active arcade rooms
+  // Cross-tab BroadcastChannel & Storage listener for local rooms, host arcade rooms, buzzer, & club chat
   useEffect(() => {
-    const syncLocalRoomsAndSquads = () => {
+    const syncLocalRooms = () => {
       const snap = nearbySync.getSnapshot();
       setActiveArcadeRooms(Object.values(snap.arcadeRooms));
-      if (snap.squads.length > 0 && isOfflineMode) {
-        setTeams((prev) => {
-          const map = new Map(prev.map((t) => [t.id, t]));
-          snap.squads.forEach((sq) => map.set(sq.id, sq));
-          return Array.from(map.values());
-        });
-      }
+      setActiveHostArcadeRooms(Object.values(snap.hostArcadeRooms));
+
+      setHostArcadeRoom((prev) => {
+        if (!prev) return prev;
+        const nextRoom = snap.hostArcadeRooms[prev.roomCode];
+        if (!nextRoom) {
+          toast(`Host closed Arcade room ${prev.roomCode}.`, 'info');
+          delete prevArcadePlayersRef.current[prev.roomCode];
+          return null;
+        }
+        const prevList = prevArcadePlayersRef.current[prev.roomCode] || [];
+        const nextList = Object.values(nextRoom.players || {}).map((p) => ({
+          playerUid: p.playerUid,
+          nickname: p.nickname,
+        }));
+        if (nextRoom.hostUid === currentUid) {
+          const departed = prevList.filter(
+            (pp) => pp.playerUid !== currentUid && !nextList.some((np) => np.playerUid === pp.playerUid)
+          );
+          if (departed.length > 0) {
+            pushHostDepartures(
+              departed.map((d) => ({
+                uid: d.playerUid,
+                playerUid: d.playerUid,
+                nickname: d.nickname,
+                avatarColor: 'INDIGO',
+                score: 0,
+                streak: 0,
+                lastAnswerIndex: -1,
+                lastAnsweredQuestion: -1,
+                lastAnswerCorrect: false,
+                lastPointsEarned: 0,
+              })),
+              prev.roomCode
+            );
+          }
+        }
+        prevArcadePlayersRef.current[prev.roomCode] = nextList;
+        return nextRoom;
+      });
+
       if (snap.buzzer) {
         setTeamBuzzer((prev) => {
           if (!prev.open && prev.contextKey !== snap.buzzer?.contextKey) return prev;
@@ -479,7 +542,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const unsub = nearbySync.subscribe((ev) => {
-      if (ev.type === 'SQUAD_MESSAGE' && ev.message) {
+      if ((ev.type === 'CLUB_MESSAGE' || ev.type === 'SQUAD_MESSAGE') && ev.message) {
         const msg = ev.message;
         if (!isSystemControlMessage(msg.text)) {
           offlineStore.addLocalMessage(msg.teamId, msg);
@@ -493,11 +556,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (ev.type === 'TEAM_BUZZER' && ev.buzz && ev.fromTab !== nearbySync.tabId) {
         sfx.playBuzzer();
       }
-      syncLocalRoomsAndSquads();
+      syncLocalRooms();
     });
 
     return unsub;
-  }, [isOfflineMode, pushHostDepartures, sfx, toast]);
+  }, [currentUid, pushHostDepartures, sfx, toast]);
 
   // Observe active team messages
   useEffect(() => {
@@ -978,87 +1041,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [customRoleplays, isOfflineMode, toast]
   );
 
-  const createTeam = useCallback(
-    async ({ name, cefrLevel, motto, accentColor }: { name: string; cefrLevel: string; motto: string; accentColor: string }) => {
-      if (isOfflineMode) {
-        const id = `team_${Date.now()}`;
-        const created: Team = {
-          id,
-          visibility: 'CLUB',
-          name: name.trim().slice(0, 50),
-          cefrLevel,
-          motto: motto.trim().slice(0, 120),
-          accentColor,
-          leaderUid: currentUid,
-          leaderName: profile.displayName,
-          channelKind: 'TEAM',
-          memberCount: 1,
-          createdAtMs: Date.now(),
-        };
-        const nextTeams = offlineStore.saveLocalTeams([created, ...teams]);
-        setTeams(nextTeams);
-        const nextProf = { ...profile, teamId: id, teamName: created.name };
-        offlineStore.saveProfile(nextProf);
-        setProfile(nextProf);
-        setActiveTeamId(id);
-        toast(`Created ${created.name}!`, 'info');
-      } else {
-        const newId = await firebaseClient.createTeam({
-          name,
-          cefrLevel,
-          motto,
-          accentColor,
-          creatorName: profile.displayName,
-        });
-        setActiveTeamId(newId);
-        toast(`Created ${name}!`, 'info');
-      }
-    },
-    [currentUid, isOfflineMode, profile, setActiveTeamId, teams, toast]
-  );
-
-  const joinTeam = useCallback(
-    async (team: Team) => {
-      if (isOfflineMode) {
-        const nextTeams = teams.map((t) =>
-          t.id === team.id
-            ? { ...t, memberCount: (t.memberCount || 0) + 1 }
-            : t.id === profile.teamId
-            ? { ...t, memberCount: Math.max(0, (t.memberCount || 1) - 1) }
-            : t
-        );
-        offlineStore.saveLocalTeams(nextTeams);
-        setTeams(nextTeams);
-        const nextProf = { ...profile, teamId: team.id, teamName: team.name };
-        offlineStore.saveProfile(nextProf);
-        setProfile(nextProf);
-      } else {
-        await firebaseClient.joinTeam(team, profile.teamId);
-      }
-      setActiveTeamId(team.id);
-      sfx.playSuccess();
-      toast(`Joined ${team.name}!`, 'info');
-    },
-    [isOfflineMode, profile, setActiveTeamId, sfx, teams, toast]
-  );
-
-  const leaveTeam = useCallback(async () => {
-    if (!profile.teamId) return;
-    if (isOfflineMode) {
-      const nextTeams = teams.map((t) =>
-        t.id === profile.teamId ? { ...t, memberCount: Math.max(0, (t.memberCount || 1) - 1) } : t
-      );
-      offlineStore.saveLocalTeams(nextTeams);
-      setTeams(nextTeams);
-      const nextProf = { ...profile, teamId: '', teamName: '' };
-      offlineStore.saveProfile(nextProf);
-      setProfile(nextProf);
-    } else {
-      await firebaseClient.leaveTeam(profile.teamId);
-    }
-    toast('Left current squad.', 'info');
-  }, [isOfflineMode, profile, teams, toast]);
-
   const sendTeamMessage = useCallback(
     async (teamId: string, text: string, pinned = false) => {
       const clean = text.trim();
@@ -1077,7 +1059,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
         const updated = offlineStore.addLocalMessage(teamId, msg);
         setMessagesByTeam((prev) => ({ ...prev, [teamId]: updated }));
-        nearbySync.sendSquadMessage(msg);
+        nearbySync.sendClubMessage(msg);
       } else {
         await firebaseClient.sendTeamMessage({
           teamId,
@@ -1124,20 +1106,123 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [isOfflineMode]
   );
 
-  const hostLocalSquad = useCallback(
-    (team: Team) => {
-      nearbySync.hostSquad({ team, hostName: profile.displayName });
-      setHostedSquad(team);
-      toast(`Hosting "${team.name}" on local nearby radar.`, 'info');
+  // Host Multiplayer Arcade Room actions
+  const createHostArcadeRoom = useCallback<AppContextValue['createHostArcadeRoom']>(
+    ({ gameMode, gameTitle, teamCount = 2, targetTasks = 8 }) => {
+      const created = nearbySync.createHostArcadeRoom({
+        hostUid: currentUid,
+        hostName: profile.displayName,
+        gameMode,
+        gameTitle,
+        teamCount,
+        targetTasks,
+      });
+      prevArcadePlayersRef.current[created.roomCode] = [];
+      setHostArcadeRoom(created);
+      sfx.playSuccess();
+      toast(`Hosted Arcade Room ${created.roomCode}! Share the PIN to invite players.`, 'info');
+      return created;
     },
-    [profile.displayName, toast]
+    [currentUid, profile.displayName, sfx, toast]
   );
 
-  const stopHostingLocalSquad = useCallback(() => {
-    nearbySync.stopHostingSquad();
-    setHostedSquad(null);
-    toast('Stopped hosting local squad.', 'info');
-  }, [toast]);
+  const joinHostArcadeRoom = useCallback<AppContextValue['joinHostArcadeRoom']>(
+    ({ roomCode, nickname, avatarColor = 'INDIGO', preferredTeamId = '' }) => {
+      const joined = nearbySync.joinHostArcadeRoom({
+        roomCode,
+        playerUid: currentUid,
+        nickname: nickname || profile.displayName,
+        avatarColor,
+        preferredTeamId,
+      });
+      prevArcadePlayersRef.current[joined.roomCode] = Object.values(joined.players || {}).map((p) => ({
+        playerUid: p.playerUid,
+        nickname: p.nickname,
+      }));
+      setHostArcadeRoom(joined);
+      sfx.playSuccess();
+      toast(`Joined Host Arcade Room ${joined.roomCode}!`, 'info');
+      return joined;
+    },
+    [currentUid, profile.displayName, sfx, toast]
+  );
+
+  const switchHostArcadeTeam = useCallback(
+    (teamId: string, targetPlayerUid?: string) => {
+      if (!hostArcadeRoom) return;
+      const pid = targetPlayerUid || currentUid;
+      const updated = nearbySync.assignHostArcadeTeam({
+        roomCode: hostArcadeRoom.roomCode,
+        playerUid: pid,
+        teamId,
+      });
+      if (updated) {
+        setHostArcadeRoom(updated);
+        sfx.playClick();
+      }
+    },
+    [currentUid, hostArcadeRoom, sfx]
+  );
+
+  const startHostArcadeRoom = useCallback(
+    (params?: { gameMode?: string; gameTitle?: string; targetTasks?: number; teamCount?: number }) => {
+      if (!hostArcadeRoom || hostArcadeRoom.hostUid !== currentUid) return;
+      const updated = nearbySync.startHostArcadeRoom({
+        roomCode: hostArcadeRoom.roomCode,
+        ...params,
+      });
+      if (updated) {
+        setHostArcadeRoom(updated);
+        sfx.playFanfare();
+      }
+    },
+    [currentUid, hostArcadeRoom, sfx]
+  );
+
+  const recordHostArcadeTask = useCallback<AppContextValue['recordHostArcadeTask']>(
+    ({ correct, pointsDelta, streak, eventLabel, teamIdFallback }) => {
+      if (!hostArcadeRoom) return;
+      const updated = nearbySync.recordHostArcadeTask({
+        roomCode: hostArcadeRoom.roomCode,
+        playerUid: currentUid,
+        teamIdFallback,
+        correct,
+        pointsDelta,
+        streak,
+        eventLabel,
+      });
+      if (updated) setHostArcadeRoom(updated);
+    },
+    [currentUid, hostArcadeRoom]
+  );
+
+  const leaveHostArcadeRoom = useCallback(() => {
+    if (!hostArcadeRoom) return;
+    const code = hostArcadeRoom.roomCode;
+    const isHost = hostArcadeRoom.hostUid === currentUid;
+    delete prevArcadePlayersRef.current[code];
+    if (isHost) {
+      nearbySync.closeHostArcadeRoom(code);
+      toast(`Closed Arcade room ${code}.`, 'info');
+    } else {
+      nearbySync.leaveHostArcadeRoom({ roomCode: code, playerUid: currentUid });
+      toast(`Left Arcade room ${code}.`, 'info');
+    }
+    setHostArcadeRoom(null);
+  }, [currentUid, hostArcadeRoom, toast]);
+
+  const setRoomPlayerTeam = useCallback(
+    (playerUid: string, teamId: string, teamName: string) => {
+      if (!roomSession || roomSession.mode !== 'LOCAL') return;
+      nearbySync.setLocalQuizPlayerTeam({
+        roomCode: roomSession.roomCode,
+        playerUid,
+        teamId,
+        teamName,
+      });
+    },
+    [roomSession]
+  );
 
   // Live Quiz Rooms
   const hostRoom = useCallback<AppContextValue['hostRoom']>(
@@ -1461,7 +1546,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               motto: t.motto,
               accentColor: t.accentColor,
               leaderUid: 'club',
-              leaderName: 'Squad Lead',
+              leaderName: 'Team Lead',
               channelKind: 'TEAM',
               memberCount: 4,
             }));
@@ -1594,24 +1679,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     nearbySync.removeActiveArcadeRoom(roomId);
   }, []);
 
-  // Global Team Leaderboard aggregation
+  // Global Team Leaderboard aggregation (Host Multiplayer Rooms + Match Teams)
   const globalTeamLeaderboard = useMemo<GlobalTeamEntry[]>(() => {
     const map = new Map<string, GlobalTeamEntry>();
+    const myHostTeamId = hostArcadeRoom?.players?.[currentUid]?.teamId || profile.teamId;
 
-    for (const team of teams) {
-      if (team.channelKind === 'CLUB') continue;
-      map.set(team.id, {
-        id: team.id,
-        name: team.name,
-        motto: team.motto,
-        accentColor: team.accentColor,
-        memberCount: team.memberCount || 1,
+    for (const bt of DEFAULT_BATTLE_TEAMS) {
+      map.set(bt.id, {
+        id: bt.id,
+        name: bt.name,
+        motto: bt.motto,
+        accentColor: bt.accentColor,
+        memberCount: 1,
         totalPoints: 0,
         livePoints: 0,
         basePoints: 0,
         gamesCount: 0,
         activeRoomsCount: 0,
-        isMine: profile.teamId === team.id,
+        isMine: myHostTeamId === bt.id,
       });
     }
 
@@ -1619,7 +1704,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const existing = map.get(c.teamId) || {
         id: c.teamId,
         name: c.teamName || c.teamId,
-        motto: 'Active LingoClub squad',
+        motto: 'Active LingoClub match team',
         accentColor: 'INDIGO',
         memberCount: 1,
         totalPoints: 0,
@@ -1627,7 +1712,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         basePoints: 0,
         gamesCount: 0,
         activeRoomsCount: 0,
-        isMine: profile.teamId === c.teamId,
+        isMine: myHostTeamId === c.teamId,
       };
       existing.basePoints += Number(c.points || 0);
       existing.gamesCount += 1;
@@ -1656,9 +1741,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           basePoints: 0,
           gamesCount: 0,
           activeRoomsCount: 0,
-          isMine: profile.teamId === tid,
+          isMine: myHostTeamId === tid,
         };
         existing.livePoints += Number(pts || 0);
+        existing.activeRoomsCount += 1;
+        map.set(tid, existing);
+      }
+    }
+
+    for (const hr of activeHostArcadeRooms) {
+      for (const [tid, metric] of Object.entries(hr.teamMetrics || {})) {
+        const existing = map.get(tid) || {
+          id: tid,
+          name: metric.teamName || tid,
+          motto: 'Host Multiplayer Match',
+          accentColor: metric.accentColor || 'INDIGO',
+          memberCount: Math.max(1, metric.memberNames.length),
+          totalPoints: 0,
+          livePoints: 0,
+          basePoints: 0,
+          gamesCount: 0,
+          activeRoomsCount: 0,
+          isMine: myHostTeamId === tid,
+        };
+        existing.livePoints += Number(metric.points || 0);
+        existing.memberCount = Math.max(existing.memberCount, metric.memberNames.length || 1);
         existing.activeRoomsCount += 1;
         map.set(tid, existing);
       }
@@ -1669,8 +1776,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...entry,
         totalPoints: entry.basePoints + entry.livePoints,
       }))
-      .sort((a, b) => b.totalPoints - a.totalPoints || b.memberCount - a.memberCount);
-  }, [activeArcadeRooms, globalScores, profile.teamId, teamContributions, teams]);
+      .sort((a, b) => b.totalPoints - a.totalPoints || b.activeRoomsCount - a.activeRoomsCount);
+  }, [activeArcadeRooms, activeHostArcadeRooms, currentUid, globalScores, hostArcadeRoom, profile.teamId, teamContributions]);
 
   const value: AppContextValue = {
     route,
@@ -1696,8 +1803,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     globalScores,
     teamContributions,
     activeArcadeRooms,
+    activeHostArcadeRooms,
+    hostArcadeRoom,
     globalTeamLeaderboard,
-    hostedSquad,
     roomSession,
     hostAlerts,
     dismissHostAlert,
@@ -1725,21 +1833,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deleteCustomDeck,
     saveCustomRoleplay,
     deleteCustomRoleplay,
-    createTeam,
-    joinTeam,
-    leaveTeam,
     sendTeamMessage,
     toggleTeamMessagePin,
     deleteTeamMessage,
-    hostLocalSquad,
-    stopHostingLocalSquad,
     hostRoom,
     joinRoomByPin,
+    setRoomPlayerTeam,
     leaveRoom,
     advanceRoomPhase,
     submitRoomAnswer,
     sendRoomChatMessage,
     deleteRoomChatMessage,
+    createHostArcadeRoom,
+    joinHostArcadeRoom,
+    switchHostArcadeTeam,
+    startHostArcadeRoom,
+    recordHostArcadeTask,
+    leaveHostArcadeRoom,
     openTeamBuzzer,
     closeTeamBuzzer,
     triggerTeamBuzz,
