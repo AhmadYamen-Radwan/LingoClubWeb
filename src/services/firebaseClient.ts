@@ -740,11 +740,16 @@ class FirebaseClient {
   }): Promise<void> {
     const uid = this.requireUid();
     const path = `users/${uid}/custom_quizzes`;
+    const validCefr = ['A1', 'A2', 'B1', 'B2'].includes(String(cefrLevel)) ? cefrLevel : CefrLevel.B1;
+    const safeQuestions = (questions || []).slice(0, 60);
+    if (safeQuestions.length === 0) {
+      throw new Error('A quiz must include at least one question or slide.');
+    }
     const payload: Record<string, unknown> = {
-      title: String(title || 'Custom Quiz').trim().slice(0, 80),
-      topic: String(topic || 'English').trim().slice(0, 40) || 'English',
-      cefrLevel,
-      questions: (questions || []).slice(0, 60),
+      title: String(title || '').trim().slice(0, 80) || 'Custom Quiz',
+      topic: String(topic || '').trim().slice(0, 40) || 'English',
+      cefrLevel: validCefr,
+      questions: safeQuestions,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -782,11 +787,16 @@ class FirebaseClient {
     const uid = this.requireUid();
     const clean = sanitizeId(quizId);
     const path = `users/${uid}/custom_quizzes/${clean}`;
+    const validCefr = ['A1', 'A2', 'B1', 'B2'].includes(String(cefrLevel)) ? cefrLevel : CefrLevel.B1;
+    const safeQuestions = (questions || []).slice(0, 60);
+    if (safeQuestions.length === 0) {
+      throw new Error('A quiz must include at least one question or slide.');
+    }
     const payload: Record<string, unknown> = {
-      title: String(title || 'Custom Quiz').trim().slice(0, 80),
-      topic: String(topic || 'English').trim().slice(0, 40) || 'English',
-      cefrLevel,
-      questions: (questions || []).slice(0, 60),
+      title: String(title || '').trim().slice(0, 80) || 'Custom Quiz',
+      topic: String(topic || '').trim().slice(0, 40) || 'English',
+      cefrLevel: validCefr,
+      questions: safeQuestions,
       updatedAt: serverTimestamp(),
     };
     if (language === 'EN' || language === 'AR') {

@@ -227,7 +227,7 @@ export const QuizGeneratorCard: React.FC<{
                   className="btn btn-outline btn-sm"
                   onClick={() => onEditDraft(draft)}
                 >
-                  ✏️ Customize Qs
+                  ✏️ Edit Quiz
                 </button>
               ) : null}
               <button

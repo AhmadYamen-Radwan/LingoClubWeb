@@ -1810,7 +1810,7 @@ export const QuizArenaView: React.FC = () => {
                 setBuilderOpen(true);
               }}
             >
-              ✏️ Create Mixed Quiz
+              ➕ Add Custom Quiz
             </button>
             <button
               type="button"
@@ -1850,15 +1850,48 @@ export const QuizArenaView: React.FC = () => {
           className={`chip ${tab === 'CUSTOM' ? 'selected' : ''}`}
           onClick={() => setTab('CUSTOM')}
         >
-          ✨ My Saved & CSV ({customQuizzes.length})
+          ✨ My Custom Quizzes ({customQuizzes.length})
         </button>
       </div>
 
+      {tab === 'CUSTOM' ? (
+        <div className="card card-soft-primary row-between row-wrap" style={{ padding: 14 }}>
+          <div className="stack-xs" style={{ gap: 2 }}>
+            <strong className="small">✨ Your Custom &amp; Edited Quizzes</strong>
+            <span className="xs muted">
+              Build new quizzes from scratch, upload images &amp; info slides, import CSVs, or edit any existing quiz.
+            </span>
+          </div>
+          <div className="row-wrap" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              data-testid="custom-tab-add-quiz-btn"
+              onClick={() => {
+                sfx.playClick();
+                setBuilderInitialQuiz(null);
+                setBuilderIsEditing(false);
+                setBuilderOpen(true);
+              }}
+            >
+              ➕ Add Custom Quiz
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => csvInputRef.current?.click()}
+            >
+              📥 Import CSV
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* Quiz Pack Grid */}
       {activePacks.length === 0 ? (
-        <div className="card">
+        <div className="card stack-sm">
           <p className="small muted" style={{ margin: 0 }}>
-            No custom quizzes saved yet. Click &ldquo;Create Mixed Quiz&rdquo;, generate one below, or import a Kahoot CSV!
+            No custom quizzes saved yet. Click &ldquo;➕ Add Custom Quiz&rdquo;, edit any built-in quiz, generate one below, or import a Kahoot CSV!
           </p>
         </div>
       ) : (
@@ -1885,8 +1918,9 @@ export const QuizArenaView: React.FC = () => {
                   <div className="row" style={{ gap: 4 }}>
                     <button
                       type="button"
-                      className="btn btn-ghost btn-sm"
+                      className="btn btn-outline btn-sm"
                       aria-label={`Edit quiz ${pack.title}`}
+                      data-testid={`edit-custom-quiz-${pack.id}`}
                       onClick={() => {
                         sfx.playClick();
                         setBuilderInitialQuiz(pack);
@@ -1894,7 +1928,7 @@ export const QuizArenaView: React.FC = () => {
                         setBuilderOpen(true);
                       }}
                     >
-                      ✏️
+                      ✏️ Edit
                     </button>
                     <button
                       type="button"
@@ -1908,9 +1942,9 @@ export const QuizArenaView: React.FC = () => {
                 ) : (
                   <button
                     type="button"
-                    className="btn btn-ghost btn-sm"
-                    aria-label={`Remix and add types to ${pack.title}`}
-                    title="Remix & add different question types"
+                    className="btn btn-outline btn-sm"
+                    aria-label={`Edit and customize ${pack.title}`}
+                    title="Edit questions, slides, images & types into your custom library"
                     onClick={() => {
                       sfx.playClick();
                       setBuilderInitialQuiz(pack);
@@ -1918,7 +1952,7 @@ export const QuizArenaView: React.FC = () => {
                       setBuilderOpen(true);
                     }}
                   >
-                    🔀 Remix
+                    ✏️ Edit
                   </button>
                 )}
               </div>

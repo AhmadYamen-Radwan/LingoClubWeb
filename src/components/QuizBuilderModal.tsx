@@ -303,11 +303,13 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
   const [language, setLanguage] = useState<'EN' | 'AR'>('EN');
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    setSaveError(null);
     if (initialQuiz) {
-      setTitle(isEditingExisting ? initialQuiz.title : `${initialQuiz.title} (Mixed Remix)`);
+      setTitle(isEditingExisting ? initialQuiz.title : `${initialQuiz.title} (Custom)`);
       setTopic(initialQuiz.topic || 'English');
       setCefrLevel(initialQuiz.cefrLevel || CefrLevel.B1);
       const detectedLang =
@@ -318,7 +320,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
         (initialQuiz.questions || []).map((q) => normalizeQuizQuestion(q))
       );
     } else {
-      setTitle('My Mixed Media Quiz');
+      setTitle('My Custom Mixed Quiz');
       setTopic('Everyday English');
       setCefrLevel(CefrLevel.B1);
       setLanguage('EN');
@@ -348,9 +350,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
   const typeSummary = summarizeQuizTypes(questions);
 
   const updateQuestionAt = (idx: number, patch: Partial<QuizQuestion>) => {
-    setQuestions((prev) =>
-      prev.map((q, i) => (i === idx ? normalizeQuizQuestion({ ...q, ...patch }) : q))
-    );
+    setQuestions((prev) => prev.map((q, i) => (i === idx ? { ...q, ...patch } : q)));
   };
 
   const changeQuestionTypeAt = (idx: number, nextType: QuizQuestionType) => {
@@ -361,6 +361,28 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
 
   const handleAddQuestion = (type: QuizQuestionType) => {
     setQuestions((prev) => [...prev, createStarterQuestion(type, language)]);
+  };
+
+  const handleDuplicateQuestion = (idx: number) => {
+    setQuestions((prev) => {
+      const source = prev[idx];
+      if (!source || prev.length >= 60) return prev;
+      const copy: QuizQuestion = normalizeQuizQuestion({ ...source });
+      const next = [...prev];
+      next.splice(idx + 1, 0, copy);
+      return next;
+    });
+  };
+
+  const handleMoveQuestion = (idx: number, delta: -1 | 1) => {
+    setQuestions((prev) => {
+      const target = idx + delta;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
   };
 
   const handleAutoMixTypes = () => {
@@ -402,14 +424,23 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (saving || questions.length === 0) return;
+    setSaveError(null);
     setSaving(true);
     try {
       await onSave(buildPayload(), isEditingExisting && initialQuiz ? initialQuiz.id : undefined);
       onClose();
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Could not save quiz. Please check your inputs and try again.');
     } finally {
       setSaving(false);
     }
   };
+
+  const modalTitle = isEditingExisting
+    ? '✏️ Edit Custom Quiz'
+    : initialQuiz
+    ? '✏️ Edit & Save Custom Copy'
+    : '✨ Add New Custom Quiz';
 
   return (
     <div
@@ -428,10 +459,10 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
         <div className="row-between">
           <div>
             <h3 className="card-title" style={{ margin: 0 }}>
-              {isEditingExisting ? '✏️ Edit Quiz, Slides & Images' : '✨ Build / Remix Mixed-Media Quiz'}
+              {modalTitle}
             </h3>
             <p className="xs muted" style={{ margin: '2px 0 0' }}>
-              Combine Info Slides, Image Questions, Multiple Choice, True/False, Type Answer, Cloze, and Word Order.
+              Edit existing questions or add custom Info Slides, Image Questions, Multiple Choice, True/False, Type Answer, Cloze, and Word Order.
             </p>
           </div>
           <button type="button" className="btn-icon" aria-label="Close quiz builder" onClick={onClose}>
@@ -561,15 +592,47 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                         ))}
                       </select>
                     </div>
-                    {questions.length > 1 ? (
+                    <div className="row" style={{ gap: 6 }}>
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"
-                        onClick={() => handleRemoveQuestion(qIdx)}
+                        disabled={qIdx === 0}
+                        aria-label={`Move question ${qIdx + 1} up`}
+                        title="Move up"
+                        onClick={() => handleMoveQuestion(qIdx, -1)}
                       >
-                        🗑 Remove
+                        ↑
                       </button>
-                    ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={qIdx === questions.length - 1}
+                        aria-label={`Move question ${qIdx + 1} down`}
+                        title="Move down"
+                        onClick={() => handleMoveQuestion(qIdx, 1)}
+                      >
+                        ↓
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        aria-label={`Duplicate question ${qIdx + 1}`}
+                        title="Duplicate question"
+                        onClick={() => handleDuplicateQuestion(qIdx)}
+                      >
+                        📋 Copy
+                      </button>
+                      {questions.length > 1 ? (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          aria-label={`Remove question ${qIdx + 1}`}
+                          onClick={() => handleRemoveQuestion(qIdx)}
+                        >
+                          🗑 Remove
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
 
                   <label className="stack-sm">
@@ -609,7 +672,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                           value={(q.slideBullets || []).join('\n')}
                           onChange={(e) =>
                             updateQuestionAt(qIdx, {
-                              slideBullets: e.target.value.split('\n').map((l) => l.trim()).filter(Boolean),
+                              slideBullets: e.target.value.split('\n'),
                             })
                           }
                           placeholder="First key point&#10;Second key point"
@@ -718,15 +781,12 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                         type="text"
                         dir="auto"
                         className="field"
-                        value={(q.acceptedAnswers || [q.options[0] || '']).join(', ')}
+                        value={(q.acceptedAnswers || [q.options[0] || '']).join(',')}
                         onChange={(e) => {
-                          const list = e.target.value
-                            .split(',')
-                            .map((s) => s.trim())
-                            .filter(Boolean);
-                          const primary = list[0] || e.target.value.trim() || 'answer';
+                          const list = e.target.value.split(',');
+                          const primary = list[0]?.trim() || 'answer';
                           updateQuestionAt(qIdx, {
-                            acceptedAnswers: list.length > 0 ? list : [primary],
+                            acceptedAnswers: list,
                             options: [primary, '—'],
                             correctIndex: 0,
                           });
@@ -745,17 +805,21 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                           className="field"
                           value={(q.tokens || []).join(' ')}
                           onChange={(e) => {
-                            const tokens = e.target.value.split(/\s+/).filter(Boolean);
+                            const rawTokens = e.target.value.split(' ');
+                            const cleanTokens = rawTokens.filter(Boolean);
                             updateQuestionAt(qIdx, {
-                              tokens: tokens.length >= 2 ? tokens : ['word1', 'word2'],
-                              options: [tokens.join(' '), [...tokens].reverse().join(' ')],
+                              tokens: rawTokens,
+                              options: [
+                                cleanTokens.join(' ') || 'word1 word2',
+                                [...cleanTokens].reverse().join(' ') || 'word2 word1',
+                              ],
                               correctIndex: 0,
                             });
                           }}
                         />
                       </label>
                       <div className="row row-wrap" style={{ gap: 6 }}>
-                        {(q.tokens || []).map((t, ti) => (
+                        {(q.tokens || []).filter(Boolean).map((t, ti) => (
                           <span key={ti} className="badge-pill badge-mint">
                             {ti + 1}. {t}
                           </span>
@@ -871,6 +935,14 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
             </div>
           </div>
 
+          {saveError ? (
+            <div className="card card-soft-secondary" role="alert" style={{ padding: 12 }}>
+              <span className="small" style={{ fontWeight: 700 }}>
+                {saveError}
+              </span>
+            </div>
+          ) : null}
+
           <div className="row-between row-wrap">
             <button type="button" className="btn btn-outline" onClick={onClose}>
               Cancel
@@ -894,7 +966,11 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                 disabled={saving}
                 data-testid="builder-save-btn"
               >
-                {saving ? 'Saving...' : isEditingExisting ? '💾 Save Changes' : '💾 Save Quiz to Library'}
+                {saving
+                  ? 'Saving...'
+                  : isEditingExisting
+                  ? '💾 Save Changes'
+                  : '💾 Save Custom Quiz'}
               </button>
             </div>
           </div>

@@ -1301,13 +1301,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateCustomQuiz = useCallback(
     async (quizId: string, quiz: Omit<QuizPack, 'id'>) => {
       if (isOfflineMode) {
-        setCustomQuizzes(offlineStore.saveCustomQuiz({ ...quiz, id: quizId, createdAtMs: Date.now() }));
+        const existing = customQuizzes.find((q) => q.id === quizId);
+        setCustomQuizzes(
+          offlineStore.saveCustomQuiz({
+            ...quiz,
+            id: quizId,
+            createdAtMs: existing?.createdAtMs || Date.now(),
+          })
+        );
       } else {
         await firebaseClient.updateCustomQuiz(quizId, quiz);
       }
       toast('Quiz updated!', 'info');
     },
-    [isOfflineMode, toast]
+    [customQuizzes, isOfflineMode, toast]
   );
 
   const deleteCustomQuiz = useCallback(
