@@ -1,12 +1,12 @@
 {
-  "projectId": "gen-lang-client-0912881991",
-  "appId": "1:1076407803902:web:4d80ce003a67a6bb37eaaf",
-  "apiKey": "AIzaSyACNjIuF5XkvB00pbhaSGM_YTJc8wiJO4Q",
-  "authDomain": "gen-lang-client-0912881991.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-lingoclubweb-9b35ce2d-0b1b-4288-a04c-c05dc5f41617",
-  "storageBucket": "gen-lang-client-0912881991.firebasestorage.app",
-  "messagingSenderId": "1076407803902",
+  "projectId": "gen-lang-client-0553529172",
+  "appId": "1:428242500721:web:f0aab6a1312e0cfa76afd0",
+  "apiKey": "AIzaSyBlQkYfwqOR4EK3qHmg2ROyKqL_fibe5SY",
+  "authDomain": "gen-lang-client-0553529172.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-lingoclubweb-d983c8c2-4cd4-497d-ac98-454fb8ae8da6",
+  "storageBucket": "gen-lang-client-0553529172.firebasestorage.app",
+  "messagingSenderId": "428242500721",
   "measurementId": "",
-  "oAuthClientId": "1076407803902-3epr07elr0bhr33ai6umkj3jbcgh4jbh.apps.googleusercontent.com",
+  "oAuthClientId": "428242500721-8f9u2vcda855tit9g89intttjpo9h26d.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

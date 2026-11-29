@@ -1,7 +1,7 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-lingoclubweb-9b35ce2d-0b1b-4288-a04c-c05dc5f41617",
+      "database": "ai-studio-lingoclubweb-d983c8c2-4cd4-497d-ac98-454fb8ae8da6",
       "rules": "firestore.rules"
     }
   ],
