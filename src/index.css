@@ -490,7 +490,7 @@ img {
 }
 
 .ltr-text {
-  font-family: var(--font-sans);
+  font-family: var(--font-body);
   direction: ltr;
   unicode-bidi: isolate;
   text-align: start;
@@ -1989,5 +1989,90 @@ textarea.field {
 .club-remove-btn:hover {
   background: var(--secondary-soft);
   color: var(--on-secondary-soft);
+}
+
+/* Hosting Layout & Live Visualization */
+.host-stage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (min-width: 880px) {
+  .host-stage-grid {
+    grid-template-columns: minmax(0, 1.42fr) minmax(300px, 0.95fr);
+  }
+}
+
+.host-pin-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--r-lg);
+  background: linear-gradient(135deg, var(--primary) 0%, #3F26C8 100%);
+  color: #FFFFFF;
+  box-shadow: var(--shadow-md);
+}
+
+.host-pin-code {
+  font-family: var(--font-mono);
+  font-size: clamp(1.35rem, 2.5vw, 1.85rem);
+  font-weight: 900;
+  letter-spacing: 0.16em;
+  background: rgba(255, 255, 255, 0.16);
+  padding: 6px 14px;
+  border-radius: var(--r-md);
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+}
+
+.dist-chart {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-variant);
+  border: 1px solid var(--outline-soft);
+}
+
+.dist-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dist-bar-wrap {
+  width: 100%;
+  height: 76px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(120, 120, 150, 0.12);
+  border-radius: var(--r-sm);
+  padding: 4px;
+  overflow: hidden;
+}
+
+.dist-bar-fill {
+  width: 100%;
+  min-height: 6px;
+  border-radius: 6px;
+  transition: height 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dist-bar-fill.c-0 { background: #E21B3C; }
+.dist-bar-fill.c-1 { background: #1368CE; }
+.dist-bar-fill.c-2 { background: #D89E00; }
+.dist-bar-fill.c-3 { background: #26890C; }
+
+.dist-bar-fill.is-correct {
+  box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px var(--tertiary);
 }
 

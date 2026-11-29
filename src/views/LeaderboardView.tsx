@@ -4,6 +4,7 @@ import { avatarColorForTag, CEFR_LEVELS } from '../utils/constants';
 import { TrophyCanvas } from '../components/Canvas3D';
 import { GlobalTeamLeaderboard } from '../components/GlobalTeamLeaderboard';
 import { CefrBadge } from '../components/CefrBadge';
+import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const LeaderboardView: React.FC = () => {
   const { globalScores, currentUid, navigate, sfx } = useApp();
@@ -100,10 +101,17 @@ export const LeaderboardView: React.FC = () => {
                     {item.playerName.slice(0, 2).toUpperCase()}
                   </div>
                   <div className="flex-1 stack-xs" style={{ gap: 2, minWidth: 0 }}>
-                    <span className="small" style={{ fontWeight: 800 }}>
-                      {item.playerName} {mine ? '(You)' : ''}
+                    <span
+                      dir={resolveTextDirection(item.playerName)}
+                      className={`small bidi-auto ${hasArabicChars(item.playerName) ? 'arabic-text' : ''}`}
+                      style={{ fontWeight: 800 }}
+                    >
+                      <bdi>{item.playerName}</bdi> {mine ? '(You)' : ''}
                     </span>
-                    <span className="xs muted">
+                    <span
+                      dir={resolveTextDirection(item.quizTitle)}
+                      className={`xs muted bidi-auto ${hasArabicChars(item.quizTitle) ? 'arabic-text' : ''}`}
+                    >
                       {item.quizTitle} · {item.accuracyPct}% acc
                     </span>
                   </div>

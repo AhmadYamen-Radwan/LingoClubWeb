@@ -7,6 +7,7 @@ import {
   RoomStatus,
 } from '../types';
 import { useApp } from '../context/AppContext';
+import { useSound } from '../hooks/useSound';
 import { ARABIC_QUIZ_PACKS, QUIZ_PACKS } from '../data/curatedContent';
 import {
   AVATAR_COLOR_HEX,
@@ -156,6 +157,7 @@ export const QuizArenaView: React.FC = () => {
     sfx,
     triggerConfetti,
   } = useApp();
+  const { play } = useSound();
 
   const [tab, setTab] = useState<'EN' | 'AR' | 'CUSTOM'>('EN');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>(DifficultyLevel.MEDIUM);
@@ -175,11 +177,15 @@ export const QuizArenaView: React.FC = () => {
     }
   }, [profile.displayName]);
 
-  // Room chat & WhatsApp Stickers
+  // Room chat, PIN copy & WhatsApp Stickers
   const [roomChatText, setRoomChatText] = useState('');
+  const [sendingRoomChat, setSendingRoomChat] = useState(false);
   const [showRoomStickers, setShowRoomStickers] = useState(false);
+  const [copiedPin, setCopiedPin] = useState(false);
   const [roomTimeLeft, setRoomTimeLeft] = useState<number>(20);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
+  const roomChatFeedRef = useRef<HTMLDivElement | null>(null);
+  const roomChatInputRef = useRef<HTMLInputElement | null>(null);
 
   const soloIndex = soloRun?.index;
   const soloRevealed = soloRun?.revealed;
@@ -215,6 +221,12 @@ export const QuizArenaView: React.FC = () => {
   const roomQuestionIndex = roomSession?.room?.currentQuestionIndex ?? 0;
   const roomQuestionStartedAtMs = roomSession?.room?.questionStartedAtMs;
   const roomCurrentQuestion = roomSession?.room?.questions[roomQuestionIndex];
+  const roomMsgCount = roomSession?.roomMessages?.length ?? 0;
+
+  useEffect(() => {
+    if (!roomChatFeedRef.current) return;
+    roomChatFeedRef.current.scrollTop = roomChatFeedRef.current.scrollHeight;
+  }, [roomMsgCount, roomSession?.roomCode]);
 
   // Live room question countdown clock
   useEffect(() => {
@@ -262,8 +274,8 @@ export const QuizArenaView: React.FC = () => {
     const diffMult = DIFFICULTY_CONFIG[difficulty].xpMultiplier;
     const finalEarned = Math.round(earned * diffMult);
 
-    if (isCorrect) sfx.playSuccess();
-    else sfx.playError();
+    if (isCorrect) play('answer-correct');
+    else play('answer-wrong');
 
     setSoloRun({
       ...soloRun,
@@ -282,7 +294,7 @@ export const QuizArenaView: React.FC = () => {
     const nextIdx = soloRun.index + 1;
     if (nextIdx >= soloRun.quiz.questions.length) {
       const accuracyPct = Math.round((soloRun.correctCount / soloRun.quiz.questions.length) * 100);
-      sfx.playFanfare();
+      play('team-win');
       triggerConfetti();
       void awardActivity({
         activityType: ActivityType.QUIZ,
@@ -304,7 +316,7 @@ export const QuizArenaView: React.FC = () => {
     const accuracyNow = Math.round((soloRun.correctCount / nextIdx) * 100);
     const adapted = computeAdaptiveDifficulty(soloRun.streak, accuracyNow);
     const nextLimit = resolveQuestionLimitSec(soloRun.quiz.questions[nextIdx], adapted);
-    sfx.playClick();
+    play('quiz-transition');
     setSoloRun({
       ...soloRun,
       index: nextIdx,
@@ -403,6 +415,14 @@ export const QuizArenaView: React.FC = () => {
       currentUid
     );
 
+    const optionVotes = [0, 1, 2, 3].map(
+      (idx) =>
+        players.filter(
+          (p) => Number(p.lastAnsweredQuestion ?? -1) === room.currentQuestionIndex && Number(p.lastAnswerIndex) === idx
+        ).length
+    );
+    const totalVotes = Math.max(1, optionVotes.reduce((s, c) => s + c, 0));
+
     const handlePlayerAnswer = async (optIdx: number) => {
       if (!q || hasAnsweredCurrent || room.status !== RoomStatus.QUESTION) return;
       const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
@@ -411,398 +431,566 @@ export const QuizArenaView: React.FC = () => {
       const nextStreak = isCorrect ? curStreak + 1 : 0;
       const limit = resolveQuestionLimitSec(q, difficulty);
       const points = computeQuizPointsEarned(isCorrect, roomTimeLeft, limit, nextStreak);
+      play(isCorrect ? 'answer-correct' : 'answer-wrong');
       await submitRoomAnswer(optIdx, isCorrect, points, nextStreak);
+    };
+
+    const handleCopyPin = () => {
+      play('button-click');
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(room.roomCode).catch(() => {});
+      }
+      setCopiedPin(true);
+      toast(`Copied Room PIN ${room.roomCode}`, 'info');
+      window.setTimeout(() => setCopiedPin(false), 1800);
     };
 
     const handleSendRoomChat = async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!roomChatText.trim()) return;
-      sfx.playClick();
-      await sendRoomChatMessage(roomChatText.trim(), 'TEXT');
+      if (sendingRoomChat) return;
+      const payload = roomChatText.trim();
+      if (!payload) return;
       setRoomChatText('');
+      setSendingRoomChat(true);
+      play('button-click');
+      try {
+        await sendRoomChatMessage(payload, 'TEXT');
+      } catch (err) {
+        setRoomChatText((prev) => prev || payload);
+        toast(err instanceof Error ? err.message : 'Unable to send room message.', 'error');
+      } finally {
+        setSendingRoomChat(false);
+        roomChatInputRef.current?.focus();
+      }
     };
 
     return (
-      <div className="stack-lg">
-        {/* Room Header */}
-        <div className="card card-soft-primary row-between row-wrap">
-          <div className="stack-xs">
+      <div className="stack-lg" data-testid="live-quiz-room">
+        {/* Prominent Host/Player PIN Control Header */}
+        <div className="host-pin-hero">
+          <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: 1 }}>
             <div className="row-wrap">
-              <span className="badge-pill" style={{ background: 'var(--primary)', color: '#FFFFFF' }}>
-                PIN: <span className="mono" data-testid="live-room-pin">{room.roomCode}</span>
+              <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
+                {isHost ? '🎙️ HOST STAGE' : '🙋 PLAYER STAGE'}
               </span>
-              <CefrBadge level={room.cefrLevel} />
-              <span className="badge-pill">{isHost ? '🎙️ Host View' : '🙋 Player View'}</span>
-              <span className="badge-pill">{roomSession.mode}</span>
+              <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
+                {room.cefrLevel} · {roomSession.mode}
+              </span>
+              <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
+                👥 {players.length} joined
+              </span>
             </div>
             <h1
               dir={resolveTextDirection(room.quizTitle)}
               className={`section-title ${hasArabicChars(room.quizTitle) ? 'arabic-text' : 'bidi-auto'}`}
-              style={{ margin: 0 }}
+              style={{ margin: 0, color: '#FFFFFF' }}
             >
               {room.quizTitle}
             </h1>
           </div>
-          <button
-            type="button"
-            className="btn btn-danger-soft btn-sm"
-            onClick={() => void leaveRoom()}
-          >
-            {isHost ? 'Close Room' : 'Leave Room'}
-          </button>
+
+          <div className="row-wrap" style={{ alignItems: 'center' }}>
+            <div className="host-pin-code" data-testid="live-room-pin">
+              {room.roomCode}
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: 'rgba(255,255,255,0.22)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.35)' }}
+              onClick={handleCopyPin}
+            >
+              {copiedPin ? '✓ Copied!' : '📋 Copy PIN'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger-soft btn-sm"
+              onClick={() => void leaveRoom()}
+            >
+              {isHost ? 'Close Room' : 'Leave Room'}
+            </button>
+          </div>
         </div>
 
-        {/* LOBBY PHASE */}
-        {room.status === RoomStatus.LOBBY ? (
+        <div className="host-stage-grid">
+          {/* Primary Game / Hosting Visualization Column */}
           <div className="stack-md">
-            <div className="card stack-md">
-              <div className="row-between row-wrap">
-                <div>
-                  <h2 className="card-title" style={{ margin: 0 }}>
-                    Waiting Lobby ({players.length} joined)
-                  </h2>
-                  <span className="small muted">
-                    Share PIN <strong className="mono">{room.roomCode}</strong> so friends can join from another tab or device.
-                  </span>
-                </div>
-                {isHost ? (
-                  <button
-                    type="button"
-                    className="btn btn-mint"
-                    onClick={() => void advanceRoomPhase(RoomStatus.QUESTION, 0)}
-                  >
-                    ▶ Start Question 1
-                  </button>
-                ) : (
-                  <span className="badge-pill">Waiting for host {room.hostName} to start...</span>
-                )}
-              </div>
-
-              {players.length === 0 ? (
-                <p className="small muted" style={{ margin: 0 }}>
-                  No contenders in the lobby yet. Invite friends with PIN {room.roomCode}!
-                </p>
-              ) : (
-                <div className="row-wrap">
-                  {players.map((p) => (
-                    <div key={p.playerUid || p.uid} className="badge-pill" style={{ padding: '8px 12px' }}>
-                      <span
-                        style={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: '50%',
-                          background: avatarColorForTag(p.avatarColor),
-                          display: 'inline-block',
-                        }}
-                      />
-                      <span>{p.nickname}</span>
-                      {p.teamName ? (
-                        <span className="xs muted">· {p.teamName}</span>
-                      ) : null}
+            {/* LOBBY PHASE */}
+            {room.status === RoomStatus.LOBBY ? (
+              <div className="stack-md">
+                <div className="card stack-md">
+                  <div className="row-between row-wrap">
+                    <div>
+                      <h2 className="card-title" style={{ margin: 0 }}>
+                        Waiting Lobby ({players.length} joined)
+                      </h2>
+                      <span className="small muted">
+                        {room.questions.length} questions ready · Share PIN <strong className="mono">{room.roomCode}</strong>
+                      </span>
                     </div>
+                    {isHost ? (
+                      <button
+                        type="button"
+                        className="btn btn-mint"
+                        onClick={() => {
+                          play('quiz-transition');
+                          void advanceRoomPhase(RoomStatus.QUESTION, 0);
+                        }}
+                      >
+                        ▶ Start Question 1
+                      </button>
+                    ) : (
+                      <span className="badge-pill">Waiting for host {room.hostName} to start...</span>
+                    )}
+                  </div>
+
+                  {players.length === 0 ? (
+                    <div className="card card-soft-primary" style={{ padding: 14 }}>
+                      <span className="small muted">
+                        No contenders in the lobby yet. Invite friends with PIN <strong className="mono">{room.roomCode}</strong>!
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="row-wrap">
+                      {players.map((p) => (
+                        <div key={p.playerUid || p.uid} className="badge-pill" style={{ padding: '8px 12px' }}>
+                          <span
+                            style={{
+                              width: 10,
+                              height: 10,
+                              borderRadius: '50%',
+                              background: avatarColorForTag(p.avatarColor),
+                              display: 'inline-block',
+                            }}
+                          />
+                          <span dir={resolveTextDirection(p.nickname)} className="bidi-auto">
+                            {p.nickname}
+                          </span>
+                          {p.teamName ? <span className="xs muted">· {p.teamName}</span> : null}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {(() => {
+                  const lobbyTeams = DEFAULT_BATTLE_TEAMS.slice(0, 2);
+                  const metrics: Record<string, ArcadeTeamMetric> = {};
+                  const qTotal = Math.max(1, room.questions.length);
+                  lobbyTeams.forEach((lt, idx) => {
+                    const members = players.filter((pl, pIdx) =>
+                      pl.teamId ? pl.teamId === lt.id : pIdx % 2 === idx
+                    );
+                    const pts = members.reduce((s, pl) => s + Number(pl.score || 0), 0);
+                    const attempted = members.reduce(
+                      (s, pl) => s + Math.max(0, Number(pl.lastAnsweredQuestion ?? -1) + 1),
+                      0
+                    );
+                    const completed = members.filter((pl) => pl.lastAnswerCorrect).length;
+                    metrics[lt.id] = {
+                      teamId: lt.id,
+                      teamName: lt.name,
+                      accentColor: lt.accentColor,
+                      points: pts,
+                      completedTasks: completed,
+                      targetTasks: qTotal,
+                      attemptedTasks: attempted,
+                      correctTasks: completed,
+                      accuracyPct: attempted > 0 ? Math.round((completed / attempted) * 100) : 100,
+                      streak: members.reduce((mx, pl) => Math.max(mx, pl.streak || 0), 0),
+                      memberNames: members.map((m) => m.nickname),
+                      lastEvent: members.length > 0 ? `${members.length} contender(s) in lobby` : 'Open team slot',
+                    };
+                  });
+                  const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
+                  return (
+                    <ArcadeTeamProgress
+                      title="Quiz Lobby Team Progress"
+                      roomCode={room.roomCode}
+                      hostName={room.hostName}
+                      status="LOBBY"
+                      teams={lobbyTeams}
+                      teamMetrics={metrics}
+                      myTeamId={me?.teamId}
+                      onSelectTeam={
+                        !isHost && roomSession.mode === 'LOCAL' && me
+                          ? (tid) => {
+                              const target = lobbyTeams.find((lt) => lt.id === tid);
+                              if (target) setRoomPlayerTeam(currentUid, target.id, target.name);
+                            }
+                          : undefined
+                      }
+                    />
+                  );
+                })()}
+              </div>
+            ) : null}
+
+            {/* QUESTION PHASE */}
+            {room.status === RoomStatus.QUESTION && q ? (
+              <div className="card stack-md">
+                <div className="row-between row-wrap">
+                  <span className="mono small" style={{ fontWeight: 800 }}>
+                    Question {room.currentQuestionIndex + 1} / {room.questions.length}
+                  </span>
+                  <div className="row" style={{ gap: 10 }}>
+                    <span className="badge-pill">
+                      {answeredCount}/{players.length} answered
+                    </span>
+                    <span className="mono badge-pill tabular-nums" style={{ fontWeight: 800 }}>
+                      ⏱ {roomTimeLeft}s
+                    </span>
+                  </div>
+                </div>
+
+                <div className="progress-track">
+                  <div
+                    className="progress-fill"
+                    style={{
+                      width: `${Math.min(100, Math.round((roomTimeLeft / resolveQuestionLimitSec(q, difficulty)) * 100))}%`,
+                    }}
+                  />
+                </div>
+
+                <h2
+                  dir={resolveTextDirection(q.prompt)}
+                  className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
+                  style={{ margin: 0 }}
+                >
+                  {q.prompt}
+                </h2>
+
+                <div className="kahoot-grid">
+                  {q.options.map((opt, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      dir={resolveTextDirection(opt)}
+                      disabled={hasAnsweredCurrent}
+                      onClick={() => void handlePlayerAnswer(idx)}
+                      className={`kahoot-tile c-${idx % 4} ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'} ${
+                        hasAnsweredCurrent && selectedOptionIndex !== idx ? 'dimmed' : ''
+                      } ${selectedOptionIndex === idx ? 'selected-ring' : ''}`}
+                    >
+                      <span>{opt}</span>
+                    </button>
                   ))}
                 </div>
-              )}
-            </div>
 
-            {(() => {
-              const lobbyTeams = DEFAULT_BATTLE_TEAMS.slice(0, 2);
-              const metrics: Record<string, ArcadeTeamMetric> = {};
-              const qTotal = Math.max(1, room.questions.length);
-              lobbyTeams.forEach((lt, idx) => {
-                const members = players.filter((pl, pIdx) =>
-                  pl.teamId ? pl.teamId === lt.id : pIdx % 2 === idx
-                );
-                const pts = members.reduce((s, pl) => s + Number(pl.score || 0), 0);
-                const attempted = members.reduce(
-                  (s, pl) => s + Math.max(0, Number(pl.lastAnsweredQuestion ?? -1) + 1),
-                  0
-                );
-                const completed = members.filter((pl) => pl.lastAnswerCorrect).length;
-                metrics[lt.id] = {
-                  teamId: lt.id,
-                  teamName: lt.name,
-                  accentColor: lt.accentColor,
-                  points: pts,
-                  completedTasks: completed,
-                  targetTasks: qTotal,
-                  attemptedTasks: attempted,
-                  correctTasks: completed,
-                  accuracyPct: attempted > 0 ? Math.round((completed / attempted) * 100) : 100,
-                  streak: members.reduce((mx, pl) => Math.max(mx, pl.streak || 0), 0),
-                  memberNames: members.map((m) => m.nickname),
-                  lastEvent: members.length > 0 ? `${members.length} contender(s) in lobby` : 'Open team slot',
-                };
-              });
-              const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
-              return (
-                <ArcadeTeamProgress
-                  title="Quiz Lobby Team Progress"
-                  roomCode={room.roomCode}
-                  hostName={room.hostName}
-                  status="LOBBY"
-                  teams={lobbyTeams}
-                  teamMetrics={metrics}
-                  myTeamId={me?.teamId}
-                  onSelectTeam={
-                    !isHost && roomSession.mode === 'LOCAL' && me
-                      ? (tid) => {
-                          const target = lobbyTeams.find((lt) => lt.id === tid);
-                          if (target) setRoomPlayerTeam(currentUid, target.id, target.name);
-                        }
-                      : undefined
-                  }
-                />
-              );
-            })()}
-          </div>
-        ) : null}
+                {hasAnsweredCurrent ? (
+                  <div className="card card-soft-primary" style={{ padding: 12 }}>
+                    <span className="small" style={{ fontWeight: 700 }}>
+                      Answer locked in! Waiting for host to reveal scores &amp; standings...
+                    </span>
+                  </div>
+                ) : null}
 
-        {/* QUESTION PHASE */}
-        {room.status === RoomStatus.QUESTION && q ? (
-          <div className="card stack-md">
-            <div className="row-between row-wrap">
-              <span className="mono small" style={{ fontWeight: 800 }}>
-                Question {room.currentQuestionIndex + 1} / {room.questions.length}
-              </span>
-              <div className="row" style={{ gap: 10 }}>
-                <span className="badge-pill">
-                  {answeredCount}/{players.length} answered
-                </span>
-                <span className="mono badge-pill tabular-nums" style={{ fontWeight: 800 }}>
-                  ⏱ {roomTimeLeft}s
-                </span>
-              </div>
-            </div>
-
-            <div className="progress-track">
-              <div
-                className="progress-fill"
-                style={{
-                  width: `${Math.min(100, Math.round((roomTimeLeft / resolveQuestionLimitSec(q, difficulty)) * 100))}%`,
-                }}
-              />
-            </div>
-
-            <h2
-              dir={resolveTextDirection(q.prompt)}
-              className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
-              style={{ margin: 0 }}
-            >
-              {q.prompt}
-            </h2>
-
-            <div className="kahoot-grid">
-              {q.options.map((opt, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  dir={resolveTextDirection(opt)}
-                  disabled={hasAnsweredCurrent}
-                  onClick={() => void handlePlayerAnswer(idx)}
-                  className={`kahoot-tile c-${idx % 4} ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'} ${
-                    hasAnsweredCurrent && selectedOptionIndex !== idx ? 'dimmed' : ''
-                  } ${selectedOptionIndex === idx ? 'selected-ring' : ''}`}
-                >
-                  <span>{opt}</span>
-                </button>
-              ))}
-            </div>
-
-            {hasAnsweredCurrent ? (
-              <div className="card card-soft-primary" style={{ padding: 12 }}>
-                <span className="small" style={{ fontWeight: 700 }}>
-                  Answer locked in! Waiting for host to reveal scores & standings...
-                </span>
-              </div>
-            ) : null}
-
-            {isHost ? (
-              <div className="row-wrap">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => void advanceRoomPhase(RoomStatus.REVEAL, room.currentQuestionIndex)}
-                >
-                  Reveal Answer & Standings →
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* REVEAL PHASE + POST-QUESTION LEADERBOARD */}
-        {room.status === RoomStatus.REVEAL && q ? (
-          <div className="stack-md">
-            <div className="card stack-md">
-              <div className="row-between row-wrap">
-                <span className="mono small" style={{ fontWeight: 800 }}>
-                  Answer Revealed · Q{room.currentQuestionIndex + 1}
-                </span>
-                <span
-                  dir={resolveTextDirection(q.options[q.correctIndex])}
-                  className={`badge-pill ${hasArabicChars(q.options[q.correctIndex]) ? 'arabic-text' : ''}`}
-                  style={{ background: 'var(--tertiary-soft)', color: 'var(--on-tertiary-soft)' }}
-                >
-                  ✓ <bdi dir={resolveTextDirection(q.options[q.correctIndex])}>{q.options[q.correctIndex]}</bdi>
-                </span>
-              </div>
-              <h2
-                dir={resolveTextDirection(q.prompt)}
-                className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
-                style={{ margin: 0 }}
-              >
-                {q.prompt}
-              </h2>
-              {q.tip ? (
-                <div className="card card-soft-mint" style={{ padding: 12 }}>
-                  <span
-                    dir={resolveTextDirection(q.tip)}
-                    className={`small bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
-                    style={{ display: 'block' }}
-                  >
-                    💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
-                  </span>
-                </div>
-              ) : null}
-
-              {isHost ? (
-                <div className="row-wrap">
-                  {room.currentQuestionIndex + 1 < room.questions.length ? (
+                {isHost ? (
+                  <div className="row-wrap">
                     <button
                       type="button"
                       className="btn btn-primary"
-                      onClick={() => void advanceRoomPhase(RoomStatus.QUESTION, room.currentQuestionIndex + 1)}
+                      onClick={() => {
+                        play('quiz-transition');
+                        void advanceRoomPhase(RoomStatus.REVEAL, room.currentQuestionIndex);
+                      }}
                     >
-                      Next Question ({room.currentQuestionIndex + 2}/{room.questions.length}) →
+                      Reveal Answer &amp; Standings →
                     </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-mint"
-                      onClick={() => void advanceRoomPhase(RoomStatus.PODIUM, room.currentQuestionIndex)}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {/* REVEAL PHASE + ANSWER DISTRIBUTION VISUALIZATION + POST-QUESTION LEADERBOARD */}
+            {room.status === RoomStatus.REVEAL && q ? (
+              <div className="stack-md">
+                <div className="card stack-md">
+                  <div className="row-between row-wrap">
+                    <span className="mono small" style={{ fontWeight: 800 }}>
+                      Answer Revealed · Q{room.currentQuestionIndex + 1}
+                    </span>
+                    <span
+                      dir={resolveTextDirection(q.options[q.correctIndex])}
+                      className={`badge-pill ${hasArabicChars(q.options[q.correctIndex]) ? 'arabic-text' : ''}`}
+                      style={{ background: 'var(--tertiary-soft)', color: 'var(--on-tertiary-soft)' }}
                     >
-                      🏆 Show Final Podium
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <span className="small muted">Waiting for host to advance to the next question...</span>
-              )}
-            </div>
+                      ✓ <bdi dir={resolveTextDirection(q.options[q.correctIndex])}>{q.options[q.correctIndex]}</bdi>
+                    </span>
+                  </div>
 
-            <PostQuestionLeaderboardPanel
-              title={`Leaderboard After Question ${room.currentQuestionIndex + 1}`}
-              standings={revealStandings}
-            />
-          </div>
-        ) : null}
+                  <h2
+                    dir={resolveTextDirection(q.prompt)}
+                    className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
+                    style={{ margin: 0 }}
+                  >
+                    {q.prompt}
+                  </h2>
 
-        {/* PODIUM PHASE */}
-        {room.status === RoomStatus.PODIUM ? (
-          <div className="card stack-md" style={{ alignItems: 'center', textAlign: 'center' }}>
-            <TrophyCanvas size={112} />
-            <h2 className="display-title" style={{ margin: 0 }}>
-              Final Club Podium!
-            </h2>
-            <div style={{ width: '100%' }}>
-              <PostQuestionLeaderboardPanel title="Final Rankings" standings={revealStandings} />
-            </div>
-            <button type="button" className="btn btn-primary" onClick={() => void leaveRoom()}>
-              Exit Podium
-            </button>
-          </div>
-        ) : null}
-
-        {/* LIVE ROOM CHAT & WHATSAPP STICKERS */}
-        <section className="card stack-sm" aria-label="Room chat and stickers">
-          <div className="row-between">
-            <h3 className="card-title" style={{ margin: 0 }}>
-              Room Chat & Stickers
-            </h3>
-            <span className="xs muted">{roomMessages.length} message(s)</span>
-          </div>
-
-          <div className="chat-scroll card" style={{ padding: 10, maxHeight: 240 }}>
-            {roomMessages.length === 0 ? (
-              <p className="small muted" style={{ textAlign: 'center', margin: '12px 0' }}>
-                Drop a cheer or WhatsApp sticker during the round!
-              </p>
-            ) : (
-              roomMessages.map((m) => {
-                const mine = m.senderUid === currentUid;
-                const st = parseStickerMessage(m.text);
-                return (
-                  <div key={m.id} className={`chat-bubble ${mine ? 'mine' : ''}`}>
-                    <div className="row-between" style={{ gap: 8, marginBottom: 4 }}>
-                      <span className="xs muted" style={{ fontWeight: 700 }}>
-                        {m.senderName} {m.hostSender ? '· Host' : ''}
-                      </span>
-                      {(mine || isHost) ? (
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          style={{ minHeight: 24, padding: '0 6px', fontSize: '0.72rem' }}
-                          aria-label={`Delete message from ${m.senderName}`}
-                          onClick={() => void deleteRoomChatMessage(m.id)}
-                        >
-                          ✕
-                        </button>
-                      ) : null}
+                  {/* Live Answer Distribution Visualization */}
+                  <div className="stack-xs">
+                    <span className="xs muted" style={{ fontWeight: 800 }}>
+                      LIVE ANSWER DISTRIBUTION
+                    </span>
+                    <div className="dist-chart" data-testid="answer-distribution-chart">
+                      {q.options.slice(0, 4).map((opt, idx) => {
+                        const votes = optionVotes[idx] || 0;
+                        const pct = Math.round((votes / totalVotes) * 100);
+                        const isRight = idx === Number(q.correctIndex);
+                        return (
+                          <div key={idx} className="dist-col">
+                            <span className="xs mono tabular-nums" style={{ fontWeight: 800 }}>
+                              {votes} {isRight ? '✓' : ''}
+                            </span>
+                            <div className="dist-bar-wrap">
+                              <div
+                                className={`dist-bar-fill c-${idx % 4} ${isRight ? 'is-correct' : ''}`}
+                                style={{ height: `${Math.max(8, votes > 0 ? pct : 8)}%` }}
+                              />
+                            </div>
+                            <span
+                              dir={resolveTextDirection(opt)}
+                              className={`xs ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'}`}
+                              style={{
+                                fontWeight: isRight ? 800 : 600,
+                                textAlign: 'center',
+                                maxWidth: '100%',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {['▲', '◆', '●', '■'][idx]} {opt}
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
-                    {st ? (
-                      <StickerBubble stickerId={st.id} label={st.label} emoji={st.emoji} />
-                    ) : (
+                  </div>
+
+                  {q.tip ? (
+                    <div className="card card-soft-mint" style={{ padding: 12 }}>
                       <span
-                        dir={resolveTextDirection(m.text)}
-                        className={`bidi-auto ${hasArabicChars(m.text) ? 'arabic-text' : ''}`}
+                        dir={resolveTextDirection(q.tip)}
+                        className={`small bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
                         style={{ display: 'block' }}
                       >
-                        {m.text}
+                        💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
                       </span>
-                    )}
-                  </div>
-                );
-              })
-            )}
+                    </div>
+                  ) : null}
+
+                  {isHost ? (
+                    <div className="row-wrap">
+                      {room.currentQuestionIndex + 1 < room.questions.length ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            play('quiz-transition');
+                            void advanceRoomPhase(RoomStatus.QUESTION, room.currentQuestionIndex + 1);
+                          }}
+                        >
+                          Next Question ({room.currentQuestionIndex + 2}/{room.questions.length}) →
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-mint"
+                          onClick={() => {
+                            play('team-win');
+                            void advanceRoomPhase(RoomStatus.PODIUM, room.currentQuestionIndex);
+                          }}
+                        >
+                          🏆 Show Final Podium
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="small muted">Waiting for host to advance to the next question...</span>
+                  )}
+                </div>
+
+                <PostQuestionLeaderboardPanel
+                  title={`Leaderboard After Question ${room.currentQuestionIndex + 1}`}
+                  standings={revealStandings}
+                />
+              </div>
+            ) : null}
+
+            {/* PODIUM PHASE */}
+            {room.status === RoomStatus.PODIUM ? (
+              <div className="card stack-md" style={{ alignItems: 'center', textAlign: 'center' }}>
+                <TrophyCanvas size={112} />
+                <h2 className="display-title" style={{ margin: 0 }}>
+                  Final Club Podium!
+                </h2>
+                <div style={{ width: '100%' }}>
+                  <PostQuestionLeaderboardPanel title="Final Rankings" standings={revealStandings} />
+                </div>
+                <button type="button" className="btn btn-primary" onClick={() => void leaveRoom()}>
+                  Exit Podium
+                </button>
+              </div>
+            ) : null}
           </div>
 
-          {showRoomStickers ? (
-            <StickerPickerDrawer
-              onClose={() => setShowRoomStickers(false)}
-              onSelect={(st) => {
-                void sendRoomChatMessage(encodeStickerMessage(st), 'REACTION');
-                setShowRoomStickers(false);
-              }}
-            />
-          ) : null}
+          {/* Side Column: Live Player Roster Status + Room Chat & WhatsApp Stickers */}
+          <aside className="stack-md">
+            <section className="card stack-xs" aria-label="Connected players status">
+              <div className="row-between">
+                <h3 className="card-title" style={{ margin: 0 }}>
+                  Contenders ({players.length})
+                </h3>
+                {room.status === RoomStatus.QUESTION ? (
+                  <span className="badge-pill card-soft-mint mono">
+                    {answeredCount}/{players.length} in
+                  </span>
+                ) : null}
+              </div>
+              {players.length === 0 ? (
+                <span className="xs muted">Players who join with PIN {room.roomCode} appear here live.</span>
+              ) : (
+                <div className="stack-xs">
+                  {players.slice(0, 8).map((p) => {
+                    const answeredNow = Number(p.lastAnsweredQuestion ?? -1) === room.currentQuestionIndex;
+                    return (
+                      <div key={p.playerUid || p.uid} className="row-between" style={{ gap: 8 }}>
+                        <div className="row" style={{ gap: 8, minWidth: 0 }}>
+                          <span
+                            style={{
+                              width: 10,
+                              height: 10,
+                              borderRadius: '50%',
+                              background: avatarColorForTag(p.avatarColor),
+                              flexShrink: 0,
+                            }}
+                          />
+                          <span
+                            dir={resolveTextDirection(p.nickname)}
+                            className="small bidi-auto"
+                            style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                          >
+                            {p.nickname}
+                          </span>
+                        </div>
+                        <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                          {room.status === RoomStatus.QUESTION ? (
+                            <span className="xs">{answeredNow ? '✅' : '⏳'}</span>
+                          ) : null}
+                          <span className="xs mono tabular-nums" style={{ fontWeight: 800 }}>
+                            {p.score}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
 
-          <form onSubmit={handleSendRoomChat} className="row">
-            <button
-              type="button"
-              className="btn-icon"
-              aria-label="Open room stickers"
-              onClick={() => {
-                sfx.playClick();
-                setShowRoomStickers((v) => !v);
-              }}
-            >
-              😊
-            </button>
-            <input
-              type="text"
-              dir="auto"
-              className="field flex-1"
-              value={roomChatText}
-              onChange={(e) => setRoomChatText(e.target.value)}
-              placeholder="Send a reaction or chat line..."
-              aria-label="Room chat message"
-            />
-            <button type="submit" className="btn btn-primary btn-sm">
-              Send
-            </button>
-          </form>
-        </section>
+            <section className="card stack-sm" aria-label="Room chat and stickers">
+              <div className="row-between">
+                <h3 className="card-title" style={{ margin: 0 }}>
+                  Player Chat &amp; Stickers
+                </h3>
+                <span className="xs muted">{roomMessages.length} msg(s)</span>
+              </div>
+
+              <div
+                ref={roomChatFeedRef}
+                className="chat-scroll card"
+                style={{ padding: 10, minHeight: 180, maxHeight: 260 }}
+                data-testid="quiz-room-chat-feed"
+              >
+                {roomMessages.length === 0 ? (
+                  <p className="small muted" style={{ textAlign: 'center', margin: '18px 0' }}>
+                    Chat between players or drop a WhatsApp sticker!
+                  </p>
+                ) : (
+                  roomMessages.map((m) => {
+                    const mine = m.senderUid === currentUid;
+                    const st = parseStickerMessage(m.text);
+                    return (
+                      <div key={m.id} className={`chat-bubble ${mine ? 'mine' : ''}`}>
+                        <div className="row-between" style={{ gap: 8, marginBottom: 4 }}>
+                          <span dir={resolveTextDirection(m.senderName)} className="xs muted bidi-auto" style={{ fontWeight: 700 }}>
+                            {m.senderName} {m.hostSender ? '· Host' : ''}
+                          </span>
+                          {(mine || isHost) ? (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ minHeight: 24, padding: '0 6px', fontSize: '0.72rem' }}
+                              aria-label={`Delete message from ${m.senderName}`}
+                              onClick={() => void deleteRoomChatMessage(m.id)}
+                            >
+                              ✕
+                            </button>
+                          ) : null}
+                        </div>
+                        {st ? (
+                          <StickerBubble stickerId={st.id} label={st.label} emoji={st.emoji} />
+                        ) : (
+                          <span
+                            dir={resolveTextDirection(m.text)}
+                            className={`bidi-auto ${hasArabicChars(m.text) ? 'arabic-text' : ''}`}
+                            style={{ display: 'block' }}
+                          >
+                            {m.text}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {showRoomStickers ? (
+                <StickerPickerDrawer
+                  onClose={() => setShowRoomStickers(false)}
+                  onSelect={(st) => {
+                    play('sticker-pop');
+                    void sendRoomChatMessage(encodeStickerMessage(st), 'REACTION');
+                    setShowRoomStickers(false);
+                  }}
+                />
+              ) : null}
+
+              <form onSubmit={(e) => void handleSendRoomChat(e)} className="row">
+                <button
+                  type="button"
+                  className="btn-icon"
+                  aria-label="Open room stickers"
+                  onClick={() => {
+                    play('button-click');
+                    setShowRoomStickers((v) => !v);
+                  }}
+                >
+                  😊
+                </button>
+                <input
+                  ref={roomChatInputRef}
+                  type="text"
+                  dir="auto"
+                  className="field flex-1"
+                  data-testid="quiz-room-chat-input"
+                  value={roomChatText}
+                  onChange={(e) => setRoomChatText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing && e.key === 'Enter') {
+                      e.preventDefault();
+                    }
+                  }}
+                  placeholder="Chat with players..."
+                  aria-label="Room chat message"
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={sendingRoomChat || !roomChatText.trim()}>
+                  Send
+                </button>
+              </form>
+            </section>
+          </aside>
+        </div>
       </div>
     );
   }
@@ -979,7 +1167,7 @@ export const QuizArenaView: React.FC = () => {
                 type="text"
                 className="field mono"
                 value={joinPin}
-                onChange={(e) => setJoinPin(e.target.value.toUpperCase().slice(0, 6))}
+                onChange={(e) => setJoinPin(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
                 placeholder="ABC123"
                 maxLength={6}
                 style={{ textTransform: 'uppercase', letterSpacing: '0.1em', fontWeight: 800 }}
@@ -992,6 +1180,7 @@ export const QuizArenaView: React.FC = () => {
               <input
                 id="quiz-join-nick"
                 type="text"
+                dir="auto"
                 className="field"
                 value={joinNick}
                 onChange={(e) => setJoinNick(e.target.value)}

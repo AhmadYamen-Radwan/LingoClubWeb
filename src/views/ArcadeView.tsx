@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityType,
   DifficultyLevel,
+  StickerItem,
   Team,
 } from '../types';
 import { useApp } from '../context/AppContext';
+import { useSound } from '../hooks/useSound';
 import {
   ARABIC_ARCADE_WORDS,
   ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS,
@@ -21,10 +23,14 @@ import {
   avatarColorForTag,
   DIFFICULTY_CONFIG,
   DIFFICULTY_LEVELS,
+  formatRelTime,
 } from '../utils/constants';
 import {
+  encodeStickerMessage,
   evaluateVaultGuess,
   hasArabicChars,
+  hasLatinChars,
+  parseStickerMessage,
   resolveTextDirection,
   VaultCellState,
 } from '../utils/gameLogic';
@@ -35,6 +41,7 @@ import { InGameChatModal } from '../components/InGameChatModal';
 import { TranslatableText } from '../components/TranslatableText';
 import { ArcadeTeamProgress } from '../components/ArcadeTeamProgress';
 import { RobloxArcadeStage, RobloxModeId } from '../components/RobloxArcadeStages';
+import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
 
 type ArcadeModeId =
   | 'BALLOON'
@@ -412,9 +419,12 @@ export const ArcadeView: React.FC = () => {
     switchHostArcadeTeam,
     startHostArcadeRoom,
     recordHostArcadeTask,
+    sendHostArcadeChatMessage,
+    deleteHostArcadeChatMessage,
     leaveHostArcadeRoom,
     teamContributions,
   } = useApp();
+  const { play: playGameSound } = useSound();
 
   const [activeMode, setActiveMode] = useState<ArcadeModeId | null>(null);
   const [hubLang, setHubLang] = useState<'ALL' | 'EN' | 'ROBLOX' | 'AR'>('ALL');
@@ -427,7 +437,19 @@ export const ArcadeView: React.FC = () => {
   const [joinPinInput, setJoinPinInput] = useState('');
   const [joinNickInput, setJoinNickInput] = useState(profile.displayName || 'Explorer');
   const [showLiveDashInGame, setShowLiveDashInGame] = useState(false);
+  const [showRoomChatInGame, setShowRoomChatInGame] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [pinCopied, setPinCopied] = useState(false);
+  const [hostChatInput, setHostChatInput] = useState('');
+  const [hostStickerOpen, setHostStickerOpen] = useState(false);
+  const hostChatFeedRef = useRef<HTMLDivElement | null>(null);
+  const hostChatInputRef = useRef<HTMLInputElement | null>(null);
+  const hostChatSendingRef = useRef(false);
+
+  useEffect(() => {
+    const el = hostChatFeedRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [hostArcadeRoom?.messages?.length, showRoomChatInGame]);
 
   useEffect(() => {
     if (profile.displayName) {
@@ -606,7 +628,7 @@ export const ArcadeView: React.FC = () => {
   const completeArcadeRun = useCallback(
     async (modeTitle: string, finalScore: number, accuracyPct: number, practiced: number, bestStreak: number) => {
       setFinished(true);
-      sfx.playFanfare();
+      playGameSound('team-win');
       triggerConfetti();
       const xp = Math.round(Math.max(18, Math.round(finalScore / 14)) * diffCfg.xpMultiplier);
       const roomTeam = hostArcadeRoom?.teams.find((t) => t.id === myRoomTeamId);
@@ -627,7 +649,7 @@ export const ArcadeView: React.FC = () => {
         teamName: roomTeam?.name || profile.teamName,
       });
     },
-    [awardActivity, diffCfg.xpMultiplier, hostArcadeRoom, myRoomTeamId, profile.learningLevel, profile.teamId, profile.teamName, sfx, triggerConfetti]
+    [awardActivity, diffCfg.xpMultiplier, hostArcadeRoom, myRoomTeamId, playGameSound, profile.learningLevel, profile.teamId, profile.teamName, triggerConfetti]
   );
 
   const startMode = useCallback(
@@ -648,7 +670,7 @@ export const ArcadeView: React.FC = () => {
       setUsed5050(false);
       setUsedFreeze(false);
       setFrozenUntilMs(0);
-      sfx.playClick();
+      playGameSound('button-click');
 
       const enPool = shuffle(wordsPool);
       const arPool = shuffle(ARABIC_ARCADE_WORDS);
@@ -836,7 +858,7 @@ export const ArcadeView: React.FC = () => {
         setWheelSpinning(false);
       }
     },
-    [diffCfg.dashDurationSec, diffCfg.duelDurationSec, difficulty, hostArcadeRoom, profile.displayName, sfx, wordsPool]
+    [diffCfg.dashDurationSec, diffCfg.duelDurationSec, difficulty, hostArcadeRoom, playGameSound, profile.displayName, wordsPool]
   );
 
   // Auto-launch host room's selected game when host transitions room from LOBBY -> PLAYING
@@ -961,7 +983,7 @@ export const ArcadeView: React.FC = () => {
       let nextBest = bestCombo;
 
       if (isRight) {
-        sfx.playSuccess();
+        playGameSound('answer-correct');
         const nextCombo = combo + 1;
         nextBest = Math.max(bestCombo, nextCombo);
         setCombo(nextCombo);
@@ -988,7 +1010,7 @@ export const ArcadeView: React.FC = () => {
           });
         }
       } else {
-        sfx.playError();
+        playGameSound('answer-wrong');
         setCombo(0);
         recordArcadeOutcome(false, 0, 0, `Missed: ${cur.targetLabel}`);
         if (activeMode === 'BALLOON' || activeMode === 'METEOR' || activeMode === 'AR_METEOR') {
@@ -1013,10 +1035,135 @@ export const ArcadeView: React.FC = () => {
         setWaveIdx(nextWave % waves.length);
       }
     },
-    [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, finished, hostArcadeRoom, recordArcadeOutcome, score, sfx, toast, totalAnswered, waveIdx, waves]
+    [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, finished, hostArcadeRoom, playGameSound, recordArcadeOutcome, score, toast, totalAnswered, waveIdx, waves]
   );
 
-  // Live Host Multiplayer HUD bar + expandable ArcadeTeamProgress inside active games
+  const handleSendHostChat = (e?: React.FormEvent, customText?: string) => {
+    if (e) e.preventDefault();
+    if (hostChatSendingRef.current) return;
+    const text = (customText ?? hostChatInput).trim();
+    if (!text) return;
+    hostChatSendingRef.current = true;
+    if (!customText) setHostChatInput('');
+    playGameSound(customText ? 'sticker-pop' : 'button-click');
+    sendHostArcadeChatMessage(text);
+    window.setTimeout(() => {
+      hostChatSendingRef.current = false;
+      if (!customText) hostChatInputRef.current?.focus();
+    }, 0);
+  };
+
+  const renderHostRoomChatCard = () => {
+    if (!hostArcadeRoom) return null;
+    const messages = hostArcadeRoom.messages || [];
+    return (
+      <div className="card stack-sm" data-testid="host-arcade-player-chat">
+        <div className="row-between row-wrap">
+          <strong className="small">💬 Player &amp; Team Chat ({messages.length})</strong>
+          <span className="xs muted">Live across players in {hostArcadeRoom.roomCode}</span>
+        </div>
+        <div ref={hostChatFeedRef} className="chat-feed" style={{ maxHeight: 240, minHeight: 140 }}>
+          {messages.length === 0 ? (
+            <p className="xs muted" style={{ margin: '12px auto', textAlign: 'center' }}>
+              Say hi, coordinate answers, or drop a sticker for your squad!
+            </p>
+          ) : (
+            messages.map((m) => {
+              const mine = m.senderUid === currentUid;
+              const sticker = parseStickerMessage(m.text);
+              const textDir = resolveTextDirection(m.text);
+              return (
+                <div key={m.id} className={`chat-row ${mine ? 'mine' : ''}`}>
+                  <div className="row" style={{ gap: 6, marginBottom: 2 }}>
+                    <bdi dir={resolveTextDirection(m.senderName)} className="xs" style={{ fontWeight: 800 }}>
+                      {m.senderName}
+                    </bdi>
+                    <span className="xs muted">{formatRelTime(m.createdAtMs)}</span>
+                    {(mine || isHostOfRoom) ? (
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        style={{ padding: '0 4px', fontSize: '0.72rem', minHeight: 22 }}
+                        aria-label={`Delete message from ${m.senderName}`}
+                        onClick={() => deleteHostArcadeChatMessage(m.id)}
+                      >
+                        ✕
+                      </button>
+                    ) : null}
+                  </div>
+                  {sticker ? (
+                    <StickerBubble stickerId={sticker.id} label={sticker.label} emoji={sticker.emoji} />
+                  ) : (
+                    <div className={`chat-bubble ${mine ? 'mine' : 'other'}`}>
+                      <span
+                        dir={textDir}
+                        className={`bidi-auto ${hasArabicChars(m.text) && !hasLatinChars(m.text) ? 'arabic-text' : ''}`}
+                        style={{ unicodeBidi: 'plaintext', display: 'block' }}
+                      >
+                        {m.text}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {hostStickerOpen ? (
+          <StickerPickerDrawer
+            onSelect={(st: StickerItem) => {
+              setHostStickerOpen(false);
+              handleSendHostChat(undefined, encodeStickerMessage(st));
+            }}
+            onClose={() => setHostStickerOpen(false)}
+          />
+        ) : null}
+
+        <form onSubmit={(e) => handleSendHostChat(e)} className="row">
+          <button
+            type="button"
+            className={`btn-icon ${hostStickerOpen ? 'btn-primary' : ''}`}
+            aria-label="Toggle host arcade sticker drawer"
+            aria-expanded={hostStickerOpen}
+            onClick={() => {
+              playGameSound('button-click');
+              setHostStickerOpen((v) => !v);
+            }}
+          >
+            🎭
+          </button>
+          <input
+            ref={hostChatInputRef}
+            type="text"
+            dir="auto"
+            className="field flex-1"
+            value={hostChatInput}
+            onChange={(e) => setHostChatInput(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.nativeEvent as KeyboardEvent).isComposing) {
+                if (e.key === 'Enter') e.preventDefault();
+                return;
+              }
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSendHostChat();
+              }
+            }}
+            placeholder="Chat with room players (EN / العربية)..."
+            aria-label="Message host arcade players"
+            maxLength={320}
+            data-testid="host-arcade-chat-input"
+          />
+          <button type="submit" className="btn btn-primary btn-sm" data-testid="host-arcade-chat-send">
+            Send
+          </button>
+        </form>
+      </div>
+    );
+  };
+
+  // Live Host Multiplayer HUD bar + expandable ArcadeTeamProgress & Player Chat inside active games
   const renderHostLiveHud = () => {
     if (!hostArcadeRoom) return null;
     const myTeam = hostArcadeRoom.teams.find((t) => t.id === myRoomTeamId);
@@ -1038,7 +1185,20 @@ export const ArcadeView: React.FC = () => {
             <button
               type="button"
               className="btn btn-outline btn-sm"
-              onClick={() => setShowLiveDashInGame((v) => !v)}
+              onClick={() => {
+                setShowRoomChatInGame((v) => !v);
+                setShowLiveDashInGame(false);
+              }}
+            >
+              {showRoomChatInGame ? 'Hide Chat' : `💬 Player Chat (${hostArcadeRoom.messages?.length || 0})`}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => {
+                setShowLiveDashInGame((v) => !v);
+                setShowRoomChatInGame(false);
+              }}
             >
               {showLiveDashInGame ? 'Hide Team Dash' : '📊 Live Team Dash'}
             </button>
@@ -1074,6 +1234,8 @@ export const ArcadeView: React.FC = () => {
             })}
           </div>
         ) : null}
+
+        {showRoomChatInGame ? renderHostRoomChatCard() : null}
 
         {showLiveDashInGame ? (
           <ArcadeTeamProgress
@@ -2164,7 +2326,8 @@ export const ArcadeView: React.FC = () => {
                     <div className={`memory-tile ${isOpen ? 'flipped' : ''}`}>
                       <div className="memory-face memory-back">?</div>
                       <div
-                        className={`memory-face memory-front ${tile.kind === 'ar' ? 'ar arabic-text' : ''} ${
+                        dir={tile.kind === 'ar' ? 'rtl' : 'ltr'}
+                        className={`memory-face memory-front ${tile.kind === 'ar' ? 'ar arabic-text' : 'ltr-text'} ${
                           isMatched ? 'matched' : ''
                         }`}
                       >
@@ -2455,69 +2618,81 @@ export const ArcadeView: React.FC = () => {
       {/* Host Multiplayer Lobby (Shown whenever a Host or Joined Player has an active Multiplayer Room) */}
       {hostArcadeRoom ? (
         <section className="card stack-md" style={{ border: '2px solid var(--primary)' }} data-testid="host-arcade-lobby">
-          <div className="row-between row-wrap">
-            <div className="stack-xs" style={{ gap: 2 }}>
-              <div className="row-wrap">
-                <span className="badge-pill mono" style={{ background: 'var(--primary)', color: '#FFFFFF' }}>
-                  HOST PIN: {hostArcadeRoom.roomCode}
+          <div className="host-pin-hero">
+            <div className="row-between row-wrap">
+              <div className="stack-xs" style={{ gap: 4 }}>
+                <span className="xs muted" style={{ fontWeight: 800, textTransform: 'uppercase' }}>
+                  {isHostOfRoom ? '👑 Host Multiplayer Lobby' : `📡 Joined ${hostArcadeRoom.hostName}'s Lobby`}
                 </span>
-                <span className="badge-pill card-soft-mint">
-                  {Object.keys(hostArcadeRoom.players).length} player(s) joined
-                </span>
-              </div>
-              <h2 className="section-title" style={{ margin: 0 }}>
-                {isHostOfRoom ? '👑 Host Multiplayer Lobby' : `📡 Joined ${hostArcadeRoom.hostName}'s Lobby`}
-              </h2>
-              <span className="xs muted">
-                Active Game: <strong>{hostArcadeRoom.gameTitle}</strong> · Target: {hostArcadeRoom.targetTasks} tasks/team
-              </span>
-            </div>
-
-            <div className="row-wrap">
-              {isHostOfRoom ? (
-                <>
+                <div className="row-wrap" style={{ alignItems: 'center' }}>
+                  <span className="host-pin-code mono">{hostArcadeRoom.roomCode}</span>
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    className="btn btn-soft btn-sm"
                     onClick={() => {
-                      sfx.playFanfare();
-                      startHostArcadeRoom({
-                        gameMode: hostArcadeRoom.gameMode,
-                        gameTitle: hostArcadeRoom.gameTitle,
-                      });
-                      startMode(hostArcadeRoom.gameMode as ArcadeModeId);
+                      navigator.clipboard?.writeText(hostArcadeRoom.roomCode).catch(() => undefined);
+                      setPinCopied(true);
+                      playGameSound('button-click');
+                      window.setTimeout(() => setPinCopied(false), 1800);
                     }}
                   >
-                    ▶ {hostArcadeRoom.status === 'PLAYING' ? 'Re-enter Match' : 'Start Match for Room'}
+                    {pinCopied ? '✓ Copied PIN' : '📋 Copy PIN'}
                   </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger-soft btn-sm"
-                    onClick={() => leaveHostArcadeRoom()}
-                  >
-                    Close Room
-                  </button>
-                </>
-              ) : (
-                <>
-                  {hostArcadeRoom.status === 'PLAYING' ? (
+                  <span className="badge-pill card-soft-mint">
+                    {Object.keys(hostArcadeRoom.players).length} player(s) joined
+                  </span>
+                </div>
+                <span className="xs muted">
+                  Active Game: <strong>{hostArcadeRoom.gameTitle}</strong> · Target: {hostArcadeRoom.targetTasks} tasks/team
+                </span>
+              </div>
+
+              <div className="row-wrap">
+                {isHostOfRoom ? (
+                  <>
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      onClick={() => startMode(hostArcadeRoom.gameMode as ArcadeModeId)}
+                      onClick={() => {
+                        playGameSound('quiz-transition');
+                        startHostArcadeRoom({
+                          gameMode: hostArcadeRoom.gameMode,
+                          gameTitle: hostArcadeRoom.gameTitle,
+                        });
+                        startMode(hostArcadeRoom.gameMode as ArcadeModeId);
+                      }}
                     >
-                      ▶ Enter Live Game
+                      ▶ {hostArcadeRoom.status === 'PLAYING' ? 'Re-enter Match' : 'Start Match for Room'}
                     </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="btn btn-danger-soft btn-sm"
-                    onClick={() => leaveHostArcadeRoom()}
-                  >
-                    Leave Room
-                  </button>
-                </>
-              )}
+                    <button
+                      type="button"
+                      className="btn btn-danger-soft btn-sm"
+                      onClick={() => leaveHostArcadeRoom()}
+                    >
+                      Close Room
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {hostArcadeRoom.status === 'PLAYING' ? (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => startMode(hostArcadeRoom.gameMode as ArcadeModeId)}
+                      >
+                        ▶ Enter Live Game
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn btn-danger-soft btn-sm"
+                      onClick={() => leaveHostArcadeRoom()}
+                    >
+                      Leave Room
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
@@ -2550,20 +2725,23 @@ export const ArcadeView: React.FC = () => {
             </div>
           ) : null}
 
-          <ArcadeTeamProgress
-            title="Arcade Team Progress (Live Lobby Dash)"
-            subtitle={`Share PIN ${hostArcadeRoom.roomCode} across tabs or devices · Pick your team below`}
-            roomCode={hostArcadeRoom.roomCode}
-            hostName={hostArcadeRoom.hostName}
-            status={hostArcadeRoom.status}
-            teams={hostArcadeRoom.teams}
-            teamMetrics={hostArcadeRoom.teamMetrics}
-            myTeamId={myRoomTeamId}
-            onSelectTeam={(teamId) => {
-              sfx.playClick();
-              switchHostArcadeTeam(teamId);
-            }}
-          />
+          <div className="host-stage-grid">
+            <ArcadeTeamProgress
+              title="Arcade Team Progress (Live Lobby Dash)"
+              subtitle={`Share PIN ${hostArcadeRoom.roomCode} across tabs or devices · Pick your team below`}
+              roomCode={hostArcadeRoom.roomCode}
+              hostName={hostArcadeRoom.hostName}
+              status={hostArcadeRoom.status}
+              teams={hostArcadeRoom.teams}
+              teamMetrics={hostArcadeRoom.teamMetrics}
+              myTeamId={myRoomTeamId}
+              onSelectTeam={(teamId) => {
+                playGameSound('button-click');
+                switchHostArcadeTeam(teamId);
+              }}
+            />
+            {renderHostRoomChatCard()}
+          </div>
         </section>
       ) : null}
 
@@ -2697,17 +2875,21 @@ export const ArcadeView: React.FC = () => {
                 type="text"
                 className="field mono"
                 value={joinPinInput}
-                onChange={(e) => setJoinPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="Enter 6-digit Host PIN"
+                onChange={(e) => setJoinPinInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
+                placeholder="ENTER 6-CHAR PIN"
+                maxLength={6}
+                style={{ textTransform: 'uppercase', letterSpacing: '0.12em', fontWeight: 800 }}
                 aria-label="Host room PIN"
               />
               <input
                 type="text"
+                dir="auto"
                 className="field"
                 value={joinNickInput}
                 onChange={(e) => setJoinNickInput(e.target.value)}
                 placeholder="Your nickname"
                 aria-label="Player nickname"
+                maxLength={32}
               />
             </div>
             <button type="submit" className="btn btn-primary">

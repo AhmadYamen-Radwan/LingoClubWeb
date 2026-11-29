@@ -33,6 +33,7 @@ import {
   WeeklyProgressRecord,
 } from '../types';
 import { SoundEffectsApi, useSoundEffects } from '../hooks/useSoundEffects';
+import { soundManager } from '../hooks/useSound';
 import { firebaseClient } from '../services/firebaseClient';
 import { LocalArcadeRoom, nearbySync } from '../services/nearbySync';
 import { offlineStore } from '../services/offlineStore';
@@ -44,34 +45,13 @@ import {
   epochDayNow,
 } from '../utils/constants';
 import { buildRoomLeaderboardEntries, detectDepartedPlayers } from '../utils/quizLogic';
-import { isSystemControlMessage } from '../utils/gameLogic';
+import { isSystemControlMessage, resolveInitialRouteFromSearch } from '../utils/gameLogic';
 
-const VALID_ROUTES = new Set<AppRoute>([
-  'auth',
-  'home',
-  'quiz',
-  'arcade',
-  'leaderboard',
-  'curriculum',
-  'audiobooks',
-  'chat',
-  'profile',
-  'puzzles',
-  'cards',
-  'guessing',
-  'roleplay',
-  'dictionary',
-]);
+export { resolveInitialRouteFromSearch };
 
 function readInitialRoute(): { route: AppRoute; autostart: boolean } {
-  if (typeof window === 'undefined') return { route: 'home', autostart: false };
-  const params = new URLSearchParams(window.location.search);
-  const viewParam = params.get('view') as AppRoute | null;
-  const autostart = params.get('autostart') === '1';
-  if (viewParam && VALID_ROUTES.has(viewParam)) {
-    return { route: viewParam, autostart };
-  }
-  return { route: 'home', autostart };
+  if (typeof window === 'undefined') return { route: 'auth', autostart: false };
+  return resolveInitialRouteFromSearch(window.location.search);
 }
 
 export interface AppContextValue {
@@ -210,6 +190,8 @@ export interface AppContextValue {
     eventLabel?: string;
     teamIdFallback?: string;
   }) => void;
+  sendHostArcadeChatMessage: (text: string, messageType?: 'TEXT' | 'REACTION') => void;
+  deleteHostArcadeChatMessage: (messageId: string) => void;
   leaveHostArcadeRoom: () => void;
   // Team Buzzer & Global Teams
   openTeamBuzzer: (params: {
@@ -319,9 +301,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     offlineStore.setTheme(theme);
   }, [theme]);
 
-  // Preload 18.6K TSV dictionary in background
+  // Preload 18.6K TSV dictionary and short WAV SFX audio files in background
   useEffect(() => {
     void loadFullDictionary();
+    void soundManager.preloadAll();
   }, []);
 
   const toast = useCallback((message: string, kind: ToastItem['kind'] = 'info') => {
@@ -580,6 +563,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         }
       }
+      if (ev.type === 'CLUB_MESSAGE_PIN' && ev.teamId && ev.messageId && ev.fromTab !== nearbySync.tabId) {
+        const updated = offlineStore.toggleLocalMessagePin(ev.teamId, ev.messageId, Boolean(ev.pinned));
+        setMessagesByTeam((prev) => ({ ...prev, [ev.teamId!]: updated }));
+      }
+      if (ev.type === 'CLUB_MESSAGE_DELETE' && ev.teamId && ev.messageId && ev.fromTab !== nearbySync.tabId) {
+        const updated = offlineStore.deleteLocalMessage(ev.teamId, ev.messageId);
+        setMessagesByTeam((prev) => ({ ...prev, [ev.teamId!]: updated }));
+      }
+      if (ev.type === 'CLUB_CHANNEL_SYNC' && ev.fromTab !== nearbySync.tabId) {
+        if (ev.clubAction === 'ADD' && ev.club) {
+          setTeams(offlineStore.addLocalTeam(ev.club));
+        } else if (ev.clubAction === 'REMOVE' && ev.clubId) {
+          const cid = ev.clubId;
+          setTeams(offlineStore.removeLocalTeam(cid));
+          setMessagesByTeam((prev) => {
+            const next = { ...prev };
+            delete next[cid];
+            return next;
+          });
+        } else if (ev.clubAction === 'RESTORE') {
+          setTeams(offlineStore.restoreDefaultTeams());
+        }
+      }
       if (ev.type === 'TEAM_BUZZER' && ev.buzz && ev.fromTab !== nearbySync.tabId) {
         sfx.playBuzzer();
       }
@@ -588,6 +594,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return unsub;
   }, [currentUid, pushHostDepartures, sfx, toast]);
+
+  // Keep activeTeamId reconciled with currently available club channels
+  useEffect(() => {
+    const clubChannels = teams.filter((t) => !t.name.toLowerCase().includes('squad'));
+    const list = clubChannels.length > 0 ? clubChannels : teams;
+    if (list.length === 0) {
+      if (activeTeamId !== '') {
+        setActiveTeamIdState('');
+        offlineStore.setActiveTeamId('');
+      }
+      return;
+    }
+    if (!activeTeamId || !list.some((t) => t.id === activeTeamId)) {
+      const fallbackId = list[0].id;
+      setActiveTeamIdState(fallbackId);
+      offlineStore.setActiveTeamId(fallbackId);
+    }
+  }, [activeTeamId, teams]);
 
   // Observe active team messages
   useEffect(() => {
@@ -1131,6 +1155,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const updated = offlineStore.addLocalTeam(newClub);
         setTeams(updated);
         setActiveTeamId(newClub.id);
+        nearbySync.broadcastClubChannelUpdate({ clubAction: 'ADD', club: newClub });
       } else {
         const newId = await firebaseClient.createClub({
           name: cleanName,
@@ -1162,6 +1187,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (activeTeamId === clubId) {
           setActiveTeamId(remaining[0]?.id || '');
         }
+        nearbySync.broadcastClubChannelUpdate({ clubAction: 'REMOVE', clubId });
       } else {
         if (target && target.leaderUid === currentUid) {
           await firebaseClient.deleteTeam(clubId);
@@ -1190,6 +1216,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const restored = offlineStore.restoreDefaultTeams();
       setTeams(restored);
       if (!activeTeamId && restored[0]) setActiveTeamId(restored[0].id);
+      nearbySync.broadcastClubChannelUpdate({ clubAction: 'RESTORE' });
     } else {
       void firebaseClient.ensureDefaultClubLounge(profile.displayName || 'Club Lounge').catch(() => {});
     }
@@ -1234,6 +1261,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isOfflineMode) {
         const updated = offlineStore.toggleLocalMessagePin(teamId, messageId, pinned);
         setMessagesByTeam((prev) => ({ ...prev, [teamId]: updated }));
+        nearbySync.broadcastClubMessagePin(teamId, messageId, pinned);
       } else {
         await firebaseClient.toggleMessagePin(teamId, messageId, pinned);
       }
@@ -1246,6 +1274,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (isOfflineMode) {
         const updated = offlineStore.deleteLocalMessage(teamId, messageId);
         setMessagesByTeam((prev) => ({ ...prev, [teamId]: updated }));
+        nearbySync.broadcastClubMessageDelete(teamId, messageId);
       } else {
         await firebaseClient.deleteTeamMessage(teamId, messageId);
       }
@@ -1341,6 +1370,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (updated) setHostArcadeRoom(updated);
     },
     [currentUid, hostArcadeRoom]
+  );
+
+  const sendHostArcadeChatMessage = useCallback<AppContextValue['sendHostArcadeChatMessage']>(
+    (text, messageType = 'TEXT') => {
+      if (!hostArcadeRoom) return;
+      const clean = text.trim();
+      if (!clean) return;
+      const playerRec = hostArcadeRoom.players?.[currentUid];
+      const updated = nearbySync.sendHostArcadeMessage({
+        roomCode: hostArcadeRoom.roomCode,
+        senderUid: currentUid,
+        senderName: playerRec?.nickname || profile.displayName || 'Player',
+        avatarColor: playerRec?.avatarColor || 'INDIGO',
+        hostSender: hostArcadeRoom.hostUid === currentUid,
+        messageType,
+        text: clean,
+      });
+      if (updated) setHostArcadeRoom(updated);
+    },
+    [currentUid, hostArcadeRoom, profile.displayName]
+  );
+
+  const deleteHostArcadeChatMessage = useCallback<AppContextValue['deleteHostArcadeChatMessage']>(
+    (messageId) => {
+      if (!hostArcadeRoom) return;
+      const updated = nearbySync.deleteHostArcadeMessage({
+        roomCode: hostArcadeRoom.roomCode,
+        messageId,
+      });
+      if (updated) setHostArcadeRoom(updated);
+    },
+    [hostArcadeRoom]
   );
 
   const leaveHostArcadeRoom = useCallback(() => {
@@ -2001,6 +2062,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     switchHostArcadeTeam,
     startHostArcadeRoom,
     recordHostArcadeTask,
+    sendHostArcadeChatMessage,
+    deleteHostArcadeChatMessage,
     leaveHostArcadeRoom,
     openTeamBuzzer,
     closeTeamBuzzer,

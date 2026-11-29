@@ -4,6 +4,8 @@ import { useApp } from '../context/AppContext';
 import { DailyGoalRingCanvas, LanguageCubeCanvas } from '../components/Canvas3D';
 import { GlobalTeamLeaderboard } from '../components/GlobalTeamLeaderboard';
 import { CefrBadge } from '../components/CefrBadge';
+import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
+import { useSound } from '../hooks/useSound';
 
 interface ModeTile {
   route: AppRoute;
@@ -32,12 +34,13 @@ export const HomeView: React.FC = () => {
     profile,
     navigate,
     joinRoomByPin,
+    joinHostArcadeRoom,
     toast,
-    sfx,
     roomSession,
     hostArcadeRoom,
     openTeamBuzzer,
   } = useApp();
+  const { play: playGameSound } = useSound();
   const [pinInput, setPinInput] = useState('');
   const [joining, setJoining] = useState(false);
 
@@ -46,22 +49,34 @@ export const HomeView: React.FC = () => {
 
   const handleQuickJoin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const clean = pinInput.trim().toUpperCase();
+    const clean = pinInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (clean.length !== 6) {
       toast('Enter a 6-character Room PIN.', 'error');
       return;
     }
     setJoining(true);
     try {
-      await joinRoomByPin({
-        roomCode: clean,
-        nickname: profile.displayName,
-        avatarColor: 'INDIGO',
-      });
-      sfx.playSuccess();
-      navigate('quiz');
+      try {
+        await joinRoomByPin({
+          roomCode: clean,
+          nickname: profile.displayName,
+          avatarColor: 'INDIGO',
+        });
+        playGameSound('answer-correct');
+        navigate('quiz');
+        return;
+      } catch {
+        // Fallback: check if PIN belongs to a Host Multiplayer Arcade Room
+        joinHostArcadeRoom({
+          roomCode: clean,
+          nickname: profile.displayName,
+        });
+        playGameSound('answer-correct');
+        navigate('arcade');
+      }
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Room not found.', 'error');
+      playGameSound('answer-wrong');
+      toast(err instanceof Error ? err.message : 'Room PIN not found in Quiz or Arcade.', 'error');
     } finally {
       setJoining(false);
     }
@@ -82,7 +97,7 @@ export const HomeView: React.FC = () => {
                 </span>
               </div>
               <h1 className="display-title" style={{ color: '#FFFFFF', margin: 0 }}>
-                Hey {profile.displayName}!
+                Hey <bdi dir={resolveTextDirection(profile.displayName)} className={hasArabicChars(profile.displayName) ? 'arabic-text' : ''}>{profile.displayName}</bdi>!
               </h1>
               <p className="small" style={{ color: 'rgba(255,255,255,0.92)', margin: 0 }}>
                 Host multiplayer Quiz &amp; Arcade rooms, explore 21 Roblox, Crime &amp; Arabic games, or boost your English daily.
@@ -202,7 +217,7 @@ export const HomeView: React.FC = () => {
               type="text"
               className="field mono flex-1"
               value={pinInput}
-              onChange={(e) => setPinInput(e.target.value.toUpperCase().slice(0, 6))}
+              onChange={(e) => setPinInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
               placeholder="ENTER 6-CHAR PIN"
               maxLength={6}
               style={{ textTransform: 'uppercase', letterSpacing: '0.12em', fontWeight: 800 }}
@@ -212,7 +227,7 @@ export const HomeView: React.FC = () => {
             </button>
           </div>
           <span className="xs muted">
-            Join host Quiz Clash rooms or visit Interactive Arcade to join a Host Multiplayer PIN room.
+            Works for both Quiz Clash and Host Multiplayer Arcade room PINs.
           </span>
         </form>
       </div>

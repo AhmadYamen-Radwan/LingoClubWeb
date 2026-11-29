@@ -531,6 +531,7 @@ export interface HostArcadeRoom {
   teams: HostArcadeTeamDef[];
   teamMetrics: Record<string, ArcadeTeamMetric>;
   players: Record<string, HostArcadePlayer>;
+  messages?: RoomChatMessage[];
   updatedAtMs: number;
 }
 

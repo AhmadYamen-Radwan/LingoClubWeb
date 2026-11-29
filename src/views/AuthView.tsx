@@ -1,11 +1,26 @@
 import React, { useState } from 'react';
 import { CefrLevel } from '../types';
 import { useApp } from '../context/AppContext';
+import { useSound } from '../hooks/useSound';
 import { CEFR_LEVELS, CEFR_LABELS } from '../utils/constants';
 import { LanguageCubeCanvas } from '../components/Canvas3D';
+import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const AuthView: React.FC = () => {
-  const { signInWithGoogle, enterOfflineMode, profile, setLearningLevel, sfx } = useApp();
+  const {
+    signInWithGoogle,
+    enterOfflineMode,
+    profile,
+    setLearningLevel,
+    user,
+    isOfflineMode,
+    navigate,
+    theme,
+    toggleTheme,
+    toggleSfxMuted,
+  } = useApp();
+  const { play, muted } = useSound();
+
   const [nickname, setNickname] = useState(
     profile.displayName && profile.displayName !== 'Offline Explorer' ? profile.displayName : ''
   );
@@ -16,14 +31,14 @@ export const AuthView: React.FC = () => {
   const handleGoogle = async () => {
     setBusy(true);
     setErrorMsg('');
-    sfx.playClick();
+    play('button-click');
     try {
       await signInWithGoogle();
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Google sign-in popup was cancelled or unavailable. You can use Offline Club below.'
+          : 'Google sign-in popup was cancelled or unavailable. You can use Instant Offline Club below.'
       );
     } finally {
       setBusy(false);
@@ -32,13 +47,47 @@ export const AuthView: React.FC = () => {
 
   const handleOffline = async (e: React.FormEvent) => {
     e.preventDefault();
-    sfx.playSuccess();
+    play('answer-correct');
     await setLearningLevel(selectedCefr);
-    enterOfflineMode(nickname || 'Explorer');
+    enterOfflineMode(nickname.trim() || 'Explorer');
   };
 
   return (
-    <div className="stack-lg" style={{ maxWidth: 680, margin: '20px auto' }}>
+    <div className="stack-lg" style={{ maxWidth: 700, margin: '16px auto' }} data-testid="auth-view">
+      {/* Compact Login Utility Strip */}
+      <div className="row-between row-wrap">
+        <div className="row" style={{ gap: 10 }}>
+          <div className="rail-brand" style={{ width: 38, height: 38, borderRadius: 12, fontSize: '0.92rem' }}>
+            LC
+          </div>
+          <div className="stack-xs" style={{ gap: 1 }}>
+            <strong className="small">LingoClub Studio</strong>
+            <span className="xs muted">Bilingual English &amp; Arabic Party Learning</span>
+          </div>
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className={`sfx-toggle-btn ${muted ? 'is-muted' : 'is-active'}`}
+            data-testid="sfx-mute-toggle"
+            aria-label={muted ? 'Enable game sound effects' : 'Mute game sound effects'}
+            aria-pressed={!muted}
+            onClick={toggleSfxMuted}
+          >
+            <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
+            <span className="sfx-toggle-label">{muted ? 'Muted' : 'SFX On'}</span>
+          </button>
+          <button
+            type="button"
+            className="btn-icon"
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            onClick={toggleTheme}
+          >
+            {theme === 'dark' ? '☀️' : '🌙'}
+          </button>
+        </div>
+      </div>
+
       <section className="hero-banner">
         <div className="hero-banner-media">
           <img src="/assets/img_hero_studio.jpg" alt="LingoClub social English and Arabic learning studio" />
@@ -59,6 +108,30 @@ export const AuthView: React.FC = () => {
         </div>
       </section>
 
+      {user && !isOfflineMode ? (
+        <div className="card card-soft-mint row-between row-wrap">
+          <div className="stack-xs" style={{ gap: 2 }}>
+            <strong
+              dir={resolveTextDirection(profile.displayName)}
+              className={hasArabicChars(profile.displayName) ? 'arabic-text' : 'bidi-auto'}
+            >
+              Welcome back, {profile.displayName}!
+            </strong>
+            <span className="xs muted">Signed in via Google ({user.email || 'Cloud Account'})</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-mint btn-sm"
+            onClick={() => {
+              play('answer-correct');
+              navigate('home');
+            }}
+          >
+            Continue to Studio →
+          </button>
+        </div>
+      ) : null}
+
       <div className="card stack-md">
         <div className="stack-xs">
           <h2 className="section-title" style={{ margin: 0 }}>
@@ -78,6 +151,7 @@ export const AuthView: React.FC = () => {
         <button
           type="button"
           className="btn btn-primary btn-full"
+          data-testid="auth-google-btn"
           disabled={busy}
           onClick={handleGoogle}
         >
@@ -86,13 +160,13 @@ export const AuthView: React.FC = () => {
 
         <hr style={{ border: 0, borderTop: '1px solid var(--outline-soft)', margin: '4px 0' }} />
 
-        <form onSubmit={handleOffline} className="stack-sm">
+        <form onSubmit={handleOffline} className="stack-sm" data-testid="auth-offline-form">
           <div className="stack-xs">
             <h2 className="section-title" style={{ margin: 0 }}>
-              Instant Offline & Cross-Tab Club
+              Instant Offline &amp; Cross-Tab Club
             </h2>
             <p className="small muted" style={{ margin: 0 }}>
-              Play solo or host cross-tab local PIN quiz rooms & buzzers without an account.
+              Play solo or host cross-tab local PIN quiz rooms, arcade teams &amp; buzzers without an account.
             </p>
           </div>
 
@@ -103,10 +177,12 @@ export const AuthView: React.FC = () => {
             <input
               id="auth-nickname"
               type="text"
+              dir="auto"
               className="field"
+              data-testid="auth-nickname-input"
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
-              placeholder="e.g., Maya, Omar, Explorer..."
+              placeholder="e.g., Maya, Omar, ليلى..."
               maxLength={40}
             />
           </div>
@@ -120,7 +196,7 @@ export const AuthView: React.FC = () => {
                   type="button"
                   className={`chip ${selectedCefr === lvl ? 'selected' : ''}`}
                   onClick={() => {
-                    sfx.playClick();
+                    play('button-click');
                     setSelectedCefr(lvl);
                   }}
                 >
@@ -130,7 +206,7 @@ export const AuthView: React.FC = () => {
             </div>
           </div>
 
-          <button type="submit" className="btn btn-mint btn-full">
+          <button type="submit" className="btn btn-mint btn-full" data-testid="auth-enter-btn">
             Enter Studio Now →
           </button>
         </form>

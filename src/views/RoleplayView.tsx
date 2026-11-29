@@ -154,6 +154,7 @@ export const RoleplayView: React.FC = () => {
         <div className="grid-2">
           <input
             type="text"
+            dir="auto"
             className="field"
             value={genTopic}
             onChange={(e) => setGenTopic(e.target.value)}
@@ -333,6 +334,7 @@ export const RoleplayView: React.FC = () => {
               />
             </div>
             <textarea
+              dir="auto"
               className="field"
               value={spokenText}
               onChange={(e) => setSpokenText(e.target.value)}

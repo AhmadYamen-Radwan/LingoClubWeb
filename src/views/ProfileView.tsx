@@ -8,6 +8,7 @@ import {
   LINGO_BADGES,
 } from '../utils/constants';
 import { CefrBadge } from '../components/CefrBadge';
+import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const ProfileView: React.FC = () => {
   const {
@@ -70,7 +71,11 @@ export const ProfileView: React.FC = () => {
               <CefrBadge level={profile.learningLevel} />
               <span className="badge-pill card-soft-amber">🔥 {profile.streak} day streak</span>
             </div>
-            <h2 className="section-title" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+            <h2
+              dir={resolveTextDirection(profile.displayName)}
+              className={`section-title bidi-auto ${hasArabicChars(profile.displayName) ? 'arabic-text' : ''}`}
+              style={{ margin: 0, overflowWrap: 'anywhere' }}
+            >
               {profile.displayName}
             </h2>
             <div className="stack-xs" style={{ gap: 4 }}>
@@ -101,6 +106,7 @@ export const ProfileView: React.FC = () => {
               <input
                 id="profile-name-input"
                 type="text"
+                dir="auto"
                 className="field flex-1"
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
@@ -221,7 +227,13 @@ export const ProfileView: React.FC = () => {
             {sessions.slice(0, 12).map((s, idx) => (
               <div key={s.id || idx} className="row-between row-wrap card" style={{ padding: 12 }}>
                 <div className="stack-xs" style={{ gap: 2, minWidth: 0, flex: 1 }}>
-                  <strong className="small" style={{ overflowWrap: 'anywhere' }}>{s.title}</strong>
+                  <strong
+                    dir={resolveTextDirection(s.title)}
+                    className={`small bidi-auto ${hasArabicChars(s.title) ? 'arabic-text' : ''}`}
+                    style={{ overflowWrap: 'anywhere' }}
+                  >
+                    {s.title}
+                  </strong>
                   <span className="xs muted">
                     {s.activityType} · {formatRelTime(s.createdAtMs)}
                   </span>

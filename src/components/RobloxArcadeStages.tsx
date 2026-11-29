@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { DifficultyLevel } from '../types';
 import { DIFFICULTY_CONFIG } from '../utils/constants';
 import { hasArabicChars, hasLatinChars, resolveTextDirection } from '../utils/gameLogic';
+import { useSound } from '../hooks/useSound';
 
 function renderBidiInline(text: string): React.ReactNode {
   const mixed = hasArabicChars(text) && hasLatinChars(text);
@@ -162,6 +163,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   sfx,
   toast,
 }) => {
+  const { play: playGameSound } = useSound();
   const diffCfg = DIFFICULTY_CONFIG[difficulty];
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
@@ -471,7 +473,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
       const nextAttempts = attempts + 1;
       setAttempts(nextAttempts);
       if (opt === curObby.answer) {
-        sfx.playSuccess();
+        playGameSound('answer-correct');
         const nextStreak = streak + 1;
         const nextBest = Math.max(bestStreak, nextStreak);
         const pts = Math.round((85 + Math.min(nextStreak, 5) * 15) * diffCfg.xpMultiplier);
@@ -490,7 +492,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
           setObbyIdx((i) => i + 1);
         }
       } else {
-        sfx.playError();
+        playGameSound('answer-wrong');
         setStreak(0);
         onTaskRecord(false, 0, 0, `Fell onto kill-brick on Stage ${curObby.stageNum}`);
         toast(`Watch out! Right pad was: ${curObby.answer}`, 'error');
@@ -652,7 +654,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                         const nextAttempts = attempts + 1;
                         setAttempts(nextAttempts);
                         if (sus.isMurderer) {
-                          sfx.playSuccess();
+                          playGameSound('answer-correct');
                           const nextStreak = streak + 1;
                           const nextBest = Math.max(bestStreak, nextStreak);
                           const pts = 220;
@@ -663,7 +665,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                           onTaskRecord(true, pts, nextStreak, `Sheriff caught ${sus.codename}!`);
                           toast(`Sheriff Victory! ${sus.codename} was the Murderer!`, 'info');
                         } else {
-                          sfx.playError();
+                          playGameSound('answer-wrong');
                           setStreak(0);
                           onTaskRecord(false, 0, 0, `Missed Sheriff shot on ${curMm2.mapName}`);
                           toast(`Oops! ${sus.codename} was Innocent!`, 'error');
@@ -782,7 +784,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 const nextAttempts = attempts + 1;
                 setAttempts(nextAttempts);
                 if (opt === curDoor.answer) {
-                  sfx.playSuccess();
+                  playGameSound('answer-correct');
                   const nextStreak = streak + 1;
                   const nextBest = Math.max(bestStreak, nextStreak);
                   const pts = 110 + (closetSafe ? 25 : 0);
@@ -801,7 +803,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                     setDoorIdx((i) => i + 1);
                   }
                 } else {
-                  sfx.playError();
+                  playGameSound('answer-wrong');
                   setStreak(0);
                   setClosetSafe(false);
                   onTaskRecord(false, 0, 0, `Entity ambush at Door ${curDoor.doorTo}`);

@@ -128,6 +128,7 @@ export const StickerPickerDrawer: React.FC<{
 
       <input
         type="search"
+        dir="auto"
         className="field"
         value={search}
         onChange={(e) => setSearch(e.target.value)}

@@ -1,4 +1,4 @@
-import { CefrLevel, QuizPack, QuizQuestion, StickerCategoryId, StickerItem } from '../types';
+import { AppRoute, CefrLevel, QuizPack, QuizQuestion, StickerCategoryId, StickerItem } from '../types';
 
 export type VaultCellState = 'exact' | 'present' | 'absent';
 
@@ -509,3 +509,38 @@ export function parseKahootCsv(
     source: 'CSV',
   };
 }
+
+const VALID_APP_ROUTES = new Set<AppRoute>([
+  'auth',
+  'home',
+  'quiz',
+  'arcade',
+  'leaderboard',
+  'curriculum',
+  'audiobooks',
+  'chat',
+  'profile',
+  'puzzles',
+  'cards',
+  'guessing',
+  'roleplay',
+  'dictionary',
+]);
+
+export function resolveInitialRouteFromSearch(search: string): { route: AppRoute; autostart: boolean } {
+  const params = new URLSearchParams(search);
+  const viewParam = params.get('view') as AppRoute | null;
+  const autostart = params.get('autostart') === '1';
+  if (viewParam && VALID_APP_ROUTES.has(viewParam)) {
+    return { route: viewParam, autostart };
+  }
+  return { route: autostart ? 'home' : 'auth', autostart };
+}
+
+export function sanitizePinCode(raw: string): string {
+  return String(raw || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 6);
+}
+

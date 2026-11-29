@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CefrLevel } from '../types';
 import { useApp } from '../context/AppContext';
+import { useSound } from '../hooks/useSound';
 import {
   encodeStickerMessage,
   hasArabicChars,
@@ -29,11 +30,12 @@ export const TeamChatView: React.FC = () => {
     currentUid,
     profile,
     navigate,
-    sfx,
     toast,
   } = useApp();
+  const { play } = useSound();
 
   const [text, setText] = useState('');
+  const [sendingMsg, setSendingMsg] = useState(false);
   const [showStickers, setShowStickers] = useState(false);
   const [showAddClub, setShowAddClub] = useState(false);
   const [clubName, setClubName] = useState('');
@@ -42,33 +44,58 @@ export const TeamChatView: React.FC = () => {
   const [clubColor, setClubColor] = useState<string>('INDIGO');
   const [creatingClub, setCreatingClub] = useState(false);
 
+  const chatFeedRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
   const clubChannels = teams.filter((t) => !t.name.toLowerCase().includes('squad'));
   const channelList = clubChannels.length > 0 ? clubChannels : teams;
   const activeChannel = channelList.find((t) => t.id === activeTeamId) || channelList[0];
   const msgs = (activeChannel ? messagesByTeam[activeChannel.id] : []) || [];
 
+  useEffect(() => {
+    const box = chatFeedRef.current;
+    if (!box) return;
+    box.scrollTop = box.scrollHeight;
+  }, [activeChannel?.id, msgs.length]);
+
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeChannel || !text.trim()) return;
-    sfx.playClick();
-    await sendTeamMessage(activeChannel.id, text.trim());
+    if (!activeChannel || sendingMsg) return;
+    const payload = text.trim();
+    if (!payload) return;
+    // Clear immediately before awaiting so fast subsequent typing is never wiped
     setText('');
+    setSendingMsg(true);
+    play('button-click');
+    try {
+      await sendTeamMessage(activeChannel.id, payload);
+    } catch (err) {
+      setText((prev) => prev || payload);
+      toast(err instanceof Error ? err.message : 'Unable to send message.', 'error');
+    } finally {
+      setSendingMsg(false);
+      inputRef.current?.focus();
+    }
   };
 
   const handleCreateClub = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (clubName.trim().length < 2) {
+    if (creatingClub) return;
+    const cleanName = clubName.trim();
+    const cleanMotto = clubMotto.trim() || 'Party games, quizzes & sticker chat!';
+    if (cleanName.length < 2) {
       toast('Club name needs at least 2 characters.', 'error');
       return;
     }
     setCreatingClub(true);
     try {
       await createClub({
-        name: clubName.trim(),
-        motto: clubMotto.trim() || 'Party games, quizzes & sticker chat!',
+        name: cleanName,
+        motto: cleanMotto,
         cefrLevel: clubLevel,
         accentColor: clubColor,
       });
+      play('unlock');
       setClubName('');
       setClubMotto('');
       setShowAddClub(false);
@@ -93,7 +120,7 @@ export const TeamChatView: React.FC = () => {
               className={`btn btn-sm ${showAddClub ? 'btn-outline' : 'btn-primary'}`}
               data-testid="add-club-toggle"
               onClick={() => {
-                sfx.playClick();
+                play('button-click');
                 setShowAddClub((v) => !v);
               }}
             >
@@ -119,7 +146,7 @@ export const TeamChatView: React.FC = () => {
               className="field"
               value={clubName}
               onChange={(e) => setClubName(e.target.value)}
-              placeholder="e.g. Detective Riddles Club"
+              placeholder="e.g. Detective Riddles Club or نادي الألغاز"
               maxLength={50}
               required
             />
@@ -209,7 +236,7 @@ export const TeamChatView: React.FC = () => {
                   type="button"
                   className="club-select-btn"
                   onClick={() => {
-                    sfx.playClick();
+                    play('button-click');
                     setActiveTeamId(ch.id);
                   }}
                 >
@@ -225,7 +252,7 @@ export const TeamChatView: React.FC = () => {
                         textOverflow: 'ellipsis',
                       }}
                     >
-                      📣 {ch.name}
+                      <bdi dir="ltr">📣</bdi> <bdi dir={resolveTextDirection(ch.name)}>{ch.name}</bdi>
                     </strong>
                     <span
                       dir={resolveTextDirection(ch.motto)}
@@ -243,7 +270,10 @@ export const TeamChatView: React.FC = () => {
                   data-testid={`remove-club-${ch.id}`}
                   aria-label={`Remove ${ch.name} from Lounge`}
                   title={`Remove ${ch.name}`}
-                  onClick={() => void removeClub(ch.id)}
+                  onClick={() => {
+                    play('button-click');
+                    void removeClub(ch.id);
+                  }}
                 >
                   ✕
                 </button>
@@ -293,7 +323,12 @@ export const TeamChatView: React.FC = () => {
               <CefrBadge level={activeChannel.cefrLevel} />
             </div>
 
-            <div className="chat-scroll card" style={{ padding: 12, minHeight: 280 }}>
+            <div
+              ref={chatFeedRef}
+              className="chat-scroll card"
+              style={{ padding: 12, minHeight: 280 }}
+              data-testid="club-chat-feed"
+            >
               {msgs.length === 0 ? (
                 <p className="small muted" style={{ textAlign: 'center', margin: '36px 0' }}>
                   Start the conversation or open the WhatsApp Sticker drawer below!
@@ -308,8 +343,9 @@ export const TeamChatView: React.FC = () => {
                       className={`chat-bubble ${mine ? 'mine' : ''} ${m.pinned ? 'pinned' : ''}`}
                     >
                       <div className="row-between" style={{ gap: 10, marginBottom: 4 }}>
-                        <span className="xs muted" style={{ fontWeight: 700 }}>
-                          {m.senderName} {m.senderRole === 'LEADER' ? '· Host' : ''} · {formatRelTime(m.createdAtMs)}
+                        <span className="xs muted bidi-auto" style={{ fontWeight: 700 }}>
+                          <bdi dir={resolveTextDirection(m.senderName)}>{m.senderName}</bdi>{' '}
+                          {m.senderRole === 'LEADER' ? '· Host ' : ''}· {formatRelTime(m.createdAtMs)}
                         </span>
                         <div className="row" style={{ gap: 4 }}>
                           {(mine || activeChannel.leaderUid === currentUid) ? (
@@ -355,13 +391,14 @@ export const TeamChatView: React.FC = () => {
               <StickerPickerDrawer
                 onClose={() => setShowStickers(false)}
                 onSelect={(st) => {
+                  play('sticker-pop');
                   void sendTeamMessage(activeChannel.id, encodeStickerMessage(st));
                   setShowStickers(false);
                 }}
               />
             ) : null}
 
-            <form onSubmit={handleSend} className="row">
+            <form onSubmit={(e) => void handleSend(e)} className="row">
               <button
                 type="button"
                 className="btn-icon"
@@ -369,28 +406,35 @@ export const TeamChatView: React.FC = () => {
                 aria-label="Open WhatsApp stickers"
                 aria-expanded={showStickers}
                 onClick={() => {
-                  sfx.playClick();
+                  play('button-click');
                   setShowStickers((v) => !v);
                 }}
               >
                 😊
               </button>
               <input
+                ref={inputRef}
                 type="text"
                 dir="auto"
                 className="field flex-1"
+                data-testid="club-chat-input"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder={`Write to ${activeChannel.name}... (tap any English word to translate)`}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing && e.key === 'Enter') {
+                    e.preventDefault();
+                  }
+                }}
+                placeholder={`Write to ${activeChannel.name}... (English or العربية)`}
                 aria-label="Club chat input"
               />
-              <button type="submit" className="btn btn-primary btn-sm">
+              <button type="submit" className="btn btn-primary btn-sm" disabled={sendingMsg || !text.trim()}>
                 Send
               </button>
             </form>
           </>
         ) : (
-          <p className="muted">Select a club channel to chat.</p>
+          <p className="muted">Select or add a club channel to start chatting.</p>
         )}
       </section>
     </div>

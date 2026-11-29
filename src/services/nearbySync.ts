@@ -9,6 +9,7 @@ import {
   RoomChatMessage,
   RoomPlayer,
   RoomStatus,
+  Team,
 } from '../types';
 import { DEFAULT_BATTLE_TEAMS, generatePin6 } from '../utils/constants';
 
@@ -69,6 +70,12 @@ export interface NearbyEvent {
   buzz?: LocalBuzzerPacket | null;
   contextKey?: string | null;
   message?: ChatMessage;
+  teamId?: string;
+  messageId?: string;
+  pinned?: boolean;
+  clubAction?: 'ADD' | 'REMOVE' | 'RESTORE';
+  club?: Team;
+  clubId?: string;
   fromTab?: string;
 }
 
@@ -252,6 +259,7 @@ class NearbySyncService {
       teams,
       teamMetrics: {},
       players: {},
+      messages: [],
       updatedAtMs: Date.now(),
     };
     room.teamMetrics = rebuildTeamMetrics(room);
@@ -478,6 +486,66 @@ class NearbySyncService {
     this.broadcast({ type: 'HOST_ARCADE_CLOSED', roomCode: clean });
   }
 
+  sendHostArcadeMessage({
+    roomCode,
+    senderUid,
+    senderName,
+    avatarColor = 'INDIGO',
+    hostSender = false,
+    messageType = 'TEXT',
+    text,
+  }: {
+    roomCode: string;
+    senderUid: string;
+    senderName: string;
+    avatarColor?: string;
+    hostSender?: boolean;
+    messageType?: 'TEXT' | 'REACTION';
+    text: string;
+  }): HostArcadeRoom | null {
+    const cleanCode = String(roomCode || '').trim().toUpperCase();
+    const cleanText = String(text || '').trim();
+    if (!cleanCode || !cleanText) return null;
+    const state = readHubState();
+    const room = state.hostArcadeRooms[cleanCode];
+    if (!room) return null;
+    const msg: RoomChatMessage = {
+      id: `amsg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      roomCode: cleanCode,
+      senderUid,
+      senderName: (senderName || 'Player').trim().slice(0, 24) || 'Player',
+      avatarColor,
+      hostSender: Boolean(hostSender),
+      messageType: messageType || 'TEXT',
+      text: cleanText,
+      createdAtMs: Date.now(),
+    };
+    room.messages = [...(room.messages || []), msg].slice(-80);
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: cleanCode });
+    return room;
+  }
+
+  deleteHostArcadeMessage({
+    roomCode,
+    messageId,
+  }: {
+    roomCode: string;
+    messageId: string;
+  }): HostArcadeRoom | null {
+    const cleanCode = String(roomCode || '').trim().toUpperCase();
+    if (!cleanCode || !messageId) return null;
+    const state = readHubState();
+    const room = state.hostArcadeRooms[cleanCode];
+    if (!room) return null;
+    room.messages = (room.messages || []).filter((m) => m.id !== messageId);
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: cleanCode });
+    return room;
+  }
+
   // ---------------- LEGACY / LIGHTWEIGHT ARCADE STANDINGS SYNC ----------------
   upsertActiveArcadeRoom({
     roomId,
@@ -545,6 +613,18 @@ class NearbySyncService {
 
   sendClubMessage(message: ChatMessage): void {
     this.broadcast({ type: 'CLUB_MESSAGE', message });
+  }
+
+  broadcastClubMessagePin(teamId: string, messageId: string, pinned: boolean): void {
+    this.broadcast({ type: 'CLUB_MESSAGE_PIN', teamId, messageId, pinned });
+  }
+
+  broadcastClubMessageDelete(teamId: string, messageId: string): void {
+    this.broadcast({ type: 'CLUB_MESSAGE_DELETE', teamId, messageId });
+  }
+
+  broadcastClubChannelUpdate(payload: { clubAction: 'ADD' | 'REMOVE' | 'RESTORE'; club?: Team; clubId?: string }): void {
+    this.broadcast({ type: 'CLUB_CHANNEL_SYNC', ...payload });
   }
 
   // ---------------- QUIZ ARENA LOCAL HOST ROOMS ----------------
