@@ -3,6 +3,7 @@ import { AppRoute } from '../types';
 import { useApp } from '../context/AppContext';
 import { CEFR_LEVELS } from '../utils/constants';
 import { TeamBuzzerOverlay } from './TeamBuzzerOverlay';
+import { ThemeToggle } from './ThemeToggle';
 
 interface NavItem {
   id: AppRoute;
@@ -109,8 +110,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const {
     route,
     navigate,
-    theme,
-    toggleTheme,
     sfx,
     toggleSfxMuted,
     profile,
@@ -249,16 +248,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   <span className="sfx-toggle-label">{sfx.muted ? 'Muted' : 'SFX On'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  className="btn-icon"
-                  data-testid="theme-toggle"
-                  aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-                  title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-                  onClick={toggleTheme}
-                >
-                  {theme === 'dark' ? '☀️' : '🌙'}
-                </button>
+                <ThemeToggle />
               </div>
             </div>
           </header>

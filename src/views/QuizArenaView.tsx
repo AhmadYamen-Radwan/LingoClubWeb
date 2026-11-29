@@ -706,14 +706,17 @@ export const QuizArenaView: React.FC = () => {
                   {q.prompt}
                 </h2>
 
-                <div className="kahoot-grid">
+                <div className="kahoot-grid" key={`room-q-${room.currentQuestionIndex}`}>
                   {q.options.map((opt, idx) => (
                     <button
-                      key={idx}
+                      key={`room-${room.currentQuestionIndex}-${idx}`}
                       type="button"
                       dir={resolveTextDirection(opt)}
                       disabled={hasAnsweredCurrent}
-                      onClick={() => void handlePlayerAnswer(idx)}
+                      onClick={(e) => {
+                        e.currentTarget.blur();
+                        void handlePlayerAnswer(idx);
+                      }}
                       className={`kahoot-tile c-${idx % 4} ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'} ${
                         hasAnsweredCurrent && selectedOptionIndex !== idx ? 'dimmed' : ''
                       } ${selectedOptionIndex === idx ? 'selected-ring' : ''}`}
@@ -1120,17 +1123,20 @@ export const QuizArenaView: React.FC = () => {
             {q.prompt}
           </h2>
 
-          <div className="kahoot-grid">
+          <div className="kahoot-grid" key={`solo-q-${soloRun.index}`}>
             {q.options.map((opt, idx) => {
               const isCorrectOption = idx === Number(q.correctIndex);
               const isSelected = idx === soloRun.selectedOption;
               return (
                 <button
-                  key={idx}
+                  key={`solo-${soloRun.index}-${idx}`}
                   type="button"
                   dir={resolveTextDirection(opt)}
                   disabled={soloRun.revealed}
-                  onClick={() => handleSoloSelect(idx)}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    handleSoloSelect(idx);
+                  }}
                   className={`kahoot-tile c-${idx % 4} ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'} ${
                     soloRun.revealed && !isCorrectOption ? 'dimmed' : ''
                   } ${isSelected ? 'selected-ring' : ''}`}

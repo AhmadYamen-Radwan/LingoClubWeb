@@ -652,17 +652,20 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
           </h2>
         </div>
 
-        <div className="grid-2" dir="ltr">
+        <div className="grid-2" dir="ltr" key={`obby-grid-${obbyIdx}`}>
           {curObby.options.map((opt, idx) => {
             const optIsAr = hasArabicChars(opt);
             return (
               <button
-                key={opt}
+                key={`obby-${obbyIdx}-${idx}`}
                 type="button"
                 dir="ltr"
                 className="btn btn-outline"
                 style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
-                onClick={() => pickObbyOption(opt)}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  pickObbyOption(opt);
+                }}
               >
                 <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
                 <span
@@ -883,17 +886,18 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         </h2>
       </div>
 
-      <div className="grid-2" dir="ltr">
+      <div className="grid-2" dir="ltr" key={`door-grid-${doorIdx}`}>
         {curDoor.options.map((opt, idx) => {
           const optIsAr = hasArabicChars(opt);
           return (
             <button
-              key={opt}
+              key={`door-${doorIdx}-${idx}`}
               type="button"
               dir="ltr"
               className="btn btn-outline"
               style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
-              onClick={() => {
+              onClick={(e) => {
+                e.currentTarget.blur();
                 const nextAttempts = attempts + 1;
                 setAttempts(nextAttempts);
                 if (opt === curDoor.answer) {

@@ -36,7 +36,10 @@ import {
   WeeklyProgressRecord,
 } from '../types';
 import { SoundEffectsApi, useSoundEffects } from '../hooks/useSoundEffects';
+import { useTheme } from '../hooks/useTheme';
+import { useHaptics } from '../hooks/useHaptics';
 import { soundManager } from '../hooks/useSound';
+import { HapticPatternName } from '../utils/haptics';
 import { firebaseClient } from '../services/firebaseClient';
 import { LocalArcadeRoom, nearbySync } from '../services/nearbySync';
 import { offlineStore } from '../services/offlineStore';
@@ -52,6 +55,7 @@ import {
 } from '../utils/constants';
 import { buildRoomLeaderboardEntries, detectDepartedPlayers } from '../utils/quizLogic';
 import { isSystemControlMessage, resolveInitialRouteFromSearch } from '../utils/gameLogic';
+import { ThemeMode } from '../utils/theme';
 
 export { resolveInitialRouteFromSearch };
 
@@ -64,10 +68,14 @@ export interface AppContextValue {
   route: AppRoute;
   autostart: boolean;
   navigate: (next: AppRoute) => void;
-  theme: 'light' | 'dark';
+  theme: ThemeMode;
+  setThemePreference: (next: ThemeMode) => void;
   toggleTheme: () => void;
   reduceEffects: boolean;
   toggleReduceEffects: () => void;
+  hapticsEnabled: boolean;
+  toggleHaptics: () => void;
+  triggerHaptic: (pattern?: HapticPatternName | number | number[]) => boolean;
   sfx: SoundEffectsApi;
   toggleSfxMuted: () => void;
   setSfxVolume: (volume: number) => void;
@@ -125,6 +133,7 @@ export interface AppContextValue {
   confettiVersion: number;
   triggerConfetti: () => void;
   signInWithGoogle: () => Promise<void>;
+  signInWithGoogleRedirect: () => Promise<void>;
   enterOfflineMode: (name?: string) => void;
   signOut: () => Promise<void>;
   updateDisplayName: (name: string) => void;
@@ -246,10 +255,15 @@ const AppContext = createContext<AppContextValue | null>(null);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const initial = useMemo(() => readInitialRoute(), []);
   const sfx = useSoundEffects();
+  const haptics = useHaptics();
+  const {
+    theme,
+    setTheme: setThemePreference,
+    toggleTheme: toggleThemePreference,
+  } = useTheme();
 
   const [route, setRoute] = useState<AppRoute>(initial.route);
   const [autostart] = useState<boolean>(initial.autostart);
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => offlineStore.getTheme());
   const [reduceEffects, setReduceEffects] = useState<boolean>(() => offlineStore.getReduceEffects());
 
   const [authReady, setAuthReady] = useState<boolean>(false);
@@ -340,13 +354,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const currentUid = user?.uid && !isOfflineMode ? user.uid : profile.userId || 'offline_explorer';
 
-  // Sync theme & reduced-effects class to document root
-  useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
-    document.body.setAttribute('data-theme', theme);
-    offlineStore.setTheme(theme);
-  }, [theme]);
-
   useEffect(() => {
     document.documentElement.classList.toggle('reduce-effects', reduceEffects);
     offlineStore.setReduceEffects(reduceEffects);
@@ -421,8 +428,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleTheme = useCallback(() => {
     sfx.playClick();
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  }, [sfx]);
+    toggleThemePreference();
+  }, [sfx, toggleThemePreference]);
 
   // Firebase Auth initialization + live Firestore listeners
   useEffect(() => {
@@ -451,6 +458,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubContribs?.();
       unsubCloudArcade?.();
     };
+
+    let cancelled = false;
+    void firebaseClient
+      .consumeGoogleRedirectResult()
+      .then((redirectUser) => {
+        if (cancelled || !redirectUser) return;
+        toast('Signed in with Google!', 'info');
+        navigate('home');
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        toast(err instanceof Error ? err.message : 'Google Sign-In redirect failed.', 'error');
+      });
 
     const unsubAuth = firebaseClient.init((authUser) => {
       cleanupCloudSubs();
@@ -513,10 +533,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     return () => {
+      cancelled = true;
       cleanupCloudSubs();
       unsubAuth();
     };
-  }, []);
+  }, [navigate, toast]);
 
   // Cross-tab BroadcastChannel & Storage listener for local rooms, host arcade rooms, buzzer, & club chat
   useEffect(() => {
@@ -785,6 +806,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     navigate('home');
   }, [navigate, toast]);
 
+  const signInWithGoogleRedirect = useCallback(async () => {
+    await firebaseClient.signInWithGoogleRedirect();
+  }, []);
+
   const toggleSfxMuted = useCallback(() => {
     const nextMuted = sfx.toggleMute();
     setProfile((prev) => {
@@ -887,6 +912,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     toast(next ? 'Reduced visual effects enabled' : 'Full visual effects restored', 'info');
   }, [isOfflineMode, reduceEffects, toast]);
+
+  const toggleHaptics = useCallback(() => {
+    const next = haptics.toggle();
+    toast(next ? 'Touch vibration feedback enabled' : 'Touch vibration feedback muted', 'info');
+  }, [haptics, toast]);
 
   const setRoomBookmark = useCallback((bookmark: ActiveRoomBookmark | null) => {
     offlineStore.saveActiveRoomBookmark(bookmark);
@@ -2311,6 +2341,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       nearbySync.sendBuzzerEvent(packet);
       sfx.playBuzzer();
+      haptics.trigger('buzzer');
       setTeamBuzzer((prev) => ({
         ...prev,
         activeBuzz: {
@@ -2335,7 +2366,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ].slice(0, 12),
       }));
     },
-    [currentUid, profile.displayName, sfx, teamBuzzer.activeBuzz, teamBuzzer.contextKey, teamBuzzer.prompt, teamBuzzer.title]
+    [currentUid, haptics, profile.displayName, sfx, teamBuzzer.activeBuzz, teamBuzzer.contextKey, teamBuzzer.prompt, teamBuzzer.title]
   );
 
   const resolveTeamBuzz = useCallback(
@@ -2344,6 +2375,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!active) return;
       if (outcome === 'AWARDED') {
         sfx.playSuccess();
+        haptics.trigger('success');
         const updatedContribs = offlineStore.addTeamContribution({
           teamId: active.teamId,
           teamName: active.teamName,
@@ -2360,6 +2392,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toast(`+${pointsDelta} pts awarded to ${active.teamName}!`, 'info');
       } else {
         sfx.playError();
+        haptics.trigger('error');
         toast(`${active.teamName} missed — buzzer unlocked!`, 'info');
       }
 
@@ -2382,7 +2415,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       });
     },
-    [profile.learningLevel, sfx, teamBuzzer.activeBuzz, teamBuzzer.contextKey, teamBuzzer.title, toast]
+    [haptics, profile.learningLevel, sfx, teamBuzzer.activeBuzz, teamBuzzer.contextKey, teamBuzzer.title, toast]
   );
 
   const resetTeamBuzzLock = useCallback(() => {
@@ -2514,9 +2547,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     autostart,
     navigate,
     theme,
+    setThemePreference,
     toggleTheme,
     reduceEffects,
     toggleReduceEffects,
+    hapticsEnabled: haptics.enabled,
+    toggleHaptics,
+    triggerHaptic: haptics.trigger,
     sfx,
     toggleSfxMuted,
     setSfxVolume,
@@ -2565,6 +2602,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     confettiVersion,
     triggerConfetti,
     signInWithGoogle,
+    signInWithGoogleRedirect,
     enterOfflineMode,
     signOut,
     updateDisplayName,

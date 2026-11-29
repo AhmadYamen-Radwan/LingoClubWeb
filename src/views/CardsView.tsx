@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ActivityType, CefrLevel, FlashcardDeck, FlashcardItem } from '../types';
 import { useApp } from '../context/AppContext';
 import { FLASHCARD_DECKS } from '../data/curatedContent';
-import { CEFR_LEVELS } from '../utils/constants';
+import { CEFR_LEVELS, sanitizeId } from '../utils/constants';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
@@ -41,7 +41,7 @@ export const CardsView: React.FC = () => {
   const dueCards = useMemo(() => {
     const now = Date.now();
     return rawCards.filter((card) => {
-      const key = `${activeDeck?.id || 'deck'}::${card.term}`;
+      const key = sanitizeId(`${activeDeck?.id || 'deck'}::${card.term}`);
       const st = cardMasteryMap[key];
       return !st || st.nextReviewAtMs <= now;
     });
@@ -49,7 +49,8 @@ export const CardsView: React.FC = () => {
 
   const cards = dueOnly && dueCards.length > 0 ? dueCards : rawCards;
   const curCard: FlashcardItem | undefined = cards[cardIdx % Math.max(1, cards.length)];
-  const curCardKey = activeDeck && curCard ? `${activeDeck.id}::${curCard.term}` : '';
+  const curCardKey =
+    activeDeck && curCard ? sanitizeId(`${activeDeck.id}::${curCard.term}`) : '';
   const curCardState = curCardKey ? cardMasteryMap[curCardKey] : undefined;
   const curIsDue = !curCardState || curCardState.nextReviewAtMs <= Date.now();
   const isCustom = customDecks.some((d) => d.id === activeDeck?.id);
@@ -179,7 +180,7 @@ export const CardsView: React.FC = () => {
                 Card {(cardIdx % cards.length) + 1} / {cards.length}
               </span>
               <span className={`srs-pill ${curIsDue ? 'srs-due' : ''}`}>
-                Box {curCardState?.box || 1}/5 ·{' '}
+                Box {curCardState?.srsBox || 1}/5 ·{' '}
                 {curIsDue
                   ? 'Due Now'
                   : `Due in ${Math.max(1, Math.round((curCardState.nextReviewAtMs - Date.now()) / (60 * 60 * 1000)))}h`}
@@ -302,9 +303,8 @@ export const CardsView: React.FC = () => {
                   sfx.playClick();
                   void recordCardMastery({
                     cardKey: curCardKey,
-                    term: curCard.term,
                     deckId: activeDeck.id,
-                    gotIt: false,
+                    known: false,
                   });
                   setFlipped(false);
                   setCardIdx((i) => (i + 1) % cards.length);
@@ -321,9 +321,8 @@ export const CardsView: React.FC = () => {
                   const xpEligible = curIsDue;
                   void recordCardMastery({
                     cardKey: curCardKey,
-                    term: curCard.term,
                     deckId: activeDeck.id,
-                    gotIt: true,
+                    known: true,
                   });
                   setFlipped(false);
                   setCardIdx((i) => (i + 1) % cards.length);
@@ -339,7 +338,7 @@ export const CardsView: React.FC = () => {
                       cardsMasteredDelta: 1,
                       wordsPracticed: 1,
                     });
-                    toast(`SRS Box ${Math.min(5, (curCardState?.box || 0) + 1)} unlocked! +15 XP`, 'info');
+                    toast(`SRS Box ${Math.min(5, (curCardState?.srsBox || 0) + 1)} unlocked! +15 XP`, 'info');
                   } else {
                     toast('Reviewed ahead of schedule (SRS interval updated).', 'info');
                   }

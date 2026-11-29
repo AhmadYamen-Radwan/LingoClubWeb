@@ -217,14 +217,15 @@ export const CurriculumView: React.FC = () => {
           <div className="display-title ltr-text" dir="ltr" style={{ fontSize: '1.35rem' }}>
             What does &ldquo;{practiceQuestions[quickQuizIdx].word}&rdquo; mean in Arabic?
           </div>
-          <div className="grid-2" dir="rtl">
-            {practiceQuestions[quickQuizIdx].opts.map((opt) => (
+          <div className="grid-2" dir="rtl" key={`quick-grid-${quickQuizIdx}`}>
+            {practiceQuestions[quickQuizIdx].opts.map((opt, idx) => (
               <button
-                key={opt}
+                key={`quick-${quickQuizIdx}-${idx}`}
                 type="button"
                 dir="rtl"
                 className="btn btn-outline arabic-text"
-                onClick={() => {
+                onClick={(e) => {
+                  e.currentTarget.blur();
                   const isRight = opt === practiceQuestions[quickQuizIdx].answer;
                   const nextScore = quickScore + (isRight ? 25 : 0);
                   if (isRight) {

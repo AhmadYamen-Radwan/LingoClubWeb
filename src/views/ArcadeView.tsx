@@ -1512,10 +1512,10 @@ export const ArcadeView: React.FC = () => {
               subtitle={cur.hintLabel || 'Select the exact matching translation!'}
               badgeText={isArabicMode ? 'عربي' : 'BLITZ'}
             />
-            <div className="grid-2" dir="ltr">
+            <div className="grid-2" dir="ltr" key={`blitz-grid-${waveIdx}`}>
               {cur.opts.map((opt, idx) => (
                 <button
-                  key={`${opt}_${idx}`}
+                  key={`blitz-${waveIdx}-${idx}`}
                   type="button"
                   dir="ltr"
                   disabled={hiddenIndices.includes(idx)}
@@ -1526,7 +1526,10 @@ export const ArcadeView: React.FC = () => {
                     justifyContent: 'space-between',
                     whiteSpace: 'normal',
                   }}
-                  onClick={() => handleWaveOption(opt)}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    handleWaveOption(opt);
+                  }}
                 >
                   <span className="badge-pill card-soft-primary mono">{idx + 1}</span>
                   <span
@@ -1636,15 +1639,16 @@ export const ArcadeView: React.FC = () => {
               }}
             />
 
-            <div className="grid-2" dir="ltr">
+            <div className="grid-2" dir="ltr" key={`wave-grid-${waveIdx}`}>
               {cur.opts.map((opt, idx) => (
                 <button
-                  key={`${opt}_${idx}`}
+                  key={`wave-${waveIdx}-${idx}`}
                   type="button"
                   dir="ltr"
                   className="btn btn-outline"
                   style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.currentTarget.blur();
                     if (activeMode === 'AR_RUNNER') setRunnerLane(idx);
                     handleWaveOption(opt);
                   }}
@@ -2398,15 +2402,16 @@ export const ArcadeView: React.FC = () => {
                 {round.prompt}
               </h2>
             </div>
-            <div className="grid-2" dir={isArabicMode ? 'rtl' : 'ltr'}>
+            <div className="grid-2" dir={isArabicMode ? 'rtl' : 'ltr'} key={`duel-grid-${duelIdx}`}>
               {round.opts.map((opt, idx) => (
                 <button
-                  key={`${opt}_${idx}`}
+                  key={`duel-${duelIdx}-${idx}`}
                   type="button"
                   dir={resolveTextDirection(opt)}
                   className={`btn btn-outline ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
                   style={{ minHeight: 58, whiteSpace: 'normal' }}
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.currentTarget.blur();
                     setTotalAnswered((n) => n + 1);
                     if (idx === round.oddIndex) {
                       sfx.playSuccess();
@@ -2681,13 +2686,14 @@ export const ArcadeView: React.FC = () => {
                 <div className="card card-soft-primary arabic-text">
                   <strong>{curQ.targetLabel}</strong>
                 </div>
-                <div className="grid-2">
-                  {curQ.opts.map((opt) => (
+                <div className="grid-2" key={`maze-grid-${waveIdx}`}>
+                  {curQ.opts.map((opt, idx) => (
                     <button
-                      key={opt}
+                      key={`maze-${waveIdx}-${idx}`}
                       type="button"
                       className="btn btn-outline arabic-text"
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.currentTarget.blur();
                         setTotalAnswered((n) => n + 1);
                         if (opt === curQ.answer) {
                           sfx.playSuccess();

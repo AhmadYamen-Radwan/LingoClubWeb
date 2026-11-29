@@ -1,7 +1,9 @@
 import {
   User,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import {
@@ -80,6 +82,61 @@ function mapSnapshotDoc<T extends Record<string, unknown>>(snap: DocumentSnapsho
   };
 }
 
+export function isEmbeddedIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export class AuthPopupBlockedError extends Error {
+  public readonly inIframe: boolean;
+  constructor(message: string, inIframe: boolean) {
+    super(message);
+    this.name = 'AuthPopupBlockedError';
+    this.inIframe = inIframe;
+  }
+}
+
+function getFirebaseErrorCode(err: unknown): string {
+  return typeof err === 'object' && err !== null && 'code' in err
+    ? String((err as { code?: unknown }).code || '')
+    : '';
+}
+
+function mapGoogleAuthError(err: unknown): Error {
+  if (err instanceof AuthPopupBlockedError) return err;
+  const code = getFirebaseErrorCode(err);
+  if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+    const inIframe = isEmbeddedIframe();
+    return new AuthPopupBlockedError(
+      inIframe
+        ? 'Your browser blocked the Google Sign-In popup inside this embedded view. Allow popups for this site or open the app in a new tab to sign in.'
+        : 'Your browser blocked the Google Sign-In popup. Use Full-Page Sign-In or allow popups for this site.',
+      inIframe
+    );
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return new Error(
+      'Google Sign-In popup was closed before completing. Please try again, use Full-Page Sign-In, or use Instant Offline Club below.'
+    );
+  }
+  if (code === 'auth/unauthorized-domain') {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+    return new Error(
+      `Domain "${host}" is not authorized for Google Sign-In. Open the app from your AI Studio preview URL or authorize "${host}" in Firebase Auth.`
+    );
+  }
+  if (code === 'auth/network-request-failed') {
+    return new Error(
+      'Network error reaching Google Sign-In. Check your connection and try again.'
+    );
+  }
+  return err instanceof Error ? err : new Error('Google Sign-In could not be completed.');
+}
+
 class FirebaseClient {
   public currentUser: User | null = null;
 
@@ -110,32 +167,36 @@ class FirebaseClient {
       this.currentUser = cred.user;
       return cred.user;
     } catch (err: unknown) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code || '')
-          : '';
-      if (code === 'auth/popup-blocked') {
-        throw new Error(
-          'Your browser blocked the Google Sign-In popup. Allow popups for this site and try again.'
-        );
+      const code = getFirebaseErrorCode(err);
+      if (
+        (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') &&
+        !isEmbeddedIframe()
+      ) {
+        await this.signInWithGoogleRedirect();
+        throw new Error('Redirecting to Google Sign-In...');
       }
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        throw new Error(
-          'Google Sign-In popup was closed before completing. Please try again or use Instant Offline Club below.'
-        );
+      throw mapGoogleAuthError(err);
+    }
+  }
+
+  async signInWithGoogleRedirect(): Promise<void> {
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err: unknown) {
+      throw mapGoogleAuthError(err);
+    }
+  }
+
+  async consumeGoogleRedirectResult(): Promise<User | null> {
+    try {
+      const result = await getRedirectResult(auth);
+      if (result?.user) {
+        this.currentUser = result.user;
+        return result.user;
       }
-      if (code === 'auth/unauthorized-domain') {
-        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
-        throw new Error(
-          `Domain "${host}" is not authorized for Google Sign-In. Open the app from your AI Studio preview URL or authorize "${host}" in Firebase Auth.`
-        );
-      }
-      if (code === 'auth/network-request-failed') {
-        throw new Error(
-          'Network error reaching Google Sign-In. Check your connection and try again.'
-        );
-      }
-      throw err instanceof Error ? err : new Error('Google Sign-In could not be completed.');
+      return null;
+    } catch (err: unknown) {
+      throw mapGoogleAuthError(err);
     }
   }
 

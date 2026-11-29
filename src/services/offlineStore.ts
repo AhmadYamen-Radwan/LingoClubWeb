@@ -16,9 +16,15 @@ import {
   WeeklyProgressRecord,
 } from '../types';
 import { createDefaultProfile } from '../utils/constants';
+import {
+  THEME_STORAGE_KEY,
+  ThemeMode,
+  normalizeStoredTheme,
+  resolveThemePreference,
+} from '../utils/theme';
 
 const KEYS = {
-  theme: 'lingoclub_v1_theme',
+  theme: THEME_STORAGE_KEY,
   reduceEffects: 'lingoclub_v1_reduce_effects',
   profile: 'lingoclub_v1_profile',
   sessions: 'lingoclub_v1_sessions',
@@ -102,16 +108,23 @@ function safeSet(key: string, value: unknown): void {
 }
 
 export const offlineStore = {
-  getTheme(): 'light' | 'dark' {
+  getStoredTheme(): ThemeMode | null {
     try {
-      const val = localStorage.getItem(KEYS.theme);
-      return val === 'dark' ? 'dark' : 'light';
+      return normalizeStoredTheme(localStorage.getItem(KEYS.theme));
     } catch {
-      return 'light';
+      return null;
     }
   },
 
-  setTheme(theme: 'light' | 'dark'): void {
+  getTheme(): ThemeMode {
+    const stored = this.getStoredTheme();
+    const prefersDark =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+    return resolveThemePreference(stored, prefersDark);
+  },
+
+  setTheme(theme: ThemeMode): void {
     try {
       localStorage.setItem(KEYS.theme, theme === 'dark' ? 'dark' : 'light');
     } catch {

@@ -8,8 +8,11 @@ import {
   LINGO_BADGES,
 } from '../utils/constants';
 import { CefrBadge } from '../components/CefrBadge';
+import { ThemeToggle } from '../components/ThemeToggle';
 import { UserProgressCard } from '../components/UserProgressCard';
+import { useTheme } from '../hooks/useTheme';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
+import { AuthPopupBlockedError, isEmbeddedIframe } from '../services/firebaseClient';
 
 export const ProfileView: React.FC = () => {
   const {
@@ -20,13 +23,24 @@ export const ProfileView: React.FC = () => {
     updateDisplayName,
     setLearningLevel,
     signInWithGoogle,
+    signInWithGoogleRedirect,
     signOut,
     sfx,
     toggleSfxMuted,
     reduceEffects,
     toggleReduceEffects,
+    hapticsEnabled,
+    toggleHaptics,
+    toast,
     navigate,
   } = useApp();
+  const { hasManualOverride, resetToSystem } = useTheme();
+
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleError, setGoogleError] = useState('');
+  const [popupBlocked, setPopupBlocked] = useState(false);
+  const inIframe = isEmbeddedIframe();
+  const standaloneHref = typeof window !== 'undefined' ? window.location.href : '#';
 
   const [nameInput, setNameInput] = useState(profile.displayName);
   useEffect(() => {
@@ -39,6 +53,38 @@ export const ProfileView: React.FC = () => {
     e.preventDefault();
     sfx.playSuccess();
     updateDisplayName(nameInput);
+  };
+
+  const handleConnectGoogle = async () => {
+    setGoogleBusy(true);
+    setGoogleError('');
+    setPopupBlocked(false);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google Sign-In could not be completed.';
+      setGoogleError(msg);
+      setPopupBlocked(
+        err instanceof AuthPopupBlockedError ||
+          /popup|blocked|closed before completing/i.test(msg)
+      );
+      toast(msg, 'error');
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
+
+  const handleConnectGoogleRedirect = async () => {
+    setGoogleBusy(true);
+    setGoogleError('');
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google Sign-In redirect failed.';
+      setGoogleError(msg);
+      toast(msg, 'error');
+      setGoogleBusy(false);
+    }
   };
 
   return (
@@ -123,8 +169,27 @@ export const ProfileView: React.FC = () => {
           </form>
 
           <div className="stack-xs">
-            <span className="field-label">Audio, Motion &amp; Account Sync</span>
+            <span className="field-label">Appearance, Audio, Motion &amp; Sync</span>
             <div className="row-wrap">
+              <ThemeToggle variant="pill" testId="profile-theme-toggle" announceChanges={false} />
+              <button
+                type="button"
+                aria-pressed={!hasManualOverride}
+                aria-label={
+                  hasManualOverride
+                    ? 'Reset theme preference to match your device system setting'
+                    : 'Theme is currently following your device system setting automatically'
+                }
+                className={`chip ${!hasManualOverride ? 'selected' : ''}`}
+                data-testid="profile-theme-auto"
+                onClick={() => {
+                  sfx.playClick();
+                  const next = resetToSystem();
+                  toast(`Theme set to follow device setting (${next} mode)`, 'info');
+                }}
+              >
+                {hasManualOverride ? '🖥️ Use System Theme' : '🖥️ System Theme: Auto'}
+              </button>
               <button
                 type="button"
                 className={`chip ${!sfx.muted ? 'selected' : ''}`}
@@ -141,9 +206,32 @@ export const ProfileView: React.FC = () => {
               >
                 {reduceEffects ? '🐢 Reduced Effects: ON' : '✨ Reduced Effects: OFF'}
               </button>
+              <button
+                type="button"
+                aria-pressed={hapticsEnabled}
+                aria-label={
+                  hapticsEnabled
+                    ? 'Touch vibration feedback is enabled for mobile buttons. Click to mute.'
+                    : 'Touch vibration feedback is off. Click to enable.'
+                }
+                className={`chip ${hapticsEnabled ? 'selected' : ''}`}
+                data-no-haptic="true"
+                data-testid="haptics-toggle"
+                onClick={() => {
+                  sfx.playClick();
+                  toggleHaptics();
+                }}
+              >
+                {hapticsEnabled ? '📳 Haptics: ON' : '📴 Haptics: OFF'}
+              </button>
               {isOfflineMode ? (
-                <button type="button" className="btn btn-soft btn-sm" onClick={() => void signInWithGoogle()}>
-                  ☁️ Connect Google Sync
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  disabled={googleBusy}
+                  onClick={() => void handleConnectGoogle()}
+                >
+                  {googleBusy ? 'Opening Google...' : '☁️ Connect Google Sync'}
                 </button>
               ) : (
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => void signOut()}>
@@ -151,6 +239,45 @@ export const ProfileView: React.FC = () => {
                 </button>
               )}
             </div>
+            <span className="xs muted">
+              Tip: Press Alt+Shift+T anytime to switch between light and dark mode.
+            </span>
+            {googleError ? (
+              <div className="card card-soft-secondary stack-xs" role="alert" style={{ padding: 10 }}>
+                <span className="xs">{googleError}</span>
+                {popupBlocked ? (
+                  <div className="row-wrap" style={{ gap: 8 }}>
+                    {inIframe ? (
+                      <a
+                        href={standaloneHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-primary btn-sm"
+                      >
+                        Open in New Tab to Sign In ↗
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={googleBusy}
+                        onClick={() => void handleConnectGoogleRedirect()}
+                      >
+                        Use Full-Page Sign-In (No Popup)
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={googleBusy}
+                      onClick={() => void handleConnectGoogle()}
+                    >
+                      Retry Popup
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </div>
 

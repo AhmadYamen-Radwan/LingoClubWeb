@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#FAF8F5" />
     <title>Remix LingoClub</title>
     <meta
       name="description"
@@ -14,6 +15,59 @@
       content="Bilingual entertainment & English party club for friends and solo players, featuring live Kahoot-style quiz rooms, 18 arcade games, mystery puzzles, roleplays, and stickers."
     />
     <link rel="icon" type="image/jpeg" href="/assets/app_icon_lingoclub.jpg" />
+    <script>
+      (function () {
+        try {
+          var THEME_COLORS = { light: '#FAF8F5', dark: '#11111C' };
+          var root = document.documentElement;
+
+          function resolveThemeValue(raw) {
+            if (raw === 'dark' || raw === 'light') return raw;
+            var prefersDark =
+              window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            return prefersDark ? 'dark' : 'light';
+          }
+
+          function syncThemeMeta(theme) {
+            var resolved = theme === 'dark' ? 'dark' : 'light';
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (!meta && document.head) {
+              meta = document.createElement('meta');
+              meta.setAttribute('name', 'theme-color');
+              document.head.appendChild(meta);
+            }
+            if (meta) {
+              var nextColor = THEME_COLORS[resolved];
+              if (meta.getAttribute('content') !== nextColor) {
+                meta.setAttribute('content', nextColor);
+              }
+            }
+          }
+
+          var stored = window.localStorage.getItem('lingoclub_v1_theme');
+          var initialTheme = resolveThemeValue(stored);
+          root.setAttribute('data-theme', initialTheme);
+          root.classList.toggle('dark', initialTheme === 'dark');
+          root.style.colorScheme = initialTheme;
+          syncThemeMeta(initialTheme);
+
+          if (typeof MutationObserver === 'function') {
+            var observer = new MutationObserver(function (mutations) {
+              for (var i = 0; i < mutations.length; i++) {
+                if (mutations[i].attributeName === 'data-theme') {
+                  var current = root.getAttribute('data-theme');
+                  var resolved = current === 'dark' ? 'dark' : 'light';
+                  root.classList.toggle('dark', resolved === 'dark');
+                  root.style.colorScheme = resolved;
+                  syncThemeMeta(resolved);
+                }
+              }
+            });
+            observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

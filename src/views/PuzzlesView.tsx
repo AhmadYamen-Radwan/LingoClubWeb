@@ -381,19 +381,20 @@ export const PuzzlesView: React.FC = () => {
             </strong>{' '}
             {curCloze.after || curCloze.afterBlank || ''}
           </div>
-          <div className="grid-2">
-            {shuffledClozeOpts.map((opt) => {
+          <div className="grid-2" key={`cloze-grid-${clozeIdx}`}>
+            {shuffledClozeOpts.map((opt, idx) => {
               const target = curCloze.answer || curCloze.correctWord || '';
               const chosen = clozePick === opt;
               return (
                 <button
-                  key={opt}
+                  key={`cloze-${clozeIdx}-${idx}`}
                   type="button"
                   disabled={Boolean(clozePick)}
                   className={`btn btn-outline ${
                     clozePick ? (opt === target ? 'card-soft-mint' : chosen ? 'card-soft-secondary' : '') : ''
                   }`}
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.currentTarget.blur();
                     setClozePick(opt);
                     if (opt === target) {
                       sfx.playSuccess();
