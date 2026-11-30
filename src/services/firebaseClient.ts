@@ -1088,6 +1088,15 @@ class FirebaseClient {
     questions: QuizQuestion[];
   }): Promise<string> {
     const uid = this.requireUid();
+    const safeQuestions = Array.isArray(questions) ? questions.filter((q) => Boolean(q && typeof q === 'object')).slice(0, 60) : [];
+    if (safeQuestions.length === 0) {
+      throw new Error('Cannot host an empty quiz room. Add at least 1 question first.');
+    }
+    const rawLevel = String(cefrLevel || '').trim().toUpperCase();
+    const safeLevel = ['A1', 'A2', 'B1', 'B2'].includes(rawLevel) ? rawLevel : 'B1';
+    const safeHostName = String(hostName || 'Host').trim().slice(0, 50) || 'Host';
+    const safeQuizTitle = String(quizTitle || 'Quiz Clash').trim().slice(0, 80) || 'Quiz Clash';
+
     let code = '';
     for (let i = 0; i < 5; i++) {
       const candidate = generatePin6();
@@ -1103,16 +1112,16 @@ class FirebaseClient {
     try {
       await setDoc(doc(db, 'quiz_rooms', code), {
         hostUid: uid,
-        hostName: String(hostName || 'Host').trim().slice(0, 50) || 'Host',
-        quizTitle: String(quizTitle || 'Quiz Clash').trim().slice(0, 80),
-        cefrLevel,
+        hostName: safeHostName,
+        quizTitle: safeQuizTitle,
+        cefrLevel: safeLevel,
         status: RoomStatus.LOBBY,
         currentQuestionIndex: 0,
         questionStartedAtMs: 0,
         paused: false,
         pausedAtMs: 0,
         pausedRemainingSec: 0,
-        questions: questions.slice(0, 60),
+        questions: safeQuestions,
         leaderboard: [],
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
