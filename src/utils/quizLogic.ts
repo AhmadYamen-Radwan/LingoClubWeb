@@ -4,6 +4,7 @@ import {
   QuizQuestionType,
   RevealStandingEntry,
   RoomPlayer,
+  RoomStatus,
   ScoreRecord,
 } from '../types';
 import { DIFFICULTY_CONFIG } from './constants';
@@ -650,89 +651,58 @@ export function pickFiftyFiftyEliminations(
 }
 
 /**
- * Computes the visible remaining seconds for a live quiz question,
- * freezing cleanly when the host pauses the room.
+ * Holds back the current question's earned points while `status === RoomStatus.QUESTION`
+ * so player scores only update once answers are revealed (`REVEAL` or `PODIUM`).
  */
-export function computeLiveQuestionRemainingSec({
-  questionStartedAtMs,
-  limitSec,
-  nowMs = Date.now(),
-  paused = false,
-  pausedAtMs = 0,
-  pausedRemainingSec,
-}: {
-  questionStartedAtMs: number;
-  limitSec: number;
-  nowMs?: number;
-  paused?: boolean;
-  pausedAtMs?: number;
-  pausedRemainingSec?: number;
-}): number {
-  const safeLimit = Math.max(1, Math.round(limitSec || 20));
-  if (paused) {
-    if (typeof pausedRemainingSec === 'number' && Number.isFinite(pausedRemainingSec) && pausedRemainingSec >= 0) {
-      return Math.min(safeLimit, Math.max(0, Math.round(pausedRemainingSec)));
-    }
-    const refMs = pausedAtMs > 0 ? pausedAtMs : nowMs;
-    const elapsedWhenPaused = Math.max(0, Math.floor((refMs - (questionStartedAtMs || refMs)) / 1000));
-    return Math.max(0, safeLimit - elapsedWhenPaused);
+export function computeDisplayScoreForPhase(
+  player: Pick<RoomPlayer, 'score' | 'lastAnsweredQuestion' | 'lastPointsEarned'>,
+  status: RoomStatus | string | undefined,
+  currentQuestionIndex: number
+): number {
+  const total = Math.max(0, Number(player.score || 0));
+  if (
+    status === RoomStatus.QUESTION &&
+    Number(player.lastAnsweredQuestion ?? -1) === Number(currentQuestionIndex)
+  ) {
+    const roundDelta = Math.max(0, Number(player.lastPointsEarned || 0));
+    return Math.max(0, total - roundDelta);
   }
-  const startedAt = questionStartedAtMs || nowMs;
-  const elapsedSec = Math.max(0, Math.floor((nowMs - startedAt) / 1000));
-  return Math.max(0, safeLimit - elapsedSec);
+  return total;
 }
 
-/**
- * Captures snapshot fields when the host pauses an active quiz question.
- */
-export function computePausedQuizRoomFields({
-  questionStartedAtMs,
-  limitSec,
-  nowMs = Date.now(),
-}: {
-  questionStartedAtMs: number;
-  limitSec: number;
-  nowMs?: number;
-}): { paused: true; pausedAtMs: number; pausedRemainingSec: number } {
-  const pausedRemainingSec = computeLiveQuestionRemainingSec({
-    questionStartedAtMs,
-    limitSec,
-    nowMs,
-    paused: false,
-  });
+export function buildRoomContendersForPhase(
+  players: RoomPlayer[] = [],
+  status: RoomStatus | string | undefined,
+  currentQuestionIndex: number
+): Array<{ player: RoomPlayer; displayScore: number; answeredNow: boolean }> {
+  return players
+    .map((player) => {
+      const answeredNow =
+        Number(player.lastAnsweredQuestion ?? -1) === Number(currentQuestionIndex);
+      return {
+        player,
+        displayScore: computeDisplayScoreForPhase(player, status, currentQuestionIndex),
+        answeredNow,
+      };
+    })
+    .sort((a, b) => {
+      const scoreDiff = b.displayScore - a.displayScore;
+      if (scoreDiff !== 0) return scoreDiff;
+      return String(a.player.nickname || '').localeCompare(String(b.player.nickname || ''));
+    });
+}
+
+export function computeRevealRoundSummary(standings: RevealStandingEntry[] = []): {
+  answeredCount: number;
+  correctCount: number;
+  leader: RevealStandingEntry | null;
+} {
+  const answered = standings.filter((s) => s.answeredThisQuestion);
+  const correct = answered.filter((s) => s.lastAnswerCorrect);
   return {
-    paused: true,
-    pausedAtMs: Math.max(0, Math.round(nowMs)),
-    pausedRemainingSec,
+    answeredCount: answered.length,
+    correctCount: correct.length,
+    leader: standings[0] || null,
   };
 }
 
-/**
- * Recomputes `questionStartedAtMs` when the host resumes a paused question
- * so the clock and speed-bonus calculation continue from the exact frozen second.
- */
-export function computeResumedQuestionStartedAtMs({
-  questionStartedAtMs,
-  pausedAtMs = 0,
-  pausedRemainingSec,
-  limitSec,
-  nowMs = Date.now(),
-}: {
-  questionStartedAtMs: number;
-  pausedAtMs?: number;
-  pausedRemainingSec?: number;
-  limitSec: number;
-  nowMs?: number;
-}): number {
-  const safeLimit = Math.max(1, Math.round(limitSec || 20));
-  const remaining = computeLiveQuestionRemainingSec({
-    questionStartedAtMs,
-    limitSec: safeLimit,
-    nowMs,
-    paused: true,
-    pausedAtMs,
-    pausedRemainingSec,
-  });
-  const elapsedSec = Math.max(0, safeLimit - remaining);
-  return Math.max(0, Math.round(nowMs - elapsedSec * 1000));
-}

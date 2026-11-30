@@ -366,8 +366,21 @@ img {
 }
 
 .app-topbar-inner {
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
+}
+
+@media (max-width: 440px) {
+  .app-topbar {
+    padding: calc(8px + var(--safe-top)) calc(10px + var(--safe-right)) 8px calc(10px + var(--safe-left));
+  }
+
+  .app-topbar select.field.field-compact {
+    min-width: 62px;
+    padding-inline-start: 8px;
+    padding-inline-end: 26px;
+    background-position: right 7px center;
+  }
 }
 
 @media (min-width: 600px) {
@@ -1166,6 +1179,14 @@ textarea.field {
   min-width: 0;
 }
 
+@media (max-width: 520px) {
+  .kahoot-tile {
+    min-height: 56px;
+    padding: 11px 13px;
+    font-size: 0.93rem;
+  }
+}
+
 .kahoot-tile:active:not(:disabled) {
   transform: translateY(3px);
   box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
@@ -1885,6 +1906,16 @@ textarea.field {
   border-radius: var(--r-md);
   background: var(--surface-variant);
   border: 1.5px solid transparent;
+  min-width: 0;
+}
+
+.gtl-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
 }
 
 .gtl-row.leader {
@@ -2334,26 +2365,119 @@ textarea.field {
   box-shadow: var(--shadow-md);
 }
 
+.host-pin-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.host-pin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .host-pin-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   font-family: var(--font-mono);
-  font-size: clamp(1.35rem, 2.5vw, 1.85rem);
+  font-size: clamp(1.3rem, 2.5vw, 1.8rem);
   font-weight: 900;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   background: rgba(255, 255, 255, 0.16);
   padding: 6px 14px;
   border-radius: var(--r-md);
   border: 1.5px solid rgba(255, 255, 255, 0.35);
 }
 
+.host-pin-label {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  opacity: 0.85;
+}
+
+.quiz-pack-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 560px) {
+  .host-pin-hero {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 13px 14px;
+    gap: 10px;
+  }
+
+  .host-pin-controls {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+
+  .host-pin-code {
+    width: 100%;
+    justify-content: space-between;
+    padding: 8px 14px;
+  }
+
+  .host-pin-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+  }
+
+  .host-pin-actions .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .host-mobile-cta {
+    width: 100%;
+    min-height: 48px;
+  }
+
+  .quiz-pack-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .quiz-pack-actions .btn {
+    width: 100%;
+    min-height: 44px;
+    padding-inline: 8px;
+    font-size: 0.82rem;
+  }
+}
+
 .dist-chart {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   align-items: end;
   padding: 12px;
   border-radius: var(--r-md);
   background: var(--surface-variant);
   border: 1px solid var(--outline-soft);
+}
+
+@media (min-width: 520px) {
+  .dist-chart {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .dist-chart.dist-chart-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .dist-col {
@@ -2364,9 +2488,20 @@ textarea.field {
   min-width: 0;
 }
 
+.dist-label {
+  text-align: center;
+  max-width: 100%;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
 .dist-bar-wrap {
   width: 100%;
-  height: 84px;
+  height: 74px;
   display: flex;
   align-items: flex-end;
   justify-content: center;

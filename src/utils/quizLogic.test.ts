@@ -267,61 +267,61 @@ test('SLIDE and IMAGE_CHOICE quiz helpers sanitize media, preserve optionImages 
   assert.equal(summarizeQuizTypes(prepared).length, 2);
 });
 
-test('pause/resume countdown helpers freeze remaining time and preserve resumed speed bonus', async () => {
+test('phase-aware score masking holds round points until REVEAL and reveals full score + summary on REVEAL', async () => {
   const {
-    computeLiveQuestionRemainingSec,
-    computePausedQuizRoomFields,
-    computeResumedQuestionStartedAtMs,
+    computeDisplayScoreForPhase,
+    buildRoomContendersForPhase,
+    computeRevealRoundSummary,
   } = await import('./quizLogic');
+  const { RoomStatus } = await import('../types');
 
-  const limitSec = 20;
-  const startedAt = 1_000_000;
-  // 8s elapsed -> 12s remaining at pause moment
-  const pausedAt = startedAt + 8_000;
+  const players: RoomPlayer[] = [
+    {
+      uid: 'p1',
+      playerUid: 'p1',
+      nickname: 'Amira',
+      avatarColor: 'INDIGO',
+      score: 1750,
+      streak: 2,
+      lastAnswerIndex: 0,
+      lastAnsweredQuestion: 1,
+      lastAnswerCorrect: true,
+      lastPointsEarned: 950,
+    },
+    {
+      uid: 'p2',
+      playerUid: 'p2',
+      nickname: 'Kareem',
+      avatarColor: 'MINT',
+      score: 1100,
+      streak: 1,
+      lastAnswerIndex: 1,
+      lastAnsweredQuestion: 0,
+      lastAnswerCorrect: true,
+      lastPointsEarned: 550,
+    },
+  ];
 
-  const snap = computePausedQuizRoomFields({
-    questionStartedAtMs: startedAt,
-    limitSec,
-    nowMs: pausedAt,
-  });
-  assert.equal(snap.paused, true);
-  assert.equal(snap.pausedAtMs, pausedAt);
-  assert.equal(snap.pausedRemainingSec, 12);
+  // During QUESTION 1: Amira answered Q1 (+950) so pre-reveal display score is 800, behind Kareem (1100)
+  assert.equal(computeDisplayScoreForPhase(players[0], RoomStatus.QUESTION, 1), 800);
+  assert.equal(computeDisplayScoreForPhase(players[1], RoomStatus.QUESTION, 1), 1100);
+  const questionContenders = buildRoomContendersForPhase(players, RoomStatus.QUESTION, 1);
+  assert.equal(questionContenders[0].player.nickname, 'Kareem');
+  assert.equal(questionContenders[0].displayScore, 1100);
+  assert.equal(questionContenders[1].player.nickname, 'Amira');
+  assert.equal(questionContenders[1].displayScore, 800);
+  assert.equal(questionContenders[1].answeredNow, true);
 
-  // Even 30 seconds later while still paused, remaining stays frozen at 12s
-  const frozenRem = computeLiveQuestionRemainingSec({
-    questionStartedAtMs: startedAt,
-    limitSec,
-    nowMs: pausedAt + 30_000,
-    paused: snap.paused,
-    pausedAtMs: snap.pausedAtMs,
-    pausedRemainingSec: snap.pausedRemainingSec,
-  });
-  assert.equal(frozenRem, 12);
+  // During REVEAL 1: full score 1750 is revealed and Amira jumps to rank #1
+  assert.equal(computeDisplayScoreForPhase(players[0], RoomStatus.REVEAL, 1), 1750);
+  const revealContenders = buildRoomContendersForPhase(players, RoomStatus.REVEAL, 1);
+  assert.equal(revealContenders[0].player.nickname, 'Amira');
+  assert.equal(revealContenders[0].displayScore, 1750);
 
-  // When host resumes 30s later, questionStartedAtMs shifts forward by the 30s pause duration
-  const resumedNow = pausedAt + 30_000;
-  const resumedStart = computeResumedQuestionStartedAtMs({
-    questionStartedAtMs: startedAt,
-    pausedAtMs: snap.pausedAtMs,
-    pausedRemainingSec: snap.pausedRemainingSec,
-    limitSec,
-    nowMs: resumedNow,
-  });
-  const resumedRem = computeLiveQuestionRemainingSec({
-    questionStartedAtMs: resumedStart,
-    limitSec,
-    nowMs: resumedNow,
-    paused: false,
-  });
-  assert.equal(resumedRem, 12);
-  // 2 seconds after resume -> 10s left -> half time + 0 streak = 500 + 250 = 750 pts
-  const remAfter2s = computeLiveQuestionRemainingSec({
-    questionStartedAtMs: resumedStart,
-    limitSec,
-    nowMs: resumedNow + 2_000,
-    paused: false,
-  });
-  assert.equal(remAfter2s, 10);
-  assert.equal(computeQuizPointsEarned(true, remAfter2s, limitSec, 0), 750);
+  const standings = buildRevealLeaderboardStandings(players, [], 1, 'p1');
+  const summary = computeRevealRoundSummary(standings);
+  assert.equal(summary.answeredCount, 1);
+  assert.equal(summary.correctCount, 1);
+  assert.equal(summary.leader?.nickname, 'Amira');
+  assert.equal(summary.leader?.score, 1750);
 });
