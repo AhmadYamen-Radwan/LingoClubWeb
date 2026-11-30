@@ -5,6 +5,7 @@ import {
   DifficultyLevel,
   QuizPack,
   QuizQuestion,
+  QuizQuestionType,
   RoomStatus,
 } from '../types';
 import { useApp } from '../context/AppContext';
@@ -18,6 +19,7 @@ import {
   DIFFICULTY_LEVELS,
   avatarColorForTag,
 } from '../utils/constants';
+import { getDifficultyCopy } from '../utils/i18n';
 import {
   buildRevealLeaderboardStandings,
   buildSoloBlitzStandings,
@@ -100,9 +102,29 @@ export const QuizArenaView: React.FC = () => {
     toast,
     sfx,
     triggerConfetti,
+    uiLanguage,
+    isArabic,
+    tr,
   } = useApp();
   const { play } = useSound();
   const { playEvent: playEffect, muted: sfxMuted } = useSoundEffects();
+
+  const qTypeLabel = (t: QuizQuestionType, short = false): string => {
+    if (!isArabic) {
+      const m = getQuizQuestionTypeMeta(t);
+      return short ? m.short : m.label;
+    }
+    const map: Record<QuizQuestionType, { label: string; short: string }> = {
+      MULTIPLE_CHOICE: { label: 'اختيار من متعدّد', short: '4 خيارات' },
+      IMAGE_CHOICE: { label: 'سؤال بالصورة', short: 'صورة' },
+      SLIDE: { label: 'شريحة شرح', short: 'شريحة' },
+      TRUE_FALSE: { label: 'صح ولا غلط', short: 'صح/غلط' },
+      TYPE_ANSWER: { label: 'اكتب الجواب', short: 'كتابة' },
+      CLOZE: { label: 'كمّل الفراغ', short: 'فراغ' },
+      ORDER_WORDS: { label: 'رتّب الكلمات', short: 'ترتيب' },
+    };
+    return short ? map[t].short : map[t].label;
+  };
 
   const [tab, setTab] = useState<'EN' | 'AR' | 'CUSTOM'>('EN');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>(DifficultyLevel.MEDIUM);
@@ -220,7 +242,7 @@ export const QuizArenaView: React.FC = () => {
     const update = () => {
       setRoomTimeLeft(
         computeLiveQuestionRemainingSec({
-          questionStartedAtMs: roomQuestionStartedAtMs,
+          questionStartedAtMs: roomQuestionStartedAtMs ?? 0,
           limitSec: limit,
           nowMs: Date.now(),
           paused: roomPaused,
@@ -383,16 +405,22 @@ export const QuizArenaView: React.FC = () => {
         cefrLevel: pack.cefrLevel,
         questions: prepared,
       });
-      toast(`Room ${pin} open (${mode === 'LOCAL' ? 'Cross-Tab Local' : 'Cloud Live'})!`, 'info');
+      toast(
+        tr(
+          `Room ${pin} open (${mode === 'LOCAL' ? 'Cross-Tab Local' : 'Cloud Live'})!`,
+          `الغرفة ${pin} انفتحت (${mode === 'LOCAL' ? 'محلية بين التبويبات' : 'أونلاين مباشر'})!`
+        ),
+        'info'
+      );
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Could not host room.', 'error');
+      toast(err instanceof Error ? err.message : tr('Could not host room.', 'ما قدرنا نفتح الغرفة.'), 'error');
     }
   };
 
   const handleJoinForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (joinPin.trim().length !== 6) {
-      toast('Enter a 6-character Room PIN.', 'error');
+      toast(tr('Enter a 6-character Room PIN.', 'حط رمز غرفة من 6 خانات.'), 'error');
       return;
     }
     setJoining(true);
@@ -404,7 +432,7 @@ export const QuizArenaView: React.FC = () => {
       });
       sfx.playSuccess();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Could not join room.', 'error');
+      toast(err instanceof Error ? err.message : tr('Could not join room.', 'ما قدرنا نفوت عالغرفة.'), 'error');
     } finally {
       setJoining(false);
     }
@@ -422,9 +450,15 @@ export const QuizArenaView: React.FC = () => {
       await saveCustomQuiz(parsed);
       setTab('CUSTOM');
       sfx.playSuccess();
-      toast(`Imported ${parsed.questions.length} questions from CSV!`, 'info');
+      toast(
+        tr(
+          `Imported ${parsed.questions.length} questions from CSV!`,
+          `استوردنا ${parsed.questions.length} سؤال من ملف CSV!`
+        ),
+        'info'
+      );
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Invalid Kahoot CSV.', 'error');
+      toast(err instanceof Error ? err.message : tr('Invalid Kahoot CSV.', 'ملف Kahoot CSV مو صالح.'), 'error');
     } finally {
       e.target.value = '';
     }
@@ -507,7 +541,7 @@ export const QuizArenaView: React.FC = () => {
         void navigator.clipboard.writeText(room.roomCode).catch(() => {});
       }
       setCopiedPin(true);
-      toast(`Copied Room PIN ${room.roomCode}`, 'info');
+      toast(tr(`Copied Room PIN ${room.roomCode}`, `نسخنا رمز الغرفة ${room.roomCode}`), 'info');
       window.setTimeout(() => setCopiedPin(false), 1800);
     };
 
@@ -523,7 +557,7 @@ export const QuizArenaView: React.FC = () => {
         await sendRoomChatMessage(payload, 'TEXT');
       } catch (err) {
         setRoomChatText((prev) => prev || payload);
-        toast(err instanceof Error ? err.message : 'Unable to send room message.', 'error');
+        toast(err instanceof Error ? err.message : tr('Unable to send room message.', 'ما قدرنا نبعت الرسالة بالغرفة.'), 'error');
       } finally {
         setSendingRoomChat(false);
         roomChatInputRef.current?.focus();
@@ -537,13 +571,13 @@ export const QuizArenaView: React.FC = () => {
           <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: 1 }}>
             <div className="row-wrap">
               <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-                🙋 PLAYER STAGE
+                {tr('🙋 PLAYER STAGE', '🙋 منصة اللاعب')}
               </span>
               <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-                {room.cefrLevel} · {roomSession.mode}
+                {room.cefrLevel} · {roomSession.mode === 'LOCAL' ? tr('LOCAL', 'محلي') : tr('CLOUD', 'أونلاين')}
               </span>
               <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-                👥 {players.length} joined
+                👥 {players.length} {tr('joined', 'دخلوا')}
               </span>
               {myPlayer ? (
                 <span
@@ -551,7 +585,7 @@ export const QuizArenaView: React.FC = () => {
                   data-testid="live-room-my-score"
                   style={{ background: 'rgba(16, 185, 129, 0.28)', color: '#FFFFFF', fontWeight: 800 }}
                 >
-                  🏆 Your Score: {Number(myPlayer.score || 0).toLocaleString()} pts
+                  🏆 {tr('Your Score:', 'نقاطك:')} {Number(myPlayer.score || 0).toLocaleString()} {tr('pts', 'نقطة')}
                   {Number(myPlayer.streak || 0) >= 2 ? ` · 🔥${myPlayer.streak}` : ''}
                 </span>
               ) : null}
@@ -575,14 +609,14 @@ export const QuizArenaView: React.FC = () => {
               style={{ background: 'rgba(255,255,255,0.22)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.35)' }}
               onClick={handleCopyPin}
             >
-              {copiedPin ? '✓ Copied!' : '📋 Copy PIN'}
+              {copiedPin ? tr('✓ Copied!', '✓ اننسخ!') : tr('📋 Copy PIN', '📋 انسخ الرمز')}
             </button>
             <button
               type="button"
               className="btn btn-danger-soft btn-sm"
               onClick={() => void leaveRoom()}
             >
-              Leave Room
+              {tr('Leave Room', 'اطلع من الغرفة')}
             </button>
           </div>
         </div>
@@ -597,19 +631,29 @@ export const QuizArenaView: React.FC = () => {
                   <div className="row-between row-wrap">
                     <div>
                       <h2 className="card-title" style={{ margin: 0 }}>
-                        Waiting Lobby ({players.length} joined)
+                        {tr(`Waiting Lobby (${players.length} joined)`, `غرفة الانتظار (${players.length} منضمّين)`)}
                       </h2>
                       <span className="small muted">
-                        {room.questions.length} questions ready · Share PIN <strong className="mono">{room.roomCode}</strong>
+                        {tr(
+                          `${room.questions.length} questions ready · Share PIN`,
+                          `${room.questions.length} سؤال جاهزين · شارك الرمز`
+                        )}{' '}
+                        <strong className="mono">{room.roomCode}</strong>
                       </span>
                     </div>
-                    <span className="badge-pill">Waiting for host {room.hostName} to start...</span>
+                    <span className="badge-pill">
+                      {tr(`Waiting for host ${room.hostName} to start...`, `ناطرين المضيف ${room.hostName} يبلّش...`)}
+                    </span>
                   </div>
 
                   {players.length === 0 ? (
                     <div className="card card-soft-primary" style={{ padding: 14 }}>
                       <span className="small muted">
-                        No contenders in the lobby yet. Invite friends with PIN <strong className="mono">{room.roomCode}</strong>!
+                        {tr(
+                          'No contenders in the lobby yet. Invite friends with PIN',
+                          'لسّا ما حدا دخل الصالة. اعزم رفقاتك برمز'
+                        )}{' '}
+                        <strong className="mono">{room.roomCode}</strong>!
                       </span>
                     </div>
                   ) : (
@@ -655,7 +699,7 @@ export const QuizArenaView: React.FC = () => {
                     const completed = members.filter((pl) => pl.lastAnswerCorrect).length;
                     metrics[lt.id] = {
                       teamId: lt.id,
-                      teamName: lt.name,
+                      teamName: isArabic ? lt.arName : lt.name,
                       accentColor: lt.accentColor,
                       points: pts,
                       completedTasks: completed,
@@ -665,13 +709,16 @@ export const QuizArenaView: React.FC = () => {
                       accuracyPct: attempted > 0 ? Math.round((completed / attempted) * 100) : 100,
                       streak: members.reduce((mx, pl) => Math.max(mx, pl.streak || 0), 0),
                       memberNames: members.map((m) => m.nickname),
-                      lastEvent: members.length > 0 ? `${members.length} contender(s) in lobby` : 'Open team slot',
+                      lastEvent:
+                        members.length > 0
+                          ? tr(`${members.length} contender(s) in lobby`, `${members.length} متسابقين بالانتظار`)
+                          : tr('Open team slot', 'مكان فاضي بالفريق'),
                     };
                   });
                   const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
                   return (
                     <ArcadeTeamProgress
-                      title="Quiz Lobby Team Progress"
+                      title={tr('Quiz Lobby Team Progress', 'تقدّم الفرق بصالة المسابقة')}
                       roomCode={room.roomCode}
                       hostName={room.hostName}
                       status="LOBBY"
@@ -682,7 +729,7 @@ export const QuizArenaView: React.FC = () => {
                         me
                           ? (tid) => {
                               const target = lobbyTeams.find((lt) => lt.id === tid);
-                              if (target) setRoomPlayerTeam(currentUid, target.id, target.name);
+                              if (target) setRoomPlayerTeam(currentUid, target.id, isArabic ? target.arName : target.name);
                             }
                           : undefined
                       }
@@ -702,22 +749,25 @@ export const QuizArenaView: React.FC = () => {
                   <div className="row-between row-wrap">
                     <div className="row-wrap">
                       <span className="mono small" style={{ fontWeight: 800 }}>
-                        {qType === 'SLIDE' ? 'Slide' : 'Question'} {room.currentQuestionIndex + 1} / {room.questions.length}
+                        {qType === 'SLIDE' ? tr('Slide', 'شريحة') : tr('Question', 'سؤال')} {room.currentQuestionIndex + 1} / {room.questions.length}
                       </span>
                       <span className="badge-pill badge-indigo">
-                        {qMeta.icon} {qMeta.label}
+                        {qMeta.icon} {qTypeLabel(qType)}
                       </span>
                     </div>
                     <div className="row" style={{ gap: 10 }}>
                       <span className="badge-pill">
-                        {answeredCount}/{players.length} {qType === 'SLIDE' ? 'ready' : 'answered'}
+                        {answeredCount}/{players.length}{' '}
+                        {qType === 'SLIDE' ? tr('ready', 'جاهزين') : tr('answered', 'جاوبوا')}
                       </span>
                       <span
                         className={`mono badge-pill tabular-nums ${room.paused ? 'card-soft-amber' : ''}`}
                         data-testid="player-question-timer"
                         style={{ fontWeight: 800 }}
                       >
-                        {room.paused ? `⏸ ${roomTimeLeft}s Paused` : `⏱ ${roomTimeLeft}s`}
+                        {room.paused
+                          ? `⏸ ${roomTimeLeft}${tr('s Paused', 'ث موقّف')}`
+                          : `⏱ ${roomTimeLeft}${tr('s', 'ث')}`}
                       </span>
                     </div>
                   </div>
@@ -728,7 +778,10 @@ export const QuizArenaView: React.FC = () => {
                       data-testid="player-room-paused-banner"
                       style={{ padding: 12, fontWeight: 700 }}
                     >
-                      ⏸ Paused by Host — Please wait until your host resumes the quiz.
+                      {tr(
+                        '⏸ Paused by Host — Please wait until your host resumes the quiz.',
+                        '⏸ المضيف وقّف المسابقة شوي — استنّى ليرجع يكمّل.'
+                      )}
                     </div>
                   ) : null}
 
@@ -744,7 +797,7 @@ export const QuizArenaView: React.FC = () => {
                   {qType === 'SLIDE' ? (
                     <div className="quiz-slide-stage" data-testid="room-slide-stage">
                       <span className="badge-pill card-soft-mint" style={{ alignSelf: 'flex-start' }}>
-                        🎞️ Presentation Slide · No Penalty
+                        {tr('🎞️ Presentation Slide · No Penalty', '🎞️ شريحة شرح · بدون خصم نقاط')}
                       </span>
                       <h2
                         dir={resolveTextDirection(q.slideTitle || q.prompt)}
@@ -792,7 +845,7 @@ export const QuizArenaView: React.FC = () => {
                           void submitRoomAnswer(0, true, 0, Number(me?.streak || 0));
                         }}
                       >
-                        {hasAnsweredCurrent ? '✓ Marked Ready' : '👍 Got It · Ready'}
+                        {hasAnsweredCurrent ? tr('✓ Marked Ready', '✓ جاهز') : tr('👍 Got It · Ready', '👍 تمام · جاهز')}
                       </button>
                     </div>
                   ) : (
@@ -849,15 +902,15 @@ export const QuizArenaView: React.FC = () => {
                             onKeyDown={(e) => {
                               if (e.nativeEvent.isComposing && e.key === 'Enter') e.preventDefault();
                             }}
-                            placeholder="Type your answer..."
-                            aria-label="Type your answer"
+                            placeholder={tr('Type your answer...', 'اكتب جوابك هون...')}
+                            aria-label={tr('Type your answer', 'اكتب جوابك')}
                           />
                           <button
                             type="submit"
                             className="btn btn-primary"
                             disabled={hasAnsweredCurrent || Boolean(room.paused) || !roomTypedAnswer.trim()}
                           >
-                            Submit Answer
+                            {tr('Submit Answer', 'ابعت الجواب')}
                           </button>
                         </form>
                       ) : qType === 'ORDER_WORDS' ? (
@@ -867,7 +920,9 @@ export const QuizArenaView: React.FC = () => {
                             style={{ minHeight: 58, padding: 12, alignItems: 'center' }}
                           >
                             {roomPickedTokenIndices.length === 0 ? (
-                              <span className="small muted">Tap tiles below to arrange in order...</span>
+                              <span className="small muted">
+                                {tr('Tap tiles below to arrange in order...', 'اكبس عالكلمات تحت بالترتيب الصح...')}
+                              </span>
                             ) : (
                               roomPickedTokenIndices.map((poolIdx, pos) => (
                                 <button
@@ -912,7 +967,7 @@ export const QuizArenaView: React.FC = () => {
                               disabled={hasAnsweredCurrent || Boolean(room.paused)}
                               onClick={() => setRoomPickedTokenIndices([])}
                             >
-                              Reset
+                              {tr('Reset', 'مسح')}
                             </button>
                             <button
                               type="button"
@@ -923,7 +978,7 @@ export const QuizArenaView: React.FC = () => {
                                 void handlePlayerAnswer({ orderedTokens: ordered });
                               }}
                             >
-                              Submit Word Order
+                              {tr('Submit Word Order', 'تأكيد الترتيب')}
                             </button>
                           </div>
                         </div>
@@ -962,7 +1017,10 @@ export const QuizArenaView: React.FC = () => {
                   {hasAnsweredCurrent && qType !== 'SLIDE' ? (
                     <div className="card card-soft-primary" style={{ padding: 12 }}>
                       <span className="small" style={{ fontWeight: 700 }}>
-                        Answer locked in! Waiting for host to reveal scores &amp; standings...
+                        {tr(
+                          'Answer locked in! Waiting for host to reveal scores & standings...',
+                          'تثبّت جوابك! ناطرين المضيف يكشف النتائج والترتيب...'
+                        )}
                       </span>
                     </div>
                   ) : null}
@@ -978,8 +1036,8 @@ export const QuizArenaView: React.FC = () => {
               const isFreeformDist = qType === 'TYPE_ANSWER' || qType === 'ORDER_WORDS';
               const distItems = isFreeformDist
                 ? [
-                    { label: '✓ Correct', votes: optionVotes[0] || 0, isRight: true, colorIdx: 2 },
-                    { label: '✕ Missed', votes: optionVotes[1] || 0, isRight: false, colorIdx: 0 },
+                    { label: tr('✓ Correct', '✓ صح'), votes: optionVotes[0] || 0, isRight: true, colorIdx: 2 },
+                    { label: tr('✕ Missed', '✕ راحت'), votes: optionVotes[1] || 0, isRight: false, colorIdx: 0 },
                   ]
                 : q.options.slice(0, qType === 'TRUE_FALSE' ? 2 : 4).map((opt, idx) => ({
                     label: `${['▲', '◆', '●', '■'][idx]} ${opt}`,
@@ -994,9 +1052,11 @@ export const QuizArenaView: React.FC = () => {
                   <div className="row-between row-wrap">
                     <div className="row-wrap">
                       <span className="mono small" style={{ fontWeight: 800 }}>
-                        {qType === 'SLIDE' ? `Slide Summary · #${room.currentQuestionIndex + 1}` : `Answer Revealed · Q${room.currentQuestionIndex + 1}`}
+                        {qType === 'SLIDE'
+                          ? tr(`Slide Summary · #${room.currentQuestionIndex + 1}`, `ملخّص الشريحة · #${room.currentQuestionIndex + 1}`)
+                          : tr(`Answer Revealed · Q${room.currentQuestionIndex + 1}`, `انكشف الجواب · س${room.currentQuestionIndex + 1}`)}
                       </span>
-                      <span className="badge-pill badge-indigo">{qMeta.icon} {qMeta.short}</span>
+                      <span className="badge-pill badge-indigo">{qMeta.icon} {qTypeLabel(qType, true)}</span>
                     </div>
                     {qType !== 'SLIDE' ? (
                       <span
@@ -1020,7 +1080,7 @@ export const QuizArenaView: React.FC = () => {
                   {qType !== 'SLIDE' ? (
                   <div className="stack-xs">
                     <span className="xs muted" style={{ fontWeight: 800 }}>
-                      LIVE ANSWER DISTRIBUTION
+                      {tr('LIVE ANSWER DISTRIBUTION', 'توزيع إجابات اللاعبين')}
                     </span>
                     <div className="dist-chart" data-testid="answer-distribution-chart">
                       {distItems.map((item, idx) => {
@@ -1069,11 +1129,13 @@ export const QuizArenaView: React.FC = () => {
                     </div>
                   ) : null}
 
-                  <span className="small muted">Waiting for host to advance to the next question...</span>
+                  <span className="small muted">
+                    {tr('Waiting for host to advance to the next question...', 'ناطرين المضيف ينقل عالسؤال الجاي...')}
+                  </span>
                 </div>
 
                 <PostQuestionLeaderboardPanel
-                  title={`Leaderboard After Question ${room.currentQuestionIndex + 1}`}
+                  title={tr(`Leaderboard After Question ${room.currentQuestionIndex + 1}`, `الترتيب بعد السؤال ${room.currentQuestionIndex + 1}`)}
                   standings={revealStandings}
                   hostUid={room.hostUid}
                 />
@@ -1086,17 +1148,17 @@ export const QuizArenaView: React.FC = () => {
               <div className="card stack-md" style={{ alignItems: 'center', textAlign: 'center' }}>
                 <TrophyCanvas size={112} />
                 <h2 className="display-title" style={{ margin: 0 }}>
-                  Final Club Podium!
+                  {tr('Final Club Podium!', 'منصّة التتويج النهائية!')}
                 </h2>
                 <div style={{ width: '100%' }}>
                   <PostQuestionLeaderboardPanel
-                    title="Final Rankings"
+                    title={tr('Final Rankings', 'الترتيب النهائي')}
                     standings={revealStandings}
                     hostUid={room.hostUid}
                   />
                 </div>
                 <button type="button" className="btn btn-primary" onClick={() => void leaveRoom()}>
-                  Exit Podium
+                  {tr('Exit Podium', 'اطلع من المنصّة')}
                 </button>
               </div>
             ) : null}
@@ -1104,19 +1166,21 @@ export const QuizArenaView: React.FC = () => {
 
           {/* Side Column: Live Player Roster Status + Room Chat & WhatsApp Stickers */}
           <aside className="stack-md">
-            <section className="card stack-xs" aria-label="Connected players status">
+            <section className="card stack-xs" aria-label={tr('Connected players status', 'حالة اللاعبين المتصلين')}>
               <div className="row-between">
                 <h3 className="card-title" style={{ margin: 0 }}>
-                  Contenders ({players.length})
+                  {tr(`Contenders (${players.length})`, `المتسابقين (${players.length})`)}
                 </h3>
                 {room.status === RoomStatus.QUESTION ? (
                   <span className="badge-pill card-soft-mint mono">
-                    {answeredCount}/{players.length} in
+                    {answeredCount}/{players.length} {tr('in', 'جاوبوا')}
                   </span>
                 ) : null}
               </div>
               {players.length === 0 ? (
-                <span className="xs muted">Players who join with PIN {room.roomCode} appear here live.</span>
+                <span className="xs muted">
+                  {tr(`Players who join with PIN ${room.roomCode} appear here live.`, `اللاعبين يلي بيفوتوا برمز ${room.roomCode} بيطلعوا هون مباشرة.`)}
+                </span>
               ) : (
                 <div className="stack-xs">
                   {players.slice(0, 8).map((p) => {
@@ -1157,12 +1221,14 @@ export const QuizArenaView: React.FC = () => {
               )}
             </section>
 
-            <section className="card stack-sm" aria-label="Room chat and stickers">
+            <section className="card stack-sm" aria-label={tr('Room chat and stickers', 'دردشة الغرفة والملصقات')}>
               <div className="row-between">
                 <h3 className="card-title" style={{ margin: 0 }}>
-                  Player Chat &amp; Stickers
+                  {tr('Player Chat & Stickers', 'دردشة اللاعبين والملصقات')}
                 </h3>
-                <span className="xs muted">{roomMessages.length} msg(s)</span>
+                <span className="xs muted">
+                  {roomMessages.length} {tr('msg(s)', 'رسالة')}
+                </span>
               </div>
 
               <div
@@ -1173,7 +1239,7 @@ export const QuizArenaView: React.FC = () => {
               >
                 {roomMessages.length === 0 ? (
                   <p className="small muted" style={{ textAlign: 'center', margin: '18px 0' }}>
-                    Chat between players or drop a WhatsApp sticker!
+                    {tr('Chat between players or drop a WhatsApp sticker!', 'دردش مع اللاعبين أو ابعت ستيكر واتساب!')}
                   </p>
                 ) : (
                   roomMessages.map((m) => {
@@ -1183,14 +1249,14 @@ export const QuizArenaView: React.FC = () => {
                       <div key={m.id} className={`chat-bubble ${mine ? 'mine' : ''}`}>
                         <div className="row-between" style={{ gap: 8, marginBottom: 4 }}>
                           <span dir={resolveTextDirection(m.senderName)} className="xs muted bidi-auto" style={{ fontWeight: 700 }}>
-                            {m.senderName} {m.hostSender ? '· Host' : ''}
+                            {m.senderName} {m.hostSender ? tr('· Host', '· المضيف') : ''}
                           </span>
                           {mine ? (
                             <button
                               type="button"
                               className="btn btn-ghost btn-sm"
                               style={{ minHeight: 24, padding: '0 6px', fontSize: '0.72rem' }}
-                              aria-label={`Delete message from ${m.senderName}`}
+                              aria-label={tr(`Delete message from ${m.senderName}`, `احذف رسالة ${m.senderName}`)}
                               onClick={() => void deleteRoomChatMessage(m.id)}
                             >
                               ✕
@@ -1229,7 +1295,7 @@ export const QuizArenaView: React.FC = () => {
                 <button
                   type="button"
                   className="btn-icon"
-                  aria-label="Open room stickers"
+                  aria-label={tr('Open room stickers', 'افتح ملصقات الغرفة')}
                   onClick={() => {
                     play('button-click');
                     setShowRoomStickers((v) => !v);
@@ -1250,11 +1316,11 @@ export const QuizArenaView: React.FC = () => {
                       e.preventDefault();
                     }
                   }}
-                  placeholder="Chat with players..."
-                  aria-label="Room chat message"
+                  placeholder={tr('Chat with players...', 'دردش مع اللاعبين...')}
+                  aria-label={tr('Room chat message', 'رسالة الغرفة')}
                 />
                 <button type="submit" className="btn btn-primary btn-sm" disabled={sendingRoomChat || !roomChatText.trim()}>
-                  Send
+                  {tr('Send', 'إرسال')}
                 </button>
               </form>
             </section>
@@ -1277,23 +1343,27 @@ export const QuizArenaView: React.FC = () => {
           <div className="card stack-md" style={{ alignItems: 'center', textAlign: 'center' }}>
             <TrophyCanvas size={110} />
             <h1 className="display-title" style={{ margin: 0 }}>
-              Blitz Complete!
+              {tr('Blitz Complete!', 'خلص التحدّي السريع!')}
             </h1>
             <p className="small muted" style={{ margin: 0 }}>
-              {soloRun.quiz.title} · {soloRun.correctCount}/{gradedTotal} graded correct ({accuracy}%)
+              {soloRun.quiz.title} · {soloRun.correctCount}/{gradedTotal} {tr('graded correct', 'صح')} ({accuracy}%)
             </p>
             <div className="badge-pill" style={{ fontSize: '1.1rem', padding: '10px 18px' }}>
-              Final Score: <span className="mono tabular-nums">{soloRun.score.toLocaleString()}</span> pts
+              {tr('Final Score:', 'النتيجة النهائية:')}{' '}
+              <span className="mono tabular-nums">{soloRun.score.toLocaleString()}</span> {tr('pts', 'نقطة')}
             </div>
-            <div style={{ width: '100%', textAlign: 'left' }}>
-              <PostQuestionLeaderboardPanel title="Club Standings Comparison" standings={soloRevealStandings} />
+            <div style={{ width: '100%', textAlign: 'start' }}>
+              <PostQuestionLeaderboardPanel
+                title={tr('Club Standings Comparison', 'مقارنة مع ترتيب النادي')}
+                standings={soloRevealStandings}
+              />
             </div>
             <div className="row-wrap">
               <button type="button" className="btn btn-primary" onClick={() => startSoloBlitz(soloRun.quiz)}>
-                Play Again
+                {tr('Play Again', 'العب مرة تانية')}
               </button>
               <button type="button" className="btn btn-outline" onClick={() => setSoloRun(null)}>
-                Back to Quiz Clash
+                {tr('Back to Quiz Clash', 'ارجع لتحدّي الأسئلة')}
               </button>
             </div>
           </div>
@@ -1312,26 +1382,30 @@ export const QuizArenaView: React.FC = () => {
         <div className="card row-between row-wrap">
           <div className="row-wrap">
             <span className="mono small" style={{ fontWeight: 800 }}>
-              {qType === 'SLIDE' ? 'Slide ' : 'Q'}{soloRun.index + 1} / {soloRun.quiz.questions.length}
+              {qType === 'SLIDE' ? tr('Slide ', 'شريحة ') : tr('Q', 'س')}{soloRun.index + 1} / {soloRun.quiz.questions.length}
             </span>
             <span className="badge-pill badge-indigo">
-              {qMeta.icon} {qMeta.label}
+              {qMeta.icon} {qTypeLabel(qType)}
             </span>
             <CefrBadge level={soloRun.quiz.cefrLevel} />
             {soloRun.quiz.isOfflineFallback ? (
-              <span className="badge-pill card-soft-amber">Offline Draft Mode</span>
+              <span className="badge-pill card-soft-amber">{tr('Offline Draft Mode', 'مسوّدة أوفلاين')}</span>
             ) : null}
-            <span className="badge-pill tabular-nums">Score: {soloRun.score.toLocaleString()}</span>
+            <span className="badge-pill tabular-nums">
+              {tr('Score:', 'النقاط:')} {soloRun.score.toLocaleString()}
+            </span>
             {soloRun.streak >= 2 ? (
               <span className="badge-pill" style={{ background: 'var(--accent-soft)', color: 'var(--on-accent-soft)' }}>
-                🔥 {soloRun.streak}x streak
+                🔥 {soloRun.streak}x {tr('streak', 'ورا بعض')}
               </span>
             ) : null}
           </div>
           <div className="row">
-            <span className="mono badge-pill tabular-nums">⏱ {soloRun.timeRemaining}s</span>
+            <span className="mono badge-pill tabular-nums">
+              ⏱ {soloRun.timeRemaining}{tr('s', 'ث')}
+            </span>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setSoloRun(null)}>
-              Quit
+              {tr('Quit', 'انسحاب')}
             </button>
           </div>
         </div>
@@ -1347,7 +1421,7 @@ export const QuizArenaView: React.FC = () => {
           {qType === 'SLIDE' ? (
             <div className="quiz-slide-stage" data-testid="solo-slide-stage">
               <span className="badge-pill card-soft-mint" style={{ alignSelf: 'flex-start' }}>
-                🎞️ Teaching &amp; Briefing Slide · No Penalty
+                {tr('🎞️ Teaching & Briefing Slide · No Penalty', '🎞️ شريحة شرح سريعة · بدون خصم')}
               </span>
               <h2
                 dir={resolveTextDirection(q.slideTitle || q.prompt)}
@@ -1394,8 +1468,8 @@ export const QuizArenaView: React.FC = () => {
                 }}
               >
                 {soloRun.index + 1 >= soloRun.quiz.questions.length
-                  ? '👍 Got It · View Final Podium →'
-                  : '👍 Got It · Continue to Next →'}
+                  ? tr('👍 Got It · View Final Podium →', '👍 تمام · شوف منصة التتويج →')
+                  : tr('👍 Got It · Continue to Next →', '👍 تمام · عالسؤال اللي بعده →')}
               </button>
             </div>
           ) : (
@@ -1453,8 +1527,8 @@ export const QuizArenaView: React.FC = () => {
                     onKeyDown={(e) => {
                       if (e.nativeEvent.isComposing && e.key === 'Enter') e.preventDefault();
                     }}
-                    placeholder="Type your exact answer..."
-                    aria-label="Type your quiz answer"
+                    placeholder={tr('Type your exact answer...', 'اكتب جوابك بدقّة...')}
+                    aria-label={tr('Type your quiz answer', 'اكتب جواب السؤال')}
                   />
                   {!soloRun.revealed ? (
                     <button
@@ -1462,7 +1536,7 @@ export const QuizArenaView: React.FC = () => {
                       className="btn btn-primary"
                       disabled={!soloTypedAnswer.trim()}
                     >
-                      Check Answer
+                      {tr('Check Answer', 'تأكّد من الجواب')}
                     </button>
                   ) : null}
                 </form>
@@ -1473,7 +1547,9 @@ export const QuizArenaView: React.FC = () => {
                     style={{ minHeight: 60, padding: 12, alignItems: 'center' }}
                   >
                     {soloPickedTokenIndices.length === 0 ? (
-                      <span className="small muted">Tap word tiles below in exact order...</span>
+                      <span className="small muted">
+                        {tr('Tap word tiles below in exact order...', 'اكبس عالكلمات تحت بالترتيب الصح...')}
+                      </span>
                     ) : (
                       soloPickedTokenIndices.map((poolIdx, pos) => (
                         <button
@@ -1520,7 +1596,7 @@ export const QuizArenaView: React.FC = () => {
                         className="btn btn-outline btn-sm"
                         onClick={() => setSoloPickedTokenIndices([])}
                       >
-                        Reset Tiles
+                        {tr('Reset Tiles', 'مسح الترتيب')}
                       </button>
                       <button
                         type="button"
@@ -1531,7 +1607,7 @@ export const QuizArenaView: React.FC = () => {
                           handleSoloSubmit({ orderedTokens: ordered });
                         }}
                       >
-                        Check Order
+                        {tr('Check Order', 'تأكّد من الترتيب')}
                       </button>
                     </div>
                   ) : null}
@@ -1576,12 +1652,12 @@ export const QuizArenaView: React.FC = () => {
                 className={`card ${soloRun.lastCorrect ? 'card-soft-mint' : 'card-soft-secondary'}`}
                 style={{ padding: 14 }}
               >
-                <strong dir={soloRun.lastCorrect ? 'ltr' : resolveTextDirection(soloCorrectText)}>
+                <strong dir={isArabic ? 'rtl' : soloRun.lastCorrect ? 'ltr' : resolveTextDirection(soloCorrectText)}>
                   {soloRun.lastCorrect ? (
-                    `✓ Spot on! +${soloRun.lastPointsEarned} pts`
+                    tr(`✓ Spot on! +${soloRun.lastPointsEarned} pts`, `✓ برافو عليك! +${soloRun.lastPointsEarned} نقطة`)
                   ) : (
                     <>
-                      <bdi dir="ltr">✕ Correct answer:</bdi>{' '}
+                      <bdi dir={isArabic ? 'rtl' : 'ltr'}>{tr('✕ Correct answer:', '✕ الجواب الصح:')}</bdi>{' '}
                       <bdi dir={resolveTextDirection(soloCorrectText)}>
                         {soloCorrectText}
                       </bdi>
@@ -1600,14 +1676,14 @@ export const QuizArenaView: React.FC = () => {
               </div>
 
               <PostQuestionLeaderboardPanel
-                title={`Standings After Question ${soloRun.index + 1}`}
+                title={tr(`Standings After Question ${soloRun.index + 1}`, `الترتيب بعد السؤال ${soloRun.index + 1}`)}
                 standings={soloRevealStandings}
               />
 
               <button type="button" className="btn btn-primary btn-full" onClick={handleSoloNext}>
                 {soloRun.index + 1 >= soloRun.quiz.questions.length
-                  ? 'View Final Podium →'
-                  : 'Next Question →'}
+                  ? tr('View Final Podium →', 'شوف منصة التتويج →')
+                  : tr('Next Question →', 'السؤال اللي بعده →')}
               </button>
             </div>
           ) : null}
@@ -1624,26 +1700,30 @@ export const QuizArenaView: React.FC = () => {
     <div className="stack-lg">
       <AppHeroBanner
         imageSrc="/assets/img_quiz_arena.jpg"
-        alt="Live Quiz Clash stage"
-        eyebrow="KAHOOT-STYLE ARENA"
-        title="Host PIN Rooms or Solo Blitz"
-        subtitle="Real-time post-question standings, CSV import/export, and cross-tab local or Firebase rooms."
+        alt={tr('Live Quiz Clash stage', 'ساحة تحدّي الأسئلة المباشر')}
+        eyebrow={tr('KAHOOT-STYLE ARENA', 'ساحة منافسات كاهوت')}
+        title={tr('Host PIN Rooms or Solo Blitz', 'افتح غرفة برمز PIN أو العب سريع لحالك')}
+        subtitle={tr(
+          'Real-time post-question standings, CSV import/export, and cross-tab local or Firebase rooms.',
+          'ترتيب مباشر بعد كل سؤال، استيراد وتصدير CSV، وغرف محلية أو أونلاين مع رفقاتك.'
+        )}
       />
 
       {/* Join PIN + CSV + Difficulty Bar */}
       <div className="grid-2">
         <form onSubmit={handleJoinForm} className="card stack-sm">
           <h2 className="card-title" style={{ margin: 0 }}>
-            Join by Room PIN
+            {tr('Join by Room PIN', 'فوت برمز الغرفة PIN')}
           </h2>
           <div className="grid-2">
             <div className="stack-xs">
               <label htmlFor="quiz-join-pin" className="field-label">
-                Room PIN
+                {tr('Room PIN', 'رمز الغرفة')}
               </label>
               <input
                 id="quiz-join-pin"
                 type="text"
+                dir="ltr"
                 className="field mono"
                 value={joinPin}
                 onChange={(e) => setJoinPin(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
@@ -1654,7 +1734,7 @@ export const QuizArenaView: React.FC = () => {
             </div>
             <div className="stack-xs">
               <label htmlFor="quiz-join-nick" className="field-label">
-                Nickname
+                {tr('Nickname', 'اسمك باللعب')}
               </label>
               <input
                 id="quiz-join-nick"
@@ -1674,7 +1754,7 @@ export const QuizArenaView: React.FC = () => {
                 <button
                   key={tag}
                   type="button"
-                  aria-label={`Select ${tag} avatar color`}
+                  aria-label={tr(`Select ${tag} avatar color`, `اختر لون ${tag}`)}
                   onClick={() => setJoinColor(tag)}
                   style={{
                     width: 28,
@@ -1688,29 +1768,32 @@ export const QuizArenaView: React.FC = () => {
               ))}
             </div>
             <button type="submit" className="btn btn-primary btn-sm" disabled={joining}>
-              {joining ? 'Joining...' : 'Join Room'}
+              {joining ? tr('Joining...', 'عم يفوت...') : tr('Join Room', 'فوت عالغرفة')}
             </button>
           </div>
         </form>
 
         <div className="card stack-sm">
           <h2 className="card-title" style={{ margin: 0 }}>
-            Difficulty & Kahoot CSV
+            {tr('Difficulty & Kahoot CSV', 'مستوى الصعوبة وملفات CSV')}
           </h2>
           <div className="row-wrap">
-            {DIFFICULTY_LEVELS.map((d) => (
-              <button
-                key={d}
-                type="button"
-                className={`chip ${difficulty === d ? 'selected' : ''}`}
-                onClick={() => {
-                  sfx.playClick();
-                  setDifficulty(d);
-                }}
-              >
-                {DIFFICULTY_CONFIG[d].label} ({DIFFICULTY_CONFIG[d].timeLimitSec}s)
-              </button>
-            ))}
+            {DIFFICULTY_LEVELS.map((d) => {
+              const dc = getDifficultyCopy(d, uiLanguage);
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  className={`chip ${difficulty === d ? 'selected' : ''}`}
+                  onClick={() => {
+                    sfx.playClick();
+                    setDifficulty(d);
+                  }}
+                >
+                  {dc.label} ({dc.timeLimitSec}{tr('s', 'ث')})
+                </button>
+              );
+            })}
           </div>
           <div className="row-wrap">
             <input
@@ -1731,21 +1814,21 @@ export const QuizArenaView: React.FC = () => {
                 setBuilderOpen(true);
               }}
             >
-              ➕ Add Custom Quiz
+              {tr('➕ Add Custom Quiz', '➕ أنشئ مسابقة جديدة')}
             </button>
             <button
               type="button"
               className="btn btn-outline btn-sm"
               onClick={() => csvInputRef.current?.click()}
             >
-              📥 Import Kahoot CSV
+              {tr('📥 Import Kahoot CSV', '📥 استيراد Kahoot CSV')}
             </button>
           </div>
         </div>
       </div>
 
       {/* Category Tabs */}
-      <div className="row-wrap" role="tablist" aria-label="Quiz library category">
+      <div className="row-wrap" role="tablist" aria-label={tr('Quiz library category', 'تصنيفات المسابقات')}>
         <button
           type="button"
           role="tab"
@@ -1753,7 +1836,7 @@ export const QuizArenaView: React.FC = () => {
           className={`chip ${tab === 'EN' ? 'selected' : ''}`}
           onClick={() => setTab('EN')}
         >
-          🇬🇧 English Quizzes ({QUIZ_PACKS.length})
+          {tr(`🇬🇧 English Quizzes (${QUIZ_PACKS.length})`, `🇬🇧 مسابقات إنجليزي (${QUIZ_PACKS.length})`)}
         </button>
         <button
           type="button"
@@ -1762,7 +1845,7 @@ export const QuizArenaView: React.FC = () => {
           className={`chip ${tab === 'AR' ? 'selected' : ''}`}
           onClick={() => setTab('AR')}
         >
-          🌙 Arabic Mysteries & Facts ({ARABIC_QUIZ_PACKS.length})
+          {tr(`🌙 Arabic Mysteries & Facts (${ARABIC_QUIZ_PACKS.length})`, `🌙 ألغاز وحقائق عربية (${ARABIC_QUIZ_PACKS.length})`)}
         </button>
         <button
           type="button"
@@ -1771,16 +1854,19 @@ export const QuizArenaView: React.FC = () => {
           className={`chip ${tab === 'CUSTOM' ? 'selected' : ''}`}
           onClick={() => setTab('CUSTOM')}
         >
-          ✨ My Custom Quizzes ({customQuizzes.length})
+          {tr(`✨ My Custom Quizzes (${customQuizzes.length})`, `✨ مسابقاتي الخاصّة (${customQuizzes.length})`)}
         </button>
       </div>
 
       {tab === 'CUSTOM' ? (
         <div className="card card-soft-primary row-between row-wrap" style={{ padding: 14 }}>
           <div className="stack-xs" style={{ gap: 2 }}>
-            <strong className="small">✨ Your Custom &amp; Edited Quizzes</strong>
+            <strong className="small">{tr('✨ Your Custom & Edited Quizzes', '✨ مسابقاتك المعدّلة والمخصّصة')}</strong>
             <span className="xs muted">
-              Build new quizzes from scratch, upload images &amp; info slides, import CSVs, or edit any existing quiz.
+              {tr(
+                'Build new quizzes from scratch, upload images & info slides, import CSVs, or edit any existing quiz.',
+                'صمّم مسابقة من الصفر، ارفع صور وشرائح شرح، استورد CSV، أو عدّل أي مسابقة جاهزة.'
+              )}
             </span>
           </div>
           <div className="row-wrap" style={{ gap: 8 }}>
@@ -1795,14 +1881,14 @@ export const QuizArenaView: React.FC = () => {
                 setBuilderOpen(true);
               }}
             >
-              ➕ Add Custom Quiz
+              {tr('➕ Add Custom Quiz', '➕ مسابقة جديدة')}
             </button>
             <button
               type="button"
               className="btn btn-outline btn-sm"
               onClick={() => csvInputRef.current?.click()}
             >
-              📥 Import CSV
+              {tr('📥 Import CSV', '📥 استيراد CSV')}
             </button>
           </div>
         </div>
@@ -1812,7 +1898,10 @@ export const QuizArenaView: React.FC = () => {
       {activePacks.length === 0 ? (
         <div className="card stack-sm">
           <p className="small muted" style={{ margin: 0 }}>
-            No custom quizzes saved yet. Click &ldquo;➕ Add Custom Quiz&rdquo;, edit any built-in quiz, generate one below, or import a Kahoot CSV!
+            {tr(
+              'No custom quizzes saved yet. Click "➕ Add Custom Quiz", edit any built-in quiz, generate one below, or import a Kahoot CSV!',
+              'لسّا ما حفظت مسابقات خاصّة. اكبس "➕ مسابقة جديدة"، عدّل أي مسابقة جاهزة، ولّد وحدة تحت، أو استورد ملف CSV!'
+            )}
           </p>
         </div>
       ) : (
@@ -1824,14 +1913,16 @@ export const QuizArenaView: React.FC = () => {
               <div className="row-between">
                 <div className="row-wrap">
                   <CefrBadge level={pack.cefrLevel} />
-                  <span className="badge-pill">{pack.questions.length} Qs</span>
-                  {pack.language === 'AR' ? <span className="badge-pill">AR</span> : null}
+                  <span className="badge-pill">
+                    {pack.questions.length} {tr('Qs', 'سؤال')}
+                  </span>
+                  {pack.language === 'AR' ? <span className="badge-pill">{tr('AR', 'عربي')}</span> : null}
                   {pack.isOfflineFallback ? (
-                    <span className="badge-pill card-soft-amber">Offline Draft Mode</span>
+                    <span className="badge-pill card-soft-amber">{tr('Offline Draft Mode', 'مسوّدة أوفلاين')}</span>
                   ) : null}
                   {typeStats.map((st) => (
-                    <span key={st.type} className="badge-pill badge-indigo" title={st.label}>
-                      {st.icon} {st.short} ×{st.count}
+                    <span key={st.type} className="badge-pill badge-indigo" title={qTypeLabel(st.type)}>
+                      {st.icon} {qTypeLabel(st.type, true)} ×{st.count}
                     </span>
                   ))}
                 </div>
@@ -1840,7 +1931,7 @@ export const QuizArenaView: React.FC = () => {
                     <button
                       type="button"
                       className="btn btn-outline btn-sm"
-                      aria-label={`Edit quiz ${pack.title}`}
+                      aria-label={tr(`Edit quiz ${pack.title}`, `تعديل مسابقة ${pack.title}`)}
                       data-testid={`edit-custom-quiz-${pack.id}`}
                       onClick={() => {
                         sfx.playClick();
@@ -1849,12 +1940,12 @@ export const QuizArenaView: React.FC = () => {
                         setBuilderOpen(true);
                       }}
                     >
-                      ✏️ Edit
+                      {tr('✏️ Edit', '✏️ تعديل')}
                     </button>
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"
-                      aria-label={`Delete quiz ${pack.title}`}
+                      aria-label={tr(`Delete quiz ${pack.title}`, `حذف مسابقة ${pack.title}`)}
                       onClick={() => void deleteCustomQuiz(pack.id)}
                     >
                       🗑️
@@ -1864,8 +1955,8 @@ export const QuizArenaView: React.FC = () => {
                   <button
                     type="button"
                     className="btn btn-outline btn-sm"
-                    aria-label={`Edit and customize ${pack.title}`}
-                    title="Edit questions, slides, images & types into your custom library"
+                    aria-label={tr(`Edit and customize ${pack.title}`, `عدّل وخصّص ${pack.title}`)}
+                    title={tr('Edit questions, slides, images & types into your custom library', 'عدّل الأسئلة والشرائح والصور واحفظ نسخة بمكتبتك')}
                     onClick={() => {
                       sfx.playClick();
                       setBuilderInitialQuiz(pack);
@@ -1873,7 +1964,7 @@ export const QuizArenaView: React.FC = () => {
                       setBuilderOpen(true);
                     }}
                   >
-                    ✏️ Edit
+                    {tr('✏️ Edit', '✏️ تعديل')}
                   </button>
                 )}
               </div>
@@ -1901,14 +1992,14 @@ export const QuizArenaView: React.FC = () => {
                   className="btn btn-primary btn-sm"
                   onClick={() => startSoloBlitz(pack)}
                 >
-                  ⚡ Solo Blitz
+                  {tr('⚡ Solo Blitz', '⚡ تحدّي سريع لحالك')}
                 </button>
                 <button
                   type="button"
                   className="btn btn-mint btn-sm"
                   onClick={() => void handleHostQuiz(pack, 'LOCAL')}
                 >
-                  📡 Host Local Room
+                  {tr('📡 Host Local Room', '📡 استضف غرفة محلية')}
                 </button>
                 {!isOfflineMode ? (
                   <button
@@ -1916,16 +2007,16 @@ export const QuizArenaView: React.FC = () => {
                     className="btn btn-soft btn-sm"
                     onClick={() => void handleHostQuiz(pack, 'CLOUD')}
                   >
-                    ☁️ Cloud Room
+                    {tr('☁️ Cloud Room', '☁️ غرفة أونلاين')}
                   </button>
                 ) : null}
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
-                  aria-label={`Export ${pack.title} as Kahoot CSV`}
+                  aria-label={tr(`Export ${pack.title} as Kahoot CSV`, `تصدير ${pack.title} كـ Kahoot CSV`)}
                   onClick={() => {
                     downloadQuizCsv(pack);
-                    toast('Exported Kahoot CSV!', 'info');
+                    toast(tr('Exported Kahoot CSV!', 'تصدّر ملف Kahoot CSV!'), 'info');
                   }}
                 >
                   CSV ↓

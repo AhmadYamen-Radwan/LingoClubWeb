@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CefrLevel } from '../types';
 import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
-import { CEFR_LEVELS, CEFR_LABELS } from '../utils/constants';
+import { CEFR_LEVELS } from '../utils/constants';
 import {
   AuthPopupBlockedError,
   isEmbeddedIframe,
@@ -10,7 +10,10 @@ import {
 } from '../services/firebaseClient';
 import { LanguageCubeCanvas } from '../components/Canvas3D';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { SfxToggle } from '../components/SfxToggle';
+import { LanguageToggle } from '../components/LanguageToggle';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
+import { getCefrLabel } from '../utils/i18n';
 
 export const AuthView: React.FC = () => {
   const {
@@ -24,9 +27,10 @@ export const AuthView: React.FC = () => {
     user,
     isOfflineMode,
     navigate,
-    toggleSfxMuted,
+    uiLanguage,
+    tr,
   } = useApp();
-  const { play, muted } = useSound();
+  const { play } = useSound();
 
   const [nickname, setNickname] = useState(
     profile.displayName && profile.displayName !== 'Offline Explorer' ? profile.displayName : ''
@@ -63,7 +67,7 @@ export const AuthView: React.FC = () => {
                 setErrorMsg(
                   err instanceof Error
                     ? err.message
-                    : 'Google credential sign-in could not be completed.'
+                    : tr('Google credential sign-in could not be completed.', 'ما قدرنا نكمّل تسجيل الدخول بحساب غوغل.')
                 );
               })
               .finally(() => setBusy(false));
@@ -84,7 +88,7 @@ export const AuthView: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [googleOAuthClientId]);
+  }, [googleOAuthClientId, tr]);
 
   const handleGoogle = async () => {
     setBusy(true);
@@ -97,7 +101,10 @@ export const AuthView: React.FC = () => {
       const msg =
         err instanceof Error
           ? err.message
-          : 'Google sign-in popup was cancelled or unavailable. You can use Instant Offline Club below.';
+          : tr(
+              'Google sign-in popup was cancelled or unavailable. You can use Instant Offline Club below.',
+              'نافذة غوغل تسكّرت أو مو متاحة هلق. فيك تفوت عالنادي بدون إنترنت من تحت.'
+            );
       setErrorMsg(msg);
       setPopupBlocked(
         err instanceof AuthPopupBlockedError ||
@@ -118,7 +125,10 @@ export const AuthView: React.FC = () => {
       setErrorMsg(
         err instanceof Error
           ? err.message
-          : 'Could not start full-page Google Sign-In. You can use Instant Offline Club below.'
+          : tr(
+              'Could not start full-page Google Sign-In. You can use Instant Offline Club below.',
+              'ما قدرنا نفتح صفحة غوغل الكاملة. فيك تفوت بالوضع المحلي من تحت.'
+            )
       );
       setBusy(false);
     }
@@ -128,7 +138,7 @@ export const AuthView: React.FC = () => {
     e.preventDefault();
     play('answer-correct');
     await setLearningLevel(selectedCefr);
-    enterOfflineMode(nickname.trim() || 'Explorer');
+    enterOfflineMode(nickname.trim() || tr('Explorer', 'مستكشف'));
   };
 
   return (
@@ -140,39 +150,33 @@ export const AuthView: React.FC = () => {
             LC
           </div>
           <div className="stack-xs" style={{ gap: 1 }}>
-            <strong className="small">LingoClub Studio</strong>
-            <span className="xs muted">Bilingual English &amp; Arabic Party Learning</span>
+            <strong className="small">{tr('LingoClub Studio', 'استوديو LingoClub')}</strong>
+            <span className="xs muted">{tr('Bilingual English & Arabic Party Learning', 'تعلّم إنجليزي وعربي بأجواء لعب وحماس')}</span>
           </div>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          <button
-            type="button"
-            className={`sfx-toggle-btn ${muted ? 'is-muted' : 'is-active'}`}
-            data-testid="sfx-mute-toggle"
-            aria-label={muted ? 'Enable game sound effects' : 'Mute game sound effects'}
-            aria-pressed={!muted}
-            onClick={toggleSfxMuted}
-          >
-            <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
-            <span className="sfx-toggle-label">{muted ? 'Muted' : 'SFX On'}</span>
-          </button>
+          <LanguageToggle />
+          <SfxToggle />
           <ThemeToggle />
         </div>
       </div>
 
       <section className="hero-banner">
         <div className="hero-banner-media">
-          <img src="/assets/img_hero_studio.jpg" alt="LingoClub social English and Arabic learning studio" />
+          <img src="/assets/img_hero_studio.jpg" alt={tr('LingoClub social English and Arabic learning studio', 'استوديو LingoClub لتعلّم اللغات')} />
           <div className="hero-banner-overlay row-between row-wrap">
             <div className="stack-xs" style={{ flex: 1, minWidth: 210 }}>
               <span className="xs" style={{ fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                LINGOCLUB STUDIO
+                {tr('LINGOCLUB STUDIO', 'استوديو LingoClub')}
               </span>
               <h1 className="display-title" style={{ color: '#FFFFFF', margin: 0 }}>
-                Play, Party &amp; Level Up Your English
+                {tr('Play, Party & Level Up Your English', 'العب ونافس وطوّر إنجليزياتك عالرايق')}
               </h1>
               <p className="small" style={{ color: 'rgba(255,255,255,0.92)', margin: 0 }}>
-                Live trivia rooms, detective mysteries, Roblox &amp; Arabic arcade games, bilingual stories, and Club Lounge stickers.
+                {tr(
+                  'Live trivia rooms, detective mysteries, Roblox & Arabic arcade games, bilingual stories, and Club Lounge stickers.',
+                  'غرف مسابقات لايف، ألغاز تحرّي، ألعاب أركيد وروبلوكس، قصص ثنائية اللغة، وملصقات سورية بالصالة.'
+                )}
               </p>
             </div>
             <LanguageCubeCanvas size={98} />
@@ -187,9 +191,11 @@ export const AuthView: React.FC = () => {
               dir={resolveTextDirection(profile.displayName)}
               className={hasArabicChars(profile.displayName) ? 'arabic-text' : 'bidi-auto'}
             >
-              Welcome back, {profile.displayName}!
+              {tr(`Welcome back, ${profile.displayName}!`, `يا مية أهلاً، ${profile.displayName}!`)}
             </strong>
-            <span className="xs muted">Signed in via Google ({user.email || 'Cloud Account'})</span>
+            <span className="xs muted">
+              {tr(`Signed in via Google (${user.email || 'Cloud Account'})`, `مسجّل دخول بغوغل (${user.email || 'حساب سحابي'})`)}
+            </span>
           </div>
           <button
             type="button"
@@ -199,7 +205,7 @@ export const AuthView: React.FC = () => {
               navigate('home');
             }}
           >
-            Continue to Studio →
+            {tr('Continue to Studio →', 'فوت عالاستوديو ←')}
           </button>
         </div>
       ) : null}
@@ -207,10 +213,13 @@ export const AuthView: React.FC = () => {
       <div className="card stack-md">
         <div className="stack-xs">
           <h2 className="section-title" style={{ margin: 0 }}>
-            Cloud Account (Firebase Sync)
+            {tr('Cloud Account (Firebase Sync)', 'الحساب السحابي (مزامنة تلقائية)')}
           </h2>
           <p className="small muted" style={{ margin: 0 }}>
-            Save your XP, badges, 200-word quest progress, and live multiplayer rooms across devices.
+            {tr(
+              'Save your XP, badges, 200-word quest progress, and live multiplayer rooms across devices.',
+              'احفظ نقاطك وأوسمتك وتقدّمك بالـ 200 كلمة وغرف اللعب الجماعي بين أجهزتك.'
+            )}
           </p>
         </div>
 
@@ -227,7 +236,7 @@ export const AuthView: React.FC = () => {
                     className="btn btn-primary btn-sm"
                     data-testid="auth-open-tab-link"
                   >
-                    Open in New Tab to Sign In ↗
+                    {tr('Open in New Tab to Sign In ↗', 'افتح بصفحة جديدة لتسجّل ↗')}
                   </a>
                 ) : (
                   <button
@@ -237,7 +246,7 @@ export const AuthView: React.FC = () => {
                     onClick={handleGoogleRedirect}
                     data-testid="auth-redirect-btn"
                   >
-                    Use Full-Page Sign-In (No Popup)
+                    {tr('Use Full-Page Sign-In (No Popup)', 'تسجيل بصفحة كاملة (بدون نافذة منبثقة)')}
                   </button>
                 )}
                 <button
@@ -246,7 +255,7 @@ export const AuthView: React.FC = () => {
                   disabled={busy}
                   onClick={handleGoogle}
                 >
-                  Retry Popup
+                  {tr('Retry Popup', 'جرّب مرّة تانية')}
                 </button>
               </div>
             ) : null}
@@ -260,7 +269,7 @@ export const AuthView: React.FC = () => {
           disabled={busy}
           onClick={handleGoogle}
         >
-          {busy ? 'Opening Google Sign-In...' : 'Continue with Google'}
+          {busy ? tr('Opening Google Sign-In...', 'عم نفتح غوغل...') : tr('Continue with Google', 'كمّل بحساب Google')}
         </button>
 
         {googleOAuthClientId ? (
@@ -277,7 +286,7 @@ export const AuthView: React.FC = () => {
 
         <div className="row-between row-wrap" style={{ gap: 8 }}>
           <span className="xs muted">
-            {inIframe ? 'Popup blocked in preview?' : 'Browser blocking popups?'}
+            {inIframe ? tr('Popup blocked in preview?', 'النافذة محجوبة بالمعاينة؟') : tr('Browser blocking popups?', 'المتصفّح مانع النوافذ؟')}
           </span>
           {inIframe ? (
             <a
@@ -287,7 +296,7 @@ export const AuthView: React.FC = () => {
               className="xs"
               style={{ fontWeight: 700, color: 'var(--primary)' }}
             >
-              Open in New Tab to Sign In ↗
+              {tr('Open in New Tab to Sign In ↗', 'افتح بصفحة جديدة ↗')}
             </a>
           ) : (
             <button
@@ -297,7 +306,7 @@ export const AuthView: React.FC = () => {
               onClick={handleGoogleRedirect}
               data-testid="auth-redirect-fallback-btn"
             >
-              Sign in without popup →
+              {tr('Sign in without popup →', 'سجّل بدون نافذة منبثقة ←')}
             </button>
           )}
         </div>
@@ -307,16 +316,19 @@ export const AuthView: React.FC = () => {
         <form onSubmit={handleOffline} className="stack-sm" data-testid="auth-offline-form">
           <div className="stack-xs">
             <h2 className="section-title" style={{ margin: 0 }}>
-              Instant Offline &amp; Cross-Tab Club
+              {tr('Instant Offline & Cross-Tab Club', 'دخول فوري بدون حساب (لعب محلي)')}
             </h2>
             <p className="small muted" style={{ margin: 0 }}>
-              Play solo or host cross-tab local PIN quiz rooms, arcade teams &amp; buzzers without an account.
+              {tr(
+                'Play solo or host cross-tab local PIN quiz rooms, arcade teams & buzzers without an account.',
+                'العب لحالك أو استضف غرف مسابقات برمز PIN وألعاب فرق وأجراس بين التبويبات بدون تسجيل.'
+              )}
             </p>
           </div>
 
           <div className="stack-xs">
             <label htmlFor="auth-nickname" className="field-label">
-              Your Display Name
+              {tr('Your Display Name', 'اسمك بالنادي')}
             </label>
             <input
               id="auth-nickname"
@@ -326,13 +338,13 @@ export const AuthView: React.FC = () => {
               data-testid="auth-nickname-input"
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
-              placeholder="e.g., Maya, Omar, ليلى..."
+              placeholder={tr('e.g., Maya, Omar, ليلى...', 'مثلاً: شام، كريم، ليلى...')}
               maxLength={40}
             />
           </div>
 
           <div className="stack-xs">
-            <span className="field-label">Pick Your Starting CEFR Level</span>
+            <span className="field-label">{tr('Pick Your Starting CEFR Level', 'اختار مستواك لتبلّش فيه')}</span>
             <div className="row-wrap">
               {CEFR_LEVELS.map((lvl) => (
                 <button
@@ -344,14 +356,14 @@ export const AuthView: React.FC = () => {
                     setSelectedCefr(lvl);
                   }}
                 >
-                  {CEFR_LABELS[lvl]}
+                  {getCefrLabel(lvl, uiLanguage)}
                 </button>
               ))}
             </div>
           </div>
 
           <button type="submit" className="btn btn-mint btn-full" data-testid="auth-enter-btn">
-            Enter Studio Now →
+            {tr('Enter Studio Now →', 'يلّا نفوت عالاستوديو ←')}
           </button>
         </form>
       </div>

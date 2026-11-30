@@ -10,6 +10,17 @@ import {
   summarizeQuizTypes,
 } from '../utils/quizLogic';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
+import { useUiLanguage } from '../hooks/useUiLanguage';
+
+const QTYPE_AR: Record<QuizQuestionType, { label: string; short: string }> = {
+  MULTIPLE_CHOICE: { label: 'اختيار من متعدّد', short: '4 خيارات' },
+  IMAGE_CHOICE: { label: 'سؤال بالصورة', short: 'صورة' },
+  SLIDE: { label: 'شريحة شرح', short: 'شريحة' },
+  TRUE_FALSE: { label: 'صح ولا غلط', short: 'صح/غلط' },
+  TYPE_ANSWER: { label: 'اكتب الجواب', short: 'كتابة' },
+  CLOZE: { label: 'كمّل الفراغ', short: 'فراغ' },
+  ORDER_WORDS: { label: 'رتّب الكلمات', short: 'ترتيب' },
+};
 
 interface QuizBuilderModalProps {
   open: boolean;
@@ -297,6 +308,9 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
   onSave,
   onPlayNow,
 }) => {
+  const { isArabic } = useUiLanguage();
+  const tr = (en: string, arSy: string) => (isArabic ? arSy : en);
+
   const [title, setTitle] = useState('');
   const [topic, setTopic] = useState('Mixed Party Challenge');
   const [cefrLevel, setCefrLevel] = useState<CefrLevel | string>(CefrLevel.B1);
@@ -309,8 +323,12 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
     if (!open) return;
     setSaveError(null);
     if (initialQuiz) {
-      setTitle(isEditingExisting ? initialQuiz.title : `${initialQuiz.title} (Custom)`);
-      setTopic(initialQuiz.topic || 'English');
+      setTitle(
+        isEditingExisting
+          ? initialQuiz.title
+          : `${initialQuiz.title} (${isArabic ? 'نسختي' : 'Custom'})`
+      );
+      setTopic(initialQuiz.topic || (isArabic ? 'إنجليزي يومي' : 'English'));
       setCefrLevel(initialQuiz.cefrLevel || CefrLevel.B1);
       const detectedLang =
         initialQuiz.language ||
@@ -320,21 +338,22 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
         (initialQuiz.questions || []).map((q) => normalizeQuizQuestion(q))
       );
     } else {
-      setTitle('My Custom Mixed Quiz');
-      setTopic('Everyday English');
+      const defaultLang: 'EN' | 'AR' = isArabic ? 'AR' : 'EN';
+      setTitle(isArabic ? 'مسابقتي المنوّعة' : 'My Custom Mixed Quiz');
+      setTopic(isArabic ? 'إنجليزي يومي' : 'Everyday English');
       setCefrLevel(CefrLevel.B1);
-      setLanguage('EN');
+      setLanguage(defaultLang);
       setQuestions([
-        createStarterQuestion('SLIDE', 'EN'),
-        createStarterQuestion('IMAGE_CHOICE', 'EN'),
-        createStarterQuestion('MULTIPLE_CHOICE', 'EN'),
-        createStarterQuestion('TRUE_FALSE', 'EN'),
-        createStarterQuestion('CLOZE', 'EN'),
-        createStarterQuestion('TYPE_ANSWER', 'EN'),
-        createStarterQuestion('ORDER_WORDS', 'EN'),
+        createStarterQuestion('SLIDE', defaultLang),
+        createStarterQuestion('IMAGE_CHOICE', defaultLang),
+        createStarterQuestion('MULTIPLE_CHOICE', defaultLang),
+        createStarterQuestion('TRUE_FALSE', defaultLang),
+        createStarterQuestion('CLOZE', defaultLang),
+        createStarterQuestion('TYPE_ANSWER', defaultLang),
+        createStarterQuestion('ORDER_WORDS', defaultLang),
       ]);
     }
-  }, [initialQuiz, isEditingExisting, open]);
+  }, [initialQuiz, isArabic, isEditingExisting, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -414,8 +433,8 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
   };
 
   const buildPayload = (): Omit<QuizPack, 'id'> => ({
-    title: title.trim() || 'Mixed Party Quiz',
-    topic: topic.trim() || 'Mixed',
+    title: title.trim() || tr('Mixed Party Quiz', 'مسابقة منوّعة'),
+    topic: topic.trim() || tr('Mixed', 'منوّع'),
     cefrLevel,
     language,
     questions: questions.map((q) => normalizeQuizQuestion(q)),
@@ -430,24 +449,28 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
       await onSave(buildPayload(), isEditingExisting && initialQuiz ? initialQuiz.id : undefined);
       onClose();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'Could not save quiz. Please check your inputs and try again.');
+      setSaveError(
+        err instanceof Error
+          ? err.message
+          : tr('Could not save quiz. Please check your inputs and try again.', 'ما قدرنا نحفظ المسابقة. شيّك عالحقول وجرّب مرة تانية.')
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const modalTitle = isEditingExisting
-    ? '✏️ Edit Custom Quiz'
+    ? tr('✏️ Edit Custom Quiz', '✏️ تعديل المسابقة')
     : initialQuiz
-    ? '✏️ Edit & Save Custom Copy'
-    : '✨ Add New Custom Quiz';
+    ? tr('✏️ Edit & Save Custom Copy', '✏️ عدّل واحفظ نسخة إلك')
+    : tr('✨ Add New Custom Quiz', '✨ إنشاء مسابقة جديدة');
 
   return (
     <div
       className="modal-root"
       role="dialog"
       aria-modal="true"
-      aria-label="Custom Multi-Type Quiz Builder"
+      aria-label={tr('Custom Multi-Type Quiz Builder', 'منشئ المسابقات المنوّعة')}
       onClick={onClose}
       data-testid="quiz-builder-modal"
     >
@@ -462,10 +485,13 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
               {modalTitle}
             </h3>
             <p className="xs muted" style={{ margin: '2px 0 0' }}>
-              Edit existing questions or add custom Info Slides, Image Questions, Multiple Choice, True/False, Type Answer, Cloze, and Word Order.
+              {tr(
+                'Edit existing questions or add custom Info Slides, Image Questions, Multiple Choice, True/False, Type Answer, Cloze, and Word Order.',
+                'عدّل الأسئلة أو ضيف شرائح شرح، أسئلة بالصور، اختيار من متعدّد، صح/غلط، كتابة جواب، إكمال فراغ، وترتيب كلمات.'
+              )}
             </p>
           </div>
-          <button type="button" className="btn-icon" aria-label="Close quiz builder" onClick={onClose}>
+          <button type="button" className="btn-icon" aria-label={tr('Close quiz builder', 'سكّر منشئ المسابقات')} onClick={onClose}>
             ✕
           </button>
         </div>
@@ -474,7 +500,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
           <div className="card-soft-primary stack-sm">
             <div className="grid-2">
               <label className="stack-sm">
-                <span className="xs bold muted">Quiz Title</span>
+                <span className="xs bold muted">{tr('Quiz Title', 'عنوان المسابقة')}</span>
                 <input
                   type="text"
                   dir="auto"
@@ -486,7 +512,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                 />
               </label>
               <label className="stack-sm">
-                <span className="xs bold muted">Topic</span>
+                <span className="xs bold muted">{tr('Topic', 'الموضوع')}</span>
                 <input
                   type="text"
                   dir="auto"
@@ -515,14 +541,14 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                   className={`chip ${language === 'EN' ? 'selected' : ''}`}
                   onClick={() => setLanguage('EN')}
                 >
-                  🇬🇧 EN
+                  🇬🇧 {tr('EN', 'إنجليزي')}
                 </button>
                 <button
                   type="button"
                   className={`chip ${language === 'AR' ? 'selected' : ''}`}
                   onClick={() => setLanguage('AR')}
                 >
-                  🌙 AR
+                  🌙 {tr('AR', 'عربي')}
                 </button>
               </div>
               <button
@@ -531,15 +557,17 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                 data-testid="builder-automix-btn"
                 onClick={handleAutoMixTypes}
               >
-                🔀 Auto-Mix All 7 Types
+                {tr('🔀 Auto-Mix All 7 Types', '🔀 خلط تلقائي للأنواع الـ 7')}
               </button>
             </div>
 
             <div className="row row-wrap" style={{ gap: 6 }}>
-              <span className="xs bold muted">Mix ({questions.length} items):</span>
+              <span className="xs bold muted">
+                {tr(`Mix (${questions.length} items):`, `التوزيعة (${questions.length} عنصر):`)}
+              </span>
               {typeSummary.map((s) => (
                 <span key={s.type} className="badge-pill badge-indigo">
-                  {s.icon} {s.short} ×{s.count}
+                  {s.icon} {isArabic ? QTYPE_AR[s.type].short : s.short} ×{s.count}
                 </span>
               ))}
             </div>
@@ -554,26 +582,29 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                 <div
                   key={`builder-q-${qIdx}`}
                   className="card stack-sm"
-                  style={{ borderLeft: `4px solid ${qType === 'SLIDE' ? 'var(--tertiary)' : 'var(--primary)'}` }}
+                  style={{ borderInlineStart: `4px solid ${qType === 'SLIDE' ? 'var(--tertiary)' : 'var(--primary)'}` }}
                   data-testid={`builder-question-${qIdx}`}
                 >
                   <div className="row-between row-wrap">
                     <div className="row row-wrap">
                       <span className="badge-pill badge-indigo">
-                        {qType === 'SLIDE' ? `Slide #${qIdx + 1}` : `Q${qIdx + 1}`} · {meta.icon} {meta.label}
+                        {qType === 'SLIDE'
+                          ? tr(`Slide #${qIdx + 1}`, `شريحة #${qIdx + 1}`)
+                          : tr(`Q${qIdx + 1}`, `س${qIdx + 1}`)}{' '}
+                        · {meta.icon} {isArabic ? QTYPE_AR[qType].label : meta.label}
                       </span>
                       <select
                         className="field"
                         style={{ width: 'auto', minHeight: 34, padding: '4px 10px' }}
                         value={qType}
                         onChange={(e) => changeQuestionTypeAt(qIdx, e.target.value as QuizQuestionType)}
-                        aria-label={`Question ${qIdx + 1} type`}
+                        aria-label={tr(`Question ${qIdx + 1} type`, `نوع السؤال ${qIdx + 1}`)}
                       >
                         {ALL_QUIZ_QUESTION_TYPES.map((t) => {
                           const tm = getQuizQuestionTypeMeta(t);
                           return (
                             <option key={t} value={t}>
-                              {tm.icon} {tm.label}
+                              {tm.icon} {isArabic ? QTYPE_AR[t].label : tm.label}
                             </option>
                           );
                         })}
@@ -583,11 +614,11 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                         style={{ width: 'auto', minHeight: 34, padding: '4px 10px' }}
                         value={q.timeLimitSec}
                         onChange={(e) => updateQuestionAt(qIdx, { timeLimitSec: Number(e.target.value) || 20 })}
-                        aria-label={`Question ${qIdx + 1} time limit`}
+                        aria-label={tr(`Question ${qIdx + 1} time limit`, `وقت السؤال ${qIdx + 1}`)}
                       >
                         {[10, 15, 20, 25, 30, 45].map((sec) => (
                           <option key={sec} value={sec}>
-                            ⏱ {sec}s
+                            ⏱ {sec}{tr('s', 'ث')}
                           </option>
                         ))}
                       </select>
@@ -597,8 +628,8 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                         type="button"
                         className="btn btn-outline btn-sm"
                         disabled={qIdx === 0}
-                        aria-label={`Move question ${qIdx + 1} up`}
-                        title="Move up"
+                        aria-label={tr(`Move question ${qIdx + 1} up`, `طلّع السؤال ${qIdx + 1} لفوق`)}
+                        title={tr('Move up', 'لفوق')}
                         onClick={() => handleMoveQuestion(qIdx, -1)}
                       >
                         ↑
@@ -607,8 +638,8 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                         type="button"
                         className="btn btn-outline btn-sm"
                         disabled={qIdx === questions.length - 1}
-                        aria-label={`Move question ${qIdx + 1} down`}
-                        title="Move down"
+                        aria-label={tr(`Move question ${qIdx + 1} down`, `نزّل السؤال ${qIdx + 1} لتحت`)}
+                        title={tr('Move down', 'لتحت')}
                         onClick={() => handleMoveQuestion(qIdx, 1)}
                       >
                         ↓
@@ -616,27 +647,29 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"
-                        aria-label={`Duplicate question ${qIdx + 1}`}
-                        title="Duplicate question"
+                        aria-label={tr(`Duplicate question ${qIdx + 1}`, `انسخ السؤال ${qIdx + 1}`)}
+                        title={tr('Duplicate question', 'نسخ السؤال')}
                         onClick={() => handleDuplicateQuestion(qIdx)}
                       >
-                        📋 Copy
+                        {tr('📋 Copy', '📋 نسخ')}
                       </button>
                       {questions.length > 1 ? (
                         <button
                           type="button"
                           className="btn btn-outline btn-sm"
-                          aria-label={`Remove question ${qIdx + 1}`}
+                          aria-label={tr(`Remove question ${qIdx + 1}`, `احذف السؤال ${qIdx + 1}`)}
                           onClick={() => handleRemoveQuestion(qIdx)}
                         >
-                          🗑 Remove
+                          {tr('🗑 Remove', '🗑 حذف')}
                         </button>
                       ) : null}
                     </div>
                   </div>
 
                   <label className="stack-sm">
-                    <span className="xs bold muted">{qType === 'SLIDE' ? 'Slide Heading' : 'Prompt'}</span>
+                    <span className="xs bold muted">
+                      {qType === 'SLIDE' ? tr('Slide Heading', 'عنوان الشريحة') : tr('Prompt', 'نص السؤال')}
+                    </span>
                     <input
                       type="text"
                       dir={resolveTextDirection(qType === 'SLIDE' ? q.slideTitle || q.prompt : q.prompt)}
@@ -653,18 +686,18 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                   {qType === 'SLIDE' ? (
                     <div className="stack-sm">
                       <label className="stack-sm">
-                        <span className="xs bold muted">Slide Body Text</span>
+                        <span className="xs bold muted">{tr('Slide Body Text', 'شرح الشريحة')}</span>
                         <textarea
                           rows={2}
                           dir={resolveTextDirection(q.slideBody || '')}
                           className={`field ${hasArabicChars(q.slideBody) ? 'arabic-text' : ''}`}
                           value={q.slideBody || ''}
                           onChange={(e) => updateQuestionAt(qIdx, { slideBody: e.target.value })}
-                          placeholder="Teaching explanation or party round intro..."
+                          placeholder={tr('Teaching explanation or party round intro...', 'شرح سريع أو مقدّمة للجولة...')}
                         />
                       </label>
                       <label className="stack-sm">
-                        <span className="xs bold muted">Key Bullet Points (one per line)</span>
+                        <span className="xs bold muted">{tr('Key Bullet Points (one per line)', 'نقاط مهمّة (كل نقطة بسطر)')}</span>
                         <textarea
                           rows={2}
                           dir={resolveTextDirection((q.slideBullets || []).join(' '))}
@@ -675,24 +708,27 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                               slideBullets: e.target.value.split('\n'),
                             })
                           }
-                          placeholder="First key point&#10;Second key point"
+                          placeholder={tr('First key point\nSecond key point', 'النقطة الأولى\nالنقطة التانية')}
                         />
                       </label>
                     </div>
                   ) : null}
 
-                  {/* Optional / Primary Image Studio Controls (available for all types, expanded cleanly) */}
+                  {/* Optional / Primary Image Studio Controls */}
                   <div className="card-soft-primary stack-xs" style={{ padding: 10 }}>
                     <div className="row-between row-wrap">
                       <span className="xs bold muted">
-                        🖼️ {qType === 'IMAGE_CHOICE' ? 'Visual Scene Image (Required / Defaulted)' : 'Visual Image (Optional)'}
+                        🖼️{' '}
+                        {qType === 'IMAGE_CHOICE'
+                          ? tr('Visual Scene Image (Required / Defaulted)', 'صورة المشهد (أساسية)')
+                          : tr('Visual Image (Optional)', 'صورة توضيحية (اختياري)')}
                       </span>
                       <div className="row-wrap" style={{ gap: 6 }}>
                         <label
                           className="btn btn-outline btn-sm"
                           style={{ cursor: 'pointer', margin: 0 }}
                         >
-                          📤 Upload Image
+                          {tr('📤 Upload Image', '📤 رفع صورة')}
                           <input
                             type="file"
                             accept="image/*"
@@ -706,7 +742,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                             className="btn btn-outline btn-sm"
                             onClick={() => updateQuestionAt(qIdx, { imageUrl: '', imageCaption: '' })}
                           >
-                            ✕ Clear Img
+                            {tr('✕ Clear Img', '✕ شيل الصورة')}
                           </button>
                         ) : null}
                       </div>
@@ -736,8 +772,8 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                         className="field"
                         value={q.imageUrl || ''}
                         onChange={(e) => updateQuestionAt(qIdx, { imageUrl: e.target.value })}
-                        placeholder="Image URL (/assets/... or https://...)"
-                        aria-label={`Question ${qIdx + 1} image URL`}
+                        placeholder={tr('Image URL (/assets/... or https://...)', 'رابط الصورة (/assets/... أو https://...)')}
+                        aria-label={tr(`Question ${qIdx + 1} image URL`, `رابط صورة السؤال ${qIdx + 1}`)}
                       />
                       <input
                         type="text"
@@ -745,21 +781,27 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                         className="field"
                         value={q.imageCaption || ''}
                         onChange={(e) => updateQuestionAt(qIdx, { imageCaption: e.target.value })}
-                        placeholder="Optional image caption..."
-                        aria-label={`Question ${qIdx + 1} image caption`}
+                        placeholder={tr('Optional image caption...', 'وصف مختصر للصورة (اختياري)...')}
+                        aria-label={tr(`Question ${qIdx + 1} image caption`, `وصف صورة السؤال ${qIdx + 1}`)}
                       />
                     </div>
                     {cleanImg ? (
                       <div className="arcade-media-banner">
-                        <img src={cleanImg} alt={q.imageCaption || 'Question visual preview'} className="arcade-media-thumb" />
-                        <span className="xs muted">{q.imageCaption || 'Attached slide/question visual preview'}</span>
+                        <img
+                          src={cleanImg}
+                          alt={q.imageCaption || tr('Question visual preview', 'معاينة صورة السؤال')}
+                          className="arcade-media-thumb"
+                        />
+                        <span className="xs muted">
+                          {q.imageCaption || tr('Attached slide/question visual preview', 'معاينة الصورة المرفقة')}
+                        </span>
                       </div>
                     ) : null}
                   </div>
 
                   {qType === 'TRUE_FALSE' ? (
                     <div className="row row-wrap">
-                      <span className="xs bold muted">Correct Answer:</span>
+                      <span className="xs bold muted">{tr('Correct Answer:', 'الجواب الصح:')}</span>
                       {[0, 1].map((optIdx) => (
                         <button
                           key={optIdx}
@@ -768,7 +810,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                           onClick={() => updateQuestionAt(qIdx, { correctIndex: optIdx })}
                         >
                           {optIdx === 0 ? '✓ ' : '✕ '}
-                          {q.options[optIdx] || (optIdx === 0 ? 'True' : 'False')}
+                          {q.options[optIdx] || (optIdx === 0 ? tr('True', 'صح') : tr('False', 'غلط'))}
                         </button>
                       ))}
                     </div>
@@ -776,7 +818,9 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
 
                   {qType === 'TYPE_ANSWER' ? (
                     <label className="stack-sm">
-                      <span className="xs bold muted">Accepted Answers (comma-separated, first is primary)</span>
+                      <span className="xs bold muted">
+                        {tr('Accepted Answers (comma-separated, first is primary)', 'الإجابات المقبولة (مفصولة بفاصلة، الأولى أساسية)')}
+                      </span>
                       <input
                         type="text"
                         dir="auto"
@@ -798,7 +842,9 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                   {qType === 'ORDER_WORDS' ? (
                     <div className="stack-sm">
                       <label className="stack-sm">
-                        <span className="xs bold muted">Correct Sentence / Word Sequence (space-separated)</span>
+                        <span className="xs bold muted">
+                          {tr('Correct Sentence / Word Sequence (space-separated)', 'الجملة الصحيحة (كلمات مفصولة بمسافة)')}
+                        </span>
                         <input
                           type="text"
                           dir={resolveTextDirection((q.tokens || []).join(' '))}
@@ -831,7 +877,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                   {qType === 'CLOZE' ? (
                     <div className="grid-2">
                       <label className="stack-sm">
-                        <span className="xs bold muted">Text Before Blank</span>
+                        <span className="xs bold muted">{tr('Text Before Blank', 'النص قبل الفراغ')}</span>
                         <input
                           type="text"
                           dir={resolveTextDirection(q.beforeBlank)}
@@ -841,7 +887,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                         />
                       </label>
                       <label className="stack-sm">
-                        <span className="xs bold muted">Text After Blank</span>
+                        <span className="xs bold muted">{tr('Text After Blank', 'النص بعد الفراغ')}</span>
                         <input
                           type="text"
                           dir={resolveTextDirection(q.afterBlank)}
@@ -861,7 +907,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                             <button
                               type="button"
                               className={`btn btn-sm ${q.correctIndex === oi ? 'btn-mint' : 'btn-outline'}`}
-                              title="Mark as correct answer"
+                              title={tr('Mark as correct answer', 'عيّنه كجواب صح')}
                               onClick={() => updateQuestionAt(qIdx, { correctIndex: oi })}
                             >
                               {q.correctIndex === oi ? '✓' : oi + 1}
@@ -891,7 +937,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                                 nextImgs[oi] = e.target.value;
                                 updateQuestionAt(qIdx, { optionImages: nextImgs });
                               }}
-                              placeholder={`Optional option ${oi + 1} thumbnail URL`}
+                              placeholder={tr(`Optional option ${oi + 1} thumbnail URL`, `رابط صورة الخيار ${oi + 1} (اختياري)`)}
                             />
                           ) : null}
                         </div>
@@ -900,14 +946,14 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                   ) : null}
 
                   <label className="stack-sm">
-                    <span className="xs muted">Explanation / Tip (shown on reveal)</span>
+                    <span className="xs muted">{tr('Explanation / Tip (shown on reveal)', 'تلميح / شرح (بيطلع عند كشف الجواب)')}</span>
                     <input
                       type="text"
                       dir="auto"
                       className="field"
                       value={q.tip || ''}
                       onChange={(e) => updateQuestionAt(qIdx, { tip: e.target.value })}
-                      placeholder="Optional explanation..."
+                      placeholder={tr('Optional explanation...', 'شرح إضافي (اختياري)...')}
                     />
                   </label>
                 </div>
@@ -916,7 +962,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
           </div>
 
           <div className="card-soft-mint stack-sm">
-            <span className="xs bold muted">➕ Add another question or slide of type:</span>
+            <span className="xs bold muted">{tr('➕ Add another question or slide of type:', '➕ ضيف سؤال جديد أو شريحة من نوع:')}</span>
             <div className="row row-wrap">
               {ALL_QUIZ_QUESTION_TYPES.map((t) => {
                 const tm = getQuizQuestionTypeMeta(t);
@@ -928,7 +974,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                     data-testid={`builder-add-${t}`}
                     onClick={() => handleAddQuestion(t)}
                   >
-                    {tm.icon} + {tm.short}
+                    {tm.icon} + {isArabic ? QTYPE_AR[t].short : tm.short}
                   </button>
                 );
               })}
@@ -945,7 +991,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
 
           <div className="row-between row-wrap">
             <button type="button" className="btn btn-outline" onClick={onClose}>
-              Cancel
+              {tr('Cancel', 'إلغاء')}
             </button>
             <div className="row row-wrap">
               {onPlayNow ? (
@@ -957,7 +1003,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                     onClose();
                   }}
                 >
-                  ▶ Play Solo Now
+                  {tr('▶ Play Solo Now', '▶ العب لحالك هلق')}
                 </button>
               ) : null}
               <button
@@ -967,10 +1013,10 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
                 data-testid="builder-save-btn"
               >
                 {saving
-                  ? 'Saving...'
+                  ? tr('Saving...', 'عم ينحفظ...')
                   : isEditingExisting
-                  ? '💾 Save Changes'
-                  : '💾 Save Custom Quiz'}
+                  ? tr('💾 Save Changes', '💾 حفظ التعديلات')
+                  : tr('💾 Save Custom Quiz', '💾 حفظ المسابقة')}
               </button>
             </div>
           </div>

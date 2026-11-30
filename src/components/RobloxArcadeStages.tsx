@@ -5,6 +5,7 @@ import { hasArabicChars, hasLatinChars, resolveTextDirection } from '../utils/ga
 import { normalizeAnswerText, sanitizeMediaUrl, shuffleArray } from '../utils/quizLogic';
 import { shuffleWithRng } from '../utils/randomization';
 import { useSound } from '../hooks/useSound';
+import { useUiLanguage } from '../hooks/useUiLanguage';
 
 function renderBidiInline(text: string): React.ReactNode {
   const mixed = hasArabicChars(text) && hasLatinChars(text);
@@ -176,6 +177,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   toast,
 }) => {
   const { play: playGameSound } = useSound();
+  const { isArabic, tr } = useUiLanguage();
   const diffCfg = DIFFICULTY_CONFIG[difficulty];
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
@@ -637,7 +639,13 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         onTaskRecord(true, pts, nextStreak, `Obby Stage ${curObby.stageNum} Cleared!`);
 
         if (obbyIdx + 1 >= obbyDeck.length) {
-          onFinish('Roblox Tower Obby', nextScore, Math.round((nextCorrect / nextAttempts) * 100), obbyDeck.length, nextBest);
+          onFinish(
+            tr('Roblox Tower Obby', 'روبلوكس: برج العقبات'),
+            nextScore,
+            Math.round((nextCorrect / nextAttempts) * 100),
+            obbyDeck.length,
+            nextBest
+          );
         } else {
           setObbyIdx((i) => i + 1);
         }
@@ -651,11 +659,17 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
           prompt: curObby.prompt,
           source: `Roblox Obby (${submittedLabel})`,
         });
-        toast(`Watch out! Expected: ${expectedLabel}`, 'error');
+        toast(tr(`Watch out! Expected: ${expectedLabel}`, `انتبه! الجواب الصح: ${expectedLabel}`), 'error');
         const rem = obbyHearts - 1;
         setObbyHearts(rem);
         if (rem <= 0) {
-          onFinish('Roblox Tower Obby', score, Math.round((correctCount / nextAttempts) * 100), nextAttempts, bestStreak);
+          onFinish(
+            tr('Roblox Tower Obby', 'روبلوكس: برج العقبات'),
+            score,
+            Math.round((correctCount / nextAttempts) * 100),
+            nextAttempts,
+            bestStreak
+          );
         }
       }
     };
@@ -666,16 +680,16 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
     const obbyScene = STUDIO_MEDIA_PRESETS[obbyIdx % STUDIO_MEDIA_PRESETS.length];
     const obbyModeBadge =
       obbyStageMode === 'IMAGE_CLUE'
-        ? '🖼️ Visual Scene Pad'
+        ? tr('🖼️ Visual Scene Pad', '🖼️ منصّة مشهد بصري')
         : obbyStageMode === 'SLIDE_BRIEF'
-        ? '🎞️ Checkpoint Slide'
+        ? tr('🎞️ Checkpoint Slide', '🎞️ شريحة استراحة')
         : obbyStageMode === 'TRUE_FALSE'
-        ? '✓✕ True/False Gate'
+        ? tr('✓✕ True/False Gate', '✓✕ بوّابة صح أم خطأ')
         : obbyStageMode === 'TYPE'
-        ? '⌨️ Type Pad'
+        ? tr('⌨️ Type Pad', '⌨️ منصّة الكتابة')
         : obbyStageMode === 'ORDER'
-        ? '🧱 Word Order'
-        : '🔘 4-Pad Jump';
+        ? tr('🧱 Word Order', '🧱 ترتيب الكلمات')
+        : tr('🔘 4-Pad Jump', '🔘 نطّة 4 خيارات');
 
     const acknowledgeObbySlide = () => {
       if (paused) return;
@@ -685,7 +699,13 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
       setJumpBoostUntil(Date.now() + 550);
       onTaskRecord(true, 35, streak, `Reviewed Obby Stage ${curObby.stageNum} Slide`);
       if (obbyIdx + 1 >= obbyDeck.length) {
-        onFinish('Roblox Tower Obby', nextScore, Math.round((correctCount / Math.max(1, attempts)) * 100), obbyDeck.length, bestStreak);
+        onFinish(
+          tr('Roblox Tower Obby', 'روبلوكس: برج العقبات'),
+          nextScore,
+          Math.round((correctCount / Math.max(1, attempts)) * 100),
+          obbyDeck.length,
+          bestStreak
+        );
       } else {
         setObbyIdx((i) => i + 1);
       }
@@ -696,7 +716,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         <div className="row-between row-wrap">
           <div className="row-wrap">
             <span className="badge-pill card-soft-secondary mono">
-              {'❤️'.repeat(Math.max(0, obbyHearts))} · Stage {curObby.stageNum}/8
+              {'❤️'.repeat(Math.max(0, obbyHearts))} · {tr(`Stage ${curObby.stageNum}/8`, `المرحلة ${curObby.stageNum}/8`)}
             </span>
             <span className="badge-pill badge-indigo">{obbyModeBadge}</span>
             <button
@@ -707,12 +727,12 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 setMixedTypes((v) => !v);
               }}
             >
-              {mixedTypes ? '🎭 Mixed On' : '🎯 Classic'}
+              {mixedTypes ? tr('🎭 Mixed On', '🎭 أنماط منوّعة') : tr('🎯 Classic', '🎯 كلاسيكي')}
             </button>
           </div>
-          <span className="badge-pill card-soft-primary">🧱 {curObby.zoneName}</span>
+          <span className="badge-pill card-soft-primary ltr-text" dir="ltr">🧱 {curObby.zoneName}</span>
           <span className="mono small" style={{ fontWeight: 800 }}>
-            {score} pts · 🔥{streak}x
+            {score} {tr('pts', 'نقطة')} · 🔥{streak}x
           </span>
         </div>
 
@@ -724,8 +744,10 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
           <div className="arcade-media-banner" data-testid="roblox-obby-image-banner">
             <img src={sanitizeMediaUrl(obbyScene.url)} alt={obbyScene.label} className="arcade-media-thumb" />
             <div className="stack-xs" style={{ gap: 2 }}>
-              <strong className="small">🖼️ Visual Briefing: {obbyScene.label}</strong>
-              <span className="xs muted">{obbyScene.sceneHint}</span>
+              <strong className="small">
+                🖼️ {tr('Visual Briefing:', 'تلميح بصري:')} <bdi dir="ltr">{obbyScene.label}</bdi>
+              </strong>
+              <span className="xs muted">{isArabic ? obbyScene.arHint : obbyScene.sceneHint}</span>
             </div>
           </div>
         ) : null}
@@ -733,34 +755,39 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         {obbyStageMode === 'SLIDE_BRIEF' ? (
           <div className="quiz-slide-stage" data-testid="roblox-obby-slide">
             <div className="row-between row-wrap">
-              <span className="badge-pill badge-indigo">🎞️ Checkpoint Briefing Slide</span>
-              <span className="badge-pill card-soft-mint">Safe Zone · +35 pts</span>
+              <span className="badge-pill badge-indigo">🎞️ {tr('Checkpoint Briefing Slide', 'بطاقة استراحة عالنقطة')}</span>
+              <span className="badge-pill card-soft-mint">{tr('Safe Zone · +35 pts', 'منطقة أمان · +35 نقطة')}</span>
             </div>
-            <h2 className="card-title" style={{ margin: 0 }}>
-              {curObby.zoneName} — Power-Up Hint
+            <h2 className="card-title ltr-text" dir="ltr" style={{ margin: 0 }}>
+              {curObby.zoneName} — {tr('Power-Up Hint', 'تلميح قوّة')}
             </h2>
             <ul className="quiz-slide-bullets">
               <li>
-                <strong>Key Target:</strong> {curObby.answer}
+                <strong>{tr('Key Target:', 'الكلمة المفتاح:')}</strong> <bdi dir="ltr">{curObby.answer}</bdi>
               </li>
               <li>
-                <strong>Bilingual Clue:</strong> {curObby.englishHint}
+                <strong>{tr('Bilingual Clue:', 'التلميح المزدوج:')}</strong> {curObby.englishHint}
               </li>
               <li>
-                <strong>Bridge Order:</strong> {(curObby.orderTokens || [curObby.answer]).join(' ')}
+                <strong>{tr('Bridge Order:', 'جملة الجسر:')}</strong>{' '}
+                <bdi dir="ltr">{(curObby.orderTokens || [curObby.answer]).join(' ')}</bdi>
               </li>
             </ul>
             <div className="row-between row-wrap">
-              <span className="xs muted">Review this safe checkpoint before the next jump.</span>
+              <span className="xs muted">
+                {tr('Review this safe checkpoint before the next jump.', 'راجع هالنقطة الآمنة قبل القفزة الجاية.')}
+              </span>
               <button type="button" className="btn btn-primary" disabled={paused} onClick={acknowledgeObbySlide}>
-                👍 Got It · Advance (+35 pts) →
+                {tr('👍 Got It · Advance (+35 pts) →', '👍 فهمت · كمّل (+35 نقطة) ←')}
               </button>
             </div>
           </div>
         ) : (
           <div className="card card-soft-primary stack-xs">
             <div className="row-between row-wrap">
-              <span className="xs muted ltr-text">CHECKPOINT CLUE · {playerName.toUpperCase()}</span>
+              <span className="xs muted">
+                {tr('CHECKPOINT CLUE', 'تلميح النقطة')} · {playerName.toUpperCase()}
+              </span>
               <span
                 dir={resolveTextDirection(curObby.englishHint)}
                 className={`badge-pill card-soft-amber ${hasArabicChars(curObby.englishHint) ? 'arabic-text' : 'ltr-text'}`}
@@ -769,29 +796,46 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
               </span>
             </div>
             <h2
-              dir={resolveTextDirection(curObby.prompt)}
-              className={`card-title bidi-auto ${hasArabicChars(curObby.prompt) && !hasLatinChars(curObby.prompt) ? 'arabic-text' : ''}`}
+              dir={isArabic ? 'rtl' : resolveTextDirection(curObby.prompt)}
+              className={`card-title bidi-auto ${isArabic ? 'arabic-text' : hasArabicChars(curObby.prompt) && !hasLatinChars(curObby.prompt) ? 'arabic-text' : ''}`}
               style={{ margin: 0 }}
             >
-              {obbyStageMode === 'TRUE_FALSE'
-                ? `True or False: "${tfShownWord}" matches clue "${curObby.englishHint}"`
-                : obbyStageMode === 'TYPE'
-                ? `${curObby.prompt} (Type it: starts with "${curObby.answer[0]}", ${curObby.answer.length} chars)`
-                : obbyStageMode === 'ORDER'
-                ? 'Tap the word tiles in natural English order to cross the neon bridge!'
-                : renderBidiInline(curObby.prompt)}
+              {obbyStageMode === 'TRUE_FALSE' ? (
+                isArabic ? (
+                  <>
+                    صح أم خطأ: <bdi dir="ltr">"{tfShownWord}"</bdi> تطابق التلميح "{curObby.englishHint}"؟
+                  </>
+                ) : (
+                  `True or False: "${tfShownWord}" matches clue "${curObby.englishHint}"`
+                )
+              ) : obbyStageMode === 'TYPE' ? (
+                isArabic ? (
+                  <>
+                    <bdi dir="ltr">{curObby.prompt}</bdi> (اكتب الكلمة: تبلّش بـ <bdi dir="ltr">"{curObby.answer[0]}"</bdi> · {curObby.answer.length} أحرف)
+                  </>
+                ) : (
+                  `${curObby.prompt} (Type it: starts with "${curObby.answer[0]}", ${curObby.answer.length} chars)`
+                )
+              ) : obbyStageMode === 'ORDER' ? (
+                tr(
+                  'Tap the word tiles in natural English order to cross the neon bridge!',
+                  'اكبس الكلمات بالترتيب الإنگليزي الصح لتعبر جسر النيون!'
+                )
+              ) : (
+                renderBidiInline(curObby.prompt)
+              )}
             </h2>
           </div>
         )}
 
         {obbyStageMode === 'SLIDE_BRIEF' ? null : obbyStageMode === 'TRUE_FALSE' ? (
-          <div className="grid-2" dir="ltr" key={`obby-tf-${obbyIdx}`}>
+          <div className="grid-2" dir={isArabic ? 'rtl' : 'ltr'} key={`obby-tf-${obbyIdx}`}>
             {[
-              { label: '✓ True', val: true },
-              { label: '✕ False', val: false },
+              { label: tr('✓ True', '✓ صح'), val: true, expectedLabel: 'True' },
+              { label: tr('✕ False', '✕ خطأ'), val: false, expectedLabel: 'False' },
             ].map((choice) => (
               <button
-                key={choice.label}
+                key={choice.expectedLabel}
                 type="button"
                 disabled={paused}
                 className="btn btn-outline"
@@ -800,7 +844,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                   submitObbyResult(
                     choice.val === tfIsTrue,
                     choice.label,
-                    tfIsTrue ? 'True' : 'False'
+                    tfIsTrue ? tr('True', 'صح') : tr('False', 'خطأ')
                   )
                 }
               >
@@ -828,18 +872,22 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing && e.key === 'Enter') e.preventDefault();
               }}
-              placeholder={`Type ${curObby.answer.length}-letter word...`}
-              aria-label="Type checkpoint answer"
+              placeholder={
+                isArabic
+                  ? `اكتب الكلمة من ${curObby.answer.length} أحرف...`
+                  : `Type ${curObby.answer.length}-letter word...`
+              }
+              aria-label={tr('Type checkpoint answer', 'اكتب جواب النقطة')}
             />
             <button type="submit" className="btn btn-primary" disabled={paused || !stageTypedInput.trim()}>
-              Leap! →
+              {tr('Leap! →', 'انطّ! ←')}
             </button>
           </form>
         ) : obbyStageMode === 'ORDER' ? (
           <div className="stack-sm">
-            <div className="card card-soft-mint row-wrap" style={{ minHeight: 52, padding: 10 }}>
+            <div className="card card-soft-mint row-wrap" dir="ltr" style={{ minHeight: 52, padding: 10 }}>
               {stagePickedTokens.length === 0 ? (
-                <span className="xs muted">Tap word pads in order...</span>
+                <span className="xs muted">{tr('Tap word pads in order...', 'اكبس الكلمات بالترتيب...')}</span>
               ) : (
                 stagePickedTokens.map((pi, pos) => (
                   <button
@@ -854,7 +902,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 ))
               )}
             </div>
-            <div className="row-wrap">
+            <div className="row-wrap" dir="ltr">
               {obbyOrderPool.map((tok, ti) => {
                 const used = stagePickedTokens.includes(ti);
                 return (
@@ -876,7 +924,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
             </div>
             <div className="row-between">
               <button type="button" className="btn btn-outline btn-sm" disabled={paused} onClick={() => setStagePickedTokens([])}>
-                Reset
+                {tr('Reset', 'إعادة')}
               </button>
               <button
                 type="button"
@@ -892,7 +940,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                   );
                 }}
               >
-                Cross Bridge →
+                {tr('Cross Bridge →', 'اعبر الجسر ←')}
               </button>
             </div>
           </div>
@@ -939,7 +987,8 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         <div className="row-between row-wrap">
           <div className="row-wrap">
             <span className="badge-pill card-soft-secondary">
-              Round {mm2CaseIdx + 1}/{mm2Deck.length} · 🗺️ {curMm2.mapName}
+              {tr(`Round ${mm2CaseIdx + 1}/${mm2Deck.length}`, `الجولة ${mm2CaseIdx + 1}/${mm2Deck.length}`)} · 🗺️{' '}
+              <bdi dir="ltr">{curMm2.mapName}</bdi>
             </span>
             <button
               type="button"
@@ -949,25 +998,29 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 setMixedTypes((v) => !v);
               }}
             >
-              {mixedTypes ? '🎭 Mixed Forensic On' : '🎯 Classic'}
+              {mixedTypes ? tr('🎭 Mixed Forensic On', '🎭 تحقيق منوّع') : tr('🎯 Classic', '🎯 كلاسيكي')}
             </button>
           </div>
-          <span className="badge-pill card-soft-amber mono">🪙 Coins: {mm2Coins}</span>
+          <span className="badge-pill card-soft-amber mono">🪙 {tr('Coins:', 'العملات:')} {mm2Coins}</span>
           <span className="mono small" style={{ fontWeight: 800 }}>
-            {score} pts
+            {score} {tr('pts', 'نقطة')}
           </span>
         </div>
 
         {/* Specific Crime Map Scenario Briefing */}
         <div className="scenario-briefing-card stack-xs">
           <div className="row-between row-wrap">
-            <strong className="small">🗺️ {curMm2.mapName} — Case Scenario Briefing</strong>
-            <span className="badge-pill card-soft-primary">{curMm2.caseTime}</span>
+            <strong className="small">
+              🗺️ <bdi dir="ltr">{curMm2.mapName}</bdi> — {tr('Case Scenario Briefing', 'ملف سيناريو القضية')}
+            </strong>
+            <span className="badge-pill card-soft-primary ltr-text" dir="ltr">{curMm2.caseTime}</span>
           </div>
-          <div className="xs muted">📍 Location: {curMm2.caseLocation}</div>
-          <div className="small">{curMm2.incidentBrief}</div>
+          <div className="xs muted">
+            📍 {tr('Location:', 'الموقع:')} <bdi dir="ltr">{curMm2.caseLocation}</bdi>
+          </div>
+          <div className="small ltr-text" dir="ltr">{curMm2.incidentBrief}</div>
           <div className="xs" style={{ fontWeight: 800, color: 'var(--primary)' }}>
-            🎯 Objective: {curMm2.missionObjective}
+            🎯 {tr('Objective:', 'المهمّة:')} <bdi dir="ltr">{curMm2.missionObjective}</bdi>
           </div>
         </div>
 
@@ -975,7 +1028,9 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
           <div className="card card-soft-amber stack-xs">
             <div className="row-between row-wrap">
               <span className="badge-pill badge-indigo">
-                {mm2BonusIsType ? '⌨️ Forensic Sector Decode (+60 pts)' : '✓✕ Alibi Cross-Check (+60 pts)'}
+                {mm2BonusIsType
+                  ? tr('⌨️ Forensic Sector Decode (+60 pts)', '⌨️ فك شيفرة الخريطة (+60 نقطة)')
+                  : tr('✓✕ Alibi Cross-Check (+60 pts)', '✓✕ تدقيق الإفادة (+60 نقطة)')}
               </span>
             </div>
             {mm2BonusIsType ? (
@@ -990,27 +1045,45 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                     setMm2AlibiSolvedCase(mm2CaseIdx);
                     setScore((s) => s + 60);
                     onTaskRecord(true, 60, streak, `Decoded MM2 map cipher (${targetWord})`);
-                    toast('+60 Forensic Bonus!', 'info');
+                    toast(tr('+60 Forensic Bonus!', '+60 نقطة بونص تحقيق!'), 'info');
                   } else {
                     sfx.playError();
-                    toast(`Hint: first word of the map is "${targetWord}"`, 'error');
+                    toast(
+                      tr(`Hint: first word of the map is "${targetWord}"`, `تلميح: أوّل كلمة بالخريطة هي "${targetWord}"`),
+                      'error'
+                    );
                   }
                 }}
               >
                 <input
                   type="text"
+                  dir="auto"
                   className="field flex-1"
                   disabled={paused}
                   value={stageTypedInput}
                   onChange={(e) => setStageTypedInput(e.target.value)}
-                  placeholder={`Type first word of map (${curMm2.mapName.split(' ')[0][0]}...)`}
+                  placeholder={
+                    isArabic
+                      ? `اكتب أوّل كلمة بالخريطة (${curMm2.mapName.split(' ')[0][0]}...)`
+                      : `Type first word of map (${curMm2.mapName.split(' ')[0][0]}...)`
+                  }
                 />
-                <button type="submit" className="btn btn-primary btn-sm" disabled={paused}>Verify</button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={paused}>
+                  {tr('Verify', 'تأكّد')}
+                </button>
               </form>
             ) : (
               <div className="stack-xs">
                 <span className="small">
-                  True or False: &ldquo;{culprit.codename}&rdquo; claims to be Innocent because their clue is clean.
+                  {isArabic ? (
+                    <>
+                      صح أم خطأ: "<bdi dir="ltr">{culprit.codename}</bdi>" بيحكي إنّه بريء لأن دليله نضيف.
+                    </>
+                  ) : (
+                    <>
+                      True or False: &ldquo;{culprit.codename}&rdquo; claims to be Innocent because their clue is clean.
+                    </>
+                  )}
                 </span>
                 <div className="row">
                   <button
@@ -1020,10 +1093,13 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                     onClick={() => {
                       if (paused) return;
                       sfx.playError();
-                      toast('Scan the clues — there is a hidden weapon!', 'error');
+                      toast(
+                        tr('Scan the clues — there is a hidden weapon!', 'افحص الأدلة منيح — في سلاح مخبّى!'),
+                        'error'
+                      );
                     }}
                   >
-                    ✓ True (Innocent)
+                    {tr('✓ True (Innocent)', '✓ صح (بريء)')}
                   </button>
                   <button
                     type="button"
@@ -1035,10 +1111,10 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                       setMm2AlibiSolvedCase(mm2CaseIdx);
                       setScore((s) => s + 60);
                       onTaskRecord(true, 60, streak, 'Spotted false MM2 alibi!');
-                      toast('Sharp eye! +60 Forensic Bonus!', 'info');
+                      toast(tr('Sharp eye! +60 Forensic Bonus!', 'عينك ذهب! +60 بونص تحقيق!'), 'info');
                     }}
                   >
-                    ✕ False (Suspicious!)
+                    {tr('✕ False (Suspicious!)', '✕ خطأ (مشتبه فيه!)')}
                   </button>
                 </div>
               </div>
@@ -1047,7 +1123,12 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         ) : null}
 
         <div className="stack-xs">
-          <span className="xs muted">Tap floating gold $ coins on the map for +25 bonus pts, then scan suspects below!</span>
+          <span className="xs muted">
+            {tr(
+              'Tap floating gold $ coins on the map for +25 bonus pts, then scan suspects below!',
+              'اكبس عالعملات الذهبية $ بالخريطة لتكسب +25 نقطة، وبعدين افحص المشتبه فيهم تحت!'
+            )}
+          </span>
           <div ref={boxRef} className="arcade-canvas-box" style={{ height: 236, cursor: 'pointer' }}>
             <canvas ref={canvasRef} onClick={handleCanvasTap} />
           </div>
@@ -1082,8 +1163,8 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                       }}
                     />
                     <div>
-                      <strong className="small">{sus.codename}</strong>
-                      <div className="xs muted">{sus.roleHint}</div>
+                      <strong className="small ltr-text" dir="ltr">{sus.codename}</strong>
+                      <div className="xs muted ltr-text" dir="ltr">{sus.roleHint}</div>
                     </div>
                   </div>
                   <div className="row">
@@ -1097,7 +1178,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                         if (!scanned) setMm2ScannedIds((p) => [...p, sus.id]);
                       }}
                     >
-                      {scanned ? 'Scanned' : '🔍 Scan Clues'}
+                      {scanned ? tr('Scanned', 'انفحص') : tr('🔍 Scan Clues', '🔍 افحص الأدلة')}
                     </button>
                     <button
                       type="button"
@@ -1118,23 +1199,34 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                           setCorrectCount((c) => c + 1);
                           setScore((sc) => sc + pts);
                           onTaskRecord(true, pts, nextStreak, `Sheriff caught ${sus.codename}!`);
-                          toast(`Sheriff Victory! ${sus.codename} was the Murderer!`, 'info');
+                          toast(
+                            tr(
+                              `Sheriff Victory! ${sus.codename} was the Murderer!`,
+                              `كفو يا شريف! ${sus.codename} كان هو المجرم!`
+                            ),
+                            'info'
+                          );
                         } else {
                           playGameSound('answer-wrong');
                           setStreak(0);
                           onTaskRecord(false, 0, 0, `Missed Sheriff shot on ${curMm2.mapName}`);
-                          toast(`Oops! ${sus.codename} was Innocent!`, 'error');
+                          toast(
+                            tr(`Oops! ${sus.codename} was Innocent!`, `يا ويلي! ${sus.codename} طلع بريء!`),
+                            'error'
+                          );
                         }
                       }}
                     >
-                      🔫 Sheriff Shoot
+                      {tr('🔫 Sheriff Shoot', '🔫 طلقة الشريف')}
                     </button>
                   </div>
                 </div>
-                <div className="xs muted">Alibi: {sus.alibi}</div>
+                <div className="xs muted ltr-text" dir="ltr">
+                  {tr('Alibi:', 'الإفادة:')} {sus.alibi}
+                </div>
                 {scanned ? (
-                  <div className="xs" style={{ fontWeight: 800, color: 'var(--secondary)' }}>
-                    Lab Clue: {sus.clueFound}
+                  <div className="xs ltr-text" dir="ltr" style={{ fontWeight: 800, color: 'var(--secondary)' }}>
+                    {tr('Lab Clue:', 'دليل المختبر:')} {sus.clueFound}
                   </div>
                 ) : null}
               </div>
@@ -1148,17 +1240,29 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
               type="button"
               className="btn btn-outline"
               onClick={() =>
-                onFinish('Roblox Murder Mystery 2', score, Math.round((correctCount / Math.max(1, attempts)) * 100), attempts, bestStreak)
+                onFinish(
+                  tr('Roblox Murder Mystery 2', 'روبلوكس: لغز الجريمة 2'),
+                  score,
+                  Math.round((correctCount / Math.max(1, attempts)) * 100),
+                  attempts,
+                  bestStreak
+                )
               }
             >
-              Finish Match
+              {tr('Finish Match', 'إنهاء الجولة')}
             </button>
             <button
               type="button"
               className="btn btn-primary"
               onClick={() => {
                 if (mm2CaseIdx + 1 >= mm2Deck.length) {
-                  onFinish('Roblox Murder Mystery 2', score, Math.round((correctCount / Math.max(1, attempts)) * 100), mm2Deck.length, bestStreak);
+                  onFinish(
+                    tr('Roblox Murder Mystery 2', 'روبلوكس: لغز الجريمة 2'),
+                    score,
+                    Math.round((correctCount / Math.max(1, attempts)) * 100),
+                    mm2Deck.length,
+                    bestStreak
+                  );
                 } else {
                   setMm2CaseIdx((i) => i + 1);
                   setMm2ScannedIds([]);
@@ -1167,7 +1271,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 }
               }}
             >
-              Next MM2 Map →
+              {tr('Next MM2 Map →', 'الخريطة الجاية ←')}
             </button>
           </div>
         ) : null}
@@ -1195,7 +1299,13 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
       onTaskRecord(true, pts, nextStreak, `Unlocked Door ${curDoor.doorTo}`);
 
       if (doorIdx + 1 >= doorsDeck.length) {
-        onFinish('Roblox Doors Escape', nextScore, Math.round((nextCorrect / nextAttempts) * 100), doorsDeck.length, nextBest);
+        onFinish(
+          tr('Roblox Doors Escape', 'روبلوكس: الهروب من الأبواب'),
+          nextScore,
+          Math.round((nextCorrect / nextAttempts) * 100),
+          doorsDeck.length,
+          nextBest
+        );
       } else {
         setDoorIdx((i) => i + 1);
       }
@@ -1210,11 +1320,17 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         prompt: curDoor.prompt,
         source: `Roblox Doors (${submittedLabel})`,
       });
-      toast(`Wrong door! Expected: ${expectedLabel}`, 'error');
+      toast(tr(`Wrong door! Expected: ${expectedLabel}`, `باب غلط! الصح هو: ${expectedLabel}`), 'error');
       const rem = doorHearts - 1;
       setDoorHearts(rem);
       if (rem <= 0) {
-        onFinish('Roblox Doors Escape', score, Math.round((correctCount / nextAttempts) * 100), nextAttempts, bestStreak);
+        onFinish(
+          tr('Roblox Doors Escape', 'روبلوكس: الهروب من الأبواب'),
+          score,
+          Math.round((correctCount / nextAttempts) * 100),
+          nextAttempts,
+          bestStreak
+        );
       }
     }
   };
@@ -1225,16 +1341,16 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   const doorScene = STUDIO_MEDIA_PRESETS[(doorIdx + 2) % STUDIO_MEDIA_PRESETS.length];
   const doorModeBadge =
     doorStageMode === 'IMAGE_CLUE'
-      ? '🖼️ Visual Hallway'
+      ? tr('🖼️ Visual Hallway', '🖼️ ممرّ بصري')
       : doorStageMode === 'SLIDE_BRIEF'
-      ? '🎞️ Entity Guide Slide'
+      ? tr('🎞️ Entity Guide Slide', '🎞️ بطاقة دليل الكيان')
       : doorStageMode === 'TRUE_FALSE'
-      ? '✓✕ Twin-Door T/F'
+      ? tr('✓✕ Twin-Door T/F', '✓✕ باب التوأم صح/خطأ')
       : doorStageMode === 'TYPE'
-      ? '⌨️ Padlock Code'
+      ? tr('⌨️ Padlock Code', '⌨️ شيفرة القفل')
       : doorStageMode === 'ORDER'
-      ? '🧱 Escape Order'
-      : '🚪 4-Door Lock';
+      ? tr('🧱 Escape Order', '🧱 ترتيب الهروب')
+      : tr('🚪 4-Door Lock', '🚪 قفل 4 أبواب');
 
   const acknowledgeDoorSlide = () => {
     if (paused) return;
@@ -1244,7 +1360,13 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
     setClosetSafe(false);
     onTaskRecord(true, 35, streak, `Reviewed Survival Slide for Door ${curDoor.doorTo}`);
     if (doorIdx + 1 >= doorsDeck.length) {
-      onFinish('Roblox Doors Escape', nextScore, Math.round((correctCount / Math.max(1, attempts)) * 100), doorsDeck.length, bestStreak);
+      onFinish(
+        tr('Roblox Doors Escape', 'روبلوكس: الهروب من الأبواب'),
+        nextScore,
+        Math.round((correctCount / Math.max(1, attempts)) * 100),
+        doorsDeck.length,
+        bestStreak
+      );
     } else {
       setDoorIdx((i) => i + 1);
     }
@@ -1255,7 +1377,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
       <div className="row-between row-wrap">
         <div className="row-wrap">
           <span className="badge-pill card-soft-secondary mono">
-            {'❤️'.repeat(Math.max(0, doorHearts))} · Door {curDoor.doorFrom} → {curDoor.doorTo}
+            {'❤️'.repeat(Math.max(0, doorHearts))} · {tr('Door', 'الباب')} {curDoor.doorFrom} → {curDoor.doorTo}
           </span>
           <span className="badge-pill badge-indigo">{doorModeBadge}</span>
           <button
@@ -1266,12 +1388,12 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
               setMixedTypes((v) => !v);
             }}
           >
-            {mixedTypes ? '🎭 Mixed On' : '🎯 Classic'}
+            {mixedTypes ? tr('🎭 Mixed On', '🎭 أنماط منوّعة') : tr('🎯 Classic', '🎯 كلاسيكي')}
           </button>
         </div>
-        <span className="badge-pill card-soft-amber">{curDoor.entityName}</span>
+        <span className="badge-pill card-soft-amber ltr-text" dir="ltr">{curDoor.entityName}</span>
         <span className="mono small" style={{ fontWeight: 800 }}>
-          {score} pts · 🔥{streak}x
+          {score} {tr('pts', 'نقطة')} · 🔥{streak}x
         </span>
       </div>
 
@@ -1282,8 +1404,15 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
       {curDoor.flickerAlert && !closetSafe && doorStageMode !== 'SLIDE_BRIEF' ? (
         <div className="card card-soft-secondary row-between row-wrap">
           <div className="stack-xs" style={{ gap: 2 }}>
-            <strong className="small">⚡ Lights Flickering — Entity Approaching!</strong>
-            <span className="xs">Hop in the Wardrobe for +30 shield bonus before unlocking the door!</span>
+            <strong className="small">
+              {tr('⚡ Lights Flickering — Entity Approaching!', '⚡ الأضواء عم ترفّ — في كيان قرّب!')}
+            </strong>
+            <span className="xs">
+              {tr(
+                'Hop in the Wardrobe for +30 shield bonus before unlocking the door!',
+                'اتخبّى بالخزانة لتاخد +30 درع قبل ما تفتح الباب!'
+              )}
+            </span>
           </div>
           <button
             type="button"
@@ -1295,10 +1424,10 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
               setClosetSafe(true);
               setScore((s) => s + 30);
               onTaskRecord(true, 30, streak, `Dodged entity in Wardrobe (Door ${curDoor.doorFrom})`);
-              toast('🛡️ Hidden safely inside Wardrobe! +30 pts', 'info');
+              toast(tr('🛡️ Hidden safely inside Wardrobe! +30 pts', '🛡️ اتخبّيت بأمان بالخزانة! +30 نقطة'), 'info');
             }}
           >
-            🚪 Hide in Wardrobe
+            {tr('🚪 Hide in Wardrobe', '🚪 اتخبّى بالخزانة')}
           </button>
         </div>
       ) : null}
@@ -1307,8 +1436,10 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         <div className="arcade-media-banner" data-testid="roblox-doors-image-banner">
           <img src={sanitizeMediaUrl(doorScene.url)} alt={doorScene.label} className="arcade-media-thumb" />
           <div className="stack-xs" style={{ gap: 2 }}>
-            <strong className="small">🖼️ Corridor Visual: {doorScene.label}</strong>
-            <span className="xs muted">{doorScene.sceneHint}</span>
+            <strong className="small">
+              🖼️ {tr('Corridor Visual:', 'مشهد الممرّ:')} <bdi dir="ltr">{doorScene.label}</bdi>
+            </strong>
+            <span className="xs muted">{isArabic ? doorScene.arHint : doorScene.sceneHint}</span>
           </div>
         </div>
       ) : null}
@@ -1316,27 +1447,33 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
       {doorStageMode === 'SLIDE_BRIEF' ? (
         <div className="quiz-slide-stage" data-testid="roblox-doors-slide">
           <div className="row-between row-wrap">
-            <span className="badge-pill badge-indigo">🎞️ Hotel Entity Guide Slide</span>
-            <span className="badge-pill card-soft-mint">Safe Room · +35 pts</span>
+            <span className="badge-pill badge-indigo">🎞️ {tr('Hotel Entity Guide Slide', 'بطاقة نجاة الفندق')}</span>
+            <span className="badge-pill card-soft-mint">{tr('Safe Room · +35 pts', 'غرفة أمان · +35 نقطة')}</span>
           </div>
-          <h2 className="card-title" style={{ margin: 0 }}>
+          <h2 className="card-title ltr-text" dir="ltr" style={{ margin: 0 }}>
             {curDoor.entityName} — {curDoor.clueTitle}
           </h2>
           <ul className="quiz-slide-bullets">
             <li>
-              <strong>Key Survival Term:</strong> {curDoor.answer}
+              <strong>{tr('Key Survival Term:', 'مفتاح النجاة:')}</strong> <bdi dir="ltr">{curDoor.answer}</bdi>
             </li>
             <li>
-              <strong>Corridor Note:</strong> Watch for flickering lights before advancing past Door {curDoor.doorTo}.
+              <strong>{tr('Corridor Note:', 'ملاحظة الممرّ:')}</strong>{' '}
+              {isArabic
+                ? `انتبه لرفّة الأضواء قبل ما تعبر للباب ${curDoor.doorTo}.`
+                : `Watch for flickering lights before advancing past Door ${curDoor.doorTo}.`}
             </li>
             <li>
-              <strong>Escape Phrase:</strong> {(curDoor.orderTokens || [curDoor.answer]).join(' ')}
+              <strong>{tr('Escape Phrase:', 'جملة الهروب:')}</strong>{' '}
+              <bdi dir="ltr">{(curDoor.orderTokens || [curDoor.answer]).join(' ')}</bdi>
             </li>
           </ul>
           <div className="row-between row-wrap">
-            <span className="xs muted">Study this hotel survival tip before opening the next door.</span>
+            <span className="xs muted">
+              {tr('Study this hotel survival tip before opening the next door.', 'اقرأ نصيحة النجاة قبل ما تفتح الباب الجاي.')}
+            </span>
             <button type="button" className="btn btn-primary" disabled={paused} onClick={acknowledgeDoorSlide}>
-              👍 Got It · Next Door (+35 pts) →
+              {tr('👍 Got It · Next Door (+35 pts) →', '👍 فهمت · الباب الجاي (+35 نقطة) ←')}
             </button>
           </div>
         </div>
@@ -1344,29 +1481,46 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         <div className="card card-soft-primary stack-xs">
           <span className="xs muted ltr-text">{curDoor.clueTitle.toUpperCase()}</span>
           <h2
-            dir={resolveTextDirection(curDoor.prompt)}
-            className={`card-title bidi-auto ${hasArabicChars(curDoor.prompt) && !hasLatinChars(curDoor.prompt) ? 'arabic-text' : ''}`}
+            dir={isArabic ? 'rtl' : resolveTextDirection(curDoor.prompt)}
+            className={`card-title bidi-auto ${isArabic ? 'arabic-text' : hasArabicChars(curDoor.prompt) && !hasLatinChars(curDoor.prompt) ? 'arabic-text' : ''}`}
             style={{ margin: 0 }}
           >
-            {doorStageMode === 'TRUE_FALSE'
-              ? `Dupe Twin-Door Check: Is "${doorTfShown}" the right unlock answer for "${curDoor.clueTitle}"?`
-              : doorStageMode === 'TYPE'
-              ? `${curDoor.prompt} (Type code: starts with "${curDoor.answer[0]}")`
-              : doorStageMode === 'ORDER'
-              ? 'Tap the words in right escape sequence to unlock the next door!'
-              : renderBidiInline(curDoor.prompt)}
+            {doorStageMode === 'TRUE_FALSE' ? (
+              isArabic ? (
+                <>
+                  فحص الباب التوأم: هل "<bdi dir="ltr">{doorTfShown}</bdi>" هو جواب فك قفل "<bdi dir="ltr">{curDoor.clueTitle}</bdi>"؟
+                </>
+              ) : (
+                `Dupe Twin-Door Check: Is "${doorTfShown}" the right unlock answer for "${curDoor.clueTitle}"?`
+              )
+            ) : doorStageMode === 'TYPE' ? (
+              isArabic ? (
+                <>
+                  <bdi dir="ltr">{curDoor.prompt}</bdi> (اكتب الرمز: يبلّش بـ <bdi dir="ltr">"{curDoor.answer[0]}"</bdi>)
+                </>
+              ) : (
+                `${curDoor.prompt} (Type code: starts with "${curDoor.answer[0]}")`
+              )
+            ) : doorStageMode === 'ORDER' ? (
+              tr(
+                'Tap the words in right escape sequence to unlock the next door!',
+                'اكبس الكلمات بالترتيب الصح لتفتح الباب الجاي!'
+              )
+            ) : (
+              renderBidiInline(curDoor.prompt)
+            )}
           </h2>
         </div>
       )}
 
       {doorStageMode === 'SLIDE_BRIEF' ? null : doorStageMode === 'TRUE_FALSE' ? (
-        <div className="grid-2" dir="ltr" key={`door-tf-${doorIdx}`}>
+        <div className="grid-2" dir={isArabic ? 'rtl' : 'ltr'} key={`door-tf-${doorIdx}`}>
           {[
-            { label: '✓ True Door', val: true },
-            { label: '✕ Dupe / False', val: false },
+            { label: tr('✓ True Door', '✓ الباب الصح'), val: true, key: 'true' },
+            { label: tr('✕ Dupe / False', '✕ باب مزيّف / خطأ'), val: false, key: 'false' },
           ].map((choice) => (
             <button
-              key={choice.label}
+              key={choice.key}
               type="button"
               disabled={paused}
               className="btn btn-outline"
@@ -1375,7 +1529,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 submitDoorResult(
                   choice.val === doorTfIsTrue,
                   choice.label,
-                  doorTfIsTrue ? 'True Door' : 'Dupe / False'
+                  doorTfIsTrue ? tr('True Door', 'الباب الصح') : tr('Dupe / False', 'باب مزيّف / خطأ')
                 )
               }
             >
@@ -1403,18 +1557,22 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing && e.key === 'Enter') e.preventDefault();
             }}
-            placeholder={`Type keypad unlock (${curDoor.answer.length} chars)...`}
-            aria-label="Type door padlock code"
+            placeholder={
+              isArabic
+                ? `اكتب رمز القفل (${curDoor.answer.length} أحرف)...`
+                : `Type keypad unlock (${curDoor.answer.length} chars)...`
+            }
+            aria-label={tr('Type door padlock code', 'اكتب شيفرة قفل الباب')}
           />
           <button type="submit" className="btn btn-primary" disabled={paused || !stageTypedInput.trim()}>
-            Unlock →
+            {tr('Unlock →', 'افتح ←')}
           </button>
         </form>
       ) : doorStageMode === 'ORDER' ? (
         <div className="stack-sm">
-          <div className="card card-soft-mint row-wrap" style={{ minHeight: 52, padding: 10 }}>
+          <div className="card card-soft-mint row-wrap" dir="ltr" style={{ minHeight: 52, padding: 10 }}>
             {stagePickedTokens.length === 0 ? (
-              <span className="xs muted">Tap key words in order...</span>
+              <span className="xs muted">{tr('Tap key words in order...', 'اكبس الكلمات بالترتيب...')}</span>
             ) : (
               stagePickedTokens.map((pi, pos) => (
                 <button
@@ -1429,7 +1587,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
               ))
             )}
           </div>
-          <div className="row-wrap">
+          <div className="row-wrap" dir="ltr">
             {doorOrderPool.map((tok, ti) => {
               const used = stagePickedTokens.includes(ti);
               return (
@@ -1451,7 +1609,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
           </div>
           <div className="row-between">
             <button type="button" className="btn btn-outline btn-sm" disabled={paused} onClick={() => setStagePickedTokens([])}>
-              Reset
+              {tr('Reset', 'إعادة')}
             </button>
             <button
               type="button"
@@ -1467,7 +1625,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 );
               }}
             >
-              Open Door →
+              {tr('Open Door →', 'افتح الباب ←')}
             </button>
           </div>
         </div>

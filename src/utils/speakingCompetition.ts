@@ -144,7 +144,7 @@ export const SPEAKING_COMPETITION_CHALLENGES: SpeakingChallenge[] = [
     topicPrompt: 'Ask a friendly passenger for directions after you accidentally got on the wrong city bus.',
     scenarioTwist: 'Plot Twist: The bus stops right outside a street food festival full of warm bread!',
     arabicCue: 'اسأل راكباً ودوداً عن الاتجاهات بعد أن ركبت الحافلة الخطأ.',
-    targetWords: ['street', 'map', 'station', 'quick', 'street'],
+    targetWords: ['street', 'map', 'station', 'quick', 'route'],
     recommendedSec: 45,
   },
   {
@@ -401,6 +401,22 @@ export const CATEGORY_LABELS: Record<SpeakingChallengeCategory | 'ALL', string> 
   DILEMMA: 'Hard Dilemma',
 };
 
+export const CATEGORY_LABELS_AR: Record<SpeakingChallengeCategory | 'ALL', string> = {
+  ALL: 'كل المواضيع',
+  DEBATE: 'مناظرة سريعة',
+  CRISIS: 'إنقاذ موقف طارئ',
+  PITCH: 'فكرة بـ 60 ثانية',
+  STORY: 'قصّة بمفاجأة',
+  DILEMMA: 'موقف صعب',
+};
+
+export function getSpeakingCategoryLabel(
+  category: SpeakingChallengeCategory | 'ALL',
+  lang: 'en' | 'ar' = 'en'
+): string {
+  return lang === 'ar' ? CATEGORY_LABELS_AR[category] : CATEGORY_LABELS[category];
+}
+
 export function pickRandomSpeakingChallenge({
   cefrFilter = 'ALL',
   categoryFilter = 'ALL',
@@ -581,12 +597,14 @@ export function evaluateSpeakingTurn({
   durationSec,
   selectedTargetWords,
   confidenceSamples,
+  lang = 'en',
 }: {
   challenge: SpeakingChallenge;
   transcript: string;
   durationSec: number;
   selectedTargetWords?: readonly string[];
   confidenceSamples?: readonly number[];
+  lang?: 'en' | 'ar';
 }): SpeakingTurnEvaluation {
   const activeTargets =
     selectedTargetWords && selectedTargetWords.length > 0
@@ -628,8 +646,14 @@ export function evaluateSpeakingTurn({
       missedTargetWords: [...effectiveTargets],
       wordCount: 0,
       wpm: 0,
-      feedbackSummary: 'No speech transcript captured for this turn.',
-      coachTip: 'Select target words, tap Start Microphone, or type at least 2–3 complete sentences.',
+      feedbackSummary:
+        lang === 'ar'
+          ? 'ما تسجّل أي حكي بهالجولة لهلق.'
+          : 'No speech transcript captured for this turn.',
+      coachTip:
+        lang === 'ar'
+          ? 'اختار الكلمات المطلوبة، واكبس شغّل المايك أو اكتب جملتين تلاتة كاملين.'
+          : 'Select target words, tap Start Microphone, or type at least 2–3 complete sentences.',
     };
   }
 
@@ -695,14 +719,26 @@ export function evaluateSpeakingTurn({
   const totalScore = Math.min(100, clarityScore + scenarioScore + vocabBonusScore);
 
   const feedbackSummary =
-    totalScore >= 85
+    lang === 'ar'
+      ? totalScore >= 85
+        ? `أداء خرّاق! دقّة نطق ${pronunciationScore}% مع إتقان ممتاز للسيناريو.`
+        : totalScore >= 65
+        ? `جولة حلوة كتير! دقّة نطق ${pronunciationScore}% وربط واضح مع مفاجأة الموقف.`
+        : `بداية منيحة (${pronunciationScore}% نطق). انطق الكلمات المطلوبة بوضوح لترفع نقاطك.`
+      : totalScore >= 85
       ? `Commanding delivery! ${pronunciationScore}% pronunciation precision with strong scenario mastery.`
       : totalScore >= 65
       ? `Solid competitive turn! ${pronunciationScore}% pronunciation score and clear twist connection.`
       : `Good start (${pronunciationScore}% pronunciation). Speak clearly on each selected target word to boost points.`;
 
   const coachTip =
-    closeWords.length > 0
+    lang === 'ar'
+      ? closeWords.length > 0
+        ? `قربت كتير من "${closeWords[0].word}" (انسمعت "${closeWords[0].heardAs}") — وضّح مخارج الحروف بالجولة الجاية!`
+        : missedTargetWords.length > 0
+        ? `جرّب تفوّت هالكلمات بجملتك بوضوح: ${missedTargetWords.slice(0, 3).join(', ')}`
+        : 'كل الكلمات المطلوبة اننطقت صح مية بالمية! كمّل على هالنفس الحلو.'
+      : closeWords.length > 0
       ? `Close pronunciation on "${closeWords[0].word}" (heard "${closeWords[0].heardAs}") — enunciate clearly next turn!`
       : missedTargetWords.length > 0
       ? `Try weaving in clearly: ${missedTargetWords.slice(0, 3).join(', ')}`
@@ -733,6 +769,7 @@ export function analyzeLiveVoicePronunciation({
   selectedTargetWords,
   confidenceSamples,
   interimText = '',
+  lang = 'en',
 }: {
   challenge: SpeakingChallenge;
   transcript: string;
@@ -740,6 +777,7 @@ export function analyzeLiveVoicePronunciation({
   selectedTargetWords?: readonly string[];
   confidenceSamples?: readonly number[];
   interimText?: string;
+  lang?: 'en' | 'ar';
 }): LiveVoiceAnalysis {
   const evaluation = evaluateSpeakingTurn({
     challenge,
@@ -747,30 +785,49 @@ export function analyzeLiveVoicePronunciation({
     durationSec,
     selectedTargetWords,
     confidenceSamples,
+    lang,
   });
 
   const matchedCount = evaluation.wordValidations.filter((v) => v.status === 'MATCHED').length;
   const closeCount = evaluation.wordValidations.filter((v) => v.status === 'CLOSE').length;
   const pendingCount = evaluation.wordValidations.filter((v) => v.status === 'PENDING').length;
 
-  let liveCoachCue = 'Tap a word to listen, toggle target words to validate, then speak clearly.';
+  let liveCoachCue =
+    lang === 'ar'
+      ? 'اكبس على أي كلمة لتسمعها، اختار الكلمات المطلوبة، وبعدين احكي بوضوح.'
+      : 'Tap a word to listen, toggle target words to validate, then speak clearly.';
   if (interimText.trim()) {
-    liveCoachCue = `Listening live: "${interimText.trim()}"`;
+    liveCoachCue =
+      lang === 'ar'
+        ? `عم نسمعك لايف: "${interimText.trim()}"`
+        : `Listening live: "${interimText.trim()}"`;
   } else if (evaluation.wordCount === 0) {
-    liveCoachCue = `Ready: aim for ${evaluation.selectedTargetWords.slice(0, 3).join(', ')}.`;
+    liveCoachCue =
+      lang === 'ar'
+        ? `جاهز: حاول تدخّل بالكلام: ${evaluation.selectedTargetWords.slice(0, 3).join(', ')}.`
+        : `Ready: aim for ${evaluation.selectedTargetWords.slice(0, 3).join(', ')}.`;
   } else if (closeCount > 0) {
     const closeItem = evaluation.wordValidations.find((v) => v.status === 'CLOSE');
     if (closeItem) {
-      liveCoachCue = `Almost! Heard "${closeItem.heardAs}" for "${closeItem.word}" (${closeItem.similarityPct}% match). Repeat "${closeItem.word}" clearly.`;
+      liveCoachCue =
+        lang === 'ar'
+          ? `قربت! سمعنا "${closeItem.heardAs}" بدل "${closeItem.word}" (${closeItem.similarityPct}%). عيد "${closeItem.word}" بوضوح.`
+          : `Almost! Heard "${closeItem.heardAs}" for "${closeItem.word}" (${closeItem.similarityPct}% match). Repeat "${closeItem.word}" clearly.`;
     }
   } else if (pendingCount === 0 && evaluation.selectedTargetWords.length > 0) {
-    liveCoachCue = `All ${matchedCount} target words validated! Finish with a bold twist line.`;
+    liveCoachCue =
+      lang === 'ar'
+        ? `كل الـ ${matchedCount} كلمات مطابقة تمام! اختم جملتك بنهاية قوية للمفاجأة.`
+        : `All ${matchedCount} target words validated! Finish with a bold twist line.`;
   } else if (matchedCount > 0) {
     const remaining = evaluation.wordValidations
       .filter((v) => v.status === 'PENDING')
       .map((v) => v.word)
       .slice(0, 2);
-    liveCoachCue = `${matchedCount}/${evaluation.selectedTargetWords.length} validated — next up: ${remaining.join(', ')}.`;
+    liveCoachCue =
+      lang === 'ar'
+        ? `${matchedCount}/${evaluation.selectedTargetWords.length} اننطقوا صح — الجاي: ${remaining.join(', ')}.`
+        : `${matchedCount}/${evaluation.selectedTargetWords.length} validated — next up: ${remaining.join(', ')}.`;
   }
 
   return {
@@ -872,15 +929,17 @@ export function shouldTriggerSpeakingMilestone({
 export function buildSpeakingMilestoneSummary(
   analysis: LiveVoiceAnalysis,
   speakerName: string,
-  targetGoal: number = SPEAKING_MILESTONE_TARGET
+  targetGoal: number = SPEAKING_MILESTONE_TARGET,
+  lang: 'en' | 'ar' = 'en'
 ): SpeakingMilestoneSummary {
-  const cleanSpeaker = String(speakerName || 'Speaker').trim() || 'Speaker';
+  const cleanSpeaker = String(speakerName || (lang === 'ar' ? 'المتحدّث' : 'Speaker')).trim() || (lang === 'ar' ? 'المتحدّث' : 'Speaker');
   const safeTarget = Math.max(1, Math.min(12, Math.round(targetGoal)));
   const matchedWords = analysis.wordValidations
     .filter((v) => v.status === 'MATCHED')
     .slice(0, Math.max(safeTarget, analysis.matchedCount));
 
   const tier = getSpeakingMilestoneTier(safeTarget, analysis.pronunciationAccuracyPct);
+  const tierAr = tier === 'GOLD' ? 'الذهبي' : tier === 'SILVER' ? 'الفضّي' : 'البرونزي';
   const highPrecision = analysis.pronunciationAccuracyPct >= 90;
   return {
     speakerName: cleanSpeaker,
@@ -891,10 +950,18 @@ export function buildSpeakingMilestoneSummary(
     wpm: analysis.wpm,
     projectedScore: analysis.projectedScore,
     matchedWords,
-    headline: highPrecision
-      ? `Flawless ${safeTarget}-Word Streak!`
-      : `${safeTarget}/${safeTarget} Target Words Mastered!`,
-    subline: `${cleanSpeaker} unlocked the ${tier} pronunciation milestone (${safeTarget} validated words live).`,
+    headline:
+      lang === 'ar'
+        ? highPrecision
+          ? `سلسلة نطق مثالية لـ ${safeTarget} كلمات!`
+          : `أتمّيت ${safeTarget}/${safeTarget} من الكلمات المطلوبة!`
+        : highPrecision
+        ? `Flawless ${safeTarget}-Word Streak!`
+        : `${safeTarget}/${safeTarget} Target Words Mastered!`,
+    subline:
+      lang === 'ar'
+        ? `${cleanSpeaker} فتح إنجاز النطق ${tierAr} (${safeTarget} كلمات اتطابقوا لايف).`
+        : `${cleanSpeaker} unlocked the ${tier} pronunciation milestone (${safeTarget} validated words live).`,
   };
 }
 

@@ -94,11 +94,19 @@ export const StickerBubble: React.FC<{
   );
 };
 
+const STICKER_CAT_AR: Record<string, string> = {
+  RECENT: 'الأخيرة',
+  MASCOT: 'شخصيات',
+  ARABIC: 'شامي',
+  REACTIONS: 'تفاعلات',
+  CELEBRATE: 'احتفال',
+};
+
 export const StickerPickerDrawer: React.FC<{
   onSelect: (sticker: StickerItem) => void;
   onClose?: () => void;
 }> = ({ onSelect, onClose }) => {
-  const { recentStickers, recordStickerUsed, sfx } = useApp();
+  const { recentStickers, recordStickerUsed, sfx, isArabic, tr } = useApp();
   const [category, setCategory] = useState<StickerCategoryId>('MASCOT');
   const [search, setSearch] = useState('');
 
@@ -108,17 +116,17 @@ export const StickerPickerDrawer: React.FC<{
   );
 
   return (
-    <div className="wa-sticker-drawer" role="region" aria-label="WhatsApp-style sticker picker">
+    <div className="wa-sticker-drawer" role="region" aria-label={tr('WhatsApp-style sticker picker', 'منتقي الملصقات')}>
       <div className="row-between">
         <span className="small" style={{ fontWeight: 800 }}>
-          Stickers & Club Reactions
+          {tr('Stickers & Club Reactions', 'ملصقات وتفاعلات النادي')}
         </span>
         {onClose ? (
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             style={{ minHeight: 34, padding: '4px 10px' }}
-            aria-label="Close sticker drawer"
+            aria-label={tr('Close sticker drawer', 'سكّر قائمة الملصقات')}
             onClick={onClose}
           >
             ✕
@@ -132,12 +140,12 @@ export const StickerPickerDrawer: React.FC<{
         className="field"
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        placeholder="Search stickers (trophy, arabic, coffee, vault...)"
-        aria-label="Search stickers"
+        placeholder={tr('Search stickers (trophy, arabic, coffee, vault...)', 'دوّر ع ملصق (كأس، قهوة، شامي، حكي...)')}
+        aria-label={tr('Search stickers', 'بحث بالملصقات')}
         style={{ padding: '8px 12px', minHeight: 40 }}
       />
 
-      <div className="scroll-x" role="tablist" aria-label="Sticker categories">
+      <div className="scroll-x" role="tablist" aria-label={tr('Sticker categories', 'تصنيفات الملصقات')}>
         {STICKER_CATEGORIES.map((cat) => (
           <button
             key={cat.id}
@@ -152,14 +160,14 @@ export const StickerPickerDrawer: React.FC<{
             }}
           >
             <span>{cat.icon}</span>
-            <span>{cat.label}</span>
+            <span>{isArabic ? STICKER_CAT_AR[cat.id] || cat.label : cat.label}</span>
           </button>
         ))}
       </div>
 
       {items.length === 0 ? (
         <p className="small muted" style={{ textAlign: 'center', padding: '14px 0', margin: 0 }}>
-          No stickers matched "{search}". Try another keyword!
+          {tr(`No stickers matched "${search}". Try another keyword!`, `ما لقينا ملصق بطابق "${search}". جرّب كلمة تانية!`)}
         </p>
       ) : (
         <div className="wa-sticker-grid">
@@ -168,7 +176,7 @@ export const StickerPickerDrawer: React.FC<{
               key={st.id}
               type="button"
               className="sticker-pick-btn"
-              aria-label={`Send ${st.label} sticker`}
+              aria-label={tr(`Send ${st.label} sticker`, `ابعت ملصق ${st.label}`)}
               onClick={() => {
                 sfx.playStickerPop();
                 recordStickerUsed(st.id);

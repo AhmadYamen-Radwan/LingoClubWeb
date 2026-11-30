@@ -63,6 +63,8 @@ import {
 import { detectDepartedPlayers } from '../utils/quizLogic';
 import { isSystemControlMessage, resolveInitialRouteFromSearch } from '../utils/gameLogic';
 import { ThemeMode } from '../utils/theme';
+import { useUiLanguage } from '../hooks/useUiLanguage';
+import { UiLanguage } from '../utils/i18n';
 
 export { resolveInitialRouteFromSearch };
 
@@ -78,6 +80,11 @@ export interface AppContextValue {
   theme: ThemeMode;
   setThemePreference: (next: ThemeMode) => void;
   toggleTheme: () => void;
+  uiLanguage: UiLanguage;
+  isArabic: boolean;
+  setUiLanguage: (lang: UiLanguage) => UiLanguage;
+  toggleUiLanguage: () => UiLanguage;
+  tr: (en: string, arSy: string) => string;
   reduceEffects: boolean;
   toggleReduceEffects: () => void;
   hapticsEnabled: boolean;
@@ -276,6 +283,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTheme: setThemePreference,
     toggleTheme: toggleThemePreference,
   } = useTheme();
+  const {
+    uiLanguage,
+    isArabic,
+    setUiLanguage: setUiLanguagePreference,
+    toggleUiLanguage: toggleUiLanguagePreference,
+  } = useUiLanguage();
+
+  const tr = useCallback((en: string, arSy: string) => (uiLanguage === 'ar' ? arSy : en), [uiLanguage]);
+  const uiLangRef = useRef<UiLanguage>(uiLanguage);
+  uiLangRef.current = uiLanguage;
+  const trNow = useCallback(
+    (en: string, arSy: string) => (uiLangRef.current === 'ar' ? arSy : en),
+    []
+  );
 
   const [route, setRoute] = useState<AppRoute>(initial.route);
   const [autostart] = useState<boolean>(initial.autostart);
@@ -383,6 +404,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void soundManager.preloadAll();
   }, []);
 
+  // Keep profile SFX preference synced if updated via storage events or direct soundEngine updates
+  useEffect(() => {
+    setProfile((prev) => {
+      if (prev.sfxMuted === sfx.muted && prev.sfxVolume === sfx.volume) return prev;
+      const next = { ...prev, sfxMuted: sfx.muted, sfxVolume: sfx.volume };
+      offlineStore.saveProfile(next);
+      return next;
+    });
+  }, [sfx.muted, sfx.volume]);
+
   const toast = useCallback((message: string, kind: ToastItem['kind'] = 'info') => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev.slice(-3), { id, message, kind }]);
@@ -448,6 +479,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     sfx.playClick();
     toggleThemePreference();
   }, [sfx, toggleThemePreference]);
+
+  const setUiLanguage = useCallback(
+    (lang: UiLanguage) => {
+      sfx.playClick();
+      const next = setUiLanguagePreference(lang);
+      toast(
+        next === 'ar' ? 'تحوّلت الواجهة للعربي السوري 🇸🇾' : 'Switched interface to English 🌐',
+        'info'
+      );
+      return next;
+    },
+    [setUiLanguagePreference, sfx, toast]
+  );
+
+  const toggleUiLanguage = useCallback(() => {
+    sfx.playClick();
+    const next = toggleUiLanguagePreference();
+    toast(
+      next === 'ar' ? 'تحوّلت الواجهة للعربي السوري 🇸🇾' : 'Switched interface to English 🌐',
+      'info'
+    );
+    return next;
+  }, [sfx, toast, toggleUiLanguagePreference]);
 
   // Firebase Auth initialization + live Firestore listeners
   useEffect(() => {
@@ -540,7 +594,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         setIsOfflineMode(true);
         const localProf = offlineStore.getProfile();
-        setProfile(localProf);
+        let reconciledProf = localProf;
+        try {
+          const storedMuted = window.localStorage.getItem('lingoclub_sfx_muted_v1');
+          const storedVol = window.localStorage.getItem('lingoclub_sfx_volume_v1');
+          if (storedMuted === '1' || storedMuted === '0' || storedVol !== null) {
+            const engineMuted = storedMuted === '1';
+            const parsedVol = storedVol !== null ? Number(storedVol) : NaN;
+            reconciledProf = {
+              ...localProf,
+              sfxMuted: storedMuted === '1' || storedMuted === '0' ? engineMuted : Boolean(localProf.sfxMuted),
+              sfxVolume: Number.isFinite(parsedVol) ? Math.max(0, Math.min(100, Math.round(parsedVol))) : localProf.sfxVolume,
+            };
+          } else if (typeof localProf.sfxMuted === 'boolean' || typeof localProf.sfxVolume === 'number') {
+            sfxApplyRef.current({
+              muted: localProf.sfxMuted,
+              volume: localProf.sfxVolume,
+            });
+          }
+        } catch {
+          // Ignore storage access errors
+        }
+        setProfile(reconciledProf);
         setSessions(offlineStore.getSessions());
         setWeeklyProgress(offlineStore.getAllWeeklyProgress());
         setCardMasteryMap(offlineStore.getCardMasteryMap());
@@ -939,8 +1014,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isOfflineMode) {
       void firebaseClient.updateSoundPreferences({ sfxMuted: nextMuted }).catch(() => {});
     }
-    toast(nextMuted ? 'Sound effects muted' : 'Sound effects enabled', 'info');
-  }, [isOfflineMode, sfx, toast]);
+    toast(
+      nextMuted
+        ? trNow('Sound effects muted', 'انكتمت المؤثّرات الصوتية')
+        : trNow('Sound effects enabled', 'اشتغلت المؤثّرات الصوتية'),
+      'info'
+    );
+  }, [isOfflineMode, sfx, toast, trNow]);
 
   const setSfxVolume = useCallback(
     (volume: number) => {
@@ -970,10 +1050,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       offlineStore.saveProfile(next);
       setProfile(next);
       setIsOfflineMode(true);
-      toast(`Welcome, ${cleanName}! Offline Club ready.`, 'info');
+      toast(
+        trNow(
+          `Welcome, ${cleanName}! Offline Club ready.`,
+          `يا أهلاً وسهلاً ${cleanName}! النادي جاهز بدون نت.`
+        ),
+        'info'
+      );
       navigate('home');
     },
-    [navigate, profile.displayName, sfx, toast]
+    [navigate, profile.displayName, sfx, toast, trNow]
   );
 
   const signOut = useCallback(async () => {
@@ -982,9 +1068,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setIsOfflineMode(true);
     setRoomSession(null);
-    toast('Signed out cleanly.', 'info');
+    toast(trNow('Signed out cleanly.', 'طلعت من الحساب بنجاح.'), 'info');
     navigate('auth');
-  }, [isOfflineMode, navigate, toast]);
+  }, [isOfflineMode, navigate, toast, trNow]);
 
   const updateDisplayName = useCallback(
     (name: string) => {
@@ -997,9 +1083,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!isOfflineMode) {
         void firebaseClient.updateDisplayName(clean).catch(() => {});
       }
-      toast(`Display name updated to ${clean}`, 'info');
+      toast(
+        trNow(`Display name updated to ${clean}`, `تحدّث اسمك لـ ${clean}`),
+        'info'
+      );
     },
-    [isOfflineMode, toast]
+    [isOfflineMode, toast, trNow]
   );
 
   const setLearningLevel = useCallback(
@@ -1012,9 +1101,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setProfile((prev) => ({ ...prev, learningLevel: level }));
         await firebaseClient.updateLearningLevel(level);
       }
-      toast(`Active CEFR Level switched to ${level}`, 'info');
+      toast(
+        trNow(`Active CEFR Level switched to ${level}`, `تحوّل مستواك الحالي لـ ${level}`),
+        'info'
+      );
     },
-    [isOfflineMode, profile, toast]
+    [isOfflineMode, profile, toast, trNow]
   );
 
   const toggleReduceEffects = useCallback(() => {
@@ -1029,13 +1121,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!isOfflineMode) {
       void firebaseClient.updateReduceEffects(next).catch(() => {});
     }
-    toast(next ? 'Reduced visual effects enabled' : 'Full visual effects restored', 'info');
-  }, [isOfflineMode, reduceEffects, toast]);
+    toast(
+      next
+        ? trNow('Reduced visual effects enabled', 'تفعّل تقليل المؤثّرات البصرية')
+        : trNow('Full visual effects restored', 'رجعت المؤثّرات البصرية الكاملة'),
+      'info'
+    );
+  }, [isOfflineMode, reduceEffects, toast, trNow]);
 
   const toggleHaptics = useCallback(() => {
     const next = haptics.toggle();
-    toast(next ? 'Touch vibration feedback enabled' : 'Touch vibration feedback muted', 'info');
-  }, [haptics, toast]);
+    toast(
+      next
+        ? trNow('Touch vibration feedback enabled', 'اشتغل اهتزاز اللمس')
+        : trNow('Touch vibration feedback muted', 'انطفى اهتزاز اللمس'),
+      'info'
+    );
+  }, [haptics, toast, trNow]);
 
   const setRoomBookmark = useCallback((bookmark: ActiveRoomBookmark | null) => {
     offlineStore.saveActiveRoomBookmark(bookmark);
@@ -1882,7 +1984,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? { ...prev, paused: committed.paused, pausedAtMs: committed.pausedAtMs, updatedAtMs: Date.now() }
               : prev
           );
-          toast(committed.paused ? 'Match paused for all players.' : 'Match resumed!', 'info');
+          toast(
+            committed.paused
+              ? trNow('Match paused for all players.', 'توقّفت المباراة مؤقتاً عند كل اللاعبين.')
+              : trNow('Match resumed!', 'رجعت المباراة! كمّلوا!'),
+            'info'
+          );
         }
         return;
       }
@@ -1893,10 +2000,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       if (updated) {
         setHostArcadeRoom({ ...updated });
-        toast(updated.paused ? 'Match paused for all players.' : 'Match resumed!', 'info');
+        toast(
+          updated.paused
+            ? trNow('Match paused for all players.', 'توقّفت المباراة مؤقتاً عند كل اللاعبين.')
+            : trNow('Match resumed!', 'رجعت المباراة! كمّلوا!'),
+          'info'
+        );
       }
     },
-    [currentUid, hostArcadeMode, hostArcadeRoom, sfx, toast]
+    [currentUid, hostArcadeMode, hostArcadeRoom, sfx, toast, trNow]
   );
 
   const recordHostArcadeTask = useCallback<AppContextValue['recordHostArcadeTask']>(
@@ -2490,7 +2602,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setRoomSession((prev) =>
             prev && prev.roomCode === roomSession.roomCode ? { ...prev, room: updated } : prev
           );
-          toast(updated.paused ? 'Quiz paused for all contenders.' : 'Quiz resumed!', 'info');
+          toast(
+            updated.paused
+              ? trNow('Quiz paused for all contenders.', 'توقّفت المسابقة مؤقتاً عند كل المتسابقين.')
+              : trNow('Quiz resumed!', 'رجعت المسابقة! يلّا كمّلوا!'),
+            'info'
+          );
         }
         return;
       }
@@ -2513,10 +2630,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
             : prev
         );
-        toast(committed.paused ? 'Quiz paused for all contenders.' : 'Quiz resumed!', 'info');
+        toast(
+          committed.paused
+            ? trNow('Quiz paused for all contenders.', 'توقّفت المسابقة مؤقتاً عند كل المتسابقين.')
+            : trNow('Quiz resumed!', 'رجعت المسابقة! يلّا كمّلوا!'),
+          'info'
+        );
       }
     },
-    [currentUid, roomSession, sfx, toast]
+    [currentUid, roomSession, sfx, toast, trNow]
   );
 
   const submitRoomAnswer = useCallback(
@@ -2968,6 +3090,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     theme,
     setThemePreference,
     toggleTheme,
+    uiLanguage,
+    isArabic,
+    setUiLanguage,
+    toggleUiLanguage,
+    tr,
     reduceEffects,
     toggleReduceEffects,
     hapticsEnabled: haptics.enabled,

@@ -22,11 +22,10 @@ import {
 import { WEEKLY_CURRICULUM } from '../data/weeklyCurriculum';
 import {
   avatarColorForTag,
-  DIFFICULTY_CONFIG,
   DIFFICULTY_LEVELS,
-  formatRelTime,
   STUDIO_MEDIA_PRESETS,
 } from '../utils/constants';
+import { formatRelTimeLocalized, getDifficultyCopy } from '../utils/i18n';
 import {
   encodeStickerMessage,
   evaluateVaultGuess,
@@ -504,6 +503,9 @@ export const ArcadeView: React.FC = () => {
     deleteHostArcadeChatMessage,
     leaveHostArcadeRoom,
     teamContributions,
+    uiLanguage,
+    isArabic,
+    tr,
   } = useApp();
   const { play: playGameSound } = useSound();
   const { playEvent: playSoundEffect, muted: sfxMuted } = useSoundEffects();
@@ -520,7 +522,7 @@ export const ArcadeView: React.FC = () => {
   const [hostSetupTasks, setHostSetupTasks] = useState<number>(8);
   const [hostActionBusy, setHostActionBusy] = useState<boolean>(false);
   const [joinPinInput, setJoinPinInput] = useState('');
-  const [joinNickInput, setJoinNickInput] = useState(profile.displayName || 'Explorer');
+  const [joinNickInput, setJoinNickInput] = useState(profile.displayName || tr('Explorer', 'مستكشف'));
   const [showLiveDashInGame, setShowLiveDashInGame] = useState(false);
   const [showRoomChatInGame, setShowRoomChatInGame] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -659,25 +661,179 @@ export const ArcadeView: React.FC = () => {
   const [mazeTraps, setMazeTraps] = useState<string[]>(() => generateSolvableMazeTraps(5, 4));
   const lastOpenerRef = useRef<Record<string, string>>({});
 
-  const diffCfg = DIFFICULTY_CONFIG[difficulty];
+  const diffCfg = getDifficultyCopy(difficulty, uiLanguage);
   const wordsPool = useMemo(() => buildWordsPool(), []);
 
   const cards = useMemo<ArcadeCardDef[]>(
     () => [
-      { id: 'ROBLOX_OBBY', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🧱', title: 'Roblox Tower Obby', desc: 'Animated neon obby tower — answer clues to leap across 8 blocky stages!', bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
-      { id: 'ROBLOX_MM2', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🗡️', title: 'Roblox Murder Mystery 2', desc: 'Grab gold coins on map scenarios, scan clues & make the Sheriff shot!', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
-      { id: 'ROBLOX_DOORS', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🚪', title: 'Roblox Doors Escape', desc: 'Survive Rush flickers in 3D hallways & unlock Rooms 1 to 100!', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
-      { id: 'BALLOON', lang: 'EN', cat: 'BLITZ', icon: '🎈', title: 'Balloon Pop Vocab', desc: 'Rising sky balloons — tap right on the canvas to pop!', bg: 'var(--sky-soft)', ink: 'var(--on-sky-soft)' },
-      { id: 'METEOR', lang: 'EN', cat: 'BLITZ', icon: '☄️', title: 'Meteor Word Defense', desc: 'Laser turret defense: blast word meteors before impact!', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
-      { id: 'ROCKET', lang: 'EN', cat: 'BLITZ', icon: '🚀', title: 'Rocket Fuel Race', desc: 'Starfield team rocket race to 1,000m on every right answer!', bg: 'var(--sky-soft)', ink: 'var(--on-sky-soft)' },
-      { id: 'DASH', lang: 'EN', cat: 'BLITZ', icon: '⚡', title: 'Word Dash Blitz', desc: `${diffCfg.dashDurationSec}s rapid fire with 50/50 & Freeze lifelines`, bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
-      { id: 'DETECTIVE', lang: 'EN', cat: 'DETECTIVE', icon: '🔍', title: 'Word Detective', desc: `Guess hidden words (${diffCfg.detectiveLives} orbs) with decoy tiles`, bg: 'var(--tertiary-soft)', ink: 'var(--on-tertiary-soft)' },
-      { id: 'CRIME', lang: 'EN', cat: 'DETECTIVE', icon: '🕵️', title: 'Crime Mystery', desc: '8 structured case scenarios with alibi audits & suspect interrogation', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
-      { id: 'EVIDENCE', lang: 'EN', cat: 'DETECTIVE', icon: '📌', title: 'Evidence Board', desc: 'Inspect crime scene briefings, run forensic scans & pin clues', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
-      { id: 'VAULT', lang: 'EN', cat: 'MEMORY', icon: '🔐', title: 'Vault Codebreaker', desc: `${diffCfg.vaultRows}-row cipher cracker with color hints`, bg: 'var(--sky-soft)', ink: 'var(--on-sky-soft)' },
-      { id: 'DUEL', lang: 'EN', cat: 'BLITZ', icon: '⚔️', title: 'Crime Evidence Duel', desc: `${diffCfg.duelDurationSec}s odd-clue crime scenarios speed duel`, bg: 'var(--purple-soft)', ink: 'var(--on-purple-soft)' },
-      { id: 'MEMORY', lang: 'EN', cat: 'MEMORY', icon: '🃏', title: '3D Memory Flip', desc: '3x4 English–Arabic board (keep turn on match!)', bg: 'var(--blue-soft)', ink: 'var(--on-blue-soft)' },
-      { id: 'WHEEL', lang: 'EN', cat: 'BLITZ', icon: '🎡', title: 'Daily Spin Wheel', desc: 'Spin the interactive wheel for XP & club challenges', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
+      {
+        id: 'ROBLOX_OBBY',
+        lang: 'ROBLOX',
+        cat: 'ROBLOX',
+        icon: '🧱',
+        title: isArabic ? 'برج روبلوكس أوبي' : 'Roblox Tower Obby',
+        desc: isArabic
+          ? 'برج أوبي متحرك بأضواء نيون — حل التلميحات ونطّ عبر 8 مراحل مكعّبات!'
+          : 'Animated neon obby tower — answer clues to leap across 8 blocky stages!',
+        bg: 'var(--primary-soft)',
+        ink: 'var(--on-primary-soft)',
+      },
+      {
+        id: 'ROBLOX_MM2',
+        lang: 'ROBLOX',
+        cat: 'ROBLOX',
+        icon: '🗡️',
+        title: isArabic ? 'روبلوكس غموض الجريمة 2' : 'Roblox Murder Mystery 2',
+        desc: isArabic
+          ? 'اجمع العملات الذهبية بالخريطة، افحص الأدلة، وصوّب ضربة الشريف!'
+          : 'Grab gold coins on map scenarios, scan clues & make the Sheriff shot!',
+        bg: 'var(--secondary-soft)',
+        ink: 'var(--on-secondary-soft)',
+      },
+      {
+        id: 'ROBLOX_DOORS',
+        lang: 'ROBLOX',
+        cat: 'ROBLOX',
+        icon: '🚪',
+        title: isArabic ? 'روبلوكس هروب الأبواب' : 'Roblox Doors Escape',
+        desc: isArabic
+          ? 'تخبّى من ومضات Rush بالممرات ثلاثية الأبعاد وافتح الغرف من 1 لـ 100!'
+          : 'Survive Rush flickers in 3D hallways & unlock Rooms 1 to 100!',
+        bg: 'var(--accent-soft)',
+        ink: 'var(--on-accent-soft)',
+      },
+      {
+        id: 'BALLOON',
+        lang: 'EN',
+        cat: 'BLITZ',
+        icon: '🎈',
+        title: isArabic ? 'تفجير بالونات المفردات' : 'Balloon Pop Vocab',
+        desc: isArabic
+          ? 'بالونات عم تطلع بالسما — اكبس دغري عالشاشة لتفجّر الجواب الصح!'
+          : 'Rising sky balloons — tap right on the canvas to pop!',
+        bg: 'var(--sky-soft)',
+        ink: 'var(--on-sky-soft)',
+      },
+      {
+        id: 'METEOR',
+        lang: 'EN',
+        cat: 'BLITZ',
+        icon: '☄️',
+        title: isArabic ? 'دفاع نيازك الكلمات' : 'Meteor Word Defense',
+        desc: isArabic
+          ? 'برج ليزر للدفاع: دمّر نيازك الكلمات قبل ما تصدم الأرض!'
+          : 'Laser turret defense: blast word meteors before impact!',
+        bg: 'var(--secondary-soft)',
+        ink: 'var(--on-secondary-soft)',
+      },
+      {
+        id: 'ROCKET',
+        lang: 'EN',
+        cat: 'BLITZ',
+        icon: '🚀',
+        title: isArabic ? 'سباق وقود الصواريخ' : 'Rocket Fuel Race',
+        desc: isArabic
+          ? 'سباق صواريخ بالفضاء لـ 1,000 متر مع كل جواب إنجليزي صح!'
+          : 'Starfield team rocket race to 1,000m on every right answer!',
+        bg: 'var(--sky-soft)',
+        ink: 'var(--on-sky-soft)',
+      },
+      {
+        id: 'DASH',
+        lang: 'EN',
+        cat: 'BLITZ',
+        icon: '⚡',
+        title: isArabic ? 'سباق الكلمات السريع' : 'Word Dash Blitz',
+        desc: isArabic
+          ? `جولة نارية بـ ${diffCfg.dashDurationSec} ثانية مع مساعدة 50/50 وتجميد الوقت`
+          : `${diffCfg.dashDurationSec}s rapid fire with 50/50 & Freeze lifelines`,
+        bg: 'var(--primary-soft)',
+        ink: 'var(--on-primary-soft)',
+      },
+      {
+        id: 'DETECTIVE',
+        lang: 'EN',
+        cat: 'DETECTIVE',
+        icon: '🔍',
+        title: isArabic ? 'محقق الكلمات الإنجليزية' : 'Word Detective',
+        desc: isArabic
+          ? `خمّن الكلمة المخفية (${diffCfg.detectiveLives} محاولات) بين أحرف مموّهة`
+          : `Guess hidden words (${diffCfg.detectiveLives} orbs) with decoy tiles`,
+        bg: 'var(--tertiary-soft)',
+        ink: 'var(--on-tertiary-soft)',
+      },
+      {
+        id: 'CRIME',
+        lang: 'EN',
+        cat: 'DETECTIVE',
+        icon: '🕵️',
+        title: isArabic ? 'ألغاز الجرائم والتحقيق' : 'Crime Mystery',
+        desc: isArabic
+          ? '8 قضايا تحقيق منظّمة مع فحص الحجج واستجواب المشتبهين'
+          : '8 structured case scenarios with alibi audits & suspect interrogation',
+        bg: 'var(--secondary-soft)',
+        ink: 'var(--on-secondary-soft)',
+      },
+      {
+        id: 'EVIDENCE',
+        lang: 'EN',
+        cat: 'DETECTIVE',
+        icon: '📌',
+        title: isArabic ? 'لوحة الأدلة الجنائية' : 'Evidence Board',
+        desc: isArabic
+          ? 'افحص تقارير مسرح الجريمة، اعمل مسح مخبري وثبّت الأدلة'
+          : 'Inspect crime scene briefings, run forensic scans & pin clues',
+        bg: 'var(--accent-soft)',
+        ink: 'var(--on-accent-soft)',
+      },
+      {
+        id: 'VAULT',
+        lang: 'EN',
+        cat: 'MEMORY',
+        icon: '🔐',
+        title: isArabic ? 'فكّ شيفرة الخزنة' : 'Vault Codebreaker',
+        desc: isArabic
+          ? `فكّ شيفرة من ${diffCfg.vaultRows} صفوف مع تلميحات الألوان`
+          : `${diffCfg.vaultRows}-row cipher cracker with color hints`,
+        bg: 'var(--sky-soft)',
+        ink: 'var(--on-sky-soft)',
+      },
+      {
+        id: 'DUEL',
+        lang: 'EN',
+        cat: 'BLITZ',
+        icon: '⚔️',
+        title: isArabic ? 'مبارزة أدلة الجريمة' : 'Crime Evidence Duel',
+        desc: isArabic
+          ? `مبارزة سرعة بـ ${diffCfg.duelDurationSec} ثانية لاكتشاف الدليل الشاذ`
+          : `${diffCfg.duelDurationSec}s odd-clue crime scenarios speed duel`,
+        bg: 'var(--purple-soft)',
+        ink: 'var(--on-purple-soft)',
+      },
+      {
+        id: 'MEMORY',
+        lang: 'EN',
+        cat: 'MEMORY',
+        icon: '🃏',
+        title: isArabic ? 'تحدّي الذاكرة ثلاثي الأبعاد' : '3D Memory Flip',
+        desc: isArabic
+          ? 'لوحة 3×4 إنجليزي–عربي (كمّل دورك عند كل مطابقة!)'
+          : '3x4 English–Arabic board (keep turn on match!)',
+        bg: 'var(--blue-soft)',
+        ink: 'var(--on-blue-soft)',
+      },
+      {
+        id: 'WHEEL',
+        lang: 'EN',
+        cat: 'BLITZ',
+        icon: '🎡',
+        title: isArabic ? 'عجلة الحظ اليومية' : 'Daily Spin Wheel',
+        desc: isArabic
+          ? 'لفّ العجلة التفاعلية لتربح نقاط XP وتحدّيات النادي'
+          : 'Spin the interactive wheel for XP & club challenges',
+        bg: 'var(--accent-soft)',
+        ink: 'var(--on-accent-soft)',
+      },
       { id: 'AR_RUNNER', lang: 'AR', cat: 'BLITZ', icon: '🛸', title: 'مطاردة المجرة السريعة', desc: 'وجّه مركبة الفضاء عبر 3 مسارات لاختراق البوابات الصحيحة', bg: 'var(--purple-soft)', ink: 'var(--on-purple-soft)' },
       { id: 'AR_METEOR', lang: 'AR', cat: 'BLITZ', icon: '☄️', title: 'دفاع النيازك الفضائي', desc: 'ليزر فضائي لتدمير نيازك المرادفات والأضداد العربية', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
       { id: 'AR_MAZE', lang: 'AR', cat: 'DETECTIVE', icon: '🧭', title: 'متاهة الكنز والفضاء', desc: 'حل ملفات الجرائم والعلوم لتتجنب الفخاخ وتصل للكنز 💎', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
@@ -686,7 +842,7 @@ export const ArcadeView: React.FC = () => {
       { id: 'AR_VAULT', lang: 'AR', cat: 'MEMORY', icon: '🔐', title: 'خزنة الحروف العربية', desc: `تحدي تخمين الكلمة العربية (${diffCfg.vaultRows} صفوف)`, bg: 'var(--sky-soft)', ink: 'var(--on-sky-soft)' },
       { id: 'AR_DUEL', lang: 'AR', cat: 'BLITZ', icon: '⚔️', title: 'تحدي الجرائم والحقائق', desc: `${diffCfg.duelDurationSec}ث في سيناريوهات الجرائم والعلوم والتاريخ`, bg: 'var(--purple-soft)', ink: 'var(--on-purple-soft)' },
     ],
-    [diffCfg]
+    [diffCfg, isArabic]
   );
 
   const visibleCards = useMemo(
@@ -1663,7 +1819,7 @@ export const ArcadeView: React.FC = () => {
             prev.map((ln, idx) => (idx === 1 ? { ...ln, dist: Math.min(ln.goal, ln.dist + 130) } : ln))
           );
         }
-        toast(`Correct answer: ${cur.answer}`, 'error');
+        toast(tr(`Correct answer: ${cur.answer}`, `الجواب الصح: ${cur.answer}`), 'error');
       }
 
       const nextWave = waveIdx + 1;
@@ -1678,7 +1834,7 @@ export const ArcadeView: React.FC = () => {
         setWaveIdx(nextWave % waves.length);
       }
     },
-    [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, finished, hostArcadeRoom, isRoomPaused, playGameSound, profile.learningLevel, recordArcadeOutcome, recordMistake, score, toast, totalAnswered, waveIdx, waves]
+    [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, finished, hostArcadeRoom, isRoomPaused, playGameSound, profile.learningLevel, recordArcadeOutcome, recordMistake, score, toast, totalAnswered, tr, waveIdx, waves]
   );
 
   const handleSlideAdvance = useCallback(() => {
@@ -1728,13 +1884,20 @@ export const ArcadeView: React.FC = () => {
     return (
       <div className="card stack-sm" data-testid="host-arcade-player-chat">
         <div className="row-between row-wrap">
-          <strong className="small">💬 Player &amp; Team Chat ({messages.length})</strong>
-          <span className="xs muted">Live across players in {hostArcadeRoom.roomCode}</span>
+          <strong className="small">
+            {tr(`💬 Player & Team Chat (${messages.length})`, `💬 شات اللاعبين والفرق (${messages.length})`)}
+          </strong>
+          <span className="xs muted">
+            {tr(`Live across players in ${hostArcadeRoom.roomCode}`, `مباشر بين اللاعبين بالغرفة ${hostArcadeRoom.roomCode}`)}
+          </span>
         </div>
         <div ref={hostChatFeedRef} className="chat-feed" style={{ maxHeight: 240, minHeight: 140 }}>
           {messages.length === 0 ? (
             <p className="xs muted" style={{ margin: '12px auto', textAlign: 'center' }}>
-              Say hi, coordinate answers, or drop a sticker for your squad!
+              {tr(
+                'Say hi, coordinate answers, or drop a sticker for your squad!',
+                'سلّم على رفقاتك، نسّقوا الإجابات، أو ابعت ستيكر لفريقك!'
+              )}
             </p>
           ) : (
             messages.map((m) => {
@@ -1747,13 +1910,13 @@ export const ArcadeView: React.FC = () => {
                     <bdi dir={resolveTextDirection(m.senderName)} className="xs" style={{ fontWeight: 800 }}>
                       {m.senderName}
                     </bdi>
-                    <span className="xs muted">{formatRelTime(m.createdAtMs)}</span>
+                    <span className="xs muted">{formatRelTimeLocalized(m.createdAtMs, uiLanguage)}</span>
                     {(mine || isHostOfRoom) ? (
                       <button
                         type="button"
                         className="btn-ghost"
                         style={{ padding: '0 4px', fontSize: '0.72rem', minHeight: 22 }}
-                        aria-label={`Delete message from ${m.senderName}`}
+                        aria-label={tr(`Delete message from ${m.senderName}`, `احذف رسالة ${m.senderName}`)}
                         onClick={() => deleteHostArcadeChatMessage(m.id)}
                       >
                         ✕
@@ -1793,7 +1956,7 @@ export const ArcadeView: React.FC = () => {
           <button
             type="button"
             className={`btn-icon ${hostStickerOpen ? 'btn-primary' : ''}`}
-            aria-label="Toggle host arcade sticker drawer"
+            aria-label={tr('Toggle host arcade sticker drawer', 'فتح قائمة الستيكرات')}
             aria-expanded={hostStickerOpen}
             onClick={() => {
               playGameSound('button-click');
@@ -1819,13 +1982,13 @@ export const ArcadeView: React.FC = () => {
                 handleSendHostChat();
               }
             }}
-            placeholder="Chat with room players (EN / العربية)..."
-            aria-label="Message host arcade players"
+            placeholder={tr('Chat with room players (EN / العربية)...', 'دردش مع لاعبين الغرفة (عربي / EN)...')}
+            aria-label={tr('Message host arcade players', 'ابعت رسالة للاعبين الغرفة')}
             maxLength={320}
             data-testid="host-arcade-chat-input"
           />
           <button type="submit" className="btn btn-primary btn-sm" data-testid="host-arcade-chat-send">
-            Send
+            {tr('Send', 'إرسال')}
           </button>
         </form>
       </div>
@@ -1848,20 +2011,24 @@ export const ArcadeView: React.FC = () => {
               PIN: {hostArcadeRoom.roomCode}
             </span>
             <span className="small" style={{ fontWeight: 800 }}>
-              {isHostOfRoom ? `👑 Host · ${myTeam?.name || 'Team'}` : `Player · ${myTeam?.name || 'Team'}`}
+              {isHostOfRoom
+                ? `${tr('👑 Host', '👑 المضيف')} · ${myTeam?.name || tr('Team', 'الفريق')}`
+                : `${tr('Player', 'لاعب')} · ${myTeam?.name || tr('Team', 'الفريق')}`}
             </span>
             <span
               className="badge-pill card-soft-mint mono tabular-nums"
               data-testid="host-arcade-my-score"
               style={{ fontWeight: 800 }}
             >
-              🏆 Team: {(myTeamMetric?.points || 0).toLocaleString()} pts
-              {myRoomPlayer ? ` · You: ${(myRoomPlayer.points || 0).toLocaleString()} pts` : ''}
+              🏆 {tr('Team', 'الفريق')}: {(myTeamMetric?.points || 0).toLocaleString()} {tr('pts', 'نقطة')}
+              {myRoomPlayer ? ` · ${tr('You', 'إنت')}: ${(myRoomPlayer.points || 0).toLocaleString()} ${tr('pts', 'نقطة')}` : ''}
             </span>
-            <span className="xs muted">{Object.keys(hostArcadeRoom.players).length} online</span>
+            <span className="xs muted">
+              {Object.keys(hostArcadeRoom.players).length} {tr('online', 'متصلين')}
+            </span>
             {hostArcadeRoom.paused ? (
               <span className="badge-pill card-soft-amber mono" style={{ fontWeight: 800 }}>
-                ⏸ PAUSED
+                {tr('⏸ PAUSED', '⏸ موقوف')}
               </span>
             ) : null}
           </div>
@@ -1876,7 +2043,7 @@ export const ArcadeView: React.FC = () => {
                   void toggleHostArcadePause();
                 }}
               >
-                {hostArcadeRoom.paused ? '▶ Resume Match' : '⏸ Pause Match'}
+                {hostArcadeRoom.paused ? tr('▶ Resume Match', '▶ كمّل اللعب') : tr('⏸ Pause Match', '⏸ وقّف مؤقتاً')}
               </button>
             ) : null}
             <button
@@ -1887,7 +2054,9 @@ export const ArcadeView: React.FC = () => {
                 setShowLiveDashInGame(false);
               }}
             >
-              {showRoomChatInGame ? 'Hide Chat' : `💬 Player Chat (${hostArcadeRoom.messages?.length || 0})`}
+              {showRoomChatInGame
+                ? tr('Hide Chat', 'إخفاء الشات')
+                : `${tr('💬 Player Chat', '💬 شات اللاعبين')} (${hostArcadeRoom.messages?.length || 0})`}
             </button>
             <button
               type="button"
@@ -1897,7 +2066,7 @@ export const ArcadeView: React.FC = () => {
                 setShowRoomChatInGame(false);
               }}
             >
-              {showLiveDashInGame ? 'Hide Team Dash' : '📊 Live Team Dash'}
+              {showLiveDashInGame ? tr('Hide Team Dash', 'إخفاء لوحة الفرق') : tr('📊 Live Team Dash', '📊 لوحة الفرق')}
             </button>
             <button
               type="button"
@@ -1908,13 +2077,15 @@ export const ArcadeView: React.FC = () => {
                 playSoundEffect('buzzer-press');
                 openTeamBuzzer({
                   contextKey: `arcade_host_${hostArcadeRoom.roomCode}`,
-                  title: hostArcadeRoom.gameTitle || 'Host Arcade Buzzer',
-                  prompt: waves[waveIdx]?.targetLabel || 'Fastest team to buzz wins +100 pts!',
+                  title: hostArcadeRoom.gameTitle || tr('Host Arcade Buzzer', 'زرّ الأركيد المباشر'),
+                  prompt:
+                    waves[waveIdx]?.targetLabel ||
+                    tr('Fastest team to buzz wins +100 pts!', 'أسرع فريق بيكبس الزرّ بيربح +100 نقطة!'),
                   teams: buzzerTeamsFromRoom,
                 });
               }}
             >
-              🚨 Buzzer (5s)
+              {tr('🚨 Buzzer (5s)', '🚨 زرّ السرعة (5ث)')}
             </button>
           </div>
         </div>
@@ -1925,7 +2096,10 @@ export const ArcadeView: React.FC = () => {
             data-testid="arcade-paused-banner"
             style={{ padding: 10, fontWeight: 700 }}
           >
-            ⏸ Match Paused by Host — Wave timers, animations, and scoring are paused until {hostArcadeRoom.hostName} resumes.
+            {tr(
+              `⏸ Match Paused by Host — Wave timers, animations, and scoring are paused until ${hostArcadeRoom.hostName} resumes.`,
+              `⏸ المضيف وقّف الجولة مؤقتاً — المؤقتات والحركة والنقاط متوقفة لحتى ${hostArcadeRoom.hostName} يرجع يكملها.`
+            )}
           </div>
         ) : null}
 
@@ -1938,7 +2112,7 @@ export const ArcadeView: React.FC = () => {
                 <div
                   key={t.id}
                   style={{ width: `${pct}%`, background: avatarColorForTag(t.accentColor) }}
-                  title={`${t.name}: ${pts} pts`}
+                  title={`${t.name}: ${pts} ${tr('pts', 'نقطة')}`}
                 />
               );
             })}
@@ -1949,7 +2123,7 @@ export const ArcadeView: React.FC = () => {
 
         {showLiveDashInGame ? (
           <ArcadeTeamProgress
-            title={`${hostArcadeRoom.gameTitle} · Live Room Standings`}
+            title={`${hostArcadeRoom.gameTitle} · ${tr('Live Room Standings', 'ترتيب الغرفة المباشر')}`}
             roomCode={hostArcadeRoom.roomCode}
             hostName={hostArcadeRoom.hostName}
             status={hostArcadeRoom.status}
@@ -1965,15 +2139,17 @@ export const ArcadeView: React.FC = () => {
   // Finish Banner
   const renderFinishScreen = (subtitle: string) => (
     <div className="card card-soft-mint stack-md" style={{ textAlign: 'center', padding: 26 }}>
-      <h2 className="display-title">🏆 Round Complete!</h2>
-      <div className="display-title mono tabular-nums">{score.toLocaleString()} pts</div>
+      <h2 className="display-title">{tr('🏆 Round Complete!', '🏆 خلصت الجولة!')}</h2>
+      <div className="display-title mono tabular-nums">
+        {score.toLocaleString()} {tr('pts', 'نقطة')}
+      </div>
       <p className="small muted" style={{ margin: 0 }}>
         {subtitle}
       </p>
       {hostArcadeRoom ? (
-        <div style={{ textAlign: 'left' }}>
+        <div style={{ textAlign: 'start' }}>
           <ArcadeTeamProgress
-            title="Host Multiplayer Final Standings"
+            title={tr('Host Multiplayer Final Standings', 'النتائج النهائية للغرفة المباشرة')}
             roomCode={hostArcadeRoom.roomCode}
             hostName={hostArcadeRoom.hostName}
             status="FINISHED"
@@ -1989,10 +2165,10 @@ export const ArcadeView: React.FC = () => {
           className="btn btn-outline"
           onClick={() => setActiveMode(null)}
         >
-          ← Back to Arcade
+          {tr('← Back to Arcade', 'رجوع للأركيد ←')}
         </button>
         <button type="button" className="btn btn-primary" onClick={() => activeMode && startMode(activeMode)}>
-          Play Again
+          {tr('Play Again', 'العب مرة تانية')}
         </button>
       </div>
     </div>
@@ -2007,8 +2183,11 @@ export const ArcadeView: React.FC = () => {
       if (finished) {
         return renderFinishScreen(
           rocketWinner
-            ? `Winner: ${rocketWinner}! Best Streak: ${bestCombo}x`
-            : `${correctCount}/${Math.max(1, totalAnswered)} hits · Best Streak: ${bestCombo}x`
+            ? tr(`Winner: ${rocketWinner}! Best Streak: ${bestCombo}x`, `الرابح: ${rocketWinner}! أحلى سلسلة: ${bestCombo}x`)
+            : tr(
+                `${correctCount}/${Math.max(1, totalAnswered)} hits · Best Streak: ${bestCombo}x`,
+                `${correctCount}/${Math.max(1, totalAnswered)} صح · أحلى سلسلة: ${bestCombo}x`
+              )
         );
       }
 
@@ -2050,9 +2229,9 @@ export const ArcadeView: React.FC = () => {
         return (
           <div className="stack-md">
             <div className="row-between row-wrap">
-              <span className="badge-pill card-soft-secondary mono">⏱ {timeLeft}s</span>
+              <span className="badge-pill card-soft-secondary mono">⏱ {timeLeft}{tr('s', 'ث')}</span>
               <span className="mono" style={{ fontWeight: 800 }}>
-                Score: {score} · 🔥{combo}x
+                {tr('Score', 'النقاط')}: {score} · 🔥{combo}x
               </span>
               <div className="row">
                 <button
@@ -2080,19 +2259,19 @@ export const ArcadeView: React.FC = () => {
                     setFrozenUntilMs(Date.now() + 5000);
                     setUsedFreeze(true);
                     playSoundEffect('answer-reveal');
-                    toast('❄️ Clock frozen for 5s!', 'info');
+                    toast(tr('❄️ Clock frozen for 5s!', '❄️ اتجمّد الوقت 5 ثواني!'), 'info');
                   }}
                 >
-                  ❄️ Freeze
+                  {tr('❄️ Freeze', '❄️ تجميد')}
                 </button>
               </div>
             </div>
             {cur.kind === 'SLIDE_TIP' ? (
-              <div className="quiz-slide-stage" dir={isArabicMode ? 'rtl' : 'ltr'} data-testid="arcade-blitz-slide">
+              <div className="quiz-slide-stage" dir={isArabicMode || isArabic ? 'rtl' : 'ltr'} data-testid="arcade-blitz-slide">
                 <div className="row-between row-wrap">
-                  <span className="badge-pill badge-indigo">{cur.kindBadge || '🎞️ Study Slide'}</span>
+                  <span className="badge-pill badge-indigo">{cur.kindBadge || tr('🎞️ Study Slide', '🎞️ بطاقة دراسة')}</span>
                   <span className="badge-pill card-soft-mint">
-                    {isArabicMode ? 'بدون خصم · +45 نقطة' : 'Zero Penalty · +45 pts'}
+                    {isArabicMode || isArabic ? 'بدون خصم · +45 نقطة' : 'Zero Penalty · +45 pts'}
                   </span>
                 </div>
                 {cur.imageUrl ? (
@@ -2182,12 +2361,12 @@ export const ArcadeView: React.FC = () => {
                           e.preventDefault();
                         }
                       }}
-                      placeholder={isArabicMode ? 'اكتب الكلمة هنا...' : 'Type your answer...'}
-                      aria-label="Type blitz answer"
+                      placeholder={isArabicMode || isArabic ? 'اكتب الكلمة هون...' : 'Type your answer...'}
+                      aria-label={tr('Type blitz answer', 'اكتب جواب السرعة')}
                       data-testid="arcade-blitz-type-input"
                     />
                     <button type="submit" className="btn btn-primary" disabled={isRoomPaused || !waveTypeInput.trim()}>
-                      ⚡ Check
+                      {tr('⚡ Check', '⚡ فحص')}
                     </button>
                   </form>
                 ) : (
@@ -2255,13 +2434,13 @@ export const ArcadeView: React.FC = () => {
                   {'❤️'.repeat(Math.max(0, hearts))}
                 </span>
               ) : (
-                <span className="badge-pill card-soft-primary">🚀 First to 1,000m</span>
+                <span className="badge-pill card-soft-primary">{tr('🚀 First to 1,000m', '🚀 أول واصل لـ 1,000م')}</span>
               )}
               <span className="badge-pill card-soft-primary mono">
-                Wave {waveIdx + 1}/{waves.length}
+                {tr('Wave', 'موجة')} {waveIdx + 1}/{waves.length}
               </span>
               <span className="mono" style={{ fontWeight: 800 }}>
-                {score} pts · 🔥{combo}x
+                {score} {tr('pts', 'نقطة')} · 🔥{combo}x
               </span>
             </div>
 
@@ -2276,11 +2455,11 @@ export const ArcadeView: React.FC = () => {
             ) : null}
 
             {cur.kind === 'SLIDE_TIP' ? (
-              <div className="quiz-slide-stage" dir={isArabicMode ? 'rtl' : 'ltr'} data-testid="arcade-canvas-slide">
+              <div className="quiz-slide-stage" dir={isArabicMode || isArabic ? 'rtl' : 'ltr'} data-testid="arcade-canvas-slide">
                 <div className="row-between row-wrap">
-                  <span className="badge-pill badge-indigo">{cur.kindBadge || '🎞️ Study Slide'}</span>
+                  <span className="badge-pill badge-indigo">{cur.kindBadge || tr('🎞️ Study Slide', '🎞️ بطاقة دراسة')}</span>
                   <span className="badge-pill card-soft-mint">
-                    {isArabicMode ? 'وقفة آمنة · +45 نقطة' : 'Safe Checkpoint · +45 pts'}
+                    {isArabicMode || isArabic ? 'وقفة آمنة · +45 نقطة' : 'Safe Checkpoint · +45 pts'}
                   </span>
                 </div>
                 {cur.imageUrl ? (
@@ -2353,14 +2532,14 @@ export const ArcadeView: React.FC = () => {
                           {cur.kindBadge}
                         </span>
                       ) : null}
-                      <span className="xs muted ltr-text">
+                      <span className="xs muted">
                         {activeMode === 'BALLOON'
-                          ? 'Tap the matching balloon on the canvas or below:'
+                          ? tr('Tap the matching balloon on the canvas or below:', 'اكبس عالبالون المطابق بالشاشة أو تحت:')
                           : activeMode === 'AR_RUNNER'
-                          ? 'Tap the matching space lane on the canvas or buttons below:'
+                          ? tr('Tap the matching space lane on the canvas or buttons below:', 'اكبس عالمسار الصح بالشاشة أو بالأزرار تحت:')
                           : cur.kind === 'TYPE_ANSWER'
-                          ? 'Type the matching word to boost your rocket:'
-                          : 'Choose the right target to fire!'}
+                          ? tr('Type the matching word to boost your rocket:', 'اكتب الكلمة الصح لتدفش الصاروخ:')
+                          : tr('Choose the right target to fire!', 'اختار الهدف الصح واضرب!')}
                       </span>
                     </div>
                     <div
@@ -2423,11 +2602,11 @@ export const ArcadeView: React.FC = () => {
                           e.preventDefault();
                         }
                       }}
-                      placeholder={isArabicMode ? 'اكتب الكلمة...' : 'Type word to launch rocket...'}
-                      aria-label="Type rocket answer"
+                      placeholder={isArabicMode || isArabic ? 'اكتب الكلمة...' : 'Type word to launch rocket...'}
+                      aria-label={tr('Type rocket answer', 'اكتب جواب الصاروخ')}
                     />
                     <button type="submit" className="btn btn-primary" disabled={isRoomPaused || !waveTypeInput.trim()}>
-                      🚀 Boost
+                      {tr('🚀 Boost', '🚀 انطلق')}
                     </button>
                   </form>
                 ) : (
@@ -2474,14 +2653,14 @@ export const ArcadeView: React.FC = () => {
           <div className="stack-md">
             <div className="row-between">
               <span className="badge-pill card-soft-secondary mono">
-                Lives: {Math.max(0, diffCfg.detectiveLives - detectiveWrong)}/{diffCfg.detectiveLives}
+                {tr('Lives', 'المحاولات')}: {Math.max(0, diffCfg.detectiveLives - detectiveWrong)}/{diffCfg.detectiveLives}
               </span>
               <div className="row">
                 {!isArabicMode ? (
                   <button
                     type="button"
                     className="btn-icon"
-                    aria-label="Hear target word"
+                    aria-label={tr('Hear target word', 'اسمع الكلمة المطلوبة')}
                     onClick={() => ttsSpeaker.speak(detectiveTarget)}
                   >
                     🔊
@@ -2500,16 +2679,20 @@ export const ArcadeView: React.FC = () => {
                     }
                   }}
                 >
-                  💡 Hint
+                  {tr('💡 Hint', '💡 تلميح')}
                 </button>
               </div>
             </div>
 
             <div className="card card-soft-primary bilingual-pair">
               <div className="row-between">
-                <span className="xs muted ltr-text">CLUE</span>
+                <span className="xs muted">{tr('CLUE', 'التلميح')}</span>
                 <span className="badge-pill card-soft-amber" style={{ fontSize: '0.68rem' }}>
-                  {detectiveClueMode === 'SYNONYM' ? '🧩 Mixed Clue' : detectiveClueMode === 'BLANK' ? '✏️ Context Blank' : '🔤 Meaning'}
+                  {detectiveClueMode === 'SYNONYM'
+                    ? tr('🧩 Mixed Clue', '🧩 تلميح مدمج')
+                    : detectiveClueMode === 'BLANK'
+                    ? tr('✏️ Context Blank', '✏️ فراغ بالسياق')
+                    : tr('🔤 Meaning', '🔤 المعنى')}
                 </span>
               </div>
               <div className="bilingual-split">
@@ -2593,7 +2776,7 @@ export const ArcadeView: React.FC = () => {
                             explanation: detectiveMeaning,
                             cefrLevel: String(profile.learningLevel),
                           });
-                          toast(`Word was: ${detectiveTarget}`, 'error');
+                          toast(tr(`Word was: ${detectiveTarget}`, `الكلمة كانت: ${detectiveTarget}`), 'error');
                           void completeArcadeRun(
                             isArabicMode ? 'كاشف الكلمة العربية' : 'Word Detective',
                             score,
@@ -2622,7 +2805,7 @@ export const ArcadeView: React.FC = () => {
           <div className="stack-md">
             <div className="row-between">
               <span className="badge-pill card-soft-secondary">
-                Case {caseIdx + 1}/{casesPool.length} · {curCase.crimeType || 'Investigation'}
+                {tr('Case', 'القضية')} {caseIdx + 1}/{casesPool.length} · {curCase.crimeType || tr('Investigation', 'تحقيق')}
               </span>
               <CefrBadge level={curCase.cefrLevel} />
             </div>
@@ -2630,18 +2813,24 @@ export const ArcadeView: React.FC = () => {
             {/* Structured Case Scenario Briefing */}
             <div className="scenario-briefing-card stack-xs" data-testid="crime-scenario-briefing">
               <div className="row-between row-wrap">
-                <strong className="small">📁 CASE SCENARIO BRIEFING</strong>
+                <strong className="small">{tr('📁 CASE SCENARIO BRIEFING', '📁 ملف سيناريو القضية')}</strong>
                 {curCase.caseTime ? (
-                  <span className="badge-pill card-soft-amber">{curCase.caseTime}</span>
+                  <span className="badge-pill card-soft-amber" dir="ltr">{curCase.caseTime}</span>
                 ) : null}
               </div>
               {curCase.caseLocation ? (
-                <div className="xs muted">📍 Crime Scene: {curCase.caseLocation}</div>
+                <div className="xs muted">
+                  📍 {tr('Crime Scene:', 'مسرح الحادثة:')} <bdi dir="ltr">{curCase.caseLocation}</bdi>
+                </div>
               ) : null}
-              {curCase.incidentBrief ? <div className="small">{curCase.incidentBrief}</div> : null}
+              {curCase.incidentBrief ? (
+                <div className="small" dir="ltr" style={{ textAlign: 'start' }}>
+                  {curCase.incidentBrief}
+                </div>
+              ) : null}
               {curCase.missionObjective ? (
                 <div className="xs" style={{ fontWeight: 800, color: 'var(--primary)' }}>
-                  🎯 Mission Objective: {curCase.missionObjective}
+                  🎯 {tr('Mission Objective:', 'الهدف المطلوب:')} <bdi dir="ltr">{curCase.missionObjective}</bdi>
                 </div>
               ) : null}
               {arcadeMixTypes ? (() => {
@@ -2650,8 +2839,12 @@ export const ArcadeView: React.FC = () => {
                   <div className="arcade-media-banner" style={{ marginTop: 6 }}>
                     <img src={sanitizeMediaUrl(crimePhoto.url)} alt={crimePhoto.label} className="arcade-media-thumb" />
                     <div className="stack-xs" style={{ gap: 2 }}>
-                      <strong className="xs">🖼️ Visual Exhibit: {crimePhoto.label}</strong>
-                      <span className="xs muted">{crimePhoto.sceneHint}</span>
+                      <strong className="xs">
+                        {tr('🖼️ Visual Exhibit:', '🖼️ دليل بصري:')} <bdi dir="ltr">{crimePhoto.label}</bdi>
+                      </strong>
+                      <span className="xs muted" dir={isArabic ? 'rtl' : 'ltr'}>
+                        {isArabic ? crimePhoto.arHint : crimePhoto.sceneHint}
+                      </span>
                     </div>
                   </div>
                 );
@@ -2660,13 +2853,13 @@ export const ArcadeView: React.FC = () => {
 
             <div className="card stack-xs">
               <div className="row-between">
-                <h2 className="card-title" style={{ margin: 0 }}>
+                <h2 className="card-title" dir="ltr" style={{ margin: 0 }}>
                   {curCase.title}
                 </h2>
                 <button
                   type="button"
                   className="btn-icon"
-                  aria-label="Read case summary aloud"
+                  aria-label={tr('Read case summary aloud', 'اقرأ ملخص القضية بصوت')}
                   onClick={() => ttsSpeaker.speak(`${curCase.title}. ${curCase.crimeSceneSummary || ''}`)}
                 >
                   🔊
@@ -2675,7 +2868,7 @@ export const ArcadeView: React.FC = () => {
               <TranslatableText text={curCase.crimeSceneSummary || curCase.summary || ''} />
               <div className="row row-wrap">
                 <button type="button" className="chip" onClick={() => setShowCaseTip((v) => !v)}>
-                  {showCaseTip ? 'Hide Clue Tip' : '💡 Detective Tip'}
+                  {showCaseTip ? tr('Hide Clue Tip', 'إخفاء التلميح') : tr('💡 Detective Tip', '💡 تلميح المحقق')}
                 </button>
               </div>
               {showCaseTip ? (
@@ -2726,7 +2919,7 @@ export const ArcadeView: React.FC = () => {
                             if (!interrogated) setInterrogatedIds((p) => [...p, sus.id]);
                           }}
                         >
-                          {interrogated ? 'Questioned' : '🔍 Interrogate'}
+                          {interrogated ? tr('Questioned', 'تم الاستجواب') : tr('🔍 Interrogate', '🔍 استجوب')}
                         </button>
                         <button
                           type="button"
@@ -2744,7 +2937,10 @@ export const ArcadeView: React.FC = () => {
                               setScore((s) => s + 250);
                               setCorrectCount((c) => c + 1);
                               recordArcadeOutcome(true, 250, nextC, `Solved ${curCase.title}`);
-                              toast(`Case solved! ${sus.name} was guilty!`, 'info');
+                              toast(
+                                tr(`Case solved! ${sus.name} was guilty!`, `انحلّت القضية! ${sus.name} طلع المذنب!`),
+                                'info'
+                              );
                             } else {
                               sfx.playError();
                               setCombo(0);
@@ -2758,18 +2954,20 @@ export const ArcadeView: React.FC = () => {
                                 explanation: curCase.detectiveClue,
                                 cefrLevel: String(curCase.cefrLevel),
                               });
-                              toast('Wrong suspect! Check the forensic tip.', 'error');
+                              toast(tr('Wrong suspect! Check the forensic tip.', 'مشتبه غلط! راجع تلميح التحقيق.'), 'error');
                             }
                           }}
                         >
-                          Accuse
+                          {tr('Accuse', 'اتّهام')}
                         </button>
                       </div>
                     </div>
-                    <div className="small muted">Alibi: {sus.alibi}</div>
+                    <div className="small muted">
+                      {tr('Alibi:', 'الحجة:')} <bdi dir="ltr">{sus.alibi}</bdi>
+                    </div>
                     {interrogated ? (
                       <div className="small" style={{ color: 'var(--secondary)', fontWeight: 700 }}>
-                        Detail: {sus.suspiciousDetail}
+                        {tr('Detail:', 'تفصيل مهم:')} <bdi dir="ltr">{sus.suspiciousDetail}</bdi>
                       </div>
                     ) : null}
                   </div>
@@ -2781,9 +2979,11 @@ export const ArcadeView: React.FC = () => {
               <div className="card card-soft-amber stack-xs">
                 <div className="row-between row-wrap">
                   <strong className="xs" style={{ textTransform: 'uppercase' }}>
-                    {caseIdx % 2 === 0 ? '✓✕ Mixed Forensic Alibi Check (+80 Bonus)' : '⌨️ Mixed Forensic Keyword (+80 Bonus)'}
+                    {caseIdx % 2 === 0
+                      ? tr('✓✕ Mixed Forensic Alibi Check (+80 Bonus)', '✓✕ فحص الحجة الإضافي (+80 بونص)')
+                      : tr('⌨️ Mixed Forensic Keyword (+80 Bonus)', '⌨️ كلمة السر الجنائية (+80 بونص)')}
                   </strong>
-                  <span className="badge-pill card-soft-primary">Bonus Round</span>
+                  <span className="badge-pill card-soft-primary">{tr('Bonus Round', 'جولة بونص')}</span>
                 </div>
                 {caseIdx % 2 === 0 ? (() => {
                   const isTrueClaim = caseIdx % 4 === 0;
@@ -2793,7 +2993,8 @@ export const ArcadeView: React.FC = () => {
                   return (
                     <>
                       <div className="small">
-                        True or False: This incident took place at <strong>{claimedLocation}</strong>.
+                        {tr('True or False: This incident took place at', 'صح أو غلط: الحادثة صارت بمكان')}{' '}
+                        <strong dir="ltr">{claimedLocation}</strong>.
                       </div>
                       <div className="row">
                         {['True', 'False'].map((choice) => (
@@ -2815,14 +3016,14 @@ export const ArcadeView: React.FC = () => {
                                 sfx.playSuccess();
                                 setScore((s) => s + 80);
                                 recordArcadeOutcome(true, 80, combo + 1, 'Alibi verification bonus');
-                                toast('Alibi check verified! +80 pts', 'info');
+                                toast(tr('Alibi check verified! +80 pts', 'فحص الحجة صح! +80 نقطة'), 'info');
                               } else {
                                 sfx.playError();
-                                toast('Check the Case Scenario Briefing header!', 'error');
+                                toast(tr('Check the Case Scenario Briefing header!', 'شيك على بطاقة سيناريو القضية فوق!'), 'error');
                               }
                             }}
                           >
-                            {choice}
+                            {choice === 'True' ? tr('True', 'صح') : tr('False', 'غلط')}
                           </button>
                         ))}
                       </div>
@@ -2844,24 +3045,25 @@ export const ArcadeView: React.FC = () => {
                         sfx.playSuccess();
                         setScore((s) => s + 80);
                         recordArcadeOutcome(true, 80, combo + 1, 'Forensic name match bonus');
-                        toast('Forensic name matched! +80 pts', 'info');
+                        toast(tr('Forensic name matched! +80 pts', 'تطابقت الهوية! +80 نقطة'), 'info');
                       } else {
                         sfx.playError();
-                        toast(`Suspect hint: ${firstName}`, 'info');
+                        toast(tr(`Suspect hint: ${firstName}`, `تلميح الاسم: ${firstName}`), 'info');
                       }
                     }}
                   >
                     <input
                       type="text"
+                      dir="auto"
                       className="field flex-1"
                       disabled={crimeBonusAnswered}
                       value={crimeBonusChoice}
                       onChange={(e) => setCrimeBonusChoice(e.target.value)}
-                      placeholder="Type the guilty suspect's first name once spotted..."
-                      aria-label="Crime bonus suspect name"
+                      placeholder={tr("Type the guilty suspect's first name once spotted...", 'اكتب الاسم الأوّل للمذنب بس تكشفه...')}
+                      aria-label={tr('Crime bonus suspect name', 'اسم المشتبه الإضافي')}
                     />
                     <button type="submit" className="btn btn-primary btn-sm" disabled={crimeBonusAnswered || !crimeBonusChoice.trim()}>
-                      Verify +80
+                      {tr('Verify +80', 'تحقّق +80')}
                     </button>
                   </form>
                 )}
@@ -2875,7 +3077,7 @@ export const ArcadeView: React.FC = () => {
                   className="btn btn-outline"
                   onClick={() =>
                     void completeArcadeRun(
-                      'Crime Mystery',
+                      tr('Crime Mystery', 'ألغاز الجرائم'),
                       score,
                       Math.round((correctCount / Math.max(1, totalAnswered)) * 100),
                       totalAnswered,
@@ -2883,7 +3085,7 @@ export const ArcadeView: React.FC = () => {
                     )
                   }
                 >
-                  Finish Investigation
+                  {tr('Finish Investigation', 'إنهاء التحقيق')}
                 </button>
                 <button
                   type="button"
@@ -2891,7 +3093,7 @@ export const ArcadeView: React.FC = () => {
                   onClick={() => {
                     if (caseIdx + 1 >= casesPool.length) {
                       void completeArcadeRun(
-                        'Crime Mystery',
+                        tr('Crime Mystery', 'ألغاز الجرائم'),
                         score,
                         Math.round((correctCount / Math.max(1, totalAnswered)) * 100),
                         casesPool.length,
@@ -2907,7 +3109,7 @@ export const ArcadeView: React.FC = () => {
                     }
                   }}
                 >
-                  Next Case →
+                  {tr('Next Case →', 'القضية التالية ←')}
                 </button>
               </div>
             ) : null}
@@ -2947,14 +3149,24 @@ export const ArcadeView: React.FC = () => {
 
             <div className="scenario-briefing-card stack-xs" data-testid="evidence-scenario-briefing">
               <div className="row-between row-wrap">
-                <strong className="small">🔬 EVIDENCE FILE SCENARIO</strong>
-                {selected.caseTime ? <span className="badge-pill card-soft-amber">{selected.caseTime}</span> : null}
+                <strong className="small">{tr('🔬 EVIDENCE FILE SCENARIO', '🔬 ملف سيناريو الدليل')}</strong>
+                {selected.caseTime ? (
+                  <span className="badge-pill card-soft-amber" dir="ltr">{selected.caseTime}</span>
+                ) : null}
               </div>
-              {selected.caseLocation ? <div className="xs muted">📍 Recovered At: {selected.caseLocation}</div> : null}
-              {selected.incidentBrief ? <div className="small">{selected.incidentBrief}</div> : null}
+              {selected.caseLocation ? (
+                <div className="xs muted">
+                  📍 {tr('Recovered At:', 'مكان العثور:')} <bdi dir="ltr">{selected.caseLocation}</bdi>
+                </div>
+              ) : null}
+              {selected.incidentBrief ? (
+                <div className="small" dir="ltr" style={{ textAlign: 'start' }}>
+                  {selected.incidentBrief}
+                </div>
+              ) : null}
               {selected.missionObjective ? (
                 <div className="xs" style={{ fontWeight: 800, color: 'var(--primary)' }}>
-                  🎯 Objective: {selected.missionObjective}
+                  🎯 {tr('Objective:', 'المطلوب:')} <bdi dir="ltr">{selected.missionObjective}</bdi>
                 </div>
               ) : null}
               {arcadeMixTypes ? (() => {
@@ -2963,8 +3175,12 @@ export const ArcadeView: React.FC = () => {
                   <div className="arcade-media-banner" style={{ marginTop: 6 }}>
                     <img src={sanitizeMediaUrl(evPhoto.url)} alt={evPhoto.label} className="arcade-media-thumb" />
                     <div className="stack-xs" style={{ gap: 2 }}>
-                      <strong className="xs">🖼️ Evidence Photo: {evPhoto.label}</strong>
-                      <span className="xs muted">{evPhoto.sceneHint}</span>
+                      <strong className="xs">
+                        {tr('🖼️ Evidence Photo:', '🖼️ صورة الدليل:')} <bdi dir="ltr">{evPhoto.label}</bdi>
+                      </strong>
+                      <span className="xs muted" dir={isArabic ? 'rtl' : 'ltr'}>
+                        {isArabic ? evPhoto.arHint : evPhoto.sceneHint}
+                      </span>
                     </div>
                   </div>
                 );
@@ -2974,8 +3190,8 @@ export const ArcadeView: React.FC = () => {
             <div className="card stack-sm">
               <div className="row-between row-wrap">
                 <div>
-                  <span className="xs muted">{selected.category}</span>
-                  <h2 className="card-title" style={{ margin: 0 }}>
+                  <span className="xs muted" dir="ltr">{selected.category}</span>
+                  <h2 className="card-title" dir="ltr" style={{ margin: 0 }}>
                     {selected.title}
                   </h2>
                 </div>
@@ -2986,13 +3202,13 @@ export const ArcadeView: React.FC = () => {
                     className={`chip ${isPinned ? 'selected' : ''}`}
                     onClick={() => void togglePinEvidence(selected.id)}
                   >
-                    {isPinned ? '📌 Pinned' : '📍 Pin Card'}
+                    {isPinned ? tr('📌 Pinned', '📌 مثبّت') : tr('📍 Pin Card', '📍 ثبّت البطاقة')}
                   </button>
                 </div>
               </div>
-              <p className="small">{selected.description}</p>
+              <p className="small" dir="ltr" style={{ textAlign: 'start' }}>{selected.description}</p>
               <div className="card card-soft-primary bilingual-pair">
-                <span className="xs muted ltr-text">FORENSIC ENGLISH CLUE</span>
+                <span className="xs muted">{tr('FORENSIC ENGLISH CLUE', 'الدليل الجنائي بالإنجليزي')}</span>
                 <TranslatableText text={selected.englishClue || ''} className="ltr-text" />
                 {selected.arabicMeaning ? (
                   <span
@@ -3019,7 +3235,7 @@ export const ArcadeView: React.FC = () => {
                     playSoundEffect('answer-reveal');
                   }}
                 >
-                  🔬 Run Forensic Lab Scan
+                  {tr('🔬 Run Forensic Lab Scan', '🔬 اعمل مسح للمختبر الجنائي')}
                 </button>
               ) : arcadeMixTypes && linkedIdx % 3 === 1 ? (() => {
                 const isTrueClaim = linkedIdx % 2 === 0;
@@ -3029,10 +3245,13 @@ export const ArcadeView: React.FC = () => {
                 return (
                   <div className="stack-xs">
                     <div className="xs muted" style={{ fontWeight: 800 }}>
-                      ✓✕ FORENSIC VERIFICATION — LINKED CASE: {linkedCase.title}
+                      {tr('✓✕ FORENSIC VERIFICATION — LINKED CASE:', '✓✕ التحقّق المخبري — القضية المرتبطة:')}{' '}
+                      <bdi dir="ltr">{linkedCase.title}</bdi>
                     </div>
                     <div className="small">
-                      True or False: Forensic analysis links <strong>{selected.title}</strong> to <strong>{claimedSuspect}</strong>.
+                      {tr('True or False: Forensic analysis links', 'صح أو غلط: التحليل المخبري بيربط')}{' '}
+                      <strong dir="ltr">{selected.title}</strong> {tr('to', 'بـ')}{' '}
+                      <strong dir="ltr">{claimedSuspect}</strong>.
                     </div>
                     <div className="row">
                       {['True', 'False'].map((choice) => (
@@ -3059,16 +3278,16 @@ export const ArcadeView: React.FC = () => {
                               setCorrectCount((c) => c + 1);
                               setScore((sc) => sc + 160);
                               recordArcadeOutcome(true, 160, nextC, `Verified ${selected.title}`);
-                              toast(`Forensic match verified (${culprit})!`, 'info');
+                              toast(tr(`Forensic match verified (${culprit})!`, `تطابق الدليل صح (${culprit})!`), 'info');
                             } else {
                               sfx.playError();
                               setCombo(0);
                               recordArcadeOutcome(false, 0, 0, `Misverified ${selected.title}`);
-                              toast(`Clue actually confirms ${culprit}!`, 'error');
+                              toast(tr(`Clue actually confirms ${culprit}!`, `الدليل فعلياً بيأكد تورّط ${culprit}!`), 'error');
                             }
                           }}
                         >
-                          {choice}
+                          {choice === 'True' ? tr('True', 'صح') : tr('False', 'غلط')}
                         </button>
                       ))}
                     </div>
@@ -3095,37 +3314,39 @@ export const ArcadeView: React.FC = () => {
                       setCorrectCount((c) => c + 1);
                       setScore((sc) => sc + 180);
                       recordArcadeOutcome(true, 180, nextC, `Typed culprit for ${selected.title}`);
-                      toast(`Matched evidence to ${culprit}! +180 pts`, 'info');
+                      toast(tr(`Matched evidence to ${culprit}! +180 pts`, `طابقت الدليل مع ${culprit}! +180 نقطة`), 'info');
                     } else {
                       sfx.playError();
                       setCombo(0);
                       recordArcadeOutcome(false, 0, 0, `Misidentified ${selected.title}`);
-                      toast(`Culprit was ${culprit}.`, 'error');
+                      toast(tr(`Culprit was ${culprit}.`, `الجاني كان ${culprit}.`), 'error');
                     }
                   }}
                 >
                   <div className="xs muted" style={{ fontWeight: 800 }}>
-                    ⌨️ TYPE CULPRIT NAME ({linkedCase.suspects.map((s) => s.name.split(' ')[0]).join(' / ')})
+                    {tr('⌨️ TYPE CULPRIT NAME', '⌨️ اكتب اسم الجاني')} (<bdi dir="ltr">{linkedCase.suspects.map((s) => s.name.split(' ')[0]).join(' / ')}</bdi>)
                   </div>
                   <div className="row">
                     <input
                       type="text"
+                      dir="auto"
                       className="field flex-1"
                       disabled={Boolean(pickedEvidenceCulprit) || isSolved}
                       value={evidenceTypeInput}
                       onChange={(e) => setEvidenceTypeInput(e.target.value)}
-                      placeholder="Type culprit's first or full name..."
-                      aria-label="Type culprit name"
+                      placeholder={tr("Type culprit's first or full name...", 'اكتب الاسم الأوّل أو الكامل للجاني...')}
+                      aria-label={tr('Type culprit name', 'اكتب اسم الجاني')}
                     />
                     <button type="submit" className="btn btn-primary btn-sm" disabled={Boolean(pickedEvidenceCulprit) || isSolved || !evidenceTypeInput.trim()}>
-                      Submit
+                      {tr('Submit', 'تأكيد')}
                     </button>
                   </div>
                 </form>
               ) : (
                 <div className="stack-xs">
                   <div className="xs muted" style={{ fontWeight: 800 }}>
-                    LINKED CASE: {linkedCase.title} — WHO IS THE CULPRIT?
+                    {tr('LINKED CASE:', 'القضية المرتبطة:')} <bdi dir="ltr">{linkedCase.title}</bdi> —{' '}
+                    {tr('WHO IS THE CULPRIT?', 'مين الجاني؟')}
                   </div>
                   <div className="grid-2">
                     {linkedCase.suspects.map((s) => (
@@ -3152,7 +3373,7 @@ export const ArcadeView: React.FC = () => {
                             setCorrectCount((c) => c + 1);
                             setScore((sc) => sc + 160);
                             recordArcadeOutcome(true, 160, nextC, `Matched ${selected.title}`);
-                            toast(`Matched evidence to ${culprit}!`, 'info');
+                            toast(tr(`Matched evidence to ${culprit}!`, `طابقت الدليل مع ${culprit}!`), 'info');
                           } else {
                             sfx.playError();
                             setCombo(0);
@@ -3165,7 +3386,7 @@ export const ArcadeView: React.FC = () => {
                               explanation: selected.englishClue || selected.arabicMeaning,
                               cefrLevel: String(selected.cefrLevel),
                             });
-                            toast(`Check the clue again — culprit was ${culprit}.`, 'error');
+                            toast(tr(`Check the clue again — culprit was ${culprit}.`, `راجع الدليل — الجاني كان ${culprit}.`), 'error');
                           }
                         }}
                       >
@@ -3179,14 +3400,17 @@ export const ArcadeView: React.FC = () => {
 
             <div className="row-between">
               <span className="small muted">
-                Solved {evidenceSolvedIds.length}/{CURATED_EVIDENCE_CARDS.length} evidence items
+                {tr(
+                  `Solved ${evidenceSolvedIds.length}/${CURATED_EVIDENCE_CARDS.length} evidence items`,
+                  `انحلّ ${evidenceSolvedIds.length}/${CURATED_EVIDENCE_CARDS.length} من الأدلة`
+                )}
               </span>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={() =>
                   void completeArcadeRun(
-                    'Evidence Board',
+                    tr('Evidence Board', 'لوحة الأدلة الجنائية'),
                     score || evidenceSolvedIds.length * 160,
                     Math.round((correctCount / Math.max(1, totalAnswered)) * 100),
                     Math.max(1, totalAnswered),
@@ -3194,7 +3418,7 @@ export const ArcadeView: React.FC = () => {
                   )
                 }
               >
-                Save Lab Report
+                {tr('Save Lab Report', 'احفظ تقرير المختبر')}
               </button>
             </div>
           </div>
@@ -3221,7 +3445,10 @@ export const ArcadeView: React.FC = () => {
         const submitVault = () => {
           const clean = isArabicMode ? vaultInput.trim() : vaultInput.trim().toUpperCase();
           if (Array.from(clean).length !== targetChars.length) {
-            toast(`Enter ${targetChars.length} letters first.`, 'error');
+            toast(
+              tr(`Enter ${targetChars.length} letters first.`, `اكتب ${targetChars.length} أحرف بالأوّل.`),
+              'error'
+            );
             return;
           }
           const nextGuesses = [...vaultGuesses, clean];
@@ -3235,7 +3462,7 @@ export const ArcadeView: React.FC = () => {
             setCorrectCount(1);
             recordArcadeOutcome(true, finalS, 1, `Cracked Vault: ${vaultWord}`);
             void completeArcadeRun(
-              isArabicMode ? 'خزنة الحروف العربية' : 'Vault Codebreaker',
+              isArabicMode ? 'خزنة الحروف العربية' : tr('Vault Codebreaker', 'فكّ شيفرة الخزنة'),
               finalS,
               100,
               nextGuesses.length,
@@ -3252,9 +3479,9 @@ export const ArcadeView: React.FC = () => {
               explanation: vaultArabicHint || undefined,
               cefrLevel: String(profile.learningLevel),
             });
-            toast(`Vault code was: ${vaultWord}`, 'error');
+            toast(tr(`Vault code was: ${vaultWord}`, `رمز الخزنة كان: ${vaultWord}`), 'error');
             void completeArcadeRun(
-              isArabicMode ? 'خزنة الحروف العربية' : 'Vault Codebreaker',
+              isArabicMode ? 'خزنة الحروف العربية' : tr('Vault Codebreaker', 'فكّ شيفرة الخزنة'),
               60,
               30,
               nextGuesses.length,
@@ -3270,7 +3497,7 @@ export const ArcadeView: React.FC = () => {
           <div className="stack-md">
             <div className="row-between">
               <span className="badge-pill card-soft-primary">
-                Attempts: {vaultGuesses.length}/{rowsCount}
+                {tr('Attempts', 'المحاولات')}: {vaultGuesses.length}/{rowsCount}
               </span>
               <button
                 type="button"
@@ -3285,14 +3512,18 @@ export const ArcadeView: React.FC = () => {
                   }
                 }}
               >
-                💡 Reveal Next Letter
+                {tr('💡 Reveal Next Letter', '💡 اكشف الحرف الجاي')}
               </button>
             </div>
             <div className="card card-soft-amber bilingual-pair">
               <div className="row-between">
-                <span className="xs muted ltr-text">CIPHER CLUE</span>
+                <span className="xs muted">{tr('CIPHER CLUE', 'تلميح الشيفرة')}</span>
                 <span className="badge-pill card-soft-primary" style={{ fontSize: '0.68rem' }}>
-                  {vaultClueMode === 'PATTERN' ? '🧩 Pattern Clue' : vaultClueMode === 'BILINGUAL' ? '🌐 Bilingual Hint' : '🔤 Meaning'}
+                  {vaultClueMode === 'PATTERN'
+                    ? tr('🧩 Pattern Clue', '🧩 نمط الكلمة')
+                    : vaultClueMode === 'BILINGUAL'
+                    ? tr('🌐 Bilingual Hint', '🌐 تلميح مزدوج')
+                    : tr('🔤 Meaning', '🔤 المعنى')}
                 </span>
               </div>
               <div className="bilingual-split">
@@ -3385,7 +3616,7 @@ export const ArcadeView: React.FC = () => {
                   setVaultInput(arr.join(''));
                 }}
               >
-                ⌫ Delete
+                {tr('⌫ Delete', '⌫ مسح')}
               </button>
               <button
                 type="button"
@@ -3395,7 +3626,7 @@ export const ArcadeView: React.FC = () => {
                   if (!isRoomPaused) submitVault();
                 }}
               >
-                Unlock Vault →
+                {tr('Unlock Vault →', 'افتح الخزنة ←')}
               </button>
             </div>
           </div>
@@ -3409,9 +3640,9 @@ export const ArcadeView: React.FC = () => {
         return (
           <div className="stack-md">
             <div className="row-between">
-              <span className="badge-pill card-soft-secondary mono">⏱ {timeLeft}s</span>
+              <span className="badge-pill card-soft-secondary mono">⏱ {timeLeft}{tr('s', 'ث')}</span>
               <span className="mono" style={{ fontWeight: 800 }}>
-                Score: {score} · 🔥{combo}x
+                {tr('Score', 'النقاط')}: {score} · 🔥{combo}x
               </span>
             </div>
 
@@ -3453,7 +3684,7 @@ export const ArcadeView: React.FC = () => {
 
             <div className="card card-soft-primary stack-xs" dir={isArabicMode ? 'rtl' : 'ltr'}>
               <span className="xs muted">
-                {round.kindBadge || (isArabicMode ? 'اختر الإجابة الدقيقة' : 'SPOT THE ODD CLUE')}
+                {round.kindBadge || (isArabicMode ? 'اختر الإجابة الدقيقة' : tr('SPOT THE ODD CLUE', 'اكتشف الدليل الشاذ'))}
               </span>
               <h2
                 dir={resolveTextDirection(round.prompt)}
@@ -3513,11 +3744,11 @@ export const ArcadeView: React.FC = () => {
                       e.preventDefault();
                     }
                   }}
-                  placeholder={isArabicMode ? 'اكتب الإجابة...' : 'Type your answer...'}
-                  aria-label="Type duel answer"
+                  placeholder={isArabicMode || isArabic ? 'اكتب الجواب...' : 'Type your answer...'}
+                  aria-label={tr('Type duel answer', 'اكتب جواب المبارزة')}
                 />
                 <button type="submit" className="btn btn-primary" disabled={isRoomPaused || !duelTypeInput.trim()}>
-                  ⚔️ Strike
+                  {tr('⚔️ Strike', '⚔️ ضربة')}
                 </button>
               </form>
             ) : (
@@ -3575,10 +3806,10 @@ export const ArcadeView: React.FC = () => {
           <div className="stack-md">
             <div className="row-between">
               <span className="badge-pill card-soft-primary">
-                Pairs: {memMatched.length}/6
+                {tr('Pairs', 'الأزواج')}: {memMatched.length}/6
               </span>
               <span className="mono small" style={{ fontWeight: 800 }}>
-                Moves: {memMoves} · Score: {score}
+                {tr('Moves', 'الحركات')}: {memMoves} · {tr('Score', 'النقاط')}: {score}
               </span>
             </div>
             <div className="memory-grid">
@@ -3618,7 +3849,7 @@ export const ArcadeView: React.FC = () => {
                             setTotalAnswered(movesSnapshot);
                             recordArcadeOutcome(true, pts, nextMatched.length, `Matched: ${a.text}`);
                             if (nextMatched.length === 6) {
-                              void completeArcadeRun('3D Memory Flip', nextS, 100, 6, 6);
+                              void completeArcadeRun(tr('3D Memory Flip', 'تحدّي الذاكرة ثلاثي الأبعاد'), nextS, 100, 6, 6);
                             }
                           }, 420);
                         } else {
@@ -3659,12 +3890,19 @@ export const ArcadeView: React.FC = () => {
 
       // 9) Spin Wheel
       if (activeMode === 'WHEEL') {
-        const wheelTwists = [
-          'Bonus Twist: Answer using a full English sentence in under 10 seconds!',
-          'Bonus Twist: Challenge the teammate sitting next to you to beat your streak!',
-          'Bonus Twist: Add one Arabic translation after completing the prompt!',
-          'Bonus Twist: Speak with dramatic detective energy for extra club cheers!',
-        ];
+        const wheelTwists = isArabic
+          ? [
+              'تحدّي إضافي: جاوب بجملة إنجليزية كاملة بأقل من 10 ثواني!',
+              'تحدّي إضافي: تحدّى رفيقك اللي جنبك يكسر سلسلتك!',
+              'تحدّي إضافي: ضيف ترجمة عربية بعد ما تخلّص التحدي!',
+              'تحدّي إضافي: احكي بصوت درامي متل المحقّقين لتاخد تشجيع النادي!',
+            ]
+          : [
+              'Bonus Twist: Answer using a full English sentence in under 10 seconds!',
+              'Bonus Twist: Challenge the teammate sitting next to you to beat your streak!',
+              'Bonus Twist: Add one Arabic translation after completing the prompt!',
+              'Bonus Twist: Speak with dramatic detective energy for extra club cheers!',
+            ];
         return (
           <div className="stack-md" style={{ alignItems: 'center' }}>
             <SpinWheelCanvas slices={wheelSlices} rotationDeg={wheelRot} size={280} />
@@ -3695,7 +3933,7 @@ export const ArcadeView: React.FC = () => {
                   recordArcadeOutcome(true, chosen.bonusXp * 5, 1, `Wheel: ${chosen.title}`);
                   void awardActivity({
                     activityType: ActivityType.GAME,
-                    title: `Spin Wheel · ${chosen.title}`,
+                    title: `${tr('Spin Wheel', 'عجلة الحظ')} · ${chosen.title}`,
                     cefrLevel: profile.learningLevel,
                     score: chosen.bonusXp * 5,
                     xpDelta: chosen.bonusXp,
@@ -3704,15 +3942,15 @@ export const ArcadeView: React.FC = () => {
                 }, 850);
               }}
             >
-              {wheelSpinning ? 'Spinning...' : '🎡 Spin the Wheel!'}
+              {wheelSpinning ? tr('Spinning...', 'عم تلفّ...') : tr('🎡 Spin the Wheel!', '🎡 لفّ العجلة!')}
             </button>
             {wheelSlice ? (
               <div className="card card-soft-mint stack-xs" style={{ width: '100%' }}>
                 <div className="row-between">
-                  <strong className="card-title">{wheelSlice.title}</strong>
+                  <strong className="card-title" dir="ltr">{wheelSlice.title}</strong>
                   <span className="badge-pill card-soft-amber">+{wheelSlice.bonusXp} XP</span>
                 </div>
-                <p className="small" style={{ margin: 0 }}>
+                <p className="small" dir="ltr" style={{ margin: 0, textAlign: 'start' }}>
                   {wheelSlice.challengePrompt}
                 </p>
                 {wheelTwistNote ? (
@@ -3760,7 +3998,7 @@ export const ArcadeView: React.FC = () => {
             <div className="row-between">
               <span className="badge-pill card-soft-secondary">{'❤️'.repeat(Math.max(0, hearts))}</span>
               <span className="mono small" style={{ fontWeight: 800 }}>
-                Score: {score} · Goal: 💎(5,5)
+                {tr('Score', 'النقاط')}: {score} · {tr('Goal', 'الهدف')}: 💎(5,5)
               </span>
             </div>
             <div className="maze-grid">
@@ -3957,7 +4195,7 @@ export const ArcadeView: React.FC = () => {
                 }}
                 data-testid="arcade-stage-mix-toggle"
               >
-                {arcadeMixTypes ? '🎭 Mixed Types ON' : '🎯 Classic Mode'}
+                {arcadeMixTypes ? tr('🎭 Mixed Types ON', '🎭 أنماط متنوعة') : tr('🎯 Classic Mode', '🎯 الوضع الكلاسيكي')}
               </button>
             ) : null}
             <button
@@ -3966,7 +4204,7 @@ export const ArcadeView: React.FC = () => {
               onClick={() => startMode(activeMode)}
               data-testid="arcade-reroll-btn"
             >
-              🎲 New Round
+              {tr('🎲 New Round', '🎲 جولة جديدة')}
             </button>
             <button
               type="button"
@@ -3975,18 +4213,18 @@ export const ArcadeView: React.FC = () => {
                 playSoundEffect('buzzer-press');
                 openTeamBuzzer({
                   contextKey: `arcade_${activeMode}`,
-                  title: activeDef?.title || 'Arcade Buzzer',
-                  prompt: 'Buzz in first to win +100 team points!',
+                  title: activeDef?.title || tr('Arcade Buzzer', 'زرّ الأركيد'),
+                  prompt: tr('Buzz in first to win +100 team points!', 'اكبس أول واحد لتربح +100 نقطة لفريقك!'),
                   teams: buzzerTeamsFromRoom,
                 });
               }}
             >
-              🚨 Buzzer
+              {tr('🚨 Buzzer', '🚨 زرّ السرعة')}
             </button>
             <button
               type="button"
               className="btn-icon"
-              aria-label="Open Club Lounge"
+              aria-label={tr('Open Club Lounge', 'افتح صالة النادي')}
               onClick={() => setChatOpen(true)}
             >
               💬
@@ -3996,7 +4234,7 @@ export const ArcadeView: React.FC = () => {
               className="btn btn-outline btn-sm"
               onClick={() => setActiveMode(null)}
             >
-              ← Arcade
+              {tr('← Arcade', 'الأركيد ←')}
             </button>
           </div>
         </div>
@@ -4014,10 +4252,13 @@ export const ArcadeView: React.FC = () => {
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className="display-title" style={{ margin: 0 }}>
-            🎮 Interactive Arcade
+            {tr('🎮 Interactive Arcade', '🎮 الأركيد التفاعلي')}
           </h1>
           <span className="small muted">
-            {cards.length} games (English, Roblox Worlds & Arabic) · Solo or Host Multiplayer PIN Rooms
+            {tr(
+              `${cards.length} games (English, Roblox Worlds & Arabic) · Solo or Host Multiplayer PIN Rooms`,
+              `${cards.length} لعبة (إنجليزي، عوالم روبلوكس وعربي) · لحالك أو بغرف PIN جماعية`
+            )}
           </span>
         </div>
         <div className="row">
@@ -4028,24 +4269,24 @@ export const ArcadeView: React.FC = () => {
               playSoundEffect('buzzer-press');
               openTeamBuzzer({
                 contextKey: 'arcade_hub',
-                title: 'Arcade Team Buzzer',
-                prompt: 'Fastest team to buzz wins the turn!',
+                title: tr('Arcade Team Buzzer', 'زرّ فرق الأركيد'),
+                prompt: tr('Fastest team to buzz wins the turn!', 'أسرع فريق بيكبس بياخد الدور!'),
                 teams: buzzerTeamsFromRoom,
               });
             }}
           >
-            🚨 Team Buzzer
+            {tr('🚨 Team Buzzer', '🚨 زرّ الفرق')}
           </button>
           <button
             type="button"
             className="btn-icon"
-            aria-label="Open Club Lounge"
+            aria-label={tr('Open Club Lounge', 'افتح صالة النادي')}
             onClick={() => setChatOpen(true)}
           >
             💬
           </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-            ← Home
+            {tr('← Home', 'الرئيسية ←')}
           </button>
         </div>
       </div>
@@ -4057,12 +4298,16 @@ export const ArcadeView: React.FC = () => {
             <div className="row-between row-wrap">
               <div className="stack-xs" style={{ gap: 4 }}>
                 <span className="xs muted" style={{ fontWeight: 800, textTransform: 'uppercase' }}>
-                  {isHostOfRoom ? '👑 Host Multiplayer Lobby' : `📡 Joined ${hostArcadeRoom.hostName}'s Lobby`}
+                  {isHostOfRoom
+                    ? tr('👑 Host Multiplayer Lobby', '👑 صالة استضافة اللعب الجماعي')
+                    : tr(`📡 Joined ${hostArcadeRoom.hostName}'s Lobby`, `📡 منضمّ لصالة ${hostArcadeRoom.hostName}`)}
                 </span>
                 <div className="row-wrap" style={{ alignItems: 'center' }}>
                   <span className="host-pin-code mono">{hostArcadeRoom.roomCode}</span>
                   <span className="badge-pill card-soft-primary">
-                    {hostArcadeMode === 'CLOUD' ? '☁️ Cloud Cross-Device' : '📡 Local Cross-Tab'}
+                    {hostArcadeMode === 'CLOUD'
+                      ? tr('☁️ Cloud Cross-Device', '☁️ سحابي بين الأجهزة')
+                      : tr('📡 Local Cross-Tab', '📡 محلي بين التبويبات')}
                   </span>
                   <button
                     type="button"
@@ -4074,14 +4319,15 @@ export const ArcadeView: React.FC = () => {
                       window.setTimeout(() => setPinCopied(false), 1800);
                     }}
                   >
-                    {pinCopied ? '✓ Copied PIN' : '📋 Copy PIN'}
+                    {pinCopied ? tr('✓ Copied PIN', '✓ اننسخ الكود') : tr('📋 Copy PIN', '📋 انسخ الـ PIN')}
                   </button>
                   <span className="badge-pill card-soft-mint">
-                    {Object.keys(hostArcadeRoom.players).length} player(s) joined
+                    {Object.keys(hostArcadeRoom.players).length} {tr('player(s) joined', 'لاعبين منضمّين')}
                   </span>
                 </div>
                 <span className="xs muted">
-                  Active Game: <strong>{hostArcadeRoom.gameTitle}</strong> · Target: {hostArcadeRoom.targetTasks} tasks/team
+                  {tr('Active Game:', 'اللعبة الحالية:')} <strong>{hostArcadeRoom.gameTitle}</strong> ·{' '}
+                  {tr('Target:', 'الهدف:')} {hostArcadeRoom.targetTasks} {tr('tasks/team', 'مهمّة/فريق')}
                 </span>
               </div>
 
@@ -4098,7 +4344,7 @@ export const ArcadeView: React.FC = () => {
                           void toggleHostArcadePause();
                         }}
                       >
-                        {hostArcadeRoom.paused ? '▶ Resume Match' : '⏸ Pause Match'}
+                        {hostArcadeRoom.paused ? tr('▶ Resume Match', '▶ كمّل اللعب') : tr('⏸ Pause Match', '⏸ وقّف مؤقتاً')}
                       </button>
                     ) : null}
                     <button
@@ -4113,14 +4359,17 @@ export const ArcadeView: React.FC = () => {
                         startMode(hostArcadeRoom.gameMode as ArcadeModeId);
                       }}
                     >
-                      ▶ {hostArcadeRoom.status === 'PLAYING' ? 'Re-enter Match' : 'Start Match for Room'}
+                      ▶{' '}
+                      {hostArcadeRoom.status === 'PLAYING'
+                        ? tr('Re-enter Match', 'فوت عالمباراة')
+                        : tr('Start Match for Room', 'بلّش المباراة للغرفة')}
                     </button>
                     <button
                       type="button"
                       className="btn btn-danger-soft btn-sm"
                       onClick={() => leaveHostArcadeRoom()}
                     >
-                      Close Room
+                      {tr('Close Room', 'سكّر الغرفة')}
                     </button>
                   </>
                 ) : (
@@ -4131,7 +4380,7 @@ export const ArcadeView: React.FC = () => {
                         className="btn btn-primary btn-sm"
                         onClick={() => startMode(hostArcadeRoom.gameMode as ArcadeModeId)}
                       >
-                        ▶ Enter Live Game
+                        {tr('▶ Enter Live Game', '▶ فوت عاللعبة المباشرة')}
                       </button>
                     ) : null}
                     <button
@@ -4139,7 +4388,7 @@ export const ArcadeView: React.FC = () => {
                       className="btn btn-danger-soft btn-sm"
                       onClick={() => leaveHostArcadeRoom()}
                     >
-                      Leave Room
+                      {tr('Leave Room', 'اطلع من الغرفة')}
                     </button>
                   </>
                 )}
@@ -4150,7 +4399,7 @@ export const ArcadeView: React.FC = () => {
           {isHostOfRoom ? (
             <div className="select-row">
               <label className="xs muted" htmlFor="host-lobby-game-select" style={{ fontWeight: 700 }}>
-                Switch Lobby Game:
+                {tr('Switch Lobby Game:', 'غيّر لعبة الصالة:')}
               </label>
               <select
                 id="host-lobby-game-select"
@@ -4178,8 +4427,11 @@ export const ArcadeView: React.FC = () => {
 
           <div className="host-stage-grid">
             <ArcadeTeamProgress
-              title="Arcade Team Progress (Live Lobby Dash)"
-              subtitle={`Share PIN ${hostArcadeRoom.roomCode} across tabs or devices · Pick your team below`}
+              title={tr('Arcade Team Progress (Live Lobby Dash)', 'تقدّم فرق الأركيد (مباشر)')}
+              subtitle={tr(
+                `Share PIN ${hostArcadeRoom.roomCode} across tabs or devices · Pick your team below`,
+                `شارك رمز ${hostArcadeRoom.roomCode} مع رفقاتك · اختار فريقك تحت`
+              )}
               roomCode={hostArcadeRoom.roomCode}
               hostName={hostArcadeRoom.hostName}
               status={hostArcadeRoom.status}
@@ -4208,7 +4460,7 @@ export const ArcadeView: React.FC = () => {
                 setMultiplayerPanel('NONE');
               }}
             >
-              🧑 Solo Play
+              {tr('🧑 Solo Play', '🧑 لعب فردي')}
             </button>
             <button
               type="button"
@@ -4218,7 +4470,7 @@ export const ArcadeView: React.FC = () => {
                 setMultiplayerPanel((p) => (p === 'HOST' ? 'NONE' : 'HOST'));
               }}
             >
-              📡 Host Multiplayer
+              {tr('📡 Host Multiplayer', '📡 استضف غرفة جماعية')}
             </button>
             <button
               type="button"
@@ -4228,7 +4480,7 @@ export const ArcadeView: React.FC = () => {
                 setMultiplayerPanel((p) => (p === 'JOIN' ? 'NONE' : 'JOIN'));
               }}
             >
-              🔑 Join Host PIN
+              {tr('🔑 Join Host PIN', '🔑 انضمّ برمز PIN')}
             </button>
           </div>
         </div>
@@ -4237,7 +4489,7 @@ export const ArcadeView: React.FC = () => {
           <div className="card card-soft-primary stack-sm" data-testid="host-arcade-setup">
             <div className="row-between row-wrap">
               <div className="card-title" style={{ margin: 0 }}>
-                Host Multiplayer Room Setup
+                {tr('Host Multiplayer Room Setup', 'تجهيز غرفة اللعب الجماعي')}
               </div>
               <div className="row-wrap" style={{ gap: 6 }}>
                 <button
@@ -4245,23 +4497,23 @@ export const ArcadeView: React.FC = () => {
                   className={`chip ${hostSetupRoomMode === 'LOCAL' || isOfflineMode ? 'selected' : ''}`}
                   onClick={() => setHostSetupRoomMode('LOCAL')}
                 >
-                  📡 Local Cross-Tab
+                  {tr('📡 Local Cross-Tab', '📡 محلي بين التبويبات')}
                 </button>
                 <button
                   type="button"
                   disabled={isOfflineMode}
                   className={`chip ${hostSetupRoomMode === 'CLOUD' && !isOfflineMode ? 'selected' : ''}`}
                   onClick={() => setHostSetupRoomMode('CLOUD')}
-                  title={isOfflineMode ? 'Sign in with Google to host Cloud Cross-Device rooms' : undefined}
+                  title={isOfflineMode ? tr('Sign in with Google to host Cloud Cross-Device rooms', 'سجّل دخول بغوغل لتستضيف غرف سحابية') : undefined}
                 >
-                  ☁️ Cloud Cross-Device
+                  {tr('☁️ Cloud Cross-Device', '☁️ سحابي بين الأجهزة')}
                 </button>
               </div>
             </div>
             <div className="grid-2">
               <div className="stack-xs">
                 <label className="field-label" htmlFor="host-setup-game">
-                  Choose Arcade or Roblox Game
+                  {tr('Choose Arcade or Roblox Game', 'اختار لعبة أركيد أو روبلوكس')}
                 </label>
                 <select
                   id="host-setup-game"
@@ -4277,7 +4529,7 @@ export const ArcadeView: React.FC = () => {
                 </select>
               </div>
               <div className="stack-xs">
-                <label className="field-label">Teams & Target Tasks</label>
+                <label className="field-label">{tr('Teams & Target Tasks', 'الفرق وعدد المهام')}</label>
                 <div className="row-wrap">
                   {[2, 3, 4].map((cnt) => (
                     <button
@@ -4286,7 +4538,7 @@ export const ArcadeView: React.FC = () => {
                       className={`chip ${hostSetupTeams === cnt ? 'selected' : ''}`}
                       onClick={() => setHostSetupTeams(cnt)}
                     >
-                      {cnt} Teams
+                      {cnt} {tr('Teams', 'فرق')}
                     </button>
                   ))}
                   {[6, 8, 12].map((tasks) => (
@@ -4296,7 +4548,7 @@ export const ArcadeView: React.FC = () => {
                       className={`chip ${hostSetupTasks === tasks ? 'selected' : ''}`}
                       onClick={() => setHostSetupTasks(tasks)}
                     >
-                      {tasks} Tasks
+                      {tasks} {tr('Tasks', 'مهمّة')}
                     </button>
                   ))}
                 </div>
@@ -4320,13 +4572,13 @@ export const ArcadeView: React.FC = () => {
                   });
                   setMultiplayerPanel('NONE');
                 } catch (err) {
-                  toast(err instanceof Error ? err.message : 'Could not open host lobby.', 'error');
+                  toast(err instanceof Error ? err.message : tr('Could not open host lobby.', 'ما قدرنا نفتح صالة الاستضافة.'), 'error');
                 } finally {
                   setHostActionBusy(false);
                 }
               }}
             >
-              {hostActionBusy ? 'Opening Lobby...' : '📡 Open Host PIN Lobby'}
+              {hostActionBusy ? tr('Opening Lobby...', 'عم نفتح الصالة...') : tr('📡 Open Host PIN Lobby', '📡 افتح صالة برمز PIN')}
             </button>
           </div>
         ) : null}
@@ -4345,25 +4597,26 @@ export const ArcadeView: React.FC = () => {
                 setMultiplayerPanel('NONE');
                 setJoinPinInput('');
               } catch (err) {
-                toast(err instanceof Error ? err.message : 'Unable to join room PIN.', 'error');
+                toast(err instanceof Error ? err.message : tr('Unable to join room PIN.', 'ما قدرنا نفوت عالغرفة بهالرمز.'), 'error');
               } finally {
                 setHostActionBusy(false);
               }
             }}
           >
             <div className="card-title" style={{ margin: 0 }}>
-              Join Host Arcade Room
+              {tr('Join Host Arcade Room', 'انضمّ لغرفة الأركيد المباشرة')}
             </div>
             <div className="grid-2">
               <input
                 type="text"
+                dir="ltr"
                 className="field mono"
                 value={joinPinInput}
                 onChange={(e) => setJoinPinInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
-                placeholder="ENTER 6-CHAR PIN"
+                placeholder={tr('ENTER 6-CHAR PIN', 'اكتب رمز PIN من 6 خانات')}
                 maxLength={6}
                 style={{ textTransform: 'uppercase', letterSpacing: '0.12em', fontWeight: 800 }}
-                aria-label="Host room PIN"
+                aria-label={tr('Host room PIN', 'رمز غرفة الاستضافة')}
               />
               <input
                 type="text"
@@ -4371,13 +4624,13 @@ export const ArcadeView: React.FC = () => {
                 className="field"
                 value={joinNickInput}
                 onChange={(e) => setJoinNickInput(e.target.value)}
-                placeholder="Your nickname"
-                aria-label="Player nickname"
+                placeholder={tr('Your nickname', 'اسمك باللعب')}
+                aria-label={tr('Player nickname', 'اسم اللاعب')}
                 maxLength={32}
               />
             </div>
             <button type="submit" className="btn btn-primary" disabled={hostActionBusy}>
-              {hostActionBusy ? 'Joining...' : '🔑 Join Multiplayer Lobby'}
+              {hostActionBusy ? tr('Joining...', 'عم نفوت...') : tr('🔑 Join Multiplayer Lobby', '🔑 فوت عالصالة الجماعية')}
             </button>
           </form>
         ) : null}
@@ -4389,21 +4642,21 @@ export const ArcadeView: React.FC = () => {
               className={`chip ${hubLang === 'ALL' ? 'selected' : ''}`}
               onClick={() => setHubLang('ALL')}
             >
-              🌐 All ({cards.length})
+              🌐 {tr(`All (${cards.length})`, `الكل (${cards.length})`)}
             </button>
             <button
               type="button"
               className={`chip ${hubLang === 'ROBLOX' ? 'selected' : ''}`}
               onClick={() => setHubLang('ROBLOX')}
             >
-              🧱 Roblox (3)
+              {tr('🧱 Roblox (3)', '🧱 روبلوكس (3)')}
             </button>
             <button
               type="button"
               className={`chip ${hubLang === 'EN' ? 'selected' : ''}`}
               onClick={() => setHubLang('EN')}
             >
-              🇬🇧 English (11)
+              {tr('🇬🇧 English (11)', '🇬🇧 إنجليزي (11)')}
             </button>
             <button
               type="button"
@@ -4424,7 +4677,7 @@ export const ArcadeView: React.FC = () => {
               }}
               data-testid="arcade-hub-mix-toggle"
             >
-              {arcadeMixTypes ? '🎭 Mixed Types ON' : '🎯 Classic Mode'}
+              {arcadeMixTypes ? tr('🎭 Mixed Types ON', '🎭 أنماط متنوعة') : tr('🎯 Classic Mode', '🎯 الوضع الكلاسيكي')}
             </button>
             {DIFFICULTY_LEVELS.map((lvl) => (
               <button
@@ -4436,7 +4689,7 @@ export const ArcadeView: React.FC = () => {
                   setDifficulty(lvl);
                 }}
               >
-                {DIFFICULTY_CONFIG[lvl].label}
+                {getDifficultyCopy(lvl, uiLanguage).label}
               </button>
             ))}
           </div>
@@ -4445,11 +4698,11 @@ export const ArcadeView: React.FC = () => {
         <div className="scroll-x">
           {(
             [
-              { id: 'ALL', label: 'All Types' },
-              { id: 'ROBLOX', label: 'Roblox Worlds' },
-              { id: 'BLITZ', label: 'Fast Blitz' },
-              { id: 'DETECTIVE', label: 'Detective & Crime' },
-              { id: 'MEMORY', label: 'Brain & Memory' },
+              { id: 'ALL', label: tr('All Types', 'كل الأنواع') },
+              { id: 'ROBLOX', label: tr('Roblox Worlds', 'عوالم روبلوكس') },
+              { id: 'BLITZ', label: tr('Fast Blitz', 'ألعاب السرعة') },
+              { id: 'DETECTIVE', label: tr('Detective & Crime', 'تحقيق وجرائم') },
+              { id: 'MEMORY', label: tr('Brain & Memory', 'ذكاء وذاكرة') },
             ] as const
           ).map((c) => (
             <button
@@ -4464,9 +4717,13 @@ export const ArcadeView: React.FC = () => {
         </div>
 
         <span className="xs muted">
-          {diffCfg.label} Preset · {diffCfg.dashDurationSec}s Blitz · {diffCfg.detectiveLives} Lives ·{' '}
-          {diffCfg.vaultRows} Cipher Rows · {diffCfg.xpMultiplier}x XP
-          {teamContributions.length > 0 ? ` · ${teamContributions.length} team match logs recorded` : ''}
+          {isArabic
+            ? `مستوى ${diffCfg.label} · ${diffCfg.dashDurationSec}ث للسرعة · ${diffCfg.detectiveLives} محاولات · ${diffCfg.vaultRows} صفوف للخزنة · ${diffCfg.xpMultiplier}x XP${
+                teamContributions.length > 0 ? ` · تسجّل ${teamContributions.length} جولة للفريق` : ''
+              }`
+            : `${diffCfg.label} Preset · ${diffCfg.dashDurationSec}s Blitz · ${diffCfg.detectiveLives} Lives · ${diffCfg.vaultRows} Cipher Rows · ${diffCfg.xpMultiplier}x XP${
+                teamContributions.length > 0 ? ` · ${teamContributions.length} team match logs recorded` : ''
+              }`}
         </span>
       </section>
 
@@ -4475,8 +4732,8 @@ export const ArcadeView: React.FC = () => {
           <button
             key={g.id}
             type="button"
-            className={`tactile-card ${g.lang === 'AR' ? 'arabic-text' : ''}`}
-            dir={g.lang === 'AR' ? 'rtl' : 'ltr'}
+            className={`tactile-card ${g.lang === 'AR' || isArabic ? 'arabic-text' : ''}`}
+            dir={g.lang === 'AR' || isArabic ? 'rtl' : 'ltr'}
             style={{ background: g.bg, color: g.ink }}
             onClick={() => startMode(g.id)}
             data-testid={`arcade-card-${g.id.toLowerCase()}`}
@@ -4486,11 +4743,11 @@ export const ArcadeView: React.FC = () => {
               <div className="row" style={{ gap: 4 }}>
                 {hostArcadeRoom ? (
                   <span className="badge-pill" style={{ background: '#563AE4', color: '#FFFFFF' }}>
-                    📡 HOST ROOM
+                    {tr('📡 HOST ROOM', '📡 غرفة مباشر')}
                   </span>
                 ) : null}
                 <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.75)', color: '#171625' }}>
-                  {g.lang === 'AR' ? '🇸🇦 عربي' : g.lang === 'ROBLOX' ? '🧱 ROBLOX' : '🇬🇧 EN'}
+                  {g.lang === 'AR' ? '🇸🇦 عربي' : g.lang === 'ROBLOX' ? tr('🧱 ROBLOX', '🧱 روبلوكس') : '🇬🇧 EN'}
                 </span>
               </div>
             </div>

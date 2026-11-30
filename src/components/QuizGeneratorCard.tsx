@@ -11,7 +11,7 @@ export const QuizGeneratorCard: React.FC<{
   onStartNow?: (quiz: QuizPack) => void;
   onEditDraft?: (quiz: QuizPack) => void;
 }> = ({ onGenerated, onStartNow, onEditDraft }) => {
-  const { profile, saveCustomQuiz, toast, sfx } = useApp();
+  const { profile, saveCustomQuiz, toast, sfx, tr, isArabic } = useApp();
   const [prompt, setPrompt] = useState('');
   const [cefr, setCefr] = useState<string>(profile.learningLevel || CefrLevel.B1);
   const [count, setCount] = useState<number>(5);
@@ -20,12 +20,19 @@ export const QuizGeneratorCard: React.FC<{
   const [loading, setLoading] = useState(false);
   const [draft, setDraft] = useState<QuizPack | null>(null);
 
-  const presets = [
-    'Coffee shop phrasal verbs & polite ordering',
-    'Airport emergencies & travel idioms',
-    'Detective mystery clues & crime vocabulary',
-    'ألغاز ذكاء وعلوم الفضاء الممتعة',
-  ];
+  const presets = isArabic
+    ? [
+        'عبارات الكافيه والطلب باللّطف بالإنجليزي',
+        'مواقف المطار والسفر السريعة',
+        'ألغاز التحقيق وكلمات الجرائم',
+        'ألغاز ذكاء وعلوم الفضاء الممتعة',
+      ]
+    : [
+        'Coffee shop phrasal verbs & polite ordering',
+        'Airport emergencies & travel idioms',
+        'Detective mystery clues & crime vocabulary',
+        'ألغاز ذكاء وعلوم الفضاء الممتعة',
+      ];
 
   const toggleType = (qType: QuizQuestionType) => {
     sfx.playClick();
@@ -54,7 +61,7 @@ export const QuizGeneratorCard: React.FC<{
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!prompt.trim()) {
-      toast('Describe a quiz topic first!', 'error');
+      toast(tr('Describe a quiz topic first!', 'اكتب موضوع للمسابقة أوّل شي!'), 'error');
       return;
     }
     setLoading(true);
@@ -69,9 +76,15 @@ export const QuizGeneratorCard: React.FC<{
       setDraft(quiz);
       onGenerated?.(quiz);
       sfx.playSuccess();
-      toast(`Generated "${quiz.title}" (${quiz.questions.length} questions)!`, 'info');
+      toast(
+        tr(
+          `Generated "${quiz.title}" (${quiz.questions.length} questions)!`,
+          `انبنت "${quiz.title}" (${quiz.questions.length} أسئلة)!`
+        ),
+        'info'
+      );
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Could not generate quiz.', 'error');
+      toast(err instanceof Error ? err.message : tr('Could not generate quiz.', 'ما قدرنا نبني المسابقة.'), 'error');
     } finally {
       setLoading(false);
     }
@@ -80,14 +93,17 @@ export const QuizGeneratorCard: React.FC<{
   const draftTypeStats = draft ? summarizeQuizTypes(draft.questions) : [];
 
   return (
-    <section className="card stack-md" aria-label="Prompt Quiz Studio">
+    <section className="card stack-md" aria-label={tr('Prompt Quiz Studio', 'استوديو صناعة المسابقات')}>
       <div className="row-between row-wrap">
         <div className="stack-xs">
           <h3 className="card-title" style={{ margin: 0 }}>
-            Live Quiz Prompt Studio
+            {tr('Live Quiz Prompt Studio', 'استوديو توليد المسابقات')}
           </h3>
           <span className="small muted">
-            Create an English or Arabic quiz round with multiple question types (cloud AI or offline fallback).
+            {tr(
+              'Create an English or Arabic quiz round with multiple question types (cloud AI or offline fallback).',
+              'اعمل جولة أسئلة إنجليزي أو عربي بأنواع متنوعة (تلقائياً أو بدون نت).'
+            )}
           </span>
         </div>
       </div>
@@ -112,7 +128,7 @@ export const QuizGeneratorCard: React.FC<{
       <form onSubmit={handleGenerate} className="stack-sm">
         <div className="stack-xs">
           <label htmlFor="quiz-gen-prompt" className="field-label">
-            Topic or Scenario Prompt
+            {tr('Topic or Scenario Prompt', 'الموضوع أو السيناريو')}
           </label>
           <input
             id="quiz-gen-prompt"
@@ -121,12 +137,15 @@ export const QuizGeneratorCard: React.FC<{
             className="field"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="e.g., Job interview idioms, Medical café scenarios, ألغاز علمية..."
+            placeholder={tr(
+              'e.g., Job interview idioms, Medical café scenarios, ألغاز علمية...',
+              'مثال: مقابلة شغل، حوارات المطار، ألغاز علمية...'
+            )}
           />
         </div>
 
         <div className="stack-xs">
-          <span className="field-label">Question Types Included</span>
+          <span className="field-label">{tr('Question Types Included', 'أنواع الأسئلة المطلوبة')}</span>
           <div className="row-wrap" data-testid="quiz-gen-type-selector">
             <button
               type="button"
@@ -137,7 +156,7 @@ export const QuizGeneratorCard: React.FC<{
                 setSelectedTypes([...ALL_QUIZ_QUESTION_TYPES]);
               }}
             >
-              🎭 Mixed All Types
+              {tr('🎭 Mixed All Types', '🎭 كوكتيل كل الأنواع')}
             </button>
             {ALL_QUIZ_QUESTION_TYPES.map((qType) => {
               const meta = QUIZ_QUESTION_TYPE_META[qType];
@@ -160,7 +179,7 @@ export const QuizGeneratorCard: React.FC<{
         <div className="grid-2">
           <div className="stack-xs">
             <label htmlFor="quiz-gen-cefr" className="field-label">
-              CEFR Level
+              {tr('CEFR Level', 'مستوى CEFR')}
             </label>
             <select
               id="quiz-gen-cefr"
@@ -177,7 +196,7 @@ export const QuizGeneratorCard: React.FC<{
           </div>
           <div className="stack-xs">
             <label htmlFor="quiz-gen-count" className="field-label">
-              Questions
+              {tr('Questions', 'عدد الأسئلة')}
             </label>
             <select
               id="quiz-gen-count"
@@ -187,7 +206,7 @@ export const QuizGeneratorCard: React.FC<{
             >
               {[4, 5, 6, 8, 10, 12].map((n) => (
                 <option key={n} value={n}>
-                  {n} questions
+                  {n} {tr('questions', 'أسئلة')}
                 </option>
               ))}
             </select>
@@ -195,7 +214,7 @@ export const QuizGeneratorCard: React.FC<{
         </div>
 
         <button type="submit" className="btn btn-primary" disabled={loading}>
-          {loading ? 'Building Quiz...' : '⚡ Generate Quiz Round'}
+          {loading ? tr('Building Quiz...', 'عم نبني المسابقة...') : tr('⚡ Generate Quiz Round', '⚡ ولّد جولة المسابقة')}
         </button>
       </form>
 
@@ -210,7 +229,7 @@ export const QuizGeneratorCard: React.FC<{
                 {draft.title}
               </strong>
               <div className="xs muted">
-                {draft.questions.length} questions · {draft.cefrLevel} · {draft.source || 'OFFLINE'}
+                {draft.questions.length} {tr('questions', 'أسئلة')} · {draft.cefrLevel} · {draft.source || 'OFFLINE'}
               </div>
               <div className="row-wrap">
                 {draftTypeStats.map((st) => (
@@ -227,7 +246,7 @@ export const QuizGeneratorCard: React.FC<{
                   className="btn btn-outline btn-sm"
                   onClick={() => onEditDraft(draft)}
                 >
-                  ✏️ Edit Quiz
+                  {tr('✏️ Edit Quiz', '✏️ تعديل الأسئلة')}
                 </button>
               ) : null}
               <button
@@ -235,7 +254,7 @@ export const QuizGeneratorCard: React.FC<{
                 className="btn btn-outline btn-sm"
                 onClick={() => void saveCustomQuiz(draft)}
               >
-                Save to Library
+                {tr('Save to Library', 'احفظ بالمكتبة')}
               </button>
               {onStartNow ? (
                 <button
@@ -243,7 +262,7 @@ export const QuizGeneratorCard: React.FC<{
                   className="btn btn-mint btn-sm"
                   onClick={() => onStartNow(draft)}
                 >
-                  ▶ Play Now
+                  {tr('▶ Play Now', '▶ العب هلق')}
                 </button>
               ) : null}
             </div>

@@ -19,6 +19,8 @@ export const RoleplayView: React.FC = () => {
     toast,
     triggerConfetti,
     navigate,
+    uiLanguage,
+    tr,
   } = useApp();
 
   const allScenarios = useMemo(
@@ -58,7 +60,7 @@ export const RoleplayView: React.FC = () => {
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!genTopic.trim()) {
-      toast('Enter a roleplay scene topic first.', 'info');
+      toast(tr('Enter a roleplay scene topic first.', 'اكتب موضوع المشهد التمثيلي أوّل شي.'), 'info');
       return;
     }
     setGenerating(true);
@@ -67,6 +69,7 @@ export const RoleplayView: React.FC = () => {
         topic: genTopic,
         cefrLevel: genLevel,
         tone: genTone,
+        language: uiLanguage === 'ar' ? 'AR' : 'EN',
       });
       await saveCustomRoleplay(created);
       setSelectedId(created.id);
@@ -74,12 +77,15 @@ export const RoleplayView: React.FC = () => {
       setGenTopic('');
       toast(
         created.isOfflineFallback
-          ? 'Saved scene using Offline Draft Mode.'
-          : 'Custom roleplay scene ready!',
+          ? tr('Saved scene using Offline Draft Mode.', 'انحفظ المشهد بوضع المسوّدة الأوفلاين.')
+          : tr('Custom roleplay scene ready!', 'المشهد التمثيلي صار جاهز!'),
         'info'
       );
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Could not generate roleplay scene.', 'error');
+      toast(
+        err instanceof Error ? err.message : tr('Could not generate roleplay scene.', 'ما قدرنا نولّد المشهد التمثيلي.'),
+        'error'
+      );
     } finally {
       setGenerating(false);
     }
@@ -113,7 +119,7 @@ export const RoleplayView: React.FC = () => {
     const expected = targetLine || scenario?.lines[0]?.text || '';
     if (!expected) return;
     if (!spokenText.trim()) {
-      toast('Speak into the microphone or type your response first.', 'error');
+      toast(tr('Speak into the microphone or type your response first.', 'احكي بالمايك أو اكتب جوابك بالأوّل.'), 'error');
       return;
     }
     setEvaluating(true);
@@ -122,6 +128,7 @@ export const RoleplayView: React.FC = () => {
         expected,
         spoken: spokenText,
         cefrLevel: scenario?.cefrLevel || profile.learningLevel,
+        language: uiLanguage === 'ar' ? 'AR' : 'EN',
       });
       setEvalResult(res);
       sfx.playReveal();
@@ -139,7 +146,10 @@ export const RoleplayView: React.FC = () => {
         roleplayCompleted: true,
       });
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Unable to evaluate speech right now.', 'error');
+      toast(
+        err instanceof Error ? err.message : tr('Unable to evaluate speech right now.', 'ما قدرنا نقيّم النطق هلق.'),
+        'error'
+      );
     } finally {
       setEvaluating(false);
     }
@@ -150,10 +160,13 @@ export const RoleplayView: React.FC = () => {
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className="display-title" style={{ margin: 0 }}>
-            🎙️ Roleplay Stage
+            {tr('🎙️ Roleplay Stage', '🎙️ مسرح الحوار والتمثيل')}
           </h1>
           <span className="small muted">
-            Perform A/B dialogues, trigger plot twists & practice with Speech Coach
+            {tr(
+              'Perform A/B dialogues, trigger plot twists & practice with Speech Coach',
+              'مثّل حوارات ثنائية، فعّل مفاجآت القصة وتمرّن مع مدرّب النطق'
+            )}
           </span>
         </div>
         <div className="row-wrap">
@@ -162,10 +175,10 @@ export const RoleplayView: React.FC = () => {
             className="btn btn-primary btn-sm"
             onClick={() => navigate('speaking')}
           >
-            🏆 Speaking Competitions
+            {tr('🏆 Speaking Competitions', '🏆 تحدّيات الحكي')}
           </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-            ← Home
+            {tr('← Home', '← الرئيسية')}
           </button>
         </div>
       </div>
@@ -173,7 +186,7 @@ export const RoleplayView: React.FC = () => {
       {/* Scene Generator */}
       <form onSubmit={handleGenerate} className="card card-soft-primary stack-sm">
         <h2 className="card-title" style={{ margin: 0 }}>
-          Generate Custom Roleplay Scene
+          {tr('Generate Custom Roleplay Scene', 'توليد مشهد حواري مخصّص')}
         </h2>
         <div className="grid-2">
           <input
@@ -182,15 +195,15 @@ export const RoleplayView: React.FC = () => {
             className="field"
             value={genTopic}
             onChange={(e) => setGenTopic(e.target.value)}
-            placeholder="Scene idea (e.g. Returning a hotel keycard)"
-            aria-label="Roleplay scene topic"
+            placeholder={tr('Scene idea (e.g. Returning a hotel keycard)', 'فكرة المشهد (متل: ترجيع مفتاح أوتيل)')}
+            aria-label={tr('Roleplay scene topic', 'موضوع المشهد الحواري')}
           />
           <div className="select-row">
             <select
               className="field"
               value={genLevel}
               onChange={(e) => setGenLevel(e.target.value)}
-              aria-label="Roleplay CEFR level"
+              aria-label={tr('Roleplay CEFR level', 'مستوى المشهد')}
             >
               {CEFR_LEVELS.map((l) => (
                 <option key={l} value={l}>
@@ -202,17 +215,17 @@ export const RoleplayView: React.FC = () => {
               className="field"
               value={genTone}
               onChange={(e) => setGenTone(e.target.value)}
-              aria-label="Roleplay tone"
+              aria-label={tr('Roleplay tone', 'أسلوب المشهد')}
             >
-              <option value="Friendly">Friendly</option>
-              <option value="Funny">Funny</option>
-              <option value="Detective">Mystery</option>
-              <option value="Professional">Work</option>
+              <option value="Friendly">{tr('Friendly', 'ودّي')}</option>
+              <option value="Funny">{tr('Funny', 'مضحك')}</option>
+              <option value="Detective">{tr('Mystery', 'غموض وتحقيق')}</option>
+              <option value="Professional">{tr('Work', 'شغل رسمي')}</option>
             </select>
           </div>
         </div>
         <button type="submit" className="btn btn-primary btn-sm" disabled={generating}>
-          {generating ? 'Drafting Dialogue...' : '✨ Create Scene'}
+          {generating ? tr('Drafting Dialogue...', 'عم نكتب الحوار...') : tr('✨ Create Scene', '✨ أنشئ المشهد')}
         </button>
       </form>
 
@@ -249,7 +262,7 @@ export const RoleplayView: React.FC = () => {
               <div className="row-wrap">
                 <CefrBadge level={scenario.cefrLevel} />
                 {scenario.isOfflineFallback ? (
-                  <span className="badge-pill card-soft-amber">Offline Draft Mode</span>
+                  <span className="badge-pill card-soft-amber">{tr('Offline Draft Mode', 'مسوّدة أوفلاين')}</span>
                 ) : null}
                 {isCustom ? (
                   <button
@@ -257,13 +270,13 @@ export const RoleplayView: React.FC = () => {
                     className="btn btn-outline btn-sm"
                     onClick={() => void deleteCustomRoleplay(scenario.id)}
                   >
-                    Delete
+                    {tr('Delete', 'حذف')}
                   </button>
                 ) : null}
               </div>
             </div>
             <p className="small muted" style={{ margin: 0 }}>
-              Goal: {scenario.goal}
+              {tr('Goal:', 'الهدف:')} {scenario.goal}
             </p>
             <div className="row-between row-wrap">
               <div className="row-wrap">
@@ -272,14 +285,14 @@ export const RoleplayView: React.FC = () => {
                   className={`chip ${userRole === 'A' ? 'selected' : ''}`}
                   onClick={() => setUserRole('A')}
                 >
-                  Play Role A: {scenario.roleAName}
+                  {tr('Play Role A:', 'العب دور أ:')} {scenario.roleAName}
                 </button>
                 <button
                   type="button"
                   className={`chip ${userRole === 'B' ? 'selected' : ''}`}
                   onClick={() => setUserRole('B')}
                 >
-                  Play Role B: {scenario.roleBName}
+                  {tr('Play Role B:', 'العب دور ب:')} {scenario.roleBName}
                 </button>
               </div>
               {scenario.plotTwists.length > 0 ? (
@@ -291,7 +304,7 @@ export const RoleplayView: React.FC = () => {
                     setTwistIdx((i) => (i + 1) % scenario.plotTwists.length);
                   }}
                 >
-                  🎭 Plot Twist!
+                  {tr('🎭 Plot Twist!', '🎭 مفاجأة بالقصّة!')}
                 </button>
               ) : null}
             </div>
@@ -315,13 +328,13 @@ export const RoleplayView: React.FC = () => {
                 >
                   <div className="row-between">
                     <span className="xs muted" style={{ fontWeight: 800 }}>
-                      {speakerName} {isMine ? '(Your Turn)' : ''}
+                      {speakerName} {isMine ? tr('(Your Turn)', '(دورك)') : ''}
                     </span>
                     <div className="row">
                       <button
                         type="button"
                         className="btn-icon"
-                        aria-label={`Listen to ${speakerName} line`}
+                        aria-label={tr(`Listen to ${speakerName} line`, `اسمع جملة ${speakerName}`)}
                         onClick={() => ttsSpeaker.speak(ln.text)}
                       >
                         🔊
@@ -335,12 +348,16 @@ export const RoleplayView: React.FC = () => {
                           sfx.playClick();
                         }}
                       >
-                        🎤 Practice Line
+                        {tr('🎤 Practice Line', '🎤 تدرّب عالجملة')}
                       </button>
                     </div>
                   </div>
                   <TranslatableText text={ln.text} />
-                  {ln.keyHint ? <span className="xs muted">Hint: {ln.keyHint}</span> : null}
+                  {ln.keyHint ? (
+                    <span className="xs muted">
+                      {tr('Hint:', 'تلميح:')} {ln.keyHint}
+                    </span>
+                  ) : null}
                 </div>
               );
             })}
@@ -349,10 +366,11 @@ export const RoleplayView: React.FC = () => {
           {/* Speech Coaching Studio */}
           <section className="card stack-sm">
             <h3 className="card-title" style={{ margin: 0 }}>
-              Speaking & Pronunciation Coach
+              {tr('Speaking & Pronunciation Coach', 'مدرّب الحكي والنطق')}
             </h3>
             <p className="small muted" style={{ margin: 0 }}>
-              Target line: &ldquo;{targetLine || scenario.lines[0]?.text}&rdquo;
+              {tr('Target line:', 'الجملة المطلوبة:')}{' '}
+              <bdi dir="ltr">&ldquo;{targetLine || scenario.lines[0]?.text}&rdquo;</bdi>
             </p>
             <div className="mic-meter" aria-hidden="true">
               <div
@@ -365,8 +383,11 @@ export const RoleplayView: React.FC = () => {
               className="field"
               value={spokenText}
               onChange={(e) => setSpokenText(e.target.value)}
-              placeholder="Tap Start Microphone or type what you spoke to get accuracy coaching..."
-              aria-label="Spoken transcript"
+              placeholder={tr(
+                'Tap Start Microphone or type what you spoke to get accuracy coaching...',
+                'اكبس شغّل المايك أو اكتب شو حكيت لتاخد تقييم النطق...'
+              )}
+              aria-label={tr('Spoken transcript', 'نص كلامك')}
             />
             <div className="row-between row-wrap">
               <button
@@ -374,7 +395,7 @@ export const RoleplayView: React.FC = () => {
                 className={`btn ${listening ? 'btn-secondary' : 'btn-outline'}`}
                 onClick={() => void toggleMic()}
               >
-                {listening ? '⏹ Stop Microphone' : '🎤 Start Microphone'}
+                {listening ? tr('⏹ Stop Microphone', '⏹ وقّف المايك') : tr('🎤 Start Microphone', '🎤 شغّل المايك')}
               </button>
               <button
                 type="button"
@@ -382,18 +403,20 @@ export const RoleplayView: React.FC = () => {
                 disabled={evaluating}
                 onClick={() => void handleEvaluateSpeech()}
               >
-                {evaluating ? 'Scoring...' : 'Check Delivery (+35 XP)'}
+                {evaluating ? tr('Scoring...', 'عم يتقيّم...') : tr('Check Delivery (+35 XP)', 'قيّم أدائي (+35 XP)')}
               </button>
             </div>
 
             {evalResult ? (
               <div className="card card-soft-mint stack-xs">
                 <div className="row-between">
-                  <strong>Score: {evalResult.score}%</strong>
+                  <strong>{tr(`Score: ${evalResult.score}%`, `النتيجة: ${evalResult.score}%`)}</strong>
                   <span>{evalResult.summary}</span>
                 </div>
                 <span className="xs muted">{evalResult.clarityFeedback}</span>
-                <span className="xs muted">Tip: {evalResult.practiceTip}</span>
+                <span className="xs muted">
+                  {tr('Tip:', 'نصيحة:')} {evalResult.practiceTip}
+                </span>
               </div>
             ) : null}
           </section>

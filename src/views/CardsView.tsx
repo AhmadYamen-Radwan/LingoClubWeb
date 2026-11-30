@@ -19,6 +19,7 @@ export const CardsView: React.FC = () => {
     sfx,
     toast,
     navigate,
+    tr,
   } = useApp();
 
   const allDecks = useMemo(() => [...customDecks, ...FLASHCARD_DECKS], [customDecks]);
@@ -69,13 +70,19 @@ export const CardsView: React.FC = () => {
       .filter((c) => c.term && c.translation);
 
     if (!newTitle.trim() || parsed.length === 0) {
-      toast('Add a title and at least one "Term | Meaning | Example" line.', 'error');
+      toast(
+        tr(
+          'Add a title and at least one "Term | Meaning | Example" line.',
+          'حط عنوان وعلى الأقل سطر واحد بصيغة: الكلمة | المعنى | مثال.'
+        ),
+        'error'
+      );
       return;
     }
 
     await saveCustomDeck({
       title: newTitle.trim(),
-      subtitle: `${parsed.length} custom cards`,
+      subtitle: tr(`${parsed.length} custom cards`, `${parsed.length} بطاقة مخصّصة`),
       cefrLevel: newLevel,
       cards: parsed,
     });
@@ -89,10 +96,13 @@ export const CardsView: React.FC = () => {
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className="display-title" style={{ margin: 0 }}>
-            🃏 Flashcard Studio
+            {tr('🃏 Flashcard Studio', '🃏 استوديو البطاقات')}
           </h1>
           <span className="small muted">
-            Tap any 3D card to flip between English, Arabic & usage tips
+            {tr(
+              'Tap any 3D card to flip between English, Arabic & usage tips',
+              'اكبس على أي بطاقة لتقلبها بين الإنجليزي والعربي ونصائح الاستعمال'
+            )}
           </span>
         </div>
         <div className="row">
@@ -104,10 +114,10 @@ export const CardsView: React.FC = () => {
               setCreating((v) => !v);
             }}
           >
-            {creating ? 'Cancel' : '+ New Deck'}
+            {creating ? tr('Cancel', 'إلغاء') : tr('+ New Deck', '+ مجموعة جديدة')}
           </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-            ← Home
+            {tr('← Home', '← الرئيسية')}
           </button>
         </div>
       </div>
@@ -115,21 +125,22 @@ export const CardsView: React.FC = () => {
       {creating ? (
         <form onSubmit={handleCreateDeck} className="card card-soft-primary stack-sm">
           <h2 className="card-title" style={{ margin: 0 }}>
-            Create Custom Flashcard Deck
+            {tr('Create Custom Flashcard Deck', 'إنشاء مجموعة بطاقات خاصّة')}
           </h2>
           <div className="grid-2">
             <input
               type="text"
+              dir="auto"
               className="field"
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Deck title (e.g. Medical Clinic Verbs)"
+              placeholder={tr('Deck title (e.g. Medical Clinic Verbs)', 'عنوان المجموعة (متل: أفعال العيادة الطبية)')}
             />
             <select
               className="field"
               value={newLevel}
               onChange={(e) => setNewLevel(e.target.value)}
-              aria-label="Custom deck CEFR level"
+              aria-label={tr('Custom deck CEFR level', 'مستوى المجموعة')}
             >
               {CEFR_LEVELS.map((l) => (
                 <option key={l} value={l}>
@@ -143,10 +154,10 @@ export const CardsView: React.FC = () => {
             dir="auto"
             value={newCardsText}
             onChange={(e) => setNewCardsText(e.target.value)}
-            placeholder="Term | Arabic meaning | Example sentence"
+            placeholder={tr('Term | Arabic meaning | Example sentence', 'الكلمة | المعنى بالعربي | جملة مثال')}
           />
           <button type="submit" className="btn btn-primary">
-            Save Custom Deck
+            {tr('Save Custom Deck', 'احفظ المجموعة')}
           </button>
         </form>
       ) : null}
@@ -177,13 +188,16 @@ export const CardsView: React.FC = () => {
             <div className="row-wrap">
               <CefrBadge level={activeDeck.cefrLevel} />
               <span className="small muted mono">
-                Card {(cardIdx % cards.length) + 1} / {cards.length}
+                {tr('Card', 'بطاقة')} {(cardIdx % cards.length) + 1} / {cards.length}
               </span>
               <span className={`srs-pill ${curIsDue ? 'srs-due' : ''}`}>
-                Box {curCardState?.srsBox || 1}/5 ·{' '}
+                {tr('Box', 'صندوق')} {curCardState?.srsBox || 1}/5 ·{' '}
                 {curIsDue
-                  ? 'Due Now'
-                  : `Due in ${Math.max(1, Math.round((curCardState.nextReviewAtMs - Date.now()) / (60 * 60 * 1000)))}h`}
+                  ? tr('Due Now', 'مستحقّة هلق')
+                  : tr(
+                      `Due in ${Math.max(1, Math.round((curCardState.nextReviewAtMs - Date.now()) / (60 * 60 * 1000)))}h`,
+                      `بتنفتح بعد ${Math.max(1, Math.round((curCardState.nextReviewAtMs - Date.now()) / (60 * 60 * 1000)))}س`
+                    )}
               </span>
               <button
                 type="button"
@@ -195,14 +209,14 @@ export const CardsView: React.FC = () => {
                   setFlipped(false);
                 }}
               >
-                Due ({dueCards.length}/{rawCards.length})
+                {tr('Due', 'المستحقّة')} ({dueCards.length}/{rawCards.length})
               </button>
             </div>
             <div className="row">
               <button
                 type="button"
                 className="btn-icon"
-                aria-label="Pronounce card term"
+                aria-label={tr('Pronounce card term', 'انطق الكلمة')}
                 onClick={() => ttsSpeaker.speak(curCard.term)}
               >
                 🔊
@@ -213,7 +227,7 @@ export const CardsView: React.FC = () => {
                   className="btn btn-outline btn-sm"
                   onClick={() => void deleteCustomDeck(activeDeck.id)}
                 >
-                  Delete Deck
+                  {tr('Delete Deck', 'احذف المجموعة')}
                 </button>
               ) : null}
             </div>
@@ -222,17 +236,17 @@ export const CardsView: React.FC = () => {
           <button
             type="button"
             className="flip-scene"
-            style={{ border: 'none', background: 'transparent', padding: 0, textAlign: 'left', cursor: 'pointer' }}
+            style={{ border: 'none', background: 'transparent', padding: 0, textAlign: 'start', cursor: 'pointer' }}
             onClick={() => {
               sfx.playFlip();
               setFlipped((f) => !f);
             }}
-            aria-label="Flip flashcard"
+            aria-label={tr('Flip flashcard', 'اقلب البطاقة')}
           >
             <div className={`flip-card ${flipped ? 'flipped' : ''}`}>
               <div className="flip-face flip-front">
-                <span className="xs muted ltr-text" style={{ fontWeight: 800, textAlign: 'center' }}>
-                  {curCard.partOfSpeech || 'VOCABULARY'} · TAP TO FLIP
+                <span className="xs muted" style={{ fontWeight: 800, textAlign: 'center' }}>
+                  {curCard.partOfSpeech || tr('VOCABULARY', 'مفردات')} · {tr('TAP TO FLIP', 'اكبس لتقلب')}
                 </span>
                 <div
                   dir={resolveTextDirection(curCard.term)}
@@ -251,8 +265,8 @@ export const CardsView: React.FC = () => {
               </div>
 
               <div className="flip-face flip-back">
-                <span className="xs ltr-text" style={{ opacity: 0.85, textAlign: 'center' }}>
-                  ARABIC & USAGE
+                <span className="xs" style={{ opacity: 0.85, textAlign: 'center' }}>
+                  {tr('ARABIC & USAGE', 'المعنى والاستعمال')}
                 </span>
                 <div
                   className="display-title arabic-text"
@@ -293,7 +307,7 @@ export const CardsView: React.FC = () => {
                 setCardIdx((i) => (i - 1 + cards.length) % cards.length);
               }}
             >
-              ← Prev
+              {tr('← Prev', '← السابقة')}
             </button>
             <div className="row-wrap">
               <button
@@ -308,10 +322,10 @@ export const CardsView: React.FC = () => {
                   });
                   setFlipped(false);
                   setCardIdx((i) => (i + 1) % cards.length);
-                  toast('Card scheduled for quick repeat (Box 1).', 'info');
+                  toast(tr('Card scheduled for quick repeat (Box 1).', 'انحطّت البطاقة للمراجعة السريعة (صندوق 1).'), 'info');
                 }}
               >
-                🔄 Still Learning
+                {tr('🔄 Still Learning', '🔄 لسّا عم أتعلّمها')}
               </button>
               <button
                 type="button"
@@ -338,13 +352,19 @@ export const CardsView: React.FC = () => {
                       cardsMasteredDelta: 1,
                       wordsPracticed: 1,
                     });
-                    toast(`SRS Box ${Math.min(5, (curCardState?.srsBox || 0) + 1)} unlocked! +15 XP`, 'info');
+                    toast(
+                      tr(
+                        `SRS Box ${Math.min(5, (curCardState?.srsBox || 0) + 1)} unlocked! +15 XP`,
+                        `انفتح صندوق التكرار ${Math.min(5, (curCardState?.srsBox || 0) + 1)}! +15 XP`
+                      ),
+                      'info'
+                    );
                   } else {
-                    toast('Reviewed ahead of schedule (SRS interval updated).', 'info');
+                    toast(tr('Reviewed ahead of schedule (SRS interval updated).', 'راجعتها قبل موعدها (تحدّث وقت المراجعة).'), 'info');
                   }
                 }}
               >
-                {curIsDue ? '✓ Mark Mastered (+15 XP)' : '✓ Reviewed'}
+                {curIsDue ? tr('✓ Mark Mastered (+15 XP)', '✓ أتقنتها (+15 XP)') : tr('✓ Reviewed', '✓ تمّت مراجعتها')}
               </button>
             </div>
             <button
@@ -356,7 +376,7 @@ export const CardsView: React.FC = () => {
                 setCardIdx((i) => (i + 1) % cards.length);
               }}
             >
-              Next →
+              {tr('Next →', 'التالية →')}
             </button>
           </div>
         </div>

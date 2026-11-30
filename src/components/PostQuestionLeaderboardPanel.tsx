@@ -2,6 +2,7 @@ import React from 'react';
 import { RevealStandingEntry } from '../types';
 import { avatarColorForTag } from '../utils/constants';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
+import { useUiLanguage } from '../hooks/useUiLanguage';
 
 const RANK_MEDAL = (rank: number): string => {
   if (rank === 1) return '🥇';
@@ -21,10 +22,12 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
   standings,
   hostUid,
 }) => {
+  const { isArabic } = useUiLanguage();
+
   return (
     <section
       className="card stack-sm"
-      aria-label="Post-question reveal leaderboard"
+      aria-label={isArabic ? 'ترتيب المتسابقين بعد السؤال' : 'Post-question reveal leaderboard'}
       data-testid="post-question-leaderboard"
       style={{ border: '1.5px solid var(--primary)', background: 'var(--surface)' }}
     >
@@ -32,12 +35,14 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
         <h3 className="card-title" style={{ margin: 0 }}>
           {title}
         </h3>
-        <span className="xs muted">{standings.length} contender(s)</span>
+        <span className="xs muted">
+          {isArabic ? `${standings.length} متسابق` : `${standings.length} contender(s)`}
+        </span>
       </div>
 
       {standings.length === 0 ? (
         <p className="small muted" style={{ margin: 0 }}>
-          No players scored on this round yet.
+          {isArabic ? 'ما حدا سجّل نقاط بهالجولة لهلق.' : 'No players scored on this round yet.'}
         </p>
       ) : (
         <div className="stack-xs">
@@ -63,7 +68,9 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
                       className={`small bidi-auto ${hasArabicChars(entry.nickname) ? 'arabic-text' : ''}`}
                       style={{ fontWeight: 800 }}
                     >
-                      {entry.nickname} {isRoomHost ? '👑 Host' : ''} {entry.isCurrentUser ? '(You)' : ''}
+                      {entry.nickname}{' '}
+                      {isRoomHost ? (isArabic ? '👑 المضيف' : '👑 Host') : ''}{' '}
+                      {entry.isCurrentUser ? (isArabic ? '(إنت)' : '(You)') : ''}
                     </span>
                     <div className="row" style={{ gap: 6 }}>
                       {entry.answeredThisQuestion ? (
@@ -83,7 +90,7 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
                         </span>
                       ) : null}
                       <span className="mono small tabular-nums" style={{ fontWeight: 800 }}>
-                        {entry.score.toLocaleString()} pts
+                        {entry.score.toLocaleString()} {isArabic ? 'نقطة' : 'pts'}
                       </span>
                     </div>
                   </div>

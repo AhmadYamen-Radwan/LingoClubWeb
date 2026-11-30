@@ -31,6 +31,7 @@ import {
   buildSpeakingMilestoneSummary,
   computeSpeakingStandings,
   evaluateSpeakingTurn,
+  getSpeakingCategoryLabel,
   getSpeakingMilestoneTier,
   pickRandomSpeakingChallenge,
   remixSpeakingChallenge,
@@ -67,12 +68,6 @@ function createSeededRng(seedStr: string): () => number {
   };
 }
 
-const GOAL_TIER_LABELS: Record<number, string> = {
-  3: '3 · Bronze',
-  5: '5 · Silver',
-  8: '8 · Gold',
-};
-
 export const SpeakingView: React.FC = () => {
   const {
     profile,
@@ -85,8 +80,17 @@ export const SpeakingView: React.FC = () => {
     navigate,
     activeRoomBookmark,
     setRoomBookmark,
+    uiLanguage,
+    isArabic,
+    tr,
   } = useApp();
   const { playEvent } = useSoundEffects();
+
+  const goalTierLabels: Record<number, string> = {
+    3: tr('3 · Bronze', '3 · برونز'),
+    5: tr('5 · Silver', '5 · فضّة'),
+    8: tr('8 · Gold', '8 · ذهب'),
+  };
 
   const [arenaMode, setArenaMode] = useState<ArenaMode>('DUEL');
 
@@ -107,8 +111,8 @@ export const SpeakingView: React.FC = () => {
   // Pass-and-Play Duel state
   const [duelPhase, setDuelPhase] = useState<DuelPhase>('SETUP');
   const [players, setPlayers] = useState<SpeakingCompetitor[]>(() => [
-    { id: 'spk_p1', name: profile.displayName || 'Player 1', accentColor: PLAYER_COLORS[0] },
-    { id: 'spk_p2', name: 'Challenger 2', accentColor: PLAYER_COLORS[1] },
+    { id: 'spk_p1', name: profile.displayName || (isArabic ? 'اللاعب 1' : 'Player 1'), accentColor: PLAYER_COLORS[0] },
+    { id: 'spk_p2', name: isArabic ? 'المتحدّي 2' : 'Challenger 2', accentColor: PLAYER_COLORS[1] },
   ]);
   const [totalRounds, setTotalRounds] = useState<number>(2);
   const [turnSec, setTurnSec] = useState<number>(45);
@@ -281,7 +285,7 @@ export const SpeakingView: React.FC = () => {
     currentVal: string
   ) => {
     if (arenaMode === 'ROOM' && speakingRoom?.paused) {
-      toast('Speaking room is paused by the host.', 'info');
+      toast(tr('Speaking room is paused by the host.', 'غرفة الحكي موقّفة مؤقتاً من المضيف.'), 'info');
       return;
     }
     if (!speechCtrlRef.current) {
@@ -318,7 +322,13 @@ export const SpeakingView: React.FC = () => {
     setter((prev) => {
       if (prev.includes(word)) {
         if (prev.length <= 1) {
-          toast('Keep at least 1 target word selected for pronunciation validation.', 'info');
+          toast(
+            tr(
+              'Keep at least 1 target word selected for pronunciation validation.',
+              'خلّي كلمة وحدة عالأقل محدّدة لتقييم النطق.'
+            ),
+            'info'
+          );
           return prev;
         }
         return prev.filter((w) => w !== word);
@@ -335,7 +345,7 @@ export const SpeakingView: React.FC = () => {
       ...prev,
       {
         id: `spk_p${Date.now()}_${idx}`,
-        name: `Challenger ${idx + 1}`,
+        name: isArabic ? `المتحدّي ${idx + 1}` : `Challenger ${idx + 1}`,
         accentColor: PLAYER_COLORS[idx % PLAYER_COLORS.length],
       },
     ]);
@@ -351,7 +361,7 @@ export const SpeakingView: React.FC = () => {
   const handleStartDuel = () => {
     const sanitized = players.map((p, i) => ({
       ...p,
-      name: p.name.trim() || `Player ${i + 1}`,
+      name: p.name.trim() || (isArabic ? `اللاعب ${i + 1}` : `Player ${i + 1}`),
     }));
     setPlayers(sanitized);
     setTurns([]);
@@ -385,6 +395,7 @@ export const SpeakingView: React.FC = () => {
       selectedTargetWords,
       confidenceSamples: speechSnapshot.confidenceSamples,
       interimText: speechSnapshot.interimText,
+      lang: uiLanguage,
     });
   }, [
     currentChallenge,
@@ -394,6 +405,7 @@ export const SpeakingView: React.FC = () => {
     selectedTargetWords,
     speechSnapshot.confidenceSamples,
     speechSnapshot.interimText,
+    uiLanguage,
   ]);
 
   const validationByWord = useMemo(() => {
@@ -412,9 +424,16 @@ export const SpeakingView: React.FC = () => {
       durationSec: elapsed,
       selectedTargetWords,
       confidenceSamples: speechSnapshot.confidenceSamples,
+      lang: uiLanguage,
     });
     if (evaluation.wordCount === 0) {
-      toast('Speak into the mic or type your spoken response first!', 'error');
+      toast(
+        tr(
+          'Speak into the mic or type your spoken response first!',
+          'احكي بالمايك أو اكتب جوابك بالإنگليزي أوّل!'
+        ),
+        'error'
+      );
       return;
     }
 
@@ -499,7 +518,10 @@ export const SpeakingView: React.FC = () => {
         publishLeaderboard: true,
         gameMode: 'SPEAKING_CLASH',
       });
-      toast('Speaking Competition saved to Leaderboard! +65 XP', 'info');
+      toast(
+        tr('Speaking Competition saved to Leaderboard! +65 XP', 'اتسجّل تحدّي الحكي بلوحة الصدارة! +65 XP'),
+        'info'
+      );
     }
   };
 
@@ -529,6 +551,7 @@ export const SpeakingView: React.FC = () => {
       selectedTargetWords: roomSelectedWords.length ? roomSelectedWords : roomChallenge.targetWords,
       confidenceSamples: speechSnapshot.confidenceSamples,
       interimText: speechSnapshot.interimText,
+      lang: uiLanguage,
     });
   }, [
     roomChallenge,
@@ -538,6 +561,7 @@ export const SpeakingView: React.FC = () => {
     roomSelectedWords,
     speechSnapshot.confidenceSamples,
     speechSnapshot.interimText,
+    uiLanguage,
   ]);
 
   const roomValidationByWord = useMemo(() => {
@@ -563,7 +587,7 @@ export const SpeakingView: React.FC = () => {
       celebratedMilestoneKeysRef.current.add(duelMilestoneKey);
       setMilestoneModal({
         mode: 'DUEL',
-        summary: buildSpeakingMilestoneSummary(duelLiveAnalysis, activePlayer.name, milestoneGoal),
+        summary: buildSpeakingMilestoneSummary(duelLiveAnalysis, activePlayer.name, milestoneGoal, uiLanguage),
       });
       triggerConfetti();
       playEvent('game-win');
@@ -579,6 +603,7 @@ export const SpeakingView: React.FC = () => {
     playEvent,
     sfx,
     triggerConfetti,
+    uiLanguage,
   ]);
 
   useEffect(() => {
@@ -595,8 +620,9 @@ export const SpeakingView: React.FC = () => {
         mode: 'ROOM',
         summary: buildSpeakingMilestoneSummary(
           roomLiveAnalysis,
-          profile.displayName || 'Speaker',
-          milestoneGoal
+          profile.displayName || tr('Speaker', 'المتحدّث'),
+          milestoneGoal,
+          uiLanguage
         ),
       });
       triggerConfetti();
@@ -612,7 +638,9 @@ export const SpeakingView: React.FC = () => {
     roomMilestoneKey,
     sfx,
     speakingRoom,
+    tr,
     triggerConfetti,
+    uiLanguage,
   ]);
 
   const handleCreateSpeakingRoom = async () => {
@@ -665,11 +693,13 @@ export const SpeakingView: React.FC = () => {
       });
       playEvent('buzzer-press');
       toast(
-        `Speaking Room ${created.roomCode} created (${usedMode === 'CLOUD' ? 'Cloud Live' : 'Local Cross-Tab'})!`,
+        isArabic
+          ? `انفتحت غرفة الحكي ${created.roomCode} (${usedMode === 'CLOUD' ? 'لايف عالسحابة' : 'محلّي بين التبويبات'})!`
+          : `Speaking Room ${created.roomCode} created (${usedMode === 'CLOUD' ? 'Cloud Live' : 'Local Cross-Tab'})!`,
         'info'
       );
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Unable to create speaking room.', 'error');
+      toast(err instanceof Error ? err.message : tr('Unable to create speaking room.', 'ما قدرنا نعمل غرفة الحكي.'), 'error');
     } finally {
       setCreatingRoom(false);
     }
@@ -679,7 +709,7 @@ export const SpeakingView: React.FC = () => {
     e.preventDefault();
     const clean = pinInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (clean.length !== 6) {
-      toast('Enter a 6-character Speaking Room PIN.', 'error');
+      toast(tr('Enter a 6-character Speaking Room PIN.', 'اكتب رمز غرفة الحكي من 6 خانات.'), 'error');
       return;
     }
     setJoiningRoom(true);
@@ -722,7 +752,7 @@ export const SpeakingView: React.FC = () => {
       });
       playEvent('answer-reveal');
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Room not found.', 'error');
+      toast(err instanceof Error ? err.message : tr('Room not found.', 'الغرفة مو موجودة أو خلصت.'), 'error');
     } finally {
       setJoiningRoom(false);
     }
@@ -731,7 +761,7 @@ export const SpeakingView: React.FC = () => {
   const handleSubmitRoomTurn = async () => {
     if (!speakingRoom) return;
     if (speakingRoom.paused) {
-      toast('Speaking room is paused by the host.', 'info');
+      toast(tr('Speaking room is paused by the host.', 'غرفة الحكي موقّفة مؤقتاً من المضيف.'), 'info');
       return;
     }
     stopMicIfActive();
@@ -741,9 +771,10 @@ export const SpeakingView: React.FC = () => {
       durationSec: speakingRoom.turnDurationSec,
       selectedTargetWords: roomSelectedWords.length ? roomSelectedWords : roomChallenge.targetWords,
       confidenceSamples: speechSnapshot.confidenceSamples,
+      lang: uiLanguage,
     });
     if (evaluation.wordCount === 0) {
-      toast('Speak or type your response before submitting!', 'error');
+      toast(tr('Speak or type your response before submitting!', 'احكي أو اكتب جوابك قبل ما تبعت!'), 'error');
       return;
     }
     const turnPayload = {
@@ -840,10 +871,13 @@ export const SpeakingView: React.FC = () => {
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className="display-title" style={{ margin: 0 }}>
-            🗣️ Speaking Competitions
+            🗣️ {tr('Speaking Competitions', 'تحدّيات الحكي والمنافسة')}
           </h1>
           <span className="small muted">
-            Real-time Web Speech pronunciation validation, dynamic twists &amp; head-to-head arena scoring
+            {tr(
+              'Real-time Web Speech pronunciation validation, dynamic twists & head-to-head arena scoring',
+              'فحص نطق فوري بالمايك، سيناريوهات متجدّدة بمفاجآت، ونقاط تنافس مباشر'
+            )}
           </span>
         </div>
         <div className="row-wrap">
@@ -852,17 +886,17 @@ export const SpeakingView: React.FC = () => {
             className="btn btn-outline btn-sm"
             onClick={() => navigate('roleplay')}
           >
-            🎙️ Roleplay Stage
+            🎙️ {tr('Roleplay Stage', 'مسرح الحوار')}
           </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-            ← Home
+            {tr('← Home', '→ الرئيسية')}
           </button>
         </div>
       </div>
 
       {/* Arena Mode Switcher */}
       <div className="row-between row-wrap">
-        <div className="seg-switch" role="tablist" aria-label="Competition format">
+        <div className="seg-switch" role="tablist" aria-label={tr('Competition format', 'نوع المنافسة')}>
           <button
             type="button"
             role="tab"
@@ -873,7 +907,7 @@ export const SpeakingView: React.FC = () => {
               setArenaMode('DUEL');
             }}
           >
-            Pass-and-Play Duel (2–4 Players)
+            {tr('Pass-and-Play Duel (2–4 Players)', 'دور بدور (2–4 لاعبين)')}
           </button>
           <button
             type="button"
@@ -885,14 +919,14 @@ export const SpeakingView: React.FC = () => {
               setArenaMode('ROOM');
             }}
           >
-            Live PIN Speaking Room
+            {tr('Live PIN Speaking Room', 'غرفة حكي مباشرة برمز')}
           </button>
         </div>
 
         <div className="row-wrap" style={{ gap: 6 }}>
           {(profile.pronunciationStreak || 0) > 0 ? (
             <span className="badge-pill card-soft-amber mono">
-              🔥 {profile.pronunciationStreak} Pron. Streak
+              🔥 {profile.pronunciationStreak} {tr('Pron. Streak', 'سلسلة نطق')}
             </span>
           ) : null}
           <button
@@ -900,7 +934,7 @@ export const SpeakingView: React.FC = () => {
             className={`chip ${showArabicCue ? 'selected' : ''}`}
             onClick={() => setShowArabicCue((v) => !v)}
           >
-            {showArabicCue ? 'Arabic Cue On' : 'Arabic Cue Off'}
+            {showArabicCue ? tr('Arabic Cue On', 'التلميح العربي شغّال') : tr('Arabic Cue Off', 'التلميح العربي مطفي')}
           </button>
         </div>
       </div>
@@ -915,10 +949,13 @@ export const SpeakingView: React.FC = () => {
                 <div className="row-between row-wrap">
                   <div className="stack-xs" style={{ gap: 2 }}>
                     <h2 className="card-title" style={{ margin: 0 }}>
-                      1. Competing Speakers ({players.length}/4)
+                      {tr(`1. Competing Speakers (${players.length}/4)`, `1. المتحدّين (${players.length}/4)`)}
                     </h2>
                     <span className="xs muted">
-                      Enter 2 to 4 players to battle round by round with fresh scenarios every turn
+                      {tr(
+                        'Enter 2 to 4 players to battle round by round with fresh scenarios every turn',
+                        'سجّل من 2 لـ 4 لاعبين لتتنافسوا جولة ورا جولة بمواقف متجدّدة بكل دور'
+                      )}
                     </span>
                   </div>
                   {players.length < 4 ? (
@@ -928,7 +965,7 @@ export const SpeakingView: React.FC = () => {
                       onClick={handleAddPlayer}
                       data-testid="add-speaker-btn"
                     >
-                      + Add Player
+                      {tr('+ Add Player', '+ زيد لاعب')}
                     </button>
                   ) : null}
                 </div>
@@ -958,15 +995,15 @@ export const SpeakingView: React.FC = () => {
                             )
                           )
                         }
-                        aria-label={`Speaker ${idx + 1} name`}
-                        placeholder={`Speaker ${idx + 1}`}
+                        aria-label={tr(`Speaker ${idx + 1} name`, `اسم المتحدّث ${idx + 1}`)}
+                        placeholder={tr(`Speaker ${idx + 1}`, `المتحدّث ${idx + 1}`)}
                         maxLength={28}
                       />
                       {players.length > 2 ? (
                         <button
                           type="button"
                           className="btn-icon"
-                          aria-label={`Remove ${pl.name}`}
+                          aria-label={tr(`Remove ${pl.name}`, `حذف ${pl.name}`)}
                           onClick={() => handleRemovePlayer(pl.id)}
                         >
                           ✕
@@ -979,11 +1016,11 @@ export const SpeakingView: React.FC = () => {
                 {/* Topic Filters & Match Rules */}
                 <div className="grid-2">
                   <div className="stack-xs">
-                    <span className="field-label">Topic &amp; Scenario Filter</span>
+                    <span className="field-label">{tr('Topic & Scenario Filter', 'فلتر المواضيع والسيناريو')}</span>
                     <div className="select-row">
                       <select
                         className="field"
-                        aria-label="Speaking CEFR filter"
+                        aria-label={tr('Speaking CEFR filter', 'فلتر مستوى CEFR')}
                         value={cefrFilter}
                         onChange={(e) => {
                           const next = e.target.value;
@@ -991,16 +1028,16 @@ export const SpeakingView: React.FC = () => {
                           rollChallenge(next, categoryFilter);
                         }}
                       >
-                        <option value="ALL">All CEFR Levels</option>
+                        <option value="ALL">{tr('All CEFR Levels', 'كل المستويات')}</option>
                         {CEFR_LEVELS.map((lvl) => (
                           <option key={lvl} value={lvl}>
-                            Level {lvl}
+                            {tr(`Level ${lvl}`, `المستوى ${lvl}`)}
                           </option>
                         ))}
                       </select>
                       <select
                         className="field"
-                        aria-label="Speaking scenario category"
+                        aria-label={tr('Speaking scenario category', 'تصنيف سيناريو الحكي')}
                         value={categoryFilter}
                         onChange={(e) => {
                           const next = e.target.value;
@@ -1011,7 +1048,7 @@ export const SpeakingView: React.FC = () => {
                         {(Object.keys(CATEGORY_LABELS) as Array<SpeakingChallengeCategory | 'ALL'>).map(
                           (cat) => (
                             <option key={cat} value={cat}>
-                              {CATEGORY_LABELS[cat]}
+                              {getSpeakingCategoryLabel(cat, uiLanguage)}
                             </option>
                           )
                         )}
@@ -1020,7 +1057,7 @@ export const SpeakingView: React.FC = () => {
                   </div>
 
                   <div className="stack-xs">
-                    <span className="field-label">Rounds &amp; Turn Timer</span>
+                    <span className="field-label">{tr('Rounds & Turn Timer', 'الجولات ومؤقّت الدور')}</span>
                     <div className="row-wrap">
                       {[1, 2, 3].map((r) => (
                         <button
@@ -1029,7 +1066,7 @@ export const SpeakingView: React.FC = () => {
                           className={`chip ${totalRounds === r ? 'selected' : ''}`}
                           onClick={() => setTotalRounds(r)}
                         >
-                          {r} {r === 1 ? 'Round' : 'Rounds'}
+                          {isArabic ? (r === 1 ? 'جولة وحدة' : `${r} جولات`) : `${r} ${r === 1 ? 'Round' : 'Rounds'}`}
                         </button>
                       ))}
                       {[30, 45, 60].map((sec) => (
@@ -1039,7 +1076,7 @@ export const SpeakingView: React.FC = () => {
                           className={`chip ${turnSec === sec ? 'selected' : ''}`}
                           onClick={() => setTurnSec(sec)}
                         >
-                          {sec}s
+                          {isArabic ? `${sec}ث` : `${sec}s`}
                         </button>
                       ))}
                     </div>
@@ -1053,14 +1090,14 @@ export const SpeakingView: React.FC = () => {
                       className={`chip ${freshTopicEachTurn ? 'selected' : ''}`}
                       onClick={() => setFreshTopicEachTurn(true)}
                     >
-                      Fresh Topic Each Turn
+                      {tr('Fresh Topic Each Turn', 'موضوع جديد لكل دور')}
                     </button>
                     <button
                       type="button"
                       className={`chip ${!freshTopicEachTurn ? 'selected' : ''}`}
                       onClick={() => setFreshTopicEachTurn(false)}
                     >
-                      Same Topic Head-to-Head
+                      {tr('Same Topic Head-to-Head', 'نفس الموضوع وجهاً لوجه')}
                     </button>
                   </div>
                 </div>
@@ -1071,9 +1108,9 @@ export const SpeakingView: React.FC = () => {
                 <div className="row-between row-wrap">
                   <div className="stack-xs" style={{ gap: 2 }}>
                     <span className="xs muted" style={{ fontWeight: 800 }}>
-                      RANDOM TOPIC &amp; SCENARIO PREVIEW · {CATEGORY_LABELS[currentChallenge.category]}
+                      {tr('RANDOM TOPIC & SCENARIO PREVIEW', 'معاينة موضوع وسيناريو عشوائي')} · {getSpeakingCategoryLabel(currentChallenge.category, uiLanguage)}
                     </span>
-                    <h3 className="section-title" style={{ margin: 0 }}>
+                    <h3 className="section-title ltr-text" dir="ltr" style={{ margin: 0 }}>
                       {currentChallenge.title}
                     </h3>
                   </div>
@@ -1085,14 +1122,14 @@ export const SpeakingView: React.FC = () => {
                       onClick={() => rollChallenge()}
                       data-testid="roll-random-topic-btn"
                     >
-                      🎲 Roll New Topic
+                      🎲 {tr('Roll New Topic', 'بدّل الموضوع')}
                     </button>
                   </div>
                 </div>
-                <p className="small" style={{ margin: 0, fontWeight: 600 }}>
+                <p className="small ltr-text" dir="ltr" style={{ margin: 0, fontWeight: 600 }}>
                   {currentChallenge.topicPrompt}
                 </p>
-                <div className="card card-soft-amber small" style={{ padding: 12, fontWeight: 700 }}>
+                <div className="card card-soft-amber small ltr-text" dir="ltr" style={{ padding: 12, fontWeight: 700 }}>
                   {currentChallenge.scenarioTwist}
                 </div>
                 {showArabicCue ? (
@@ -1102,9 +1139,12 @@ export const SpeakingView: React.FC = () => {
                 ) : null}
                 <div className="stack-xs">
                   <span className="xs muted" style={{ fontWeight: 700 }}>
-                    Target Pronunciation Words (tap to toggle or listen before starting):
+                    {tr(
+                      'Target Pronunciation Words (tap to toggle or listen before starting):',
+                      'الكلمات المطلوبة للنطق (اكبس لتحديدها أو سماعها قبل ما تبلّش):'
+                    )}
                   </span>
-                  <div className="target-word-grid">
+                  <div className="target-word-grid" dir="ltr">
                     {currentChallenge.targetWords.map((w) => {
                       const isSelected = selectedTargetWords.includes(w);
                       return (
@@ -1124,7 +1164,7 @@ export const SpeakingView: React.FC = () => {
                           <button
                             type="button"
                             className="target-word-tts"
-                            aria-label={`Hear pronunciation of ${w}`}
+                            aria-label={tr(`Hear pronunciation of ${w}`, `اسمع نطق ${w}`)}
                             onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.95 })}
                           >
                             🔊
@@ -1132,7 +1172,7 @@ export const SpeakingView: React.FC = () => {
                           <button
                             type="button"
                             className="target-word-replay-slow"
-                            aria-label={`Hear slow pronunciation of ${w}`}
+                            aria-label={tr(`Hear slow pronunciation of ${w}`, `اسمع نطق ${w} عالبطيء`)}
                             onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.72 })}
                           >
                             🐢 0.72x
@@ -1150,7 +1190,7 @@ export const SpeakingView: React.FC = () => {
                 onClick={handleStartDuel}
                 data-testid="start-speaking-duel-btn"
               >
-                ▶ Start Speaking Competition
+                ▶ {tr('Start Speaking Competition', 'بلّش تحدّي الحكي')}
               </button>
             </div>
           ) : null}
@@ -1161,10 +1201,12 @@ export const SpeakingView: React.FC = () => {
               <div className="speaker-turn-banner row-between row-wrap">
                 <div className="stack-xs" style={{ gap: 2 }}>
                   <span className="xs" style={{ opacity: 0.86, fontWeight: 800 }}>
-                    ROUND {roundNumber} OF {totalRounds} · SPEAKER {playerTurnIdx + 1} OF {players.length}
+                    {isArabic
+                      ? `الجولة ${roundNumber} من ${totalRounds} · المتحدّث ${playerTurnIdx + 1} من ${players.length}`
+                      : `ROUND ${roundNumber} OF ${totalRounds} · SPEAKER ${playerTurnIdx + 1} OF ${players.length}`}
                   </span>
                   <h2 className="display-title" style={{ color: '#FFFFFF', margin: 0 }}>
-                    {activePlayer.name}&apos;s Turn
+                    {isArabic ? `دور ${activePlayer.name}` : `${activePlayer.name}'s Turn`}
                   </h2>
                 </div>
                 <div className="row" style={{ gap: 10 }}>
@@ -1178,7 +1220,7 @@ export const SpeakingView: React.FC = () => {
                       background: 'rgba(255,255,255,0.18)',
                     }}
                   >
-                    {timeLeftSec}s
+                    {isArabic ? `${timeLeftSec}ث` : `${timeLeftSec}s`}
                   </span>
                   <button
                     type="button"
@@ -1190,7 +1232,7 @@ export const SpeakingView: React.FC = () => {
                     }}
                     onClick={() => setTimerRunning((r) => !r)}
                   >
-                    {timerRunning ? '⏸ Pause' : '▶ Timer'}
+                    {timerRunning ? tr('⏸ Pause', '⏸ وقّف') : tr('▶ Timer', '▶ شغّل المؤقّت')}
                   </button>
                 </div>
               </div>
@@ -1200,9 +1242,9 @@ export const SpeakingView: React.FC = () => {
                 <div className="row-between row-wrap">
                   <div className="stack-xs" style={{ gap: 2 }}>
                     <span className="xs muted" style={{ fontWeight: 800 }}>
-                      {CATEGORY_LABELS[currentChallenge.category]} · {currentChallenge.cefrLevel}
+                      {getSpeakingCategoryLabel(currentChallenge.category, uiLanguage)} · {currentChallenge.cefrLevel}
                     </span>
-                    <h3 className="section-title" style={{ margin: 0 }}>
+                    <h3 className="section-title ltr-text" dir="ltr" style={{ margin: 0 }}>
                       {currentChallenge.title}
                     </h3>
                   </div>
@@ -1214,7 +1256,7 @@ export const SpeakingView: React.FC = () => {
                         ttsSpeaker.speak(`${currentChallenge.topicPrompt} ${currentChallenge.scenarioTwist}`)
                       }
                     >
-                      🔊 Listen
+                      🔊 {tr('Listen', 'اسمع')}
                     </button>
                     <button
                       type="button"
@@ -1225,13 +1267,13 @@ export const SpeakingView: React.FC = () => {
                       }}
                       data-testid="reroll-turn-scenario-btn"
                     >
-                      🎲 Re-roll Scenario
+                      🎲 {tr('Re-roll Scenario', 'بدّل السيناريو')}
                     </button>
                   </div>
                 </div>
 
-                <p style={{ margin: 0, fontWeight: 600 }}>{currentChallenge.topicPrompt}</p>
-                <div className="card card-soft-amber small" style={{ padding: 12, fontWeight: 700 }}>
+                <p className="ltr-text" dir="ltr" style={{ margin: 0, fontWeight: 600 }}>{currentChallenge.topicPrompt}</p>
+                <div className="card card-soft-amber small ltr-text" dir="ltr" style={{ padding: 12, fontWeight: 700 }}>
                   {currentChallenge.scenarioTwist}
                 </div>
                 {showArabicCue ? (
@@ -1244,8 +1286,13 @@ export const SpeakingView: React.FC = () => {
                 <div className="stack-xs">
                   <div className="row-between row-wrap">
                     <span className="xs muted" style={{ fontWeight: 700 }}>
-                      Target Words to Validate ({duelLiveAnalysis.matchedCount}/{duelLiveAnalysis.selectedWords.length} matched
-                      {duelLiveAnalysis.closeCount > 0 ? ` · ${duelLiveAnalysis.closeCount} close` : ''}):
+                      {isArabic
+                        ? `الكلمات المطلوب تقييمها (${duelLiveAnalysis.matchedCount}/${duelLiveAnalysis.selectedWords.length} مطابقة${
+                            duelLiveAnalysis.closeCount > 0 ? ` · ${duelLiveAnalysis.closeCount} قريبة` : ''
+                          }):`
+                        : `Target Words to Validate (${duelLiveAnalysis.matchedCount}/${duelLiveAnalysis.selectedWords.length} matched${
+                            duelLiveAnalysis.closeCount > 0 ? ` · ${duelLiveAnalysis.closeCount} close` : ''
+                          }):`}
                     </span>
                     <button
                       type="button"
@@ -1253,10 +1300,10 @@ export const SpeakingView: React.FC = () => {
                       style={{ minHeight: 30, padding: '2px 8px' }}
                       onClick={() => setSelectedTargetWords(currentChallenge.targetWords)}
                     >
-                      Select All
+                      {tr('Select All', 'تحديد الكل')}
                     </button>
                   </div>
-                  <div className="target-word-grid" data-testid="target-words-selector">
+                  <div className="target-word-grid" dir="ltr" data-testid="target-words-selector">
                     {currentChallenge.targetWords.map((w) => {
                       const isSelected = selectedTargetWords.includes(w);
                       const validation = validationByWord.get(w);
@@ -1299,7 +1346,7 @@ export const SpeakingView: React.FC = () => {
                           <button
                             type="button"
                             className="target-word-tts"
-                            aria-label={`Pronounce ${w}`}
+                            aria-label={tr(`Pronounce ${w}`, `اسمع نطق ${w}`)}
                             onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.95 })}
                           >
                             🔊
@@ -1307,7 +1354,7 @@ export const SpeakingView: React.FC = () => {
                           <button
                             type="button"
                             className="target-word-replay-slow"
-                            aria-label={`Pronounce ${w} slowly`}
+                            aria-label={tr(`Pronounce ${w} slowly`, `اسمع نطق ${w} عالبطيء`)}
                             onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.72 })}
                           >
                             🐢 0.72x
@@ -1324,26 +1371,39 @@ export const SpeakingView: React.FC = () => {
                 <div className="row-between row-wrap">
                   <div className="stack-xs" style={{ gap: 2 }}>
                     <h3 className="card-title" style={{ margin: 0 }}>
-                      🎙️ Real-Time Voice-to-Text Pronunciation Lab
+                      🎙️ {tr('Real-Time Voice-to-Text Pronunciation Lab', 'مختبر النطق الفوري بالمايك')}
                     </h3>
                     <span className="xs muted">
                       {listening
-                        ? 'Web Speech API actively capturing & validating pronunciation live'
+                        ? tr(
+                            'Web Speech API actively capturing & validating pronunciation live',
+                            'المايك عم يلقط صوتك ويقيّم نطقك مباشرةً'
+                          )
                         : speechEngineSupported
-                        ? 'Web Speech API ready — tap Start Microphone or type to run live validation'
-                        : 'Live speech validation ready — type or dictate to score pronunciation in real time'}
+                        ? tr(
+                            'Web Speech API ready — tap Start Microphone or type to run live validation',
+                            'محرّك النطق جاهز — اكبس شغّل المايك أو اكتب لتشوف التقييم فوراً'
+                          )
+                        : tr(
+                            'Live speech validation ready — type or dictate to score pronunciation in real time',
+                            'التقييم الفوري جاهز — اكتب أو احكي لتاخد نتيجة نطقك لحظة بلحظة'
+                          )}
                     </span>
                   </div>
                   <div className="row-wrap" style={{ gap: 6 }}>
                     <span className={`badge-pill ${listening ? 'card-soft-secondary' : 'card-soft-primary'} mono`}>
-                      {listening ? '● LIVE MIC' : speechEngineSupported ? 'WEB SPEECH API' : 'INSTANT ANALYZER'}
+                      {listening
+                        ? tr('● LIVE MIC', '● مايك شغّال')
+                        : speechEngineSupported
+                        ? tr('WEB SPEECH API', 'صوت ← نص')
+                        : tr('INSTANT ANALYZER', 'محلّل فوري')}
                     </span>
                   </div>
                 </div>
 
                 <div className="row-between row-wrap">
                   <span className="xs muted" style={{ fontWeight: 700 }}>
-                    Milestone Goal:
+                    {tr('Milestone Goal:', 'هدف التحدّي:')}
                   </span>
                   <div className="row-wrap" style={{ gap: 6 }}>
                     {SPEAKING_GOAL_OPTIONS.map((goalOpt) => (
@@ -1357,7 +1417,7 @@ export const SpeakingView: React.FC = () => {
                         }}
                         data-testid={`speaking-goal-${goalOpt}`}
                       >
-                        {GOAL_TIER_LABELS[goalOpt] || `${goalOpt} Words`}
+                        {goalTierLabels[goalOpt] || `${goalOpt} ${tr('Words', 'كلمات')}`}
                       </button>
                     ))}
                   </div>
@@ -1380,7 +1440,7 @@ export const SpeakingView: React.FC = () => {
                 <div className="pronunciation-lab">
                   <div className="kpi-strip">
                     <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                      <span className="xs muted">Pronunciation</span>
+                      <span className="xs muted">{tr('Pronunciation', 'النطق')}</span>
                       <strong
                         className="section-title mono tabular-nums"
                         data-testid="live-pronunciation-pct"
@@ -1389,7 +1449,7 @@ export const SpeakingView: React.FC = () => {
                       </strong>
                     </div>
                     <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                      <span className="xs muted">Words Validated</span>
+                      <span className="xs muted">{tr('Words Validated', 'كلمات مطابقة')}</span>
                       <strong
                         className="section-title mono tabular-nums"
                         data-testid="live-words-validated"
@@ -1398,13 +1458,13 @@ export const SpeakingView: React.FC = () => {
                       </strong>
                     </div>
                     <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                      <span className="xs muted">Fluency Pace</span>
+                      <span className="xs muted">{tr('Fluency Pace', 'سرعة الحكي')}</span>
                       <strong className="section-title mono tabular-nums">
                         {duelLiveAnalysis.wpm} WPM
                       </strong>
                     </div>
                     <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                      <span className="xs muted">Projected Score</span>
+                      <span className="xs muted">{tr('Projected Score', 'النتيجة المتوقّعة')}</span>
                       <strong
                         className="section-title mono tabular-nums"
                         data-testid="live-projected-score"
@@ -1417,12 +1477,18 @@ export const SpeakingView: React.FC = () => {
                   <div className="stack-xs">
                     <div className="row-between">
                       <span className="xs muted" style={{ fontWeight: 700 }}>
-                        Pronunciation Match Meter
+                        {tr('Pronunciation Match Meter', 'مؤشّر مطابقة النطق')}
                       </span>
                       <span className="xs mono tabular-nums muted">
                         {duelLiveAnalysis.speechConfidencePct !== null
-                          ? `ASR Confidence ${duelLiveAnalysis.speechConfidencePct}%`
-                          : `${duelLiveAnalysis.wordCount} words captured`}
+                          ? tr(
+                              `ASR Confidence ${duelLiveAnalysis.speechConfidencePct}%`,
+                              `دقّة الالتقاط ${duelLiveAnalysis.speechConfidencePct}%`
+                            )
+                          : tr(
+                              `${duelLiveAnalysis.wordCount} words captured`,
+                              `انلقط ${duelLiveAnalysis.wordCount} كلمة`
+                            )}
                       </span>
                     </div>
                     <div className="progress-track">
@@ -1436,9 +1502,9 @@ export const SpeakingView: React.FC = () => {
                   {speechSnapshot.interimText ? (
                     <div className="live-interim-box">
                       <span className="xs muted" style={{ fontWeight: 800 }}>
-                        INTERIM CAPTURE:{' '}
+                        {tr('INTERIM CAPTURE:', 'التقاط مباشر:')}{' '}
                       </span>
-                      <span>{speechSnapshot.interimText}</span>
+                      <bdi dir="ltr">{speechSnapshot.interimText}</bdi>
                     </div>
                   ) : null}
 
@@ -1449,8 +1515,18 @@ export const SpeakingView: React.FC = () => {
                   {duelLiveAnalysis.matchedCount >= milestoneGoal ? (
                     <div className="lab-milestone-banner" data-testid="duel-lab-milestone-banner">
                       <span className="small" style={{ fontWeight: 800 }}>
-                        {duelLiveAnalysis.matchedCount}/{milestoneGoal} Target Words Matched —{' '}
-                        {getSpeakingMilestoneTier(milestoneGoal, duelLiveAnalysis.pronunciationAccuracyPct)} Milestone!
+                        {isArabic
+                          ? `اتطابقت ${duelLiveAnalysis.matchedCount}/${milestoneGoal} كلمات مطلوبة — إنجاز ${
+                              getSpeakingMilestoneTier(milestoneGoal, duelLiveAnalysis.pronunciationAccuracyPct) === 'GOLD'
+                                ? 'الذهب'
+                                : getSpeakingMilestoneTier(milestoneGoal, duelLiveAnalysis.pronunciationAccuracyPct) === 'SILVER'
+                                ? 'الفضّة'
+                                : 'البرونز'
+                            }!`
+                          : `${duelLiveAnalysis.matchedCount}/${milestoneGoal} Target Words Matched — ${getSpeakingMilestoneTier(
+                              milestoneGoal,
+                              duelLiveAnalysis.pronunciationAccuracyPct
+                            )} Milestone!`}
                       </span>
                       <button
                         type="button"
@@ -1461,12 +1537,13 @@ export const SpeakingView: React.FC = () => {
                             summary: buildSpeakingMilestoneSummary(
                               duelLiveAnalysis,
                               activePlayer.name,
-                              milestoneGoal
+                              milestoneGoal,
+                              uiLanguage
                             ),
                           })
                         }
                       >
-                        View Celebration
+                        {tr('View Celebration', 'شوف الاحتفال')}
                       </button>
                     </div>
                   ) : null}
@@ -1478,8 +1555,12 @@ export const SpeakingView: React.FC = () => {
                   rows={4}
                   value={transcript}
                   onChange={(e) => setTranscript(e.target.value)}
-                  placeholder={`Speak into your microphone or type ${activePlayer.name}'s response...`}
-                  aria-label="Speaking competition transcript"
+                  placeholder={
+                    isArabic
+                      ? `احكي بالمايك أو اكتب جواب ${activePlayer.name} بالإنگليزي...`
+                      : `Speak into your microphone or type ${activePlayer.name}'s response...`
+                  }
+                  aria-label={tr('Speaking competition transcript', 'نص مشاركة الحكي')}
                   data-testid="speaking-transcript-input"
                 />
                 <div className="row-between row-wrap">
@@ -1488,7 +1569,7 @@ export const SpeakingView: React.FC = () => {
                     className={`btn ${listening ? 'btn-secondary' : 'btn-outline'}`}
                     onClick={() => void toggleMic(setTranscript, transcript)}
                   >
-                    {listening ? '⏹ Stop Microphone' : '🎤 Start Microphone'}
+                    {listening ? tr('⏹ Stop Microphone', '⏹ وقّف المايك') : tr('🎤 Start Microphone', '🎤 شغّل المايك')}
                   </button>
                   <button
                     type="button"
@@ -1496,7 +1577,7 @@ export const SpeakingView: React.FC = () => {
                     onClick={handleSubmitTurn}
                     data-testid="submit-speaking-turn-btn"
                   >
-                    Submit &amp; Score Turn →
+                    {tr('Submit & Score Turn →', 'اعتمد وقيّم الدور ←')}
                   </button>
                 </div>
               </section>
@@ -1509,38 +1590,42 @@ export const SpeakingView: React.FC = () => {
               <div className="row-between row-wrap">
                 <div className="stack-xs" style={{ gap: 2 }}>
                   <span className="xs muted" style={{ fontWeight: 800 }}>
-                    ROUND {roundNumber} TURN RESULT
+                    {isArabic ? `نتيجة دور الجولة ${roundNumber}` : `ROUND ${roundNumber} TURN RESULT`}
                   </span>
                   <h2 className="display-title" style={{ margin: 0 }}>
-                    {activePlayer.name} scored {lastTurnEval.totalScore}/100
+                    {isArabic
+                      ? `${activePlayer.name} جاب ${lastTurnEval.totalScore}/100`
+                      : `${activePlayer.name} scored ${lastTurnEval.totalScore}/100`}
                   </h2>
                 </div>
                 <span className="badge-pill card-soft-mint mono tabular-nums">
-                  {lastTurnEval.wordCount} words · {lastTurnEval.wpm} WPM · {lastTurnEval.pronunciationScore}% pron.
+                  {isArabic
+                    ? `${lastTurnEval.wordCount} كلمة · ${lastTurnEval.wpm} WPM · ${lastTurnEval.pronunciationScore}% نطق`
+                    : `${lastTurnEval.wordCount} words · ${lastTurnEval.wpm} WPM · ${lastTurnEval.pronunciationScore}% pron.`}
                 </span>
               </div>
 
               <div className="kpi-strip">
                 <div className="kpi-cell">
-                  <span className="xs muted">Pronunciation</span>
+                  <span className="xs muted">{tr('Pronunciation', 'النطق')}</span>
                   <strong className="section-title mono tabular-nums">
                     {lastTurnEval.pronunciationScore}%
                   </strong>
                 </div>
                 <div className="kpi-cell">
-                  <span className="xs muted">Clarity &amp; Flow</span>
+                  <span className="xs muted">{tr('Clarity & Flow', 'الوضوح والسلاسة')}</span>
                   <strong className="section-title mono tabular-nums">
                     {lastTurnEval.clarityScore}/40
                   </strong>
                 </div>
                 <div className="kpi-cell">
-                  <span className="xs muted">Scenario &amp; Twist</span>
+                  <span className="xs muted">{tr('Scenario & Twist', 'السيناريو والمفاجأة')}</span>
                   <strong className="section-title mono tabular-nums">
                     {lastTurnEval.scenarioScore}/35
                   </strong>
                 </div>
                 <div className="kpi-cell">
-                  <span className="xs muted">Bonus Words</span>
+                  <span className="xs muted">{tr('Bonus Words', 'كلمات البونص')}</span>
                   <strong className="section-title mono tabular-nums">
                     {lastTurnEval.vocabBonusScore}/25
                   </strong>
@@ -1550,9 +1635,9 @@ export const SpeakingView: React.FC = () => {
               {/* Word-by-word pronunciation breakdown */}
               <div className="stack-xs">
                 <span className="xs muted" style={{ fontWeight: 700 }}>
-                  Selected Target Word Validation:
+                  {tr('Selected Target Word Validation:', 'تفاصيل تقييم الكلمات المطلوبة:')}
                 </span>
-                <div className="target-word-grid">
+                <div className="target-word-grid" dir="ltr">
                   {lastTurnEval.wordValidations.map((wv) => (
                     <span
                       key={wv.word}
@@ -1570,7 +1655,7 @@ export const SpeakingView: React.FC = () => {
                       {wv.status === 'MATCHED'
                         ? `✓ ${wv.word} (${wv.similarityPct}%)`
                         : wv.status === 'CLOSE'
-                        ? `~ ${wv.word} (heard "${wv.heardAs}")`
+                        ? `~ ${wv.word} (${tr(`heard "${wv.heardAs}"`, `انسمعت "${wv.heardAs}"`)})`
                         : `○ ${wv.word}`}
                     </span>
                   ))}
@@ -1589,10 +1674,14 @@ export const SpeakingView: React.FC = () => {
                 data-testid="next-speaker-btn"
               >
                 {playerTurnIdx + 1 < players.length
-                  ? `Next Speaker: ${players[playerTurnIdx + 1].name} →`
+                  ? isArabic
+                    ? `المتحدّث الجاي: ${players[playerTurnIdx + 1].name} ←`
+                    : `Next Speaker: ${players[playerTurnIdx + 1].name} →`
                   : roundNumber < totalRounds
-                  ? `Start Round ${roundNumber + 1} →`
-                  : '🏆 Reveal Final Podium'}
+                  ? isArabic
+                    ? `بلّش الجولة ${roundNumber + 1} ←`
+                    : `Start Round ${roundNumber + 1} →`
+                  : tr('🏆 Reveal Final Podium', '🏆 اكشف منصّة التتويج')}
               </button>
             </section>
           ) : null}
@@ -1607,13 +1696,15 @@ export const SpeakingView: React.FC = () => {
               <TrophyCanvas size={108} />
               <div className="stack-xs">
                 <span className="xs muted" style={{ fontWeight: 800 }}>
-                  SPEAKING COMPETITION CHAMPION
+                  {tr('SPEAKING COMPETITION CHAMPION', 'بطل تحدّي الحكي')}
                 </span>
                 <h2 className="display-title" style={{ margin: 0 }}>
-                  {standings[0]?.playerName} Wins!
+                  {isArabic ? `${standings[0]?.playerName} فاز!` : `${standings[0]?.playerName} Wins!`}
                 </h2>
                 <span className="small muted">
-                  Total {standings[0]?.totalScore} pts · Best turn {standings[0]?.bestTurnScore}/100 · +65 Club XP earned
+                  {isArabic
+                    ? `المجموع ${standings[0]?.totalScore} نقطة · أحسن جولة ${standings[0]?.bestTurnScore}/100 · كسبت +65 XP للنادي`
+                    : `Total ${standings[0]?.totalScore} pts · Best turn ${standings[0]?.bestTurnScore}/100 · +65 Club XP earned`}
                 </span>
               </div>
 
@@ -1626,14 +1717,14 @@ export const SpeakingView: React.FC = () => {
                     rollChallenge();
                   }}
                 >
-                  🔁 New Speaking Competition
+                  🔁 {tr('New Speaking Competition', 'تحدّي حكي جديد')}
                 </button>
                 <button
                   type="button"
                   className="btn btn-outline"
                   onClick={() => navigate('leaderboard')}
                 >
-                  🏆 View Hall of Fame
+                  🏆 {tr('View Hall of Fame', 'شوف لوحة الصدارة')}
                 </button>
               </div>
             </section>
@@ -1641,13 +1732,13 @@ export const SpeakingView: React.FC = () => {
 
           {/* Live Standings Table (shown once duel starts) */}
           {duelPhase !== 'SETUP' ? (
-            <section className="card stack-sm" aria-label="Competition standings">
+            <section className="card stack-sm" aria-label={tr('Competition standings', 'ترتيب المنافسة')}>
               <div className="row-between">
                 <h3 className="card-title" style={{ margin: 0 }}>
-                  Live Competition Standings
+                  {tr('Live Competition Standings', 'الترتيب المباشر للمنافسة')}
                 </h3>
                 <span className="xs muted tabular-nums">
-                  {turns.length} turn(s) scored
+                  {isArabic ? `اتقيّمت ${turns.length} جولة` : `${turns.length} turn(s) scored`}
                 </span>
               </div>
               <div className="stack-xs">
@@ -1668,11 +1759,15 @@ export const SpeakingView: React.FC = () => {
                       <div className="stack-xs" style={{ gap: 1 }}>
                         <strong className="small">{st.playerName}</strong>
                         <span className="xs muted tabular-nums">
-                          {st.turnsPlayed} turn(s) · Best {st.bestTurnScore}/100 · {st.bonusWordsMatched} bonus words
+                          {isArabic
+                            ? `${st.turnsPlayed} أدوار · أحسن ${st.bestTurnScore}/100 · ${st.bonusWordsMatched} كلمات بونص`
+                            : `${st.turnsPlayed} turn(s) · Best ${st.bestTurnScore}/100 · ${st.bonusWordsMatched} bonus words`}
                         </span>
                       </div>
                     </div>
-                    <strong className="mono tabular-nums">{st.totalScore} pts</strong>
+                    <strong className="mono tabular-nums">
+                      {st.totalScore} {tr('pts', 'نقطة')}
+                    </strong>
                   </div>
                 ))}
               </div>
@@ -1688,10 +1783,13 @@ export const SpeakingView: React.FC = () => {
             <div className="grid-2">
               <section className="card card-soft-primary stack-sm">
                 <h2 className="card-title" style={{ margin: 0 }}>
-                  Host a Live Speaking Room
+                  {tr('Host a Live Speaking Room', 'استضف غرفة حكي مباشرة')}
                 </h2>
                 <p className="small muted" style={{ margin: 0 }}>
-                  Generate a 6-character PIN so friends in nearby tabs or across cloud devices can speak on the same rolled scenario and compare live scores.
+                  {tr(
+                    'Generate a 6-character PIN so friends in nearby tabs or across cloud devices can speak on the same rolled scenario and compare live scores.',
+                    'طلّع رمز غرفة من 6 خانات ليقدروا رفقاتك بالتبويبات التانية أو الأجهزة البعيدة يحكوا بنفس السيناريو ويقارنوا نتائجهم لايف.'
+                  )}
                 </p>
                 <div className="row-wrap" style={{ gap: 6 }}>
                   <button
@@ -1699,42 +1797,46 @@ export const SpeakingView: React.FC = () => {
                     className={`chip ${roomModeChoice === 'LOCAL' || isOfflineMode ? 'selected' : ''}`}
                     onClick={() => setRoomModeChoice('LOCAL')}
                   >
-                    📡 Local Cross-Tab
+                    📡 {tr('Local Cross-Tab', 'محلّي بين التبويبات')}
                   </button>
                   <button
                     type="button"
                     disabled={isOfflineMode}
                     className={`chip ${roomModeChoice === 'CLOUD' && !isOfflineMode ? 'selected' : ''}`}
                     onClick={() => setRoomModeChoice('CLOUD')}
-                    title={isOfflineMode ? 'Sign in with Google on Profile/Auth to host Cloud rooms' : undefined}
+                    title={
+                      isOfflineMode
+                        ? tr('Sign in with Google on Profile/Auth to host Cloud rooms', 'سجّل دخول بغوغل لتستضيف غرف أونلاين')
+                        : undefined
+                    }
                   >
-                    ☁️ Cloud Cross-Device
+                    ☁️ {tr('Cloud Cross-Device', 'سحابي بين الأجهزة')}
                   </button>
                 </div>
                 <div className="select-row">
                   <select
                     className="field"
-                    aria-label="Room CEFR filter"
+                    aria-label={tr('Room CEFR filter', 'فلتر مستوى الغرفة')}
                     value={cefrFilter}
                     onChange={(e) => setCefrFilter(e.target.value)}
                   >
-                    <option value="ALL">All CEFR Levels</option>
+                    <option value="ALL">{tr('All CEFR Levels', 'كل المستويات')}</option>
                     {CEFR_LEVELS.map((lvl) => (
                       <option key={lvl} value={lvl}>
-                        Level {lvl}
+                        {tr(`Level ${lvl}`, `المستوى ${lvl}`)}
                       </option>
                     ))}
                   </select>
                   <select
                     className="field"
-                    aria-label="Room topic category"
+                    aria-label={tr('Room topic category', 'تصنيف موضوع الغرفة')}
                     value={categoryFilter}
                     onChange={(e) => setCategoryFilter(e.target.value)}
                   >
                     {(Object.keys(CATEGORY_LABELS) as Array<SpeakingChallengeCategory | 'ALL'>).map(
                       (cat) => (
                         <option key={cat} value={cat}>
-                          {CATEGORY_LABELS[cat]}
+                          {getSpeakingCategoryLabel(cat, uiLanguage)}
                         </option>
                       )
                     )}
@@ -1747,30 +1849,36 @@ export const SpeakingView: React.FC = () => {
                   onClick={() => void handleCreateSpeakingRoom()}
                   data-testid="create-speaking-room-btn"
                 >
-                  {creatingRoom ? 'Creating Room...' : '🎙️ Create Live Room PIN'}
+                  {creatingRoom
+                    ? tr('Creating Room...', 'عم نفتح الغرفة...')
+                    : tr('🎙️ Create Live Room PIN', '🎙️ افتح غرفة برمز مباشر')}
                 </button>
               </section>
 
               <form onSubmit={(e) => void handleJoinSpeakingRoom(e)} className="card stack-sm">
                 <h2 className="card-title" style={{ margin: 0 }}>
-                  Join by Room PIN
+                  {tr('Join by Room PIN', 'فوت برمز الغرفة')}
                 </h2>
                 <p className="small muted" style={{ margin: 0 }}>
-                  Enter the host&apos;s 6-character PIN to compete from another browser tab or cloud account.
+                  {tr(
+                    "Enter the host's 6-character PIN to compete from another browser tab or cloud account.",
+                    'اكتب رمز المضيف المؤلّف من 6 خانات لتتحدى من تبويب تاني أو حساب سحابي.'
+                  )}
                 </p>
                 <input
                   type="text"
+                  dir="ltr"
                   className="field mono"
                   value={pinInput}
                   onChange={(e) =>
                     setPinInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))
                   }
-                  placeholder="ENTER 6-CHAR PIN"
+                  placeholder={tr('ENTER 6-CHAR PIN', 'رمز من 6 خانات')}
                   maxLength={6}
                   style={{ letterSpacing: '0.12em', fontWeight: 800 }}
                 />
                 <button type="submit" className="btn btn-mint" disabled={joiningRoom}>
-                  {joiningRoom ? 'Joining...' : 'Join Speaking Room →'}
+                  {joiningRoom ? tr('Joining...', 'عم نفوت...') : tr('Join Speaking Room →', 'فوت عغرفة الحكي ←')}
                 </button>
               </form>
             </div>
@@ -1779,9 +1887,12 @@ export const SpeakingView: React.FC = () => {
               <div className="host-pin-hero">
                 <div className="stack-xs" style={{ gap: 2 }}>
                   <span className="xs" style={{ opacity: 0.85, fontWeight: 800 }}>
-                    {speakingRoomMode === 'CLOUD' ? '☁️ CLOUD' : '📡 LOCAL'} SPEAKING ROOM · ROUND {speakingRoom.roundNumber} · {Object.keys(speakingRoom.players).length} PLAYER(S)
+                    {speakingRoomMode === 'CLOUD' ? tr('☁️ CLOUD', '☁️ سحابي') : tr('📡 LOCAL', '📡 محلّي')}{' '}
+                    {isArabic
+                      ? `غرفة حكي · الجولة ${speakingRoom.roundNumber} · ${Object.keys(speakingRoom.players).length} لاعب`
+                      : `SPEAKING ROOM · ROUND ${speakingRoom.roundNumber} · ${Object.keys(speakingRoom.players).length} PLAYER(S)`}
                   </span>
-                  <h2 className="section-title" style={{ margin: 0, color: '#FFFFFF' }}>
+                  <h2 className="section-title ltr-text" dir="ltr" style={{ margin: 0, color: '#FFFFFF' }}>
                     {roomChallenge.title}
                   </h2>
                 </div>
@@ -1826,10 +1937,17 @@ export const SpeakingView: React.FC = () => {
                               if (updated) setSpeakingRoom({ ...updated });
                             }
                             sfx.playClick();
-                            toast(nextPaused ? '⏸ Speaking room paused' : '▶ Speaking room resumed', 'info');
+                            toast(
+                              nextPaused
+                                ? tr('⏸ Speaking room paused', '⏸ توقّفت غرفة الحكي مؤقتاً')
+                                : tr('▶ Speaking room resumed', '▶ رجعت غرفة الحكي شغّالة'),
+                              'info'
+                            );
                           }}
                         >
-                          {speakingRoom.paused ? '▶ Resume Room' : '⏸ Pause Room'}
+                          {speakingRoom.paused
+                            ? tr('▶ Resume Room', '▶ كمّل الغرفة')
+                            : tr('⏸ Pause Room', '⏸ وقّف الغرفة')}
                         </button>
                       ) : null}
                       <button
@@ -1886,7 +2004,7 @@ export const SpeakingView: React.FC = () => {
                           sfx.playClick();
                         }}
                       >
-                        🎲 Next Round Topic
+                        🎲 {tr('Next Round Topic', 'موضوع جولة جديدة')}
                       </button>
                     </>
                   ) : null}
@@ -1911,7 +2029,7 @@ export const SpeakingView: React.FC = () => {
                       setSpeakingRoom(null);
                     }}
                   >
-                    Leave Room
+                    {tr('Leave Room', 'اطلع من الغرفة')}
                   </button>
                 </div>
               </div>
@@ -1922,7 +2040,10 @@ export const SpeakingView: React.FC = () => {
                   data-testid="speaking-paused-banner"
                   style={{ padding: 12, fontWeight: 700 }}
                 >
-                  ⏸ Speaking Room Paused by Host — Microphone capture and turn submissions are paused until {speakingRoom.hostName} resumes.
+                  ⏸{' '}
+                  {isArabic
+                    ? `غرفة الحكي موقّفة مؤقتاً من المضيف — المايك وتسليم المشاركات واقفين لحتّى يرجع ${speakingRoom.hostName} يشغّلها.`
+                    : `Speaking Room Paused by Host — Microphone capture and turn submissions are paused until ${speakingRoom.hostName} resumes.`}
                 </div>
               ) : null}
 
@@ -1931,12 +2052,12 @@ export const SpeakingView: React.FC = () => {
                   <section className="card stack-sm">
                     <div className="row-between row-wrap">
                       <span className="xs muted" style={{ fontWeight: 800 }}>
-                        {CATEGORY_LABELS[roomChallenge.category]} · {roomChallenge.cefrLevel}
+                        {getSpeakingCategoryLabel(roomChallenge.category, uiLanguage)} · {roomChallenge.cefrLevel}
                       </span>
                       <CefrBadge level={roomChallenge.cefrLevel} />
                     </div>
-                    <p style={{ margin: 0, fontWeight: 600 }}>{roomChallenge.topicPrompt}</p>
-                    <div className="card card-soft-amber small" style={{ padding: 12, fontWeight: 700 }}>
+                    <p className="ltr-text" dir="ltr" style={{ margin: 0, fontWeight: 600 }}>{roomChallenge.topicPrompt}</p>
+                    <div className="card card-soft-amber small ltr-text" dir="ltr" style={{ padding: 12, fontWeight: 700 }}>
                       {roomChallenge.scenarioTwist}
                     </div>
                     {showArabicCue ? (
@@ -1945,7 +2066,7 @@ export const SpeakingView: React.FC = () => {
                       </p>
                     ) : null}
 
-                    <div className="target-word-grid">
+                    <div className="target-word-grid" dir="ltr">
                       {roomChallenge.targetWords.map((w) => {
                         const isSelected = (roomSelectedWords.length ? roomSelectedWords : roomChallenge.targetWords).includes(w);
                         const validation = roomValidationByWord.get(w);
@@ -1977,7 +2098,7 @@ export const SpeakingView: React.FC = () => {
                             <button
                               type="button"
                               className="target-word-tts"
-                              aria-label={`Pronounce ${w}`}
+                              aria-label={tr(`Pronounce ${w}`, `اسمع نطق ${w}`)}
                               onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.95 })}
                             >
                               🔊
@@ -1985,7 +2106,7 @@ export const SpeakingView: React.FC = () => {
                             <button
                               type="button"
                               className="target-word-replay-slow"
-                              aria-label={`Pronounce ${w} slowly`}
+                              aria-label={tr(`Pronounce ${w} slowly`, `اسمع نطق ${w} عالبطيء`)}
                               onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.72 })}
                             >
                               🐢 0.72x
@@ -1999,7 +2120,7 @@ export const SpeakingView: React.FC = () => {
                   <section className="card stack-sm">
                     <div className="row-between row-wrap">
                       <span className="xs muted" style={{ fontWeight: 700 }}>
-                        Milestone Goal:
+                        {tr('Milestone Goal:', 'هدف التحدّي:')}
                       </span>
                       <div className="row-wrap" style={{ gap: 6 }}>
                         {SPEAKING_GOAL_OPTIONS.map((goalOpt) => (
@@ -2012,7 +2133,7 @@ export const SpeakingView: React.FC = () => {
                               setMilestoneGoal(goalOpt);
                             }}
                           >
-                            {GOAL_TIER_LABELS[goalOpt] || `${goalOpt} Words`}
+                            {goalTierLabels[goalOpt] || `${goalOpt} ${tr('Words', 'كلمات')}`}
                           </button>
                         ))}
                       </div>
@@ -2034,25 +2155,25 @@ export const SpeakingView: React.FC = () => {
                     <div className="pronunciation-lab">
                       <div className="kpi-strip">
                         <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                          <span className="xs muted">Pronunciation</span>
+                          <span className="xs muted">{tr('Pronunciation', 'النطق')}</span>
                           <strong className="section-title mono tabular-nums">
                             {roomLiveAnalysis.pronunciationAccuracyPct}%
                           </strong>
                         </div>
                         <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                          <span className="xs muted">Target Hit</span>
+                          <span className="xs muted">{tr('Target Hit', 'الكلمات المطابقة')}</span>
                           <strong className="section-title mono tabular-nums">
                             {roomLiveAnalysis.matchedCount}/{roomLiveAnalysis.selectedWords.length}
                           </strong>
                         </div>
                         <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                          <span className="xs muted">Pace</span>
+                          <span className="xs muted">{tr('Pace', 'السرعة')}</span>
                           <strong className="section-title mono tabular-nums">
                             {roomLiveAnalysis.wpm} WPM
                           </strong>
                         </div>
                         <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                          <span className="xs muted">Projected</span>
+                          <span className="xs muted">{tr('Projected', 'المتوقّعة')}</span>
                           <strong className="section-title mono tabular-nums">
                             {roomLiveAnalysis.projectedScore}/100
                           </strong>
@@ -2065,8 +2186,18 @@ export const SpeakingView: React.FC = () => {
                       {roomLiveAnalysis.matchedCount >= milestoneGoal ? (
                         <div className="lab-milestone-banner" data-testid="room-lab-milestone-banner">
                           <span className="small" style={{ fontWeight: 800 }}>
-                            {roomLiveAnalysis.matchedCount}/{milestoneGoal} Target Words Matched —{' '}
-                            {getSpeakingMilestoneTier(milestoneGoal, roomLiveAnalysis.pronunciationAccuracyPct)} Milestone!
+                            {isArabic
+                              ? `اتطابقت ${roomLiveAnalysis.matchedCount}/${milestoneGoal} كلمات مطلوبة — إنجاز ${
+                                  getSpeakingMilestoneTier(milestoneGoal, roomLiveAnalysis.pronunciationAccuracyPct) === 'GOLD'
+                                    ? 'الذهب'
+                                    : getSpeakingMilestoneTier(milestoneGoal, roomLiveAnalysis.pronunciationAccuracyPct) === 'SILVER'
+                                    ? 'الفضّة'
+                                    : 'البرونز'
+                                }!`
+                              : `${roomLiveAnalysis.matchedCount}/${milestoneGoal} Target Words Matched — ${getSpeakingMilestoneTier(
+                                  milestoneGoal,
+                                  roomLiveAnalysis.pronunciationAccuracyPct
+                                )} Milestone!`}
                           </span>
                           <button
                             type="button"
@@ -2076,13 +2207,14 @@ export const SpeakingView: React.FC = () => {
                                 mode: 'ROOM',
                                 summary: buildSpeakingMilestoneSummary(
                                   roomLiveAnalysis,
-                                  profile.displayName || 'Speaker',
-                                  milestoneGoal
+                                  profile.displayName || tr('Speaker', 'المتحدّث'),
+                                  milestoneGoal,
+                                  uiLanguage
                                 ),
                               })
                             }
                           >
-                            View Celebration
+                            {tr('View Celebration', 'شوف الاحتفال')}
                           </button>
                         </div>
                       ) : null}
@@ -2095,8 +2227,11 @@ export const SpeakingView: React.FC = () => {
                       disabled={Boolean(speakingRoom.paused)}
                       value={roomTranscript}
                       onChange={(e) => setRoomTranscript(e.target.value)}
-                      placeholder="Speak into your mic or type your competitive response..."
-                      aria-label="Live room spoken response"
+                      placeholder={tr(
+                        'Speak into your mic or type your competitive response...',
+                        'احكي بالمايك أو اكتب جوابك بالإنگليزي...'
+                      )}
+                      aria-label={tr('Live room spoken response', 'مشاركة الحكي بالغرفة المباشرة')}
                     />
                     <div className="row-between row-wrap">
                       <button
@@ -2105,7 +2240,7 @@ export const SpeakingView: React.FC = () => {
                         disabled={Boolean(speakingRoom.paused)}
                         onClick={() => void toggleMic(setRoomTranscript, roomTranscript)}
                       >
-                        {listening ? '⏹ Stop Microphone' : '🎤 Start Microphone'}
+                        {listening ? tr('⏹ Stop Microphone', '⏹ وقّف المايك') : tr('🎤 Start Microphone', '🎤 شغّل المايك')}
                       </button>
                       <button
                         type="button"
@@ -2113,14 +2248,16 @@ export const SpeakingView: React.FC = () => {
                         disabled={Boolean(speakingRoom.paused)}
                         onClick={() => void handleSubmitRoomTurn()}
                       >
-                        Submit Turn (+45 XP)
+                        {tr('Submit Turn (+45 XP)', 'ابعت الدور (+45 XP)')}
                       </button>
                     </div>
 
                     {roomLastEval ? (
                       <div className="card card-soft-mint stack-xs" style={{ padding: 12 }}>
                         <strong>
-                          Scored {roomLastEval.totalScore}/100 · {roomLastEval.pronunciationScore}% pronunciation ({roomLastEval.wordCount} words)
+                          {isArabic
+                            ? `جبت ${roomLastEval.totalScore}/100 · ${roomLastEval.pronunciationScore}% نطق (${roomLastEval.wordCount} كلمة)`
+                            : `Scored ${roomLastEval.totalScore}/100 · ${roomLastEval.pronunciationScore}% pronunciation (${roomLastEval.wordCount} words)`}
                         </strong>
                         <span className="xs muted">{roomLastEval.feedbackSummary}</span>
                         <span className="xs muted">{roomLastEval.coachTip}</span>
@@ -2131,7 +2268,7 @@ export const SpeakingView: React.FC = () => {
 
                 <aside className="card stack-sm">
                   <h3 className="card-title" style={{ margin: 0 }}>
-                    Live Room Leaderboard
+                    {tr('Live Room Leaderboard', 'ترتيب الغرفة المباشر')}
                   </h3>
                   {roomPlayersSorted.map((pl, idx) => (
                     <div key={pl.playerUid} className="reveal-lb-row">
@@ -2140,11 +2277,15 @@ export const SpeakingView: React.FC = () => {
                         <div className="stack-xs" style={{ gap: 1 }}>
                           <strong className="small">{pl.nickname}</strong>
                           <span className="xs muted tabular-nums">
-                            {pl.turnsPlayed} turn(s) · Best {pl.bestTurnScore}/100
+                            {isArabic
+                              ? `${pl.turnsPlayed} أدوار · أحسن ${pl.bestTurnScore}/100`
+                              : `${pl.turnsPlayed} turn(s) · Best ${pl.bestTurnScore}/100`}
                           </span>
                         </div>
                       </div>
-                      <strong className="mono tabular-nums">{pl.totalScore} pts</strong>
+                      <strong className="mono tabular-nums">
+                        {pl.totalScore} {tr('pts', 'نقطة')}
+                      </strong>
                     </div>
                   ))}
                 </aside>
@@ -2159,7 +2300,9 @@ export const SpeakingView: React.FC = () => {
         summary={milestoneModal?.summary || null}
         pronunciationStreak={profile.pronunciationStreak || 0}
         submitLabel={
-          milestoneModal?.mode === 'ROOM' ? 'Submit Turn (+45 XP)' : 'Submit & Score Turn →'
+          milestoneModal?.mode === 'ROOM'
+            ? tr('Submit Turn (+45 XP)', 'ابعت الدور (+45 XP)')
+            : tr('Submit & Score Turn →', 'اعتمد وقيّم الدور ←')
         }
         onClose={() => setMilestoneModal(null)}
         onSubmitTurn={() => {

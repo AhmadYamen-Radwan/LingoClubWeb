@@ -1,4 +1,5 @@
 import React from 'react';
+import { uiLanguageManager } from '../hooks/useUiLanguage';
 
 interface State {
   hasError: boolean;
@@ -20,10 +21,13 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
 
   render() {
     if (this.state.hasError) {
+      const isAr = uiLanguageManager.getLanguage() === 'ar';
       return (
-        <div className="app-root" style={{ paddingTop: 48 }}>
+        <div className="app-root" style={{ paddingTop: 48 }} dir={isAr ? 'rtl' : 'ltr'}>
           <div className="card stack-md" role="alert">
-            <h1 className="section-title">Something slipped out of sync</h1>
+            <h1 className="section-title">
+              {isAr ? 'صار في مشكلة صغيرة بالعرض' : 'Something slipped out of sync'}
+            </h1>
             <p className="muted">{this.state.message}</p>
             <div className="row-wrap">
               <button
@@ -34,7 +38,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
                   window.location.href = '/?view=home';
                 }}
               >
-                Reload Home Studio
+                {isAr ? 'رجّعنا عالاستوديو' : 'Reload Home Studio'}
               </button>
             </div>
           </div>

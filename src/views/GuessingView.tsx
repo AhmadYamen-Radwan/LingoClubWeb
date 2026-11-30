@@ -10,16 +10,52 @@ import { shuffleWithRng } from '../utils/randomization';
 const MIXED_PARTY_DECK_ID = 'mixed_party_shuffle';
 
 const PARTY_ROUND_TWISTS = [
-  { id: 'TABOO', badge: '🚫 Classic Taboo', rule: 'Describe naturally without saying any forbidden words!' },
-  { id: 'CHARADES', badge: '🎭 Silent Act', rule: 'Act it out with gestures & expressions ONLY — zero speaking!' },
-  { id: 'VISUAL_CLUE', badge: '🖼️ Visual Scene', rule: 'Connect your clue to the studio scene shown below — without banned words!' },
-  { id: 'ONE_WORD', badge: '⚡ 1-Word Clue', rule: 'Give your team ONLY ONE single-word clue for this card!' },
-  { id: 'SLIDE_TIP', badge: '🎞️ Pro Party Slide', rule: 'Quick Coaching Slide: Use the 2-step speed strategy below!' },
-  { id: 'BILINGUAL', badge: '🌙 Bilingual Flip', rule: 'Describe in Arabic if card is English (or vice versa)!' },
+  {
+    id: 'TABOO',
+    badge: '🚫 Classic Taboo',
+    badgeAr: '🚫 تابو كلاسيك',
+    rule: 'Describe naturally without saying any forbidden words!',
+    ruleAr: 'اشرح الكلمة بشكل طبيعي بدون ما تنطق أي كلمة ممنوعة!',
+  },
+  {
+    id: 'CHARADES',
+    badge: '🎭 Silent Act',
+    badgeAr: '🎭 تمثيل صامت',
+    rule: 'Act it out with gestures & expressions ONLY — zero speaking!',
+    ruleAr: 'مثّل الكلمة بالإشارات والتعابير بس — ممنوع الحكي أبداً!',
+  },
+  {
+    id: 'VISUAL_CLUE',
+    badge: '🖼️ Visual Scene',
+    badgeAr: '🖼️ مشهد بالصورة',
+    rule: 'Connect your clue to the studio scene shown below — without banned words!',
+    ruleAr: 'اربط تلميحك بصورة المشهد تحت — وبدون كلمات ممنوعة!',
+  },
+  {
+    id: 'ONE_WORD',
+    badge: '⚡ 1-Word Clue',
+    badgeAr: '⚡ تلميح بكلمة وحدة',
+    rule: 'Give your team ONLY ONE single-word clue for this card!',
+    ruleAr: 'اعطي فريقك كلمة تلميح وحدة بس لهاي البطاقة!',
+  },
+  {
+    id: 'SLIDE_TIP',
+    badge: '🎞️ Pro Party Slide',
+    badgeAr: '🎞️ شريحة خطّة سريعة',
+    rule: 'Quick Coaching Slide: Use the 2-step speed strategy below!',
+    ruleAr: 'شريحة مساعدة سريعة: اتّبع خطّة التلميح من خطوتين تحت!',
+  },
+  {
+    id: 'BILINGUAL',
+    badge: '🌙 Bilingual Flip',
+    badgeAr: '🌙 قلبة ثنائية اللغة',
+    rule: 'Describe in Arabic if card is English (or vice versa)!',
+    ruleAr: 'اشرح بالعربي إذا الكلمة بالإنجليزي (أو بالعكس)!',
+  },
 ] as const;
 
 export const GuessingView: React.FC = () => {
-  const { awardActivity, openTeamBuzzer, sfx, toast, triggerConfetti, navigate } = useApp();
+  const { awardActivity, openTeamBuzzer, sfx, toast, triggerConfetti, navigate, isArabic, tr } = useApp();
 
   const [selectedPackId, setSelectedPackId] = useState(MIXED_PARTY_DECK_ID);
   const [mixedTwistsOn, setMixedTwistsOn] = useState(true);
@@ -37,10 +73,13 @@ export const GuessingView: React.FC = () => {
 
   const mixedPackObj: GuessingPack = {
     id: MIXED_PARTY_DECK_ID,
-    title: '🎭 Mixed Party Shuffle (All Packs)',
-    description: 'Every card rotates Taboo, Silent Act, Visual Scene, 1-Word Clue, Pro Slide, and Bilingual Flip.',
+    title: tr('🎭 Mixed Party Shuffle (All Packs)', '🎭 خلط السهرة الشامل (كل الحزم)'),
+    description: tr(
+      'Every card rotates Taboo, Silent Act, Visual Scene, 1-Word Clue, Pro Slide, and Bilingual Flip.',
+      'كل بطاقة بتبدّل بين التابو، التمثيل الصامت، المشهد البصري، تلميح الكلمة، الشريحة السريعة، والقلبة الثنائية.'
+    ),
     cefrLevel: 'B1',
-    modeLabel: 'Mixed Party',
+    modeLabel: tr('Mixed Party', 'خلط السهرة'),
     cards: shuffledMixedCards,
   };
 
@@ -107,7 +146,7 @@ export const GuessingView: React.FC = () => {
         accuracyPct: acc,
         wordsPracticed: total,
       });
-      toast(`Saved ${gotCount} guessed cards!`, 'info');
+      toast(tr(`Saved ${gotCount} guessed cards!`, `انحفظت ${gotCount} بطاقة محزورة!`), 'info');
       setPlaying(false);
       setFinished(false);
     } finally {
@@ -119,10 +158,12 @@ export const GuessingView: React.FC = () => {
     if (finished) {
       return (
         <div className="card card-soft-mint stack-md" style={{ textAlign: 'center', padding: 28 }}>
-          <h1 className="display-title">🎉 Time&apos;s Up!</h1>
-          <div className="display-title mono">{gotCount * 100} pts</div>
+          <h1 className="display-title">{tr("🎉 Time's Up!", '🎉 خلص الوقت!')}</h1>
+          <div className="display-title mono">
+            {gotCount * 100} {tr('pts', 'نقطة')}
+          </div>
           <p className="small muted">
-            Got It: {gotCount} · Passed: {passCount}
+            {tr(`Got It: ${gotCount} · Passed: ${passCount}`, `حزرنا: ${gotCount} · تخطّي: ${passCount}`)}
           </p>
           <div className="row-between row-wrap">
             <button
@@ -138,7 +179,7 @@ export const GuessingView: React.FC = () => {
                 }
               }}
             >
-              Back to Packs
+              {tr('Back to Packs', 'ارجع للحزم')}
             </button>
             <button
               type="button"
@@ -146,7 +187,7 @@ export const GuessingView: React.FC = () => {
               disabled={saving}
               onClick={() => void finishAndSave()}
             >
-              {saving ? 'Saving...' : 'Save XP & Continue'}
+              {saving ? tr('Saving...', 'عم ينحفظ...') : tr('Save XP & Continue', 'احفظ النقاط وكمّل')}
             </button>
           </div>
         </div>
@@ -159,9 +200,11 @@ export const GuessingView: React.FC = () => {
     return (
       <div className="stack-lg" data-testid="guessing-active">
         <div className="row-between row-wrap">
-          <span className="badge-pill card-soft-secondary mono">⏱ {timeLeft}s</span>
+          <span className="badge-pill card-soft-secondary mono">
+            ⏱ {timeLeft}{tr('s', 'ث')}
+          </span>
           <span className="mono" style={{ fontWeight: 800 }}>
-            Got It: {gotCount} · Passed: {passCount}
+            {tr(`Got It: ${gotCount} · Passed: ${passCount}`, `حزرنا: ${gotCount} · تخطّي: ${passCount}`)}
           </span>
           <div className="row">
             <button
@@ -170,15 +213,18 @@ export const GuessingView: React.FC = () => {
               onClick={() =>
                 openTeamBuzzer({
                   contextKey: 'guessing_party',
-                  title: 'Party Word Buzzer',
-                  prompt: `Describe "${curCard?.word}" without using forbidden words!`,
+                  title: tr('Party Word Buzzer', 'جرس تحدّي الحزورة'),
+                  prompt: tr(
+                    `Describe "${curCard?.word}" without using forbidden words!`,
+                    `اشرح كلمة "${curCard?.word}" بدون ما تقول الكلمات الممنوعة!`
+                  ),
                 })
               }
             >
-              🚨 Buzzer
+              {tr('🚨 Buzzer', '🚨 جرس')}
             </button>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setPlaying(false)}>
-              Exit
+              {tr('Exit', 'خروج')}
             </button>
           </div>
         </div>
@@ -187,14 +233,18 @@ export const GuessingView: React.FC = () => {
           <div className="card stack-md" style={{ textAlign: 'center', padding: '26px 18px' }}>
             <div className="row-between row-wrap">
               <div className="row-wrap">
-                <span className="badge-pill card-soft-primary">{curCard.category || 'Party Card'}</span>
-                <span className="badge-pill badge-indigo">{curTwist.badge}</span>
+                <span className="badge-pill card-soft-primary">
+                  {curCard.category || tr('Party Card', 'بطاقة سهرة')}
+                </span>
+                <span className="badge-pill badge-indigo">
+                  {isArabic ? curTwist.badgeAr : curTwist.badge}
+                </span>
               </div>
               <CefrBadge level={activePack.cefrLevel} />
             </div>
 
             <div className="card card-soft-amber" style={{ padding: '8px 12px' }}>
-              <span className="xs bold">{curTwist.rule}</span>
+              <span className="xs bold">{isArabic ? curTwist.ruleAr : curTwist.rule}</span>
             </div>
 
             {curTwist.id === 'VISUAL_CLUE' ? (
@@ -206,7 +256,7 @@ export const GuessingView: React.FC = () => {
                 <img src={sceneMedia.url} alt={sceneMedia.label} className="arcade-media-thumb" />
                 <div className="stack-xs" style={{ gap: 2 }}>
                   <strong className="small">🖼️ {sceneMedia.label}</strong>
-                  <span className="xs muted">{sceneMedia.sceneHint}</span>
+                  <span className="xs muted">{isArabic ? sceneMedia.arHint : sceneMedia.sceneHint}</span>
                 </div>
               </div>
             ) : null}
@@ -218,27 +268,39 @@ export const GuessingView: React.FC = () => {
                 data-testid="guessing-slide-tip"
               >
                 <div className="row-between row-wrap">
-                  <span className="badge-pill badge-indigo">🎞️ Speed Clue Slide</span>
-                  <span className="xs muted">Zero Taboo Slips</span>
+                  <span className="badge-pill badge-indigo">
+                    {tr('🎞️ Speed Clue Slide', '🎞️ شريحة التلميح السريع')}
+                  </span>
+                  <span className="xs muted">{tr('Zero Taboo Slips', 'بدون زلّات ممنوعة')}</span>
                 </div>
-                <strong className="small">2-Step Party Clue Formula</strong>
+                <strong className="small">{tr('2-Step Party Clue Formula', 'خطّة التلميح من خطوتين')}</strong>
                 <ul className="quiz-slide-bullets">
-                  <li>Lead with the broad category (place, action, object, or feeling).</li>
-                  <li>Combine one synonym or opposite with a quick gesture!</li>
+                  <li>
+                    {tr(
+                      'Lead with the broad category (place, action, object, or feeling).',
+                      'بلّش بالتصنيف العام (مكان، فعل، غرض، أو شعور).'
+                    )}
+                  </li>
+                  <li>
+                    {tr(
+                      'Combine one synonym or opposite with a quick gesture!',
+                      'اجمع مرادف أو عكس الكلمة مع حركة سريعة!'
+                    )}
+                  </li>
                 </ul>
               </div>
             ) : null}
 
-            <div className="display-title" style={{ fontSize: '2.1rem' }}>
+            <div className="display-title ltr-text" dir="ltr" style={{ fontSize: '2.1rem' }}>
               {curCard.word}
             </div>
 
             {forbidden.length > 0 ? (
               <div className="card card-soft-secondary stack-xs">
                 <span className="xs" style={{ fontWeight: 800 }}>
-                  TABOO / DO NOT SAY
+                  {tr('TABOO / DO NOT SAY', 'كلمات ممنوعة — لا تقولها')}
                 </span>
-                <div className="row-wrap" style={{ justifyContent: 'center' }}>
+                <div className="row-wrap" style={{ justifyContent: 'center' }} dir="ltr">
                   {forbidden.map((fw) => (
                     <span key={fw} className="badge-pill" style={{ background: '#FFFFFF', color: '#881337' }}>
                       🚫 {fw}
@@ -249,7 +311,7 @@ export const GuessingView: React.FC = () => {
             ) : null}
 
             <button type="button" className="chip" onClick={() => setShowHint((v) => !v)}>
-              {showHint ? 'Hide Clue Hint' : '💡 Need a Clue Hint?'}
+              {showHint ? tr('Hide Clue Hint', 'إخفاء التلميح') : tr('💡 Need a Clue Hint?', '💡 بدّك تلميح؟')}
             </button>
             {showHint && (curCard.clueHint || curCard.arabicHint) ? (
               <div className="card card-soft-amber bilingual-pair" style={{ alignItems: 'center' }}>
@@ -285,7 +347,7 @@ export const GuessingView: React.FC = () => {
                   setCardIdx((i) => i + 1);
                 }}
               >
-                ⏭ Pass
+                {tr('⏭ Pass', '⏭ تخطّي')}
               </button>
               <button
                 type="button"
@@ -297,7 +359,7 @@ export const GuessingView: React.FC = () => {
                   setCardIdx((i) => i + 1);
                 }}
               >
-                ✓ Got It! (+100)
+                {tr('✓ Got It! (+100)', '✓ حزرناها! (+100)')}
               </button>
             </div>
           </div>
@@ -311,10 +373,13 @@ export const GuessingView: React.FC = () => {
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className="display-title" style={{ margin: 0 }}>
-            🎭 Taboo &amp; Act Guessing
+            {tr('🎭 Taboo & Act Guessing', '🎭 تحدّي التمثيل والتلميح')}
           </h1>
           <span className="small muted">
-            60-second party guessing rounds with rotating Taboo, Act, 1-Word &amp; Bilingual twists
+            {tr(
+              '60-second party guessing rounds with rotating Taboo, Act, 1-Word & Bilingual twists',
+              'جولات 60 ثانية للتحزير مع تبديل بين التابو، التمثيل، كلمة وحدة، والترجمة'
+            )}
           </span>
         </div>
         <div className="row-wrap">
@@ -326,10 +391,10 @@ export const GuessingView: React.FC = () => {
               setMixedTwistsOn((v) => !v);
             }}
           >
-            {mixedTwistsOn ? '🎭 Mixed Twists On' : '🎯 Classic Taboo'}
+            {mixedTwistsOn ? tr('🎭 Mixed Twists On', '🎭 التحدّيات المنوّعة شغّالة') : tr('🎯 Classic Taboo', '🎯 تابو كلاسيك')}
           </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-            ← Home
+            {tr('← Home', '← الرئيسية')}
           </button>
         </div>
       </div>
@@ -337,18 +402,23 @@ export const GuessingView: React.FC = () => {
       <div className="card card-soft-primary row-between row-wrap">
         <div className="stack-xs" style={{ gap: 4 }}>
           <div className="row-wrap">
-            <span className="badge-pill badge-indigo">FEATURED MIXED DECK</span>
-            <span className="badge-pill">{shuffledMixedCards.length} shuffled cards</span>
+            <span className="badge-pill badge-indigo">{tr('FEATURED MIXED DECK', 'حزمة السهرة المميّزة')}</span>
+            <span className="badge-pill">
+              {shuffledMixedCards.length} {tr('shuffled cards', 'بطاقة مخلوطة')}
+            </span>
           </div>
           <h2 className="card-title" style={{ margin: 0 }}>
-            🎭 Mixed Party Shuffle (Taboo + Act + 1-Word + Bilingual)
+            {tr('🎭 Mixed Party Shuffle (Taboo + Act + 1-Word + Bilingual)', '🎭 خلط السهرة (تابو + تمثيل + كلمة وحدة + ثنائي اللغة)')}
           </h2>
           <span className="small muted">
-            Cycles cards across every category with automatic round twists!
+            {tr(
+              'Cycles cards across every category with automatic round twists!',
+              'بيخلط البطاقات من كل التصنيفات مع مفاجآت تلقائية كل جولة!'
+            )}
           </span>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => startRound(MIXED_PARTY_DECK_ID)}>
-          ▶ Play Mixed Party
+          {tr('▶ Play Mixed Party', '▶ بلّش السهرة المنوّعة')}
         </button>
       </div>
 
@@ -364,10 +434,10 @@ export const GuessingView: React.FC = () => {
                 <CefrBadge level={pack.cefrLevel} />
               </div>
               <p className="small muted" style={{ margin: 0 }}>
-                {pack.description || pack.modeLabel} · {list.length} cards
+                {pack.description || pack.modeLabel} · {list.length} {tr('cards', 'بطاقة')}
               </p>
               <button type="button" className="btn btn-primary" onClick={() => startRound(pack.id)}>
-                Start 60s Party Round
+                {tr('Start 60s Party Round', 'بلّش جولة 60 ثانية')}
               </button>
             </div>
           );

@@ -4,48 +4,34 @@ import { useApp } from '../context/AppContext';
 import { CEFR_LEVELS } from '../utils/constants';
 import { TeamBuzzerOverlay } from './TeamBuzzerOverlay';
 import { ThemeToggle } from './ThemeToggle';
+import { SfxToggle } from './SfxToggle';
+import { LanguageToggle } from './LanguageToggle';
+import { RAIL_LABELS_AR, getRouteTitle } from '../utils/i18n';
 
 interface NavItem {
   id: AppRoute;
   label: string;
+  labelAr: string;
   icon: string;
 }
 
 const RAIL_ITEMS: NavItem[] = [
-  { id: 'home', label: 'Home', icon: '🏠' },
-  { id: 'quiz', label: 'Quiz', icon: '⚡' },
-  { id: 'arcade', label: 'Arcade', icon: '🎮' },
-  { id: 'curriculum', label: '200 Words', icon: '📅' },
-  { id: 'leaderboard', label: 'Ranks', icon: '🏆' },
-  { id: 'chat', label: 'Lounge', icon: '💬' },
-  { id: 'profile', label: 'Profile', icon: '👤' },
+  { id: 'home', label: 'Home', labelAr: RAIL_LABELS_AR.home || 'الرئيسية', icon: '🏠' },
+  { id: 'quiz', label: 'Quiz', labelAr: RAIL_LABELS_AR.quiz || 'مسابقة', icon: '⚡' },
+  { id: 'arcade', label: 'Arcade', labelAr: RAIL_LABELS_AR.arcade || 'أركيد', icon: '🎮' },
+  { id: 'curriculum', label: '200 Words', labelAr: RAIL_LABELS_AR.curriculum || '200 كلمة', icon: '📅' },
+  { id: 'leaderboard', label: 'Ranks', labelAr: RAIL_LABELS_AR.leaderboard || 'الصدارة', icon: '🏆' },
+  { id: 'chat', label: 'Lounge', labelAr: RAIL_LABELS_AR.chat || 'الصالة', icon: '💬' },
+  { id: 'profile', label: 'Profile', labelAr: RAIL_LABELS_AR.profile || 'ملفي', icon: '👤' },
 ];
 
 const MOBILE_TABS: NavItem[] = [
-  { id: 'home', label: 'Home', icon: '🏠' },
-  { id: 'quiz', label: 'Quiz', icon: '⚡' },
-  { id: 'arcade', label: 'Arcade', icon: '🎮' },
-  { id: 'chat', label: 'Lounge', icon: '💬' },
-  { id: 'profile', label: 'Profile', icon: '👤' },
+  { id: 'home', label: 'Home', labelAr: 'الرئيسية', icon: '🏠' },
+  { id: 'quiz', label: 'Quiz', labelAr: 'مسابقة', icon: '⚡' },
+  { id: 'arcade', label: 'Arcade', labelAr: 'أركيد', icon: '🎮' },
+  { id: 'chat', label: 'Lounge', labelAr: 'الصالة', icon: '💬' },
+  { id: 'profile', label: 'Profile', labelAr: 'ملفي', icon: '👤' },
 ];
-
-const ROUTE_TITLES: Record<AppRoute, string> = {
-  auth: 'Welcome to LingoClub',
-  home: 'LingoClub Party & Word Studio',
-  quiz: 'Live Quiz Clash',
-  arcade: 'Interactive Arcade',
-  leaderboard: 'Global Hall of Fame',
-  curriculum: 'Weekly 200-Word Quest',
-  audiobooks: 'Bilingual Stories',
-  chat: 'Club Lounge & Stickers',
-  profile: 'Player Profile & Badges',
-  puzzles: 'Word Forge Puzzles',
-  cards: 'Flashcard Studio',
-  guessing: 'Taboo & Charades',
-  roleplay: 'Roleplay Stage',
-  speaking: 'Speaking Clash Arena',
-  dictionary: '18.6K Bilingual Dictionary',
-};
 
 const ConfettiOverlay: React.FC<{ trigger: number }> = ({ trigger }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -110,8 +96,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const {
     route,
     navigate,
-    sfx,
-    toggleSfxMuted,
     profile,
     setLearningLevel,
     isOfflineMode,
@@ -123,6 +107,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     toasts,
     confettiVersion,
     openTeamBuzzer,
+    uiLanguage,
+    isArabic,
+    tr,
   } = useApp();
 
   const showNav = route !== 'auth';
@@ -130,11 +117,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   return (
     <div className="app-shell">
       {showNav ? (
-        <aside className="nav-rail" aria-label="Primary navigation rail">
+        <aside className="nav-rail" aria-label={tr('Primary navigation rail', 'شريط التنقل الرئيسي')}>
           <button
             type="button"
             className="rail-brand"
-            aria-label="LingoClub Home"
+            aria-label={tr('LingoClub Home', 'الرئيسية LingoClub')}
             onClick={() => navigate('home')}
           >
             LC
@@ -150,7 +137,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <span className="nav-ic" aria-hidden="true">
                 {item.icon}
               </span>
-              <span>{item.label}</span>
+              <span>{isArabic ? item.labelAr : item.label}</span>
             </button>
           ))}
         </aside>
@@ -168,10 +155,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   <button
                     type="button"
                     className="btn-icon"
-                    aria-label="Back to Home"
+                    aria-label={tr('Back to Home', 'رجوع عالرئيسية')}
                     onClick={() => navigate('home')}
                   >
-                    ←
+                    {isArabic ? '→' : '←'}
                   </button>
                 ) : null}
                 <div className="stack-xs" style={{ gap: 1, minWidth: 0 }}>
@@ -184,7 +171,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {ROUTE_TITLES[route]}
+                    {getRouteTitle(route, uiLanguage)}
                   </span>
                   <span
                     className="xs muted"
@@ -195,21 +182,24 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {isOfflineMode ? 'Offline Explorer' : 'Cloud Synced'} · {profile.xp.toLocaleString()} XP
+                    {isOfflineMode
+                      ? tr('Offline Explorer', 'وضع بدون نت')
+                      : tr('Cloud Synced', 'متزامن عالسحابة')}{' '}
+                    · <bdi dir="ltr">{profile.xp.toLocaleString()} XP</bdi>
                   </span>
                 </div>
               </div>
 
               <div className="row" style={{ gap: 6, flexShrink: 0 }}>
                 <label htmlFor="header-cefr-select" className="sr-only">
-                  Active CEFR level
+                  {tr('Active CEFR level', 'مستوى CEFR الحالي')}
                 </label>
                 <select
                   id="header-cefr-select"
                   className="field field-compact"
                   value={profile.learningLevel}
                   onChange={(e) => void setLearningLevel(e.target.value)}
-                  aria-label="Active CEFR level"
+                  aria-label={tr('Active CEFR level', 'مستوى CEFR الحالي')}
                   style={{ minWidth: 74, fontWeight: 800 }}
                 >
                   {CEFR_LEVELS.map((lvl) => (
@@ -222,31 +212,22 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <button
                   type="button"
                   className="btn-icon"
-                  aria-label="Open Team Fast-Buzz Arena"
-                  title="Team Buzzer"
+                  aria-label={tr('Open Team Fast-Buzz Arena', 'افتح ساحة الجرس الجماعي')}
+                  title={tr('Team Buzzer', 'جرس الفرق')}
                   onClick={() =>
                     openTeamBuzzer({
                       contextKey: 'global_header',
-                      title: 'Club Team Buzzer',
-                      prompt: 'Buzz in first to claim the floor!',
+                      title: tr('Club Team Buzzer', 'جرس تحدّي الفرق'),
+                      prompt: tr('Buzz in first to claim the floor!', 'اكبس الجرس أوّل واحد لتحجز الدور!'),
                     })
                   }
                 >
                   🚨
                 </button>
 
-                <button
-                  type="button"
-                  className={`sfx-toggle-btn ${sfx.muted ? 'is-muted' : 'is-active'}`}
-                  data-testid="sfx-mute-toggle"
-                  aria-label={sfx.muted ? 'Enable game sound effects' : 'Mute game sound effects'}
-                  aria-pressed={!sfx.muted}
-                  title={sfx.muted ? 'Sound effects OFF (click to enable)' : 'Sound effects ON (click to mute)'}
-                  onClick={toggleSfxMuted}
-                >
-                  <span aria-hidden="true">{sfx.muted ? '🔇' : '🔊'}</span>
-                  <span className="sfx-toggle-label">{sfx.muted ? 'Muted' : 'SFX On'}</span>
-                </button>
+                <LanguageToggle />
+
+                <SfxToggle />
 
                 <ThemeToggle />
               </div>
@@ -258,7 +239,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       </div>
 
       {showNav ? (
-        <nav className="bottom-nav" aria-label="Mobile navigation">
+        <nav className="bottom-nav" aria-label={tr('Mobile navigation', 'قائمة الموبايل')}>
           {MOBILE_TABS.map((item) => (
             <button
               key={item.id}
@@ -270,7 +251,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <span className="nav-pill" aria-hidden="true">
                 {item.icon}
               </span>
-              <span>{item.label}</span>
+              <span>{isArabic ? item.labelAr : item.label}</span>
             </button>
           ))}
         </nav>
@@ -288,17 +269,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <div key={alert.id} className="host-alert-card" data-testid="host-alert-card">
               <div className="stack-xs" style={{ gap: 2 }}>
                 <span className="xs" style={{ color: '#FCD34D', fontWeight: 800 }}>
-                  HOST ALERT · ROOM {alert.roomCode}
+                  {tr(`HOST ALERT · ROOM ${alert.roomCode}`, `تنبيه المضيف · الغرفة ${alert.roomCode}`)}
                 </span>
                 <span className="small" style={{ fontWeight: 700 }}>
-                  {alert.message}
+                  {isArabic ? `${alert.nickname} طلع من الغرفة ${alert.roomCode}` : alert.message}
                 </span>
               </div>
               <button
                 type="button"
                 className="btn-icon"
                 style={{ width: 34, height: 34, color: '#FFFFFF', background: 'rgba(255,255,255,0.12)' }}
-                aria-label={`Dismiss notification: ${alert.message}`}
+                aria-label={tr(`Dismiss notification: ${alert.message}`, `إغلاق التنبيه: ${alert.nickname}`)}
                 onClick={() => dismissHostAlert(alert.id)}
               >
                 ✕

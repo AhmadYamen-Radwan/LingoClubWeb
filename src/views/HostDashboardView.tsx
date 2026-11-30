@@ -30,6 +30,7 @@ import { ArcadeTeamProgress } from '../components/ArcadeTeamProgress';
 import { PostQuestionLeaderboardPanel } from '../components/PostQuestionLeaderboardPanel';
 import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
 import { TrophyCanvas } from '../components/Canvas3D';
+import { getPhaseLabel } from '../utils/i18n';
 
 function getOrderedTokensForQuestion(q?: QuizQuestion | null): string[] {
   if (!q) return [];
@@ -60,6 +61,9 @@ export const HostDashboardView: React.FC = () => {
     deleteRoomChatMessage,
     recordMistake,
     toast,
+    uiLanguage,
+    isArabic,
+    tr,
   } = useApp();
 
   const { play } = useSound();
@@ -96,7 +100,7 @@ export const HostDashboardView: React.FC = () => {
     const update = () => {
       setRoomTimeLeft(
         computeLiveQuestionRemainingSec({
-          questionStartedAtMs: roomQuestionStartedAtMs,
+          questionStartedAtMs: roomQuestionStartedAtMs ?? 0,
           limitSec: limit,
           nowMs: Date.now(),
           paused: roomPaused,
@@ -194,7 +198,7 @@ export const HostDashboardView: React.FC = () => {
     play('button-click');
     try {
       await syncMasterLeaderboard();
-      toast('Master room leaderboard synced with Firestore!', 'info');
+      toast(tr('Master room leaderboard synced with Firestore!', 'تمّت مزامنة لوحة المتصدّرين!'), 'info');
     } finally {
       setSyncingMaster(false);
     }
@@ -206,7 +210,7 @@ export const HostDashboardView: React.FC = () => {
       void navigator.clipboard.writeText(room.roomCode).catch(() => {});
     }
     setCopiedPin(true);
-    toast(`Copied Room PIN ${room.roomCode}`, 'info');
+    toast(tr(`Copied Room PIN ${room.roomCode}`, `نسخنا رمز الغرفة ${room.roomCode}`), 'info');
     window.setTimeout(() => setCopiedPin(false), 1800);
   };
 
@@ -222,7 +226,7 @@ export const HostDashboardView: React.FC = () => {
       await sendRoomChatMessage(payload, 'TEXT');
     } catch (err) {
       setRoomChatText((prev) => prev || payload);
-      toast(err instanceof Error ? err.message : 'Unable to send room message.', 'error');
+      toast(err instanceof Error ? err.message : tr('Unable to send room message.', 'ما قدرنا نبعت الرسالة.'), 'error');
     } finally {
       setSendingRoomChat(false);
       roomChatInputRef.current?.focus();
@@ -236,20 +240,20 @@ export const HostDashboardView: React.FC = () => {
         <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: 1 }}>
           <div className="row-wrap">
             <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.22)', color: '#FFFFFF', fontWeight: 800 }}>
-              🎙️ HOST DASHBOARD
+              {tr('🎙️ HOST DASHBOARD', '🎙️ لوحة المضيف')}
             </span>
             <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-              {room.cefrLevel} · {roomSession.mode}
+              {room.cefrLevel} · {roomSession.mode === 'CLOUD' ? tr('CLOUD', 'سحابي') : tr('LOCAL', 'محلي')}
             </span>
             <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-              👥 {players.length} contenders
+              👥 {players.length} {tr('contenders', 'متنافس')}
             </span>
             <span
               className="badge-pill"
               data-testid="host-master-sync-status"
               style={{ background: 'rgba(16, 185, 129, 0.28)', color: '#FFFFFF', fontWeight: 700 }}
             >
-              ☁️ Master State Synced ({masterLeaderboardCount || players.length})
+              {tr(`☁️ Master State Synced (${masterLeaderboardCount || players.length})`, `☁️ الحالة متزامنة (${masterLeaderboardCount || players.length})`)}
               {lastMasterSyncAtMs > 0 ? ' ✓' : ''}
             </span>
             {myPlayer ? (
@@ -258,7 +262,7 @@ export const HostDashboardView: React.FC = () => {
                 data-testid="live-room-my-score"
                 style={{ background: 'rgba(255,255,255,0.22)', color: '#FFFFFF', fontWeight: 800 }}
               >
-                🏆 Your Score: {Number(myPlayer.score || 0).toLocaleString()} pts
+                {tr('🏆 Your Score:', '🏆 علامتك:')} {Number(myPlayer.score || 0).toLocaleString()} {tr('pts', 'نقطة')}
                 {Number(myPlayer.streak || 0) >= 2 ? ` · 🔥${myPlayer.streak}` : ''}
               </span>
             ) : null}
@@ -273,7 +277,7 @@ export const HostDashboardView: React.FC = () => {
         </div>
 
         <div className="row-wrap" style={{ alignItems: 'center' }}>
-          <div className="host-pin-code" data-testid="live-room-pin">
+          <div className="host-pin-code" dir="ltr" data-testid="live-room-pin">
             {room.roomCode}
           </div>
           <button
@@ -282,7 +286,7 @@ export const HostDashboardView: React.FC = () => {
             style={{ background: 'rgba(255,255,255,0.22)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.35)' }}
             onClick={handleCopyPin}
           >
-            {copiedPin ? '✓ Copied!' : '📋 Copy PIN'}
+            {copiedPin ? tr('✓ Copied!', '✓ اننسخ!') : tr('📋 Copy PIN', '📋 انسخ الرمز')}
           </button>
           <button
             type="button"
@@ -290,7 +294,7 @@ export const HostDashboardView: React.FC = () => {
             data-testid="host-close-room-btn"
             onClick={() => void leaveRoom()}
           >
-            Close Room
+            {tr('Close Room', 'سكّر الغرفة')}
           </button>
         </div>
       </div>
@@ -298,7 +302,7 @@ export const HostDashboardView: React.FC = () => {
       {/* Dedicated Host-Only Control Deck (strictly isolated from Player views) */}
       <section
         className="card row-between row-wrap"
-        aria-label="Host-only game controls"
+        aria-label={tr('Host-only game controls', 'تحكّم المضيف فقط')}
         data-testid="host-only-controls"
         style={{
           border: '1.5px solid var(--primary)',
@@ -308,16 +312,22 @@ export const HostDashboardView: React.FC = () => {
       >
         <div className="stack-xs" style={{ gap: 2 }}>
           <span className="xs muted" style={{ fontWeight: 800 }}>
-            HOST MASTER CONTROLS · PHASE: {room.status}
+            {tr('HOST MASTER CONTROLS · PHASE:', 'تحكّم المضيف · المرحلة:')} {getPhaseLabel(room.status, uiLanguage)}
           </span>
           <span className="small" style={{ fontWeight: 700 }}>
             {room.status === RoomStatus.LOBBY
-              ? `Lobby open · ${players.length} contender(s) ready · ${room.questions.length} items`
+              ? isArabic
+                ? `الغرفة مفتوحة · ${players.length} متنافس جاهز · ${room.questions.length} سؤال`
+                : `Lobby open · ${players.length} contender(s) ready · ${room.questions.length} items`
               : room.status === RoomStatus.QUESTION
-                ? `Slide/Question ${room.currentQuestionIndex + 1} of ${room.questions.length} · ${answeredCount}/${players.length} submitted`
+                ? isArabic
+                  ? `شريحة/سؤال ${room.currentQuestionIndex + 1} من ${room.questions.length} · ${answeredCount}/${players.length} جاوبوا`
+                  : `Slide/Question ${room.currentQuestionIndex + 1} of ${room.questions.length} · ${answeredCount}/${players.length} submitted`
                 : room.status === RoomStatus.REVEAL
-                  ? `Reveal #${room.currentQuestionIndex + 1} · Master leaderboard updated`
-                  : 'Final Podium · Master scores finalized'}
+                  ? isArabic
+                    ? `كشف الجواب #${room.currentQuestionIndex + 1} · الترتيب تحدّث`
+                    : `Reveal #${room.currentQuestionIndex + 1} · Master leaderboard updated`
+                  : tr('Final Podium · Master scores finalized', 'المنصّة النهائية · تثبّتت النتائج')}
           </span>
         </div>
 
@@ -328,7 +338,7 @@ export const HostDashboardView: React.FC = () => {
             data-testid="host-play-along-toggle"
             onClick={() => void toggleHostQuizParticipation(!hostPlaysAlong)}
           >
-            {hostPlaysAlong ? '🎮 Host Plays Along: ON' : '🖥️ Presenter Only'}
+            {hostPlaysAlong ? tr('🎮 Host Plays Along: ON', '🎮 المضيف بيلعب: شغّال') : tr('🖥️ Presenter Only', '🖥️ عرض بس')}
           </button>
 
           {room.status !== RoomStatus.PODIUM ? (
@@ -339,7 +349,7 @@ export const HostDashboardView: React.FC = () => {
               disabled={syncingMaster}
               onClick={() => void handleManualMasterSync()}
             >
-              {syncingMaster ? 'Syncing...' : '🔄 Sync Master Scores'}
+              {syncingMaster ? tr('Syncing...', 'عم نزامن...') : tr('🔄 Sync Master Scores', '🔄 زامن النتائج')}
             </button>
           ) : null}
 
@@ -353,7 +363,7 @@ export const HostDashboardView: React.FC = () => {
                 void advanceRoomPhase(RoomStatus.QUESTION, 0);
               }}
             >
-              ▶ Start Question 1
+              {tr('▶ Start Question 1', '▶ بلّش السؤال 1')}
             </button>
           ) : null}
 
@@ -368,7 +378,7 @@ export const HostDashboardView: React.FC = () => {
                   void toggleQuizRoomPause();
                 }}
               >
-                {room.paused ? '▶ Resume Quiz' : '⏸ Pause Quiz'}
+                {room.paused ? tr('▶ Resume Quiz', '▶ كمّل المسابقة') : tr('⏸ Pause Quiz', '⏸ وقّف مؤقت')}
               </button>
               <button
                 type="button"
@@ -379,7 +389,7 @@ export const HostDashboardView: React.FC = () => {
                   void advanceRoomPhase(RoomStatus.REVEAL, room.currentQuestionIndex);
                 }}
               >
-                Reveal Answer &amp; Standings →
+                {tr('Reveal Answer & Standings →', 'اكشف الجواب والترتيب ←')}
               </button>
               {room.currentQuestionIndex + 1 < room.questions.length ? (
                 <button
@@ -391,7 +401,7 @@ export const HostDashboardView: React.FC = () => {
                     void advanceRoomPhase(RoomStatus.QUESTION, room.currentQuestionIndex + 1);
                   }}
                 >
-                  ⏭ Next Question
+                  {tr('⏭ Next Question', '⏭ السؤال الجاي')}
                 </button>
               ) : null}
             </>
@@ -408,7 +418,9 @@ export const HostDashboardView: React.FC = () => {
                   void advanceRoomPhase(RoomStatus.QUESTION, room.currentQuestionIndex + 1);
                 }}
               >
-                Next Question ({room.currentQuestionIndex + 2}/{room.questions.length}) →
+                {isArabic
+                  ? `السؤال الجاي (${room.currentQuestionIndex + 2}/${room.questions.length}) ←`
+                  : `Next Question (${room.currentQuestionIndex + 2}/${room.questions.length}) →`}
               </button>
             ) : (
               <button
@@ -420,7 +432,7 @@ export const HostDashboardView: React.FC = () => {
                   void advanceRoomPhase(RoomStatus.PODIUM, room.currentQuestionIndex);
                 }}
               >
-                🏆 Show Final Podium
+                {tr('🏆 Show Final Podium', '🏆 اعرض منصّة التتويج')}
               </button>
             )
           ) : null}
@@ -437,10 +449,13 @@ export const HostDashboardView: React.FC = () => {
                 <div className="row-between row-wrap">
                   <div>
                     <h2 className="card-title" style={{ margin: 0 }}>
-                      Waiting Lobby ({players.length} joined)
+                      {isArabic ? `غرفة الانتظار (${players.length} داخلين)` : `Waiting Lobby (${players.length} joined)`}
                     </h2>
                     <span className="small muted">
-                      {room.questions.length} questions ready · Share PIN <strong className="mono">{room.roomCode}</strong>
+                      {isArabic
+                        ? `${room.questions.length} سؤال جاهز · شارك الرمز `
+                        : `${room.questions.length} questions ready · Share PIN `}
+                      <strong className="mono">{room.roomCode}</strong>
                     </span>
                   </div>
                 </div>
@@ -448,7 +463,10 @@ export const HostDashboardView: React.FC = () => {
                 {players.length === 0 ? (
                   <div className="card card-soft-primary" style={{ padding: 14 }}>
                     <span className="small muted">
-                      No contenders in the lobby yet. Invite friends with PIN <strong className="mono">{room.roomCode}</strong>!
+                      {isArabic
+                        ? 'لسّا ما حدا فات عالغرفة. اعزم رفقاتك برمز '
+                        : 'No contenders in the lobby yet. Invite friends with PIN '}
+                      <strong className="mono">{room.roomCode}</strong>!
                     </span>
                   </div>
                 ) : (
@@ -504,12 +522,16 @@ export const HostDashboardView: React.FC = () => {
                     accuracyPct: attempted > 0 ? Math.round((completed / attempted) * 100) : 100,
                     streak: members.reduce((mx, pl) => Math.max(mx, pl.streak || 0), 0),
                     memberNames: members.map((m) => m.nickname),
-                    lastEvent: members.length > 0 ? `${members.length} contender(s) in lobby` : 'Open team slot',
+                    lastEvent: members.length > 0
+                      ? isArabic
+                        ? `${members.length} متنافس بالغرفة`
+                        : `${members.length} contender(s) in lobby`
+                      : tr('Open team slot', 'مكان فاضي بالفريق'),
                   };
                 });
                 return (
                   <ArcadeTeamProgress
-                    title="Quiz Lobby Team Progress"
+                    title={tr('Quiz Lobby Team Progress', 'تقدّم فرق المسابقة')}
                     roomCode={room.roomCode}
                     hostName={room.hostName}
                     status="LOBBY"
@@ -540,7 +562,7 @@ export const HostDashboardView: React.FC = () => {
                 <div className="row-between row-wrap">
                   <div className="row-wrap">
                     <span className="mono small" style={{ fontWeight: 800 }}>
-                      {qType === 'SLIDE' ? 'Slide' : 'Question'} {room.currentQuestionIndex + 1} / {room.questions.length}
+                      {qType === 'SLIDE' ? tr('Slide', 'شريحة') : tr('Question', 'سؤال')} {room.currentQuestionIndex + 1} / {room.questions.length}
                     </span>
                     <span className="badge-pill badge-indigo">
                       {qMeta.icon} {qMeta.label}
@@ -548,14 +570,14 @@ export const HostDashboardView: React.FC = () => {
                   </div>
                   <div className="row" style={{ gap: 10 }}>
                     <span className="badge-pill">
-                      {answeredCount}/{players.length} {qType === 'SLIDE' ? 'ready' : 'answered'}
+                      {answeredCount}/{players.length} {qType === 'SLIDE' ? tr('ready', 'جاهز') : tr('answered', 'جاوبوا')}
                     </span>
                     <span
                       className={`mono badge-pill tabular-nums ${room.paused ? 'card-soft-amber' : ''}`}
                       data-testid="host-question-timer"
                       style={{ fontWeight: 800 }}
                     >
-                      {room.paused ? `⏸ ${roomTimeLeft}s Paused` : `⏱ ${roomTimeLeft}s`}
+                      {room.paused ? `⏸ ${roomTimeLeft}s ${tr('Paused', 'متوقّف')}` : `⏱ ${roomTimeLeft}s`}
                     </span>
                   </div>
                 </div>
@@ -566,7 +588,10 @@ export const HostDashboardView: React.FC = () => {
                     data-testid="host-room-paused-banner"
                     style={{ padding: 12, fontWeight: 700 }}
                   >
-                    ⏸ Quiz Paused by Host — Question timer is frozen and contender answers are locked until you resume.
+                    {tr(
+                      '⏸ Quiz Paused by Host — Question timer is frozen and contender answers are locked until you resume.',
+                      '⏸ المسابقة موقّفة مؤقّتاً من المضيف — العدّاد مجمّد والإجابات مقفولة لحدّ ما تكمّل اللعب.'
+                    )}
                   </div>
                 ) : null}
 
@@ -582,7 +607,7 @@ export const HostDashboardView: React.FC = () => {
                 {qType === 'SLIDE' ? (
                   <div className="quiz-slide-stage" data-testid="room-slide-stage">
                     <span className="badge-pill card-soft-mint" style={{ alignSelf: 'flex-start' }}>
-                      🎞️ Presentation Slide · No Penalty
+                      {tr('🎞️ Presentation Slide · No Penalty', '🎞️ شريحة عرض · بدون خصم')}
                     </span>
                     <h2
                       dir={resolveTextDirection(q.slideTitle || q.prompt)}
@@ -630,7 +655,7 @@ export const HostDashboardView: React.FC = () => {
                           void submitRoomAnswer(0, true, 0, Number(myPlayer?.streak || 0));
                         }}
                       >
-                        {hasAnsweredCurrent ? '✓ Marked Ready' : '👍 Got It · Ready'}
+                        {hasAnsweredCurrent ? tr('✓ Marked Ready', '✓ جاهز') : tr('👍 Got It · Ready', '👍 تمام · جاهز')}
                       </button>
                     ) : null}
                   </div>
@@ -655,7 +680,9 @@ export const HostDashboardView: React.FC = () => {
                     ) : null}
                     <div className="card card-soft-primary" style={{ padding: 12 }}>
                       <span className="small muted">
-                        🖥️ Presenter-Only Mode: contenders are answering live ({answeredCount}/{players.length}). Use Host Master Controls above to reveal when ready!
+                        {isArabic
+                          ? `🖥️ وضع العرض بس: المتنافسين عم يجاوبوا لايف (${answeredCount}/${players.length}). استخدم تحكّم المضيف فوق لتكشف الجواب وقت تصير جاهز!`
+                          : `🖥️ Presenter-Only Mode: contenders are answering live (${answeredCount}/${players.length}). Use Host Master Controls above to reveal when ready!`}
                       </span>
                     </div>
                   </>
@@ -713,15 +740,15 @@ export const HostDashboardView: React.FC = () => {
                           onKeyDown={(e) => {
                             if (e.nativeEvent.isComposing && e.key === 'Enter') e.preventDefault();
                           }}
-                          placeholder="Type your answer..."
-                          aria-label="Type your answer"
+                          placeholder={tr('Type your answer...', 'اكتب جوابك هون...')}
+                          aria-label={tr('Type your answer', 'اكتب جوابك')}
                         />
                         <button
                           type="submit"
                           className="btn btn-primary"
                           disabled={hasAnsweredCurrent || Boolean(room.paused) || !roomTypedAnswer.trim()}
                         >
-                          Submit Answer
+                          {tr('Submit Answer', 'بعت الجواب')}
                         </button>
                       </form>
                     ) : qType === 'ORDER_WORDS' ? (
@@ -731,7 +758,7 @@ export const HostDashboardView: React.FC = () => {
                           style={{ minHeight: 58, padding: 12, alignItems: 'center' }}
                         >
                           {roomPickedTokenIndices.length === 0 ? (
-                            <span className="small muted">Tap tiles below to arrange in order...</span>
+                            <span className="small muted">{tr('Tap tiles below to arrange in order...', 'اكبس الكلمات تحت بالترتيب...')}</span>
                           ) : (
                             roomPickedTokenIndices.map((poolIdx, pos) => (
                               <button
@@ -776,7 +803,7 @@ export const HostDashboardView: React.FC = () => {
                             disabled={hasAnsweredCurrent || Boolean(room.paused)}
                             onClick={() => setRoomPickedTokenIndices([])}
                           >
-                            Reset
+                            {tr('Reset', 'إعادة')}
                           </button>
                           <button
                             type="button"
@@ -787,7 +814,7 @@ export const HostDashboardView: React.FC = () => {
                               void handleHostPlayAlongAnswer({ orderedTokens: ordered });
                             }}
                           >
-                            Submit Word Order
+                            {tr('Submit Word Order', 'تأكيد الترتيب')}
                           </button>
                         </div>
                       </div>
@@ -826,7 +853,10 @@ export const HostDashboardView: React.FC = () => {
                 {hasAnsweredCurrent && qType !== 'SLIDE' ? (
                   <div className="card card-soft-primary" style={{ padding: 12 }}>
                     <span className="small" style={{ fontWeight: 700 }}>
-                      Your host answer is locked! Use Reveal Answer &amp; Standings when players finish.
+                      {tr(
+                        'Your host answer is locked! Use Reveal Answer & Standings when players finish.',
+                        'تثبّت جوابك! اكبس كشف الجواب والترتيب بس يخلّصوا اللاعبين.'
+                      )}
                     </span>
                   </div>
                 ) : null}
@@ -842,8 +872,8 @@ export const HostDashboardView: React.FC = () => {
             const isFreeformDist = qType === 'TYPE_ANSWER' || qType === 'ORDER_WORDS';
             const distItems = isFreeformDist
               ? [
-                  { label: '✓ Correct', votes: optionVotes[0] || 0, isRight: true, colorIdx: 2 },
-                  { label: '✕ Missed', votes: optionVotes[1] || 0, isRight: false, colorIdx: 0 },
+                  { label: tr('✓ Correct', '✓ صح'), votes: optionVotes[0] || 0, isRight: true, colorIdx: 2 },
+                  { label: tr('✕ Missed', '✕ غلط'), votes: optionVotes[1] || 0, isRight: false, colorIdx: 0 },
                 ]
               : q.options.slice(0, qType === 'TRUE_FALSE' ? 2 : 4).map((opt, idx) => ({
                   label: `${['▲', '◆', '●', '■'][idx]} ${opt}`,
@@ -859,7 +889,11 @@ export const HostDashboardView: React.FC = () => {
                     <div className="row-wrap">
                       <span className="mono small" style={{ fontWeight: 800 }}>
                         {qType === 'SLIDE'
-                          ? `Slide Summary · #${room.currentQuestionIndex + 1}`
+                          ? isArabic
+                            ? `ملخّص الشريحة · #${room.currentQuestionIndex + 1}`
+                            : `Slide Summary · #${room.currentQuestionIndex + 1}`
+                          : isArabic
+                          ? `انكشف الجواب · س${room.currentQuestionIndex + 1}`
                           : `Answer Revealed · Q${room.currentQuestionIndex + 1}`}
                       </span>
                       <span className="badge-pill badge-indigo">
@@ -888,7 +922,7 @@ export const HostDashboardView: React.FC = () => {
                   {qType !== 'SLIDE' ? (
                     <div className="stack-xs">
                       <span className="xs muted" style={{ fontWeight: 800 }}>
-                        LIVE ANSWER DISTRIBUTION
+                        {tr('LIVE ANSWER DISTRIBUTION', 'توزيع إجابات اللاعبين')}
                       </span>
                       <div className="dist-chart" data-testid="answer-distribution-chart">
                         {distItems.map((item, idx) => {
@@ -939,7 +973,7 @@ export const HostDashboardView: React.FC = () => {
                 </div>
 
                 <PostQuestionLeaderboardPanel
-                  title={`Master Standings After Question ${room.currentQuestionIndex + 1}`}
+                  title={isArabic ? `الترتيب بعد السؤال ${room.currentQuestionIndex + 1}` : `Master Standings After Question ${room.currentQuestionIndex + 1}`}
                   standings={masterStandings}
                   hostUid={room.hostUid}
                 />
@@ -952,11 +986,11 @@ export const HostDashboardView: React.FC = () => {
             <div className="card stack-md" style={{ alignItems: 'center', textAlign: 'center' }}>
               <TrophyCanvas size={112} />
               <h2 className="display-title" style={{ margin: 0 }}>
-                Final Club Podium!
+                {tr('Final Club Podium!', 'منصّة التتويج النهائية!')}
               </h2>
-              <div style={{ width: '100%', textAlign: 'left' }}>
+              <div style={{ width: '100%', textAlign: 'start' }}>
                 <PostQuestionLeaderboardPanel
-                  title="Final Master Rankings"
+                  title={tr('Final Master Rankings', 'الترتيب النهائي')}
                   standings={masterStandings}
                   hostUid={room.hostUid}
                 />
@@ -967,7 +1001,7 @@ export const HostDashboardView: React.FC = () => {
                 data-testid="host-close-podium-btn"
                 onClick={() => void leaveRoom()}
               >
-                Close Room &amp; Return
+                {tr('Close Room & Return', 'سكّر الغرفة وارجع')}
               </button>
             </div>
           ) : null}
@@ -975,20 +1009,22 @@ export const HostDashboardView: React.FC = () => {
 
         {/* Host Sidebar: Live Contender Telemetry & Moderated Room Chat */}
         <aside className="stack-md">
-          <section className="card stack-xs" aria-label="Master leaderboard and contenders status">
+          <section className="card stack-xs" aria-label={tr('Master leaderboard and contenders status', 'قائمة المتنافسين والترتيب')}>
             <div className="row-between">
               <h3 className="card-title" style={{ margin: 0 }}>
-                Master Roster ({masterStandings.length})
+                {isArabic ? `قائمة اللاعبين (${masterStandings.length})` : `Master Roster (${masterStandings.length})`}
               </h3>
               {room.status === RoomStatus.QUESTION ? (
                 <span className="badge-pill card-soft-mint mono">
-                  {answeredCount}/{players.length} in
+                  {answeredCount}/{players.length} {tr('in', 'جاوب')}
                 </span>
               ) : null}
             </div>
             {masterStandings.length === 0 ? (
               <span className="xs muted">
-                Players who join with PIN {room.roomCode} appear here and sync to Firestore master state.
+                {isArabic
+                  ? `اللاعبين يلي بيدخلوا بالرمز ${room.roomCode} بيطلعوا هون مباشرة.`
+                  : `Players who join with PIN ${room.roomCode} appear here and sync to Firestore master state.`}
               </span>
             ) : (
               <div className="stack-xs">
@@ -1034,12 +1070,14 @@ export const HostDashboardView: React.FC = () => {
             )}
           </section>
 
-          <section className="card stack-sm" aria-label="Host moderated room chat and stickers">
+          <section className="card stack-sm" aria-label={tr('Host moderated room chat and stickers', 'دردشة الغرفة والملصقات')}>
             <div className="row-between">
               <h3 className="card-title" style={{ margin: 0 }}>
-                Player Chat &amp; Stickers
+                {tr('Player Chat & Stickers', 'دردشة الغرفة والملصقات')}
               </h3>
-              <span className="xs muted">{roomMessages.length} msg(s)</span>
+              <span className="xs muted">
+                {isArabic ? `${roomMessages.length} رسالة` : `${roomMessages.length} msg(s)`}
+              </span>
             </div>
 
             <div
@@ -1050,7 +1088,7 @@ export const HostDashboardView: React.FC = () => {
             >
               {roomMessages.length === 0 ? (
                 <p className="small muted" style={{ textAlign: 'center', margin: '18px 0' }}>
-                  Chat with contenders or drop a sticker!
+                  {tr('Chat with contenders or drop a sticker!', 'احكي مع اللاعبين أو ابعت ملصق!')}
                 </p>
               ) : (
                 roomMessages.map((m) => {
@@ -1060,13 +1098,13 @@ export const HostDashboardView: React.FC = () => {
                     <div key={m.id} className={`chat-bubble ${mine ? 'mine' : ''}`}>
                       <div className="row-between" style={{ gap: 8, marginBottom: 4 }}>
                         <span dir={resolveTextDirection(m.senderName)} className="xs muted bidi-auto" style={{ fontWeight: 700 }}>
-                          {m.senderName} {m.hostSender ? '· Host' : ''}
+                          {m.senderName} {m.hostSender ? tr('· Host', '· مضيف') : ''}
                         </span>
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
                           style={{ minHeight: 24, padding: '0 6px', fontSize: '0.72rem' }}
-                          aria-label={`Delete message from ${m.senderName}`}
+                          aria-label={tr(`Delete message from ${m.senderName}`, `امسح رسالة ${m.senderName}`)}
                           onClick={() => void deleteRoomChatMessage(m.id)}
                         >
                           ✕
@@ -1104,7 +1142,7 @@ export const HostDashboardView: React.FC = () => {
               <button
                 type="button"
                 className="btn-icon"
-                aria-label="Open room stickers"
+                aria-label={tr('Open room stickers', 'افتح ملصقات الغرفة')}
                 onClick={() => {
                   play('button-click');
                   setShowRoomStickers((v) => !v);
@@ -1125,11 +1163,11 @@ export const HostDashboardView: React.FC = () => {
                     e.preventDefault();
                   }
                 }}
-                placeholder="Host announcement or chat..."
-                aria-label="Room chat message"
+                placeholder={tr('Host announcement or chat...', 'رسالة من المضيف أو دردشة...')}
+                aria-label={tr('Room chat message', 'رسالة دردشة الغرفة')}
               />
               <button type="submit" className="btn btn-primary btn-sm" disabled={sendingRoomChat || !roomChatText.trim()}>
-                Send
+                {tr('Send', 'إرسال')}
               </button>
             </form>
           </section>

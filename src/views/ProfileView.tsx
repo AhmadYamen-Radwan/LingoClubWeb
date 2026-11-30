@@ -1,10 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
-  CEFR_LABELS,
   CEFR_LEVELS,
   computePlayerRank,
-  formatRelTime,
   LINGO_BADGES,
 } from '../utils/constants';
 import { CefrBadge } from '../components/CefrBadge';
@@ -12,6 +10,13 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { UserProgressCard } from '../components/UserProgressCard';
 import { useTheme } from '../hooks/useTheme';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
+import {
+  formatRelTimeLocalized,
+  getActivityLabel,
+  getCefrLabel,
+  getLocalizedBadges,
+  getPlayerRankTitle,
+} from '../utils/i18n';
 import {
   AuthPopupBlockedError,
   isEmbeddedIframe,
@@ -39,6 +44,9 @@ export const ProfileView: React.FC = () => {
     toggleHaptics,
     toast,
     navigate,
+    uiLanguage,
+    isArabic,
+    tr,
   } = useApp();
   const { hasManualOverride, resetToSystem } = useTheme();
 
@@ -73,7 +81,7 @@ export const ProfileView: React.FC = () => {
             void signInTokenRef
               .current(resp.credential)
               .catch((err) => {
-                const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
+                const msg = err instanceof Error ? err.message : tr('Google Sign-In failed.', 'فشل تسجيل الدخول عبر غوغل.');
                 setGoogleError(msg);
                 toast(msg, 'error');
               })
@@ -95,13 +103,15 @@ export const ProfileView: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [googleOAuthClientId, isOfflineMode, toast]);
+  }, [googleOAuthClientId, isOfflineMode, toast, tr]);
 
   const [nameInput, setNameInput] = useState(profile.displayName);
   useEffect(() => {
     setNameInput(profile.displayName);
   }, [profile.displayName]);
   const rank = computePlayerRank(profile.xp);
+  const rankTitle = getPlayerRankTitle(rank.level, rank.title, uiLanguage);
+  const localizedBadges = getLocalizedBadges(uiLanguage);
   const initials = (profile.displayName || 'EX').trim().slice(0, 2).toUpperCase();
 
   const handleSaveName = (e: React.FormEvent) => {
@@ -117,7 +127,7 @@ export const ProfileView: React.FC = () => {
     try {
       await signInWithGoogle();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google Sign-In could not be completed.';
+      const msg = err instanceof Error ? err.message : tr('Google Sign-In could not be completed.', 'ما قدرنا نكمّل الدخول بحساب غوغل.');
       setGoogleError(msg);
       setPopupBlocked(
         err instanceof AuthPopupBlockedError ||
@@ -135,7 +145,7 @@ export const ProfileView: React.FC = () => {
     try {
       await signInWithGoogleRedirect();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google Sign-In redirect failed.';
+      const msg = err instanceof Error ? err.message : tr('Google Sign-In redirect failed.', 'فشل التحويل لصفحة غوغل.');
       setGoogleError(msg);
       toast(msg, 'error');
       setGoogleBusy(false);
@@ -148,16 +158,16 @@ export const ProfileView: React.FC = () => {
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className="display-title" style={{ margin: 0 }}>
-            👤 Player Profile
+            {tr('👤 Player Profile', '👤 ملفّي وإنجازاتي')}
           </h1>
           <span className="small muted">
             {isOfflineMode
-              ? 'Offline Explorer Mode (Saved locally in this browser)'
-              : `Cloud Account · ${user?.email || profile.displayName}`}
+              ? tr('Offline Explorer Mode (Saved locally in this browser)', 'الوضع المحلي (تقدّمك محفوظ عهاد المتصفّح)')
+              : tr(`Cloud Account · ${user?.email || profile.displayName}`, `حساب سحابي · ${user?.email || profile.displayName}`)}
           </span>
         </div>
         <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-          ← Home
+          {tr('← Home', '→ الرئيسية')}
         </button>
       </div>
 
@@ -170,10 +180,12 @@ export const ProfileView: React.FC = () => {
           <div className="stack-xs flex-1" style={{ minWidth: 0 }}>
             <div className="row-wrap">
               <span className="badge-pill card-soft-primary">
-                {rank.icon} Lv.{rank.level} · {rank.title}
+                {rank.icon} {isArabic ? `مستوى ${rank.level} · ${rankTitle}` : `Lv.${rank.level} · ${rankTitle}`}
               </span>
               <CefrBadge level={profile.learningLevel} />
-              <span className="badge-pill card-soft-amber">🔥 {profile.streak} day streak</span>
+              <span className="badge-pill card-soft-amber">
+                {isArabic ? `🔥 سلسلة ${profile.streak} أيام` : `🔥 ${profile.streak} day streak`}
+              </span>
             </div>
             <h2
               dir={resolveTextDirection(profile.displayName)}
@@ -186,7 +198,11 @@ export const ProfileView: React.FC = () => {
               <div className="row-between">
                 <span className="xs muted">
                   {rank.nextRankXp
-                    ? `${rank.currentXp.toLocaleString()} / ${rank.nextRankXp.toLocaleString()} XP to next rank`
+                    ? isArabic
+                      ? `${rank.currentXp.toLocaleString()} / ${rank.nextRankXp.toLocaleString()} XP للرتبة الجاية`
+                      : `${rank.currentXp.toLocaleString()} / ${rank.nextRankXp.toLocaleString()} XP to next rank`
+                    : isArabic
+                    ? `${rank.currentXp.toLocaleString()} XP · وصلت لأعلى رتبة!`
                     : `${rank.currentXp.toLocaleString()} XP · Max Rank Achieved`}
                 </span>
                 <span className="xs mono tabular-nums" style={{ fontWeight: 800 }}>
@@ -204,7 +220,7 @@ export const ProfileView: React.FC = () => {
         <div className="profile-settings-grid">
           <form onSubmit={handleSaveName} className="stack-xs">
             <label htmlFor="profile-name-input" className="field-label">
-              Display Nickname
+              {tr('Display Nickname', 'الاسم الظاهر بالنادي')}
             </label>
             <div className="row">
               <input
@@ -214,17 +230,17 @@ export const ProfileView: React.FC = () => {
                 className="field flex-1"
                 value={nameInput}
                 onChange={(e) => setNameInput(e.target.value)}
-                placeholder="Your club nickname"
+                placeholder={tr('Your club nickname', 'لقبك بالنادي')}
                 maxLength={40}
               />
               <button type="submit" className="btn btn-primary btn-sm">
-                Save
+                {tr('Save', 'حفظ')}
               </button>
             </div>
           </form>
 
           <div className="stack-xs">
-            <span className="field-label">Appearance, Audio, Motion &amp; Sync</span>
+            <span className="field-label">{tr('Appearance, Audio, Motion & Sync', 'الشكل والصوت والحركة والمزامنة')}</span>
             <div className="row-wrap">
               <ThemeToggle variant="pill" testId="profile-theme-toggle" announceChanges={false} />
               <button
@@ -232,25 +248,33 @@ export const ProfileView: React.FC = () => {
                 aria-pressed={!hasManualOverride}
                 aria-label={
                   hasManualOverride
-                    ? 'Reset theme preference to match your device system setting'
-                    : 'Theme is currently following your device system setting automatically'
+                    ? tr('Reset theme preference to match your device system setting', 'رجّع المظهر حسب إعدادات جهازك')
+                    : tr('Theme is currently following your device system setting automatically', 'المظهر ماشي تلقائياً مع نظام الجهاز')
                 }
                 className={`chip ${!hasManualOverride ? 'selected' : ''}`}
                 data-testid="profile-theme-auto"
                 onClick={() => {
                   sfx.playClick();
                   const next = resetToSystem();
-                  toast(`Theme set to follow device setting (${next} mode)`, 'info');
+                  toast(
+                    isArabic
+                      ? `المظهر صار يمشي مع الجهاز (${next === 'dark' ? 'الداكن' : 'الفاتح'})`
+                      : `Theme set to follow device setting (${next} mode)`,
+                    'info'
+                  );
                 }}
               >
-                {hasManualOverride ? '🖥️ Use System Theme' : '🖥️ System Theme: Auto'}
+                {hasManualOverride ? tr('🖥️ Use System Theme', '🖥️ حسب الجهاز') : tr('🖥️ System Theme: Auto', '🖥️ مظهر الجهاز: تلقائي')}
               </button>
               <button
                 type="button"
+                aria-pressed={!sfx.muted}
+                aria-label={sfx.muted ? tr('Enable game sound effects', 'شغّل أصوات اللعب') : tr('Mute game sound effects', 'كتم أصوات اللعب')}
                 className={`chip ${!sfx.muted ? 'selected' : ''}`}
+                data-testid="profile-sfx-toggle"
                 onClick={toggleSfxMuted}
               >
-                {sfx.muted ? '🔇 SFX Muted' : '🔊 SFX Active'}
+                {sfx.muted ? tr('🔇 SFX Muted', '🔇 الصوت مكتوم') : tr('🔊 SFX Active', '🔊 الصوت شغّال')}
               </button>
               <button
                 type="button"
@@ -259,15 +283,15 @@ export const ProfileView: React.FC = () => {
                 onClick={toggleReduceEffects}
                 data-testid="reduce-effects-toggle"
               >
-                {reduceEffects ? '🐢 Reduced Effects: ON' : '✨ Reduced Effects: OFF'}
+                {reduceEffects ? tr('🐢 Reduced Effects: ON', '🐢 تقليل الحركة: شغّال') : tr('✨ Reduced Effects: OFF', '✨ تقليل الحركة: مطفّى')}
               </button>
               <button
                 type="button"
                 aria-pressed={hapticsEnabled}
                 aria-label={
                   hapticsEnabled
-                    ? 'Touch vibration feedback is enabled for mobile buttons. Click to mute.'
-                    : 'Touch vibration feedback is off. Click to enable.'
+                    ? tr('Touch vibration feedback is enabled for mobile buttons. Click to mute.', 'الاهتزاز شغّال لأزرار الموبايل. اكبس لتوقّفه.')
+                    : tr('Touch vibration feedback is off. Click to enable.', 'الاهتزاز مطفّى. اكبس لتشغّله.')
                 }
                 className={`chip ${hapticsEnabled ? 'selected' : ''}`}
                 data-no-haptic="true"
@@ -277,7 +301,7 @@ export const ProfileView: React.FC = () => {
                   toggleHaptics();
                 }}
               >
-                {hapticsEnabled ? '📳 Haptics: ON' : '📴 Haptics: OFF'}
+                {hapticsEnabled ? tr('📳 Haptics: ON', '📳 الاهتزاز: شغّال') : tr('📴 Haptics: OFF', '📴 الاهتزاز: مطفّى')}
               </button>
               {isOfflineMode ? (
                 <button
@@ -286,11 +310,11 @@ export const ProfileView: React.FC = () => {
                   disabled={googleBusy}
                   onClick={() => void handleConnectGoogle()}
                 >
-                  {googleBusy ? 'Opening Google...' : '☁️ Connect Google Sync'}
+                  {googleBusy ? tr('Opening Google...', 'عم نفتح غوغل...') : tr('☁️ Connect Google Sync', '☁️ اربط بحساب Google')}
                 </button>
               ) : (
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => void signOut()}>
-                  Sign Out
+                  {tr('Sign Out', 'تسجيل خروج')}
                 </button>
               )}
             </div>
@@ -305,7 +329,10 @@ export const ProfileView: React.FC = () => {
               />
             ) : null}
             <span className="xs muted">
-              Tip: Press Alt+Shift+T anytime to switch between light and dark mode.
+              {tr(
+                'Tip: Press Alt+Shift+T anytime to switch between light and dark mode.',
+                'ملاحظة: فيك تكبس Alt+Shift+T بأي وقت لتبدّل بين الفاتح والداكن.'
+              )}
             </span>
             {googleError ? (
               <div className="card card-soft-secondary stack-xs" role="alert" style={{ padding: 10 }}>
@@ -319,7 +346,7 @@ export const ProfileView: React.FC = () => {
                         rel="noopener noreferrer"
                         className="btn btn-primary btn-sm"
                       >
-                        Open in New Tab to Sign In ↗
+                        {tr('Open in New Tab to Sign In ↗', 'افتح بصفحة جديدة ↗')}
                       </a>
                     ) : (
                       <button
@@ -328,7 +355,7 @@ export const ProfileView: React.FC = () => {
                         disabled={googleBusy}
                         onClick={() => void handleConnectGoogleRedirect()}
                       >
-                        Use Full-Page Sign-In (No Popup)
+                        {tr('Use Full-Page Sign-In (No Popup)', 'تسجيل بصفحة كاملة')}
                       </button>
                     )}
                     <button
@@ -337,7 +364,7 @@ export const ProfileView: React.FC = () => {
                       disabled={googleBusy}
                       onClick={() => void handleConnectGoogle()}
                     >
-                      Retry Popup
+                      {tr('Retry Popup', 'جرّب مرّة تانية')}
                     </button>
                   </div>
                 ) : null}
@@ -347,7 +374,7 @@ export const ProfileView: React.FC = () => {
         </div>
 
         <div className="stack-xs">
-          <span className="field-label">Active CEFR Target Level</span>
+          <span className="field-label">{tr('Active CEFR Target Level', 'مستوى اللغة المستهدف (CEFR)')}</span>
           <div className="row-wrap">
             {CEFR_LEVELS.map((lvl) => (
               <button
@@ -356,7 +383,7 @@ export const ProfileView: React.FC = () => {
                 className={`chip ${profile.learningLevel === lvl ? 'selected' : ''}`}
                 onClick={() => void setLearningLevel(lvl)}
               >
-                {CEFR_LABELS[lvl]}
+                {getCefrLabel(lvl, uiLanguage)}
               </button>
             ))}
           </div>
@@ -364,25 +391,25 @@ export const ProfileView: React.FC = () => {
       </section>
 
       {/* Lifetime Stats Grid */}
-      <section className="stat-grid" aria-label="Player lifetime statistics">
+      <section className="stat-grid" aria-label={tr('Player lifetime statistics', 'إحصائيات اللاعب')}>
         <div className="stat-box card-soft-primary">
-          <span className="xs muted" style={{ fontWeight: 700 }}>Total XP</span>
+          <span className="xs muted" style={{ fontWeight: 700 }}>{tr('Total XP', 'مجموع XP')}</span>
           <span className="stat-num mono tabular-nums">{profile.xp.toLocaleString()}</span>
         </div>
         <div className="stat-box card-soft-mint">
-          <span className="xs muted" style={{ fontWeight: 700 }}>Weekly Words</span>
+          <span className="xs muted" style={{ fontWeight: 700 }}>{tr('Weekly Words', 'كلمات الأسبوع')}</span>
           <span className="stat-num mono tabular-nums">{profile.weeklyWordsMastered}</span>
         </div>
         <div className="stat-box card-soft-amber">
-          <span className="xs muted" style={{ fontWeight: 700 }}>Quizzes Played</span>
+          <span className="xs muted" style={{ fontWeight: 700 }}>{tr('Quizzes Played', 'المسابقات')}</span>
           <span className="stat-num mono tabular-nums">{profile.quizzesPlayed}</span>
         </div>
         <div className="stat-box card-soft-secondary">
-          <span className="xs muted" style={{ fontWeight: 700 }}>Best Quiz Score</span>
+          <span className="xs muted" style={{ fontWeight: 700 }}>{tr('Best Quiz Score', 'أعلى علامة مسابقة')}</span>
           <span className="stat-num mono tabular-nums">{profile.bestLiveQuizScore.toLocaleString()}</span>
         </div>
         <div className="stat-box card-soft-amber">
-          <span className="xs muted" style={{ fontWeight: 700 }}>Pronunciation Streak</span>
+          <span className="xs muted" style={{ fontWeight: 700 }}>{tr('Pronunciation Streak', 'سلسلة النطق')}</span>
           <span className="stat-num mono tabular-nums" data-testid="stat-pronunciation-streak">
             {profile.pronunciationStreak || 0}
           </span>
@@ -396,12 +423,16 @@ export const ProfileView: React.FC = () => {
       <section className="card stack-sm">
         <div className="row-between row-wrap">
           <h2 className="card-title" style={{ margin: 0 }}>
-            🏅 Club Badges ({profile.earnedBadges.length}/{LINGO_BADGES.length})
+            {isArabic
+              ? `🏅 أوسمة النادي (${profile.earnedBadges.length}/${LINGO_BADGES.length})`
+              : `🏅 Club Badges (${profile.earnedBadges.length}/${LINGO_BADGES.length})`}
           </h2>
-          <span className="xs muted">Earn XP &amp; complete quests to unlock all 12</span>
+          <span className="xs muted">
+            {tr('Earn XP & complete quests to unlock all 12', 'اجمع نقاط XP وخلّص المهمّات لتفتح الـ 12 وسام')}
+          </span>
         </div>
         <div className="grid-3">
-          {LINGO_BADGES.map((badge) => {
+          {localizedBadges.map((badge) => {
             const earned = profile.earnedBadges.includes(badge.id);
             return (
               <div
@@ -412,7 +443,7 @@ export const ProfileView: React.FC = () => {
                 <div className="row-between">
                   <span style={{ fontSize: '1.55rem' }}>{badge.icon}</span>
                   <span className="badge-pill" style={{ background: earned ? 'var(--accent)' : 'var(--surface-variant)', color: earned ? '#171625' : 'var(--muted)' }}>
-                    {earned ? 'UNLOCKED' : 'LOCKED'}
+                    {earned ? tr('UNLOCKED', 'مفتوح') : tr('LOCKED', 'مقفول')}
                   </span>
                 </div>
                 <strong className="small">{badge.title}</strong>
@@ -427,13 +458,18 @@ export const ProfileView: React.FC = () => {
       <section className="card stack-sm">
         <div className="row-between row-wrap">
           <h2 className="card-title" style={{ margin: 0 }}>
-            Recent Activity Log
+            {tr('Recent Activity Log', 'آخر النشاطات')}
           </h2>
-          <span className="xs muted">{sessions.length} session(s) recorded</span>
+          <span className="xs muted">
+            {isArabic ? `${sessions.length} جولة مسجّلة` : `${sessions.length} session(s) recorded`}
+          </span>
         </div>
         {sessions.length === 0 ? (
           <p className="small muted" style={{ margin: 0 }}>
-            Complete quizzes, weekly quests, or arcade runs to build your timeline.
+            {tr(
+              'Complete quizzes, weekly quests, or arcade runs to build your timeline.',
+              'خلّص مسابقات أو مهمّات أسبوعية أو جولات أركيد ليتعبّى سجلّك هون.'
+            )}
           </p>
         ) : (
           <div className="stack-xs">
@@ -448,13 +484,13 @@ export const ProfileView: React.FC = () => {
                     {s.title}
                   </strong>
                   <span className="xs muted">
-                    {s.activityType} · {formatRelTime(s.createdAtMs)}
+                    {getActivityLabel(s.activityType, uiLanguage)} · {formatRelTimeLocalized(s.createdAtMs, uiLanguage)}
                   </span>
                 </div>
                 <div className="row" style={{ flexShrink: 0 }}>
                   <CefrBadge level={s.cefrLevel} />
                   <span className="mono small tabular-nums" style={{ fontWeight: 800 }}>
-                    {s.score} pts
+                    {s.score} {tr('pts', 'نقطة')}
                   </span>
                 </div>
               </div>

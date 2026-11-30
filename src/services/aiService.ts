@@ -10,6 +10,7 @@ import {
 import { OfflineRoleplayGenerator } from '../data/curatedContent';
 import { isArabicText, STUDIO_MEDIA_PRESETS } from '../utils/constants';
 import { ALL_QUIZ_QUESTION_TYPES, normalizeQuizQuestion } from '../utils/quizLogic';
+import { uiLanguageManager } from '../hooks/useUiLanguage';
 
 export function buildOfflineQuizDraft({
   prompt,
@@ -385,23 +386,32 @@ export function buildOfflineQuizDraft({
 }
 
 export function evaluateSpeechDeterministically(expected: string, spoken: string): SpeechEvaluationResult {
+  const isAr = uiLanguageManager.getLanguage() === 'ar' || isArabicText(expected);
   const norm = (s: string) =>
     String(s || '')
       .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
       .split(/\s+/)
       .filter(Boolean);
 
   const targetTokens = norm(expected);
   const spokenTokens = norm(spoken);
   if (!spokenTokens.length) {
-    return {
-      score: 0,
-      summary: 'No spoken words detected yet.',
-      clarityFeedback: 'Speak aloud near your microphone or type your sentence above.',
-      naturalnessFeedback: 'Aim for steady pacing and clear pauses between phrases.',
-      practiceTip: 'Listen once with the speaker button, then shadow the sentence out loud.',
-    };
+    return isAr
+      ? {
+          score: 0,
+          summary: 'لسّا ما لقطنا كلام واضح.',
+          clarityFeedback: 'احكي قريب عالمايك أو اكتب جملتك فوق.',
+          naturalnessFeedback: 'حاول تحكي بنبرة هادية وواضحة بين الكلمات.',
+          practiceTip: 'اسمع الجملة أوّل شي من زر السماعة، وبعدين عيدها وراها بصوت عالي.',
+        }
+      : {
+          score: 0,
+          summary: 'No spoken words detected yet.',
+          clarityFeedback: 'Speak aloud near your microphone or type your sentence above.',
+          naturalnessFeedback: 'Aim for steady pacing and clear pauses between phrases.',
+          practiceTip: 'Listen once with the speaker button, then shadow the sentence out loud.',
+        };
   }
 
   const spokenSet = new Set(spokenTokens);
@@ -409,6 +419,27 @@ export function evaluateSpeechDeterministically(expected: string, spoken: string
   const accuracyPct = targetTokens.length
     ? Math.min(100, Math.round((matched / targetTokens.length) * 100))
     : 75;
+
+  if (isAr) {
+    return {
+      score: accuracyPct,
+      summary:
+        accuracyPct >= 85
+          ? 'عاش! نطقك بياخد العقل، تقريباً كل الكلمات طلعت صح.'
+          : accuracyPct >= 60
+          ? 'شغل حلو كتير! في كم كلمة بدها شوية تركيز أكتر.'
+          : 'بداية موفقة! جرّب تحكي عمهلك شوي عند كل كلمة مهمّة.',
+      clarityFeedback: `طابقت ${matched} من أصل ${targetTokens.length} كلمة مطلوبة (${accuracyPct}%).`,
+      naturalnessFeedback:
+        accuracyPct >= 80
+          ? 'إيقاع حكي طبيعي وسلس.'
+          : 'تدرّب توصل العبارات ببعضها بدون استعجال.',
+      practiceTip:
+        accuracyPct >= 85
+          ? 'جرّب تعيد نفس الجملة بنبرة تمثيل أو تحطّلها لمسة حماس!'
+          : `اسمع "${expected}" وعيدها عمهلك مرّة، بعدين جربها بسرعة عادية.`,
+    };
+  }
 
   return {
     score: accuracyPct,
@@ -485,17 +516,20 @@ export const aiService = {
     topic,
     cefrLevel = CefrLevel.B1,
     tone = 'Friendly',
+    language,
   }: {
     topic: string;
     cefrLevel?: CefrLevel | string;
     tone?: string;
+    language?: 'EN' | 'AR';
   }): Promise<RoleplayScenario> {
     const cleanTopic = (topic || '').trim() || 'Café & Bakery Order';
+    const langHint = language || (uiLanguageManager.getLanguage() === 'ar' || isArabicText(cleanTopic) ? 'AR' : 'EN');
     try {
       const res = await fetch('/api/ai/roleplay', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ topic: cleanTopic, cefrLevel, tone }),
+        body: JSON.stringify({ topic: cleanTopic, cefrLevel, tone, language: langHint }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -528,16 +562,20 @@ export const aiService = {
     expected,
     spoken,
     cefrLevel = CefrLevel.B1,
+    language,
   }: {
     expected: string;
     spoken: string;
     cefrLevel?: CefrLevel | string;
+    language?: 'EN' | 'AR';
   }): Promise<SpeechEvaluationApiResult> {
+    const isArUi = language ? language === 'AR' : uiLanguageManager.getLanguage() === 'ar';
+    const langHint = language || (isArUi ? 'AR' : 'EN');
     try {
       const res = await fetch('/api/ai/evaluate-speech', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expected, spoken, cefrLevel }),
+        body: JSON.stringify({ expected, spoken, cefrLevel, language: langHint }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -545,10 +583,20 @@ export const aiService = {
         if (Number.isFinite(accuracy)) {
           return {
             score: Math.min(100, Math.max(0, Math.round(accuracy))),
-            summary: String(data.feedback || 'Nice spoken attempt!'),
-            clarityFeedback: `Matched ${Math.round(accuracy)}% of target words cleanly.`,
-            naturalnessFeedback: accuracy >= 80 ? 'Natural pacing and clear stress.' : 'Keep steady pacing between phrases.',
-            practiceTip: String(data.tip || 'Replay the prompt and shadow the rhythm once more.'),
+            summary: String(data.feedback || (isArUi ? 'محاولة حلوة كتير!' : 'Nice spoken attempt!')),
+            clarityFeedback: isArUi
+              ? `طابقت ${Math.round(accuracy)}% من الكلمات المطلوبة بشكل واضح.`
+              : `Matched ${Math.round(accuracy)}% of target words cleanly.`,
+            naturalnessFeedback: isArUi
+              ? accuracy >= 80
+                ? 'إيقاع طبيعي ونبرة واضحة.'
+                : 'خلي نبرتك ثابتة ومرتاحة بين الكلمات.'
+              : accuracy >= 80
+              ? 'Natural pacing and clear stress.'
+              : 'Keep steady pacing between phrases.',
+            practiceTip: String(
+              data.tip || (isArUi ? 'اسمع الجملة مرّة تانية وعيدها بنفس الإيقاع.' : 'Replay the prompt and shadow the rhythm once more.')
+            ),
             isOfflineFallback: false,
           };
         }

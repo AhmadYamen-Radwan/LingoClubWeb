@@ -8,7 +8,7 @@ export const TranslatableText: React.FC<{
   text: string;
   className?: string;
 }> = ({ text, className = '' }) => {
-  const { sfx } = useApp();
+  const { sfx, tr } = useApp();
   const [selected, setSelected] = useState<GlossaryMatch | null>(null);
 
   useEffect(() => {
@@ -68,14 +68,14 @@ export const TranslatableText: React.FC<{
           className="popover-root"
           role="dialog"
           aria-modal="true"
-          aria-label={`Word definition for ${selected.word}`}
+          aria-label={tr(`Word definition for ${selected.word}`, `معنى كلمة ${selected.word}`)}
           onClick={() => setSelected(null)}
         >
           <div className="modal-card stack-sm" onClick={(e) => e.stopPropagation()}>
             <div className="row-between" dir="ltr">
               <div className="stack-xs ltr-text">
                 <span className="xs muted" style={{ fontWeight: 700, textTransform: 'uppercase' }}>
-                  {selected.partOfSpeech || 'Vocabulary'}
+                  {selected.partOfSpeech || tr('Vocabulary', 'مفردات')}
                 </span>
                 <h3 className="section-title" style={{ margin: 0 }}>
                   {selected.word}
@@ -87,7 +87,7 @@ export const TranslatableText: React.FC<{
               <button
                 type="button"
                 className="btn-icon"
-                aria-label="Close dictionary popup"
+                aria-label={tr('Close dictionary popup', 'سكّر نافذة المعنى')}
                 onClick={() => setSelected(null)}
               >
                 ✕
@@ -95,8 +95,8 @@ export const TranslatableText: React.FC<{
             </div>
 
             <div className="card card-soft-primary stack-xs" style={{ padding: 14 }}>
-              <span className="xs muted ltr-text" style={{ fontWeight: 700 }}>
-                Arabic Translation
+              <span className="xs muted" style={{ fontWeight: 700 }}>
+                {tr('Arabic Translation', 'الترجمة بالعربي')}
               </span>
               <div className="arabic-text" dir="rtl" style={{ fontSize: '1.35rem', fontWeight: 800 }}>
                 {selected.arabic}
@@ -109,7 +109,7 @@ export const TranslatableText: React.FC<{
                 dir={resolveTextDirection(selected.meaning)}
                 style={{ margin: 0 }}
               >
-                <bdi dir="ltr"><strong>Context:</strong></bdi>{' '}
+                <bdi dir="auto"><strong>{tr('Context:', 'السياق:')}</strong></bdi>{' '}
                 <bdi dir={resolveTextDirection(selected.meaning)}>{selected.meaning}</bdi>
               </p>
             ) : null}
@@ -123,14 +123,14 @@ export const TranslatableText: React.FC<{
                   ttsSpeaker.speak(selected.word, { lang: 'en-US' });
                 }}
               >
-                🔊 Listen
+                {tr('🔊 Listen', '🔊 اسمع اللفظ')}
               </button>
               <button
                 type="button"
                 className="btn btn-outline btn-sm"
                 onClick={() => setSelected(null)}
               >
-                Done
+                {tr('Done', 'تمّ')}
               </button>
             </div>
           </div>

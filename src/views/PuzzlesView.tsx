@@ -18,7 +18,7 @@ function shuffleTokens(tokens: string[]): string[] {
 }
 
 export const PuzzlesView: React.FC = () => {
-  const { awardActivity, recordMistake, sfx, toast, triggerConfetti, navigate } = useApp();
+  const { awardActivity, recordMistake, sfx, toast, triggerConfetti, navigate, isArabic, tr } = useApp();
   const [tab, setTab] = useState<PuzzleTab>('MIXED');
   const [mixedRound, setMixedRound] = useState(0);
   const [mixedScore, setMixedScore] = useState(0);
@@ -111,10 +111,13 @@ export const PuzzlesView: React.FC = () => {
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className="display-title" style={{ margin: 0 }}>
-            🧩 Word Forge Puzzles
+            {tr('🧩 Word Forge Puzzles', '🧩 ألغاز تركيب الكلمات')}
           </h1>
           <span className="small muted">
-            Freshly shuffled sentences, collocations &amp; blanks every session
+            {tr(
+              'Freshly shuffled sentences, collocations & blanks every session',
+              'جمل وتراكيب وفراغات مخلوطة وجديدة بكل جلسة'
+            )}
           </span>
         </div>
         <div className="row-wrap">
@@ -124,10 +127,10 @@ export const PuzzlesView: React.FC = () => {
             onClick={reshuffleAllPuzzles}
             data-testid="shuffle-puzzles-btn"
           >
-            🎲 Shuffle Puzzles
+            {tr('🎲 Shuffle Puzzles', '🎲 خلط الألغاز')}
           </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-            ← Home
+            {tr('← Home', '← الرئيسية')}
           </button>
         </div>
       </div>
@@ -142,7 +145,7 @@ export const PuzzlesView: React.FC = () => {
             setTab('MIXED');
           }}
         >
-          🎭 Mixed Forge (All Types)
+          {tr('🎭 Mixed Forge (All Types)', '🎭 خلط منوّع (كل الأنواع)')}
         </button>
         <button
           type="button"
@@ -152,7 +155,7 @@ export const PuzzlesView: React.FC = () => {
             setTab('SENTENCE');
           }}
         >
-          🧱 Sentence Builder ({SENTENCE_PUZZLES.length})
+          {tr(`🧱 Sentence Builder (${SENTENCE_PUZZLES.length})`, `🧱 تركيب الجمل (${SENTENCE_PUZZLES.length})`)}
         </button>
         <button
           type="button"
@@ -162,7 +165,7 @@ export const PuzzlesView: React.FC = () => {
             setTab('MATCH');
           }}
         >
-          🔗 Pair Match ({MATCH_PUZZLE_SETS.length})
+          {tr(`🔗 Pair Match (${MATCH_PUZZLE_SETS.length})`, `🔗 وصل الثنائيات (${MATCH_PUZZLE_SETS.length})`)}
         </button>
         <button
           type="button"
@@ -172,7 +175,7 @@ export const PuzzlesView: React.FC = () => {
             setTab('CLOZE');
           }}
         >
-          ✏️ Cloze Fill ({CLOZE_PUZZLES.length})
+          {tr(`✏️ Cloze Fill (${CLOZE_PUZZLES.length})`, `✏️ كمّل الفراغ (${CLOZE_PUZZLES.length})`)}
         </button>
       </div>
 
@@ -194,7 +197,7 @@ export const PuzzlesView: React.FC = () => {
               xpDelta: 30,
               wordsPracticed: 2,
             });
-            toast(`Solved! +${pts} pts (+30 XP)`, 'info');
+            toast(tr(`Solved! +${pts} pts (+30 XP)`, `حلّيتها! +${pts} نقطة (+30 XP)`), 'info');
           } else {
             sfx.playError();
             setMixedStreak(0);
@@ -206,7 +209,10 @@ export const PuzzlesView: React.FC = () => {
               explanation: explanationText,
               cefrLevel: String(curMixedCloze.cefrLevel),
             });
-            toast(`Not quite — correct answer: ${expectedAns}`, 'error');
+            toast(
+              tr(`Not quite — correct answer: ${expectedAns}`, `مو تماماً — الجواب الصح: ${expectedAns}`),
+              'error'
+            );
           }
         };
 
@@ -227,26 +233,30 @@ export const PuzzlesView: React.FC = () => {
 
         const mixedKindLabel =
           curMixedKind === 'SENTENCE'
-            ? '🧱 Sentence Order'
+            ? tr('🧱 Sentence Order', '🧱 ترتيب الجملة')
             : curMixedKind === 'CLOZE_CHOICE'
-            ? '✏️ Cloze 4-Choice'
+            ? tr('✏️ Cloze 4-Choice', '✏️ فراغ بـ 4 خيارات')
             : curMixedKind === 'IMAGE_CLUE'
-            ? '🖼️ Visual Scene Match'
+            ? tr('🖼️ Visual Scene Match', '🖼️ مطابقة الصورة')
             : curMixedKind === 'TRUE_FALSE'
-            ? '✓✕ Collocation True/False'
+            ? tr('✓✕ Collocation True/False', '✓✕ صح ولا غلط للتراكيب')
             : curMixedKind === 'TIP_SLIDE'
-            ? '🎞️ Bilingual Strategy Slide'
-            : '⌨️ Type Missing Word';
+            ? tr('🎞️ Bilingual Strategy Slide', '🎞️ شريحة خطّة سريعة')
+            : tr('⌨️ Type Missing Word', '⌨️ اكتب الكلمة الناقصة');
 
         return (
           <section className="card stack-md" data-testid="puzzle-mixed-panel">
             <div className="row-between row-wrap">
               <div className="row-wrap">
-                <span className="badge-pill card-soft-primary mono">Round #{mixedRound + 1}</span>
+                <span className="badge-pill card-soft-primary mono">
+                  {tr(`Round #${mixedRound + 1}`, `جولة #${mixedRound + 1}`)}
+                </span>
                 <span className="badge-pill badge-indigo">{mixedKindLabel}</span>
               </div>
               <div className="row-wrap">
-                <span className="badge-pill card-soft-mint mono">Score: {mixedScore}</span>
+                <span className="badge-pill card-soft-mint mono">
+                  {tr(`Score: ${mixedScore}`, `النقاط: ${mixedScore}`)}
+                </span>
                 {mixedStreak >= 2 ? (
                   <span className="badge-pill card-soft-amber">🔥 {mixedStreak}x</span>
                 ) : null}
@@ -256,11 +266,14 @@ export const PuzzlesView: React.FC = () => {
             {curMixedKind === 'SENTENCE' ? (
               <div className="stack-md">
                 <p className="small muted" style={{ margin: 0 }}>
-                  Hint: {curMixedSentence.hint || curMixedSentence.promptHint || 'Arrange the words naturally'}
+                  {tr('Hint:', 'تلميح:')}{' '}
+                  {curMixedSentence.hint || curMixedSentence.promptHint || tr('Arrange the words naturally', 'رتّب الكلمات بالترتيب الصح')}
                 </p>
-                <div className="card card-soft-primary row-wrap" style={{ minHeight: 62, alignItems: 'center' }}>
+                <div className="card card-soft-primary row-wrap" dir="ltr" style={{ minHeight: 62, alignItems: 'center' }}>
                   {mixedPickedIndices.length === 0 ? (
-                    <span className="small muted">Tap tiles below in order...</span>
+                    <span className="small muted" dir={isArabic ? 'rtl' : 'ltr'}>
+                      {tr('Tap tiles below in order...', 'اكبس عالكلمات تحت بالترتيب...')}
+                    </span>
                   ) : (
                     mixedPickedIndices.map((poolIdx, pos) => (
                       <button
@@ -275,7 +288,7 @@ export const PuzzlesView: React.FC = () => {
                     ))
                   )}
                 </div>
-                <div className="row-wrap">
+                <div className="row-wrap" dir="ltr">
                   {curMixedPool.map((tok, i) => {
                     const used = mixedPickedIndices.includes(i);
                     return (
@@ -298,7 +311,7 @@ export const PuzzlesView: React.FC = () => {
                 {!mixedDone ? (
                   <div className="row-between">
                     <button type="button" className="btn btn-outline btn-sm" onClick={() => setMixedPickedIndices([])}>
-                      Reset
+                      {tr('Reset', 'مسح')}
                     </button>
                     <button
                       type="button"
@@ -316,21 +329,21 @@ export const PuzzlesView: React.FC = () => {
                         );
                       }}
                     >
-                      Check Sentence
+                      {tr('Check Sentence', 'تأكّد من الجملة')}
                     </button>
                   </div>
                 ) : null}
               </div>
             ) : curMixedKind === 'CLOZE_CHOICE' ? (
               <div className="stack-md">
-                <div className="card card-soft-primary" style={{ fontSize: '1.12rem', lineHeight: 1.6 }}>
+                <div className="card card-soft-primary ltr-text" dir="ltr" style={{ fontSize: '1.12rem', lineHeight: 1.6 }}>
                   {curMixedCloze.before || curMixedCloze.beforeBlank || ''}{' '}
                   <strong style={{ color: 'var(--primary)', textDecoration: 'underline' }}>
                     {mixedSelectedChoice || '_____'}
                   </strong>{' '}
                   {curMixedCloze.after || curMixedCloze.afterBlank || ''}
                 </div>
-                <div className="grid-2">
+                <div className="grid-2" dir="ltr">
                   {curMixedClozeOpts.map((opt, idx) => (
                     <button
                       key={`mcloze-${mixedRound}-${idx}`}
@@ -371,7 +384,10 @@ export const PuzzlesView: React.FC = () => {
                   </div>
                 </div>
                 <p className="small muted" style={{ margin: 0 }}>
-                  Which LingoClub visual scene matches the picture &amp; clue above?
+                  {tr(
+                    'Which LingoClub visual scene matches the picture & clue above?',
+                    'أي مشهد من استوديو LingoClub بطابق الصورة والتلميح فوق؟'
+                  )}
                 </p>
                 <div className="grid-2">
                   {curSceneOpts.map((opt, idx) => (
@@ -407,16 +423,20 @@ export const PuzzlesView: React.FC = () => {
             ) : curMixedKind === 'TIP_SLIDE' ? (
               <div className="quiz-slide-stage" data-testid="puzzle-tip-slide">
                 <div className="row-between row-wrap">
-                  <span className="badge-pill badge-indigo">🎞️ Vocabulary Coaching Slide</span>
-                  <span className="badge-pill card-soft-mint">Zero Penalty · +40 pts</span>
+                  <span className="badge-pill badge-indigo">
+                    {tr('🎞️ Vocabulary Coaching Slide', '🎞️ شريحة تدريب المفردات')}
+                  </span>
+                  <span className="badge-pill card-soft-mint">
+                    {tr('Zero Penalty · +40 pts', 'بدون خصم · +40 نقطة')}
+                  </span>
                 </div>
                 <h2 className="card-title" style={{ margin: 0 }}>
                   {curMixedMatch.title}
                 </h2>
                 <p className="small muted" style={{ margin: 0 }}>
-                  {curMixedMatch.teachingTip || 'Master natural English collocations by pairing verbs with exact nouns.'}
+                  {curMixedMatch.teachingTip || tr('Master natural English collocations by pairing verbs with exact nouns.', 'اتقن التراكيب الإنجليزية الطبيعية بربط الأفعال بالأسماء المناسبة.')}
                 </p>
-                <ul className="quiz-slide-bullets">
+                <ul className="quiz-slide-bullets" dir="ltr">
                   {curMixedMatch.pairs.slice(0, 3).map((pair) => (
                     <li key={pair.left}>
                       <strong>{pair.left}</strong> + <strong>{pair.right}</strong>
@@ -424,7 +444,9 @@ export const PuzzlesView: React.FC = () => {
                   ))}
                 </ul>
                 <div className="row-between row-wrap">
-                  <span className="xs muted">Study these pairings — ready for the next challenge?</span>
+                  <span className="xs muted">
+                    {tr('Study these pairings — ready for the next challenge?', 'تأمّل هاي التراكيب — جاهز للتحدّي الجاي؟')}
+                  </span>
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -440,11 +462,11 @@ export const PuzzlesView: React.FC = () => {
                         xpDelta: 15,
                         wordsPracticed: 3,
                       });
-                      toast('Slide reviewed! +40 pts (+15 XP)', 'info');
+                      toast(tr('Slide reviewed! +40 pts (+15 XP)', 'تمّت مراجعة الشريحة! +40 نقطة (+15 XP)'), 'info');
                       advanceMixedRound();
                     }}
                   >
-                    👍 Got It · Next Challenge →
+                    {tr('👍 Got It · Next Challenge →', '👍 تمام · التحدّي اللي بعده →')}
                   </button>
                 </div>
               </div>
@@ -453,13 +475,16 @@ export const PuzzlesView: React.FC = () => {
                 <div className="card card-soft-primary stack-xs">
                   <span className="xs muted">{curMixedMatch.title}</span>
                   <h2 className="card-title" style={{ margin: 0 }}>
-                    True or False: &ldquo;{tfPair.left}&rdquo; naturally pairs with &ldquo;{tfShownRight}&rdquo;
+                    {tr(
+                      `True or False: "${tfPair.left}" naturally pairs with "${tfShownRight}"`,
+                      `صح ولا غلط: الكلمة «${tfPair.left}» بتركب طبيعي مع «${tfShownRight}»؟`
+                    )}
                   </h2>
                 </div>
                 <div className="grid-2">
                   {[
-                    { label: '✓ True', val: true },
-                    { label: '✕ False', val: false },
+                    { label: tr('✓ True', '✓ صح'), val: true },
+                    { label: tr('✕ False', '✕ غلط'), val: false },
                   ].map((c) => (
                     <button
                       key={c.label}
@@ -473,7 +498,7 @@ export const PuzzlesView: React.FC = () => {
                           c.val === tfShowValid,
                           'Collocation Check',
                           curMixedMatch.teachingTip || `"${tfPair.left}" pairs with "${tfPair.right}".`,
-                          tfShowValid ? 'True' : 'False',
+                          tfShowValid ? tr('True', 'صح') : tr('False', 'غلط'),
                           c.label
                         );
                       }}
@@ -485,10 +510,12 @@ export const PuzzlesView: React.FC = () => {
               </div>
             ) : (
               <div className="stack-md">
-                <div className="card card-soft-primary" style={{ fontSize: '1.12rem', lineHeight: 1.6 }}>
+                <div className="card card-soft-primary ltr-text" dir="ltr" style={{ fontSize: '1.12rem', lineHeight: 1.6 }}>
                   {curMixedCloze.before || curMixedCloze.beforeBlank || ''}{' '}
                   <strong style={{ color: 'var(--primary)', textDecoration: 'underline' }}>
-                    {mixedDone ? clozeTarget : `(${clozeTarget[0]}___ · ${clozeTarget.length} chars)`}
+                    {mixedDone
+                      ? clozeTarget
+                      : `(${clozeTarget[0]}___ · ${clozeTarget.length} ${tr('chars', 'أحرف')})`}
                   </strong>{' '}
                   {curMixedCloze.after || curMixedCloze.afterBlank || ''}
                 </div>
@@ -508,6 +535,7 @@ export const PuzzlesView: React.FC = () => {
                 >
                   <input
                     type="text"
+                    dir="ltr"
                     className="field flex-1"
                     disabled={mixedDone}
                     value={mixedTyped}
@@ -515,11 +543,14 @@ export const PuzzlesView: React.FC = () => {
                     onKeyDown={(e) => {
                       if (e.nativeEvent.isComposing && e.key === 'Enter') e.preventDefault();
                     }}
-                    placeholder={`Type the ${clozeTarget.length}-letter word...`}
-                    aria-label="Type missing cloze word"
+                    placeholder={tr(
+                      `Type the ${clozeTarget.length}-letter word...`,
+                      `اكتب الكلمة يلي من ${clozeTarget.length} حروف...`
+                    )}
+                    aria-label={tr('Type missing cloze word', 'اكتب الكلمة الناقصة')}
                   />
                   <button type="submit" className="btn btn-primary" disabled={mixedDone || !mixedTyped.trim()}>
-                    Check
+                    {tr('Check', 'تأكّد')}
                   </button>
                 </form>
               </div>
@@ -533,11 +564,13 @@ export const PuzzlesView: React.FC = () => {
                     : curMixedKind === 'TRUE_FALSE'
                     ? curMixedMatch.teachingTip
                     : curMixedKind === 'IMAGE_CLUE'
-                    ? curSceneMedia.sceneHint
+                    ? isArabic
+                      ? curSceneMedia.arHint
+                      : curSceneMedia.sceneHint
                     : curMixedCloze.explanation}
                 </span>
                 <button type="button" className="btn btn-primary" onClick={advanceMixedRound}>
-                  Next Mixed Challenge →
+                  {tr('Next Mixed Challenge →', 'التحدّي اللي بعده →')}
                 </button>
               </div>
             ) : null}
@@ -549,20 +582,24 @@ export const PuzzlesView: React.FC = () => {
         <section className="card stack-md">
           <div className="row-between">
             <span className="badge-pill card-soft-primary">
-              Puzzle {(sentIdx % sentenceQueue.length) + 1}/{sentenceQueue.length}
+              {tr('Puzzle', 'لغز')} {(sentIdx % sentenceQueue.length) + 1}/{sentenceQueue.length}
             </span>
             <CefrBadge level={curSentence.cefrLevel} />
           </div>
           <p className="small muted" style={{ margin: 0 }}>
-            Hint: {curSentence.hint || curSentence.promptHint || 'Arrange the words in natural English order'}
+            {tr('Hint:', 'تلميح:')}{' '}
+            {curSentence.hint || curSentence.promptHint || tr('Arrange the words in natural English order', 'رتّب الكلمات بالترتيب الإنجليزي الطبيعي')}
           </p>
 
           <div
+            dir="ltr"
             className={`card ${sentenceSolved ? 'card-soft-mint' : 'card-soft-primary'}`}
             style={{ minHeight: 72, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}
           >
             {pickedIndices.length === 0 ? (
-              <span className="small muted">Tap word tiles below to assemble the sentence...</span>
+              <span className="small muted" dir={isArabic ? 'rtl' : 'ltr'}>
+                {tr('Tap word tiles below to assemble the sentence...', 'اكبس عالكلمات تحت لتكوّن الجملة...')}
+              </span>
             ) : (
               pickedIndices.map((poolIdx, pos) => (
                 <button
@@ -581,7 +618,7 @@ export const PuzzlesView: React.FC = () => {
             )}
           </div>
 
-          <div className="row-wrap">
+          <div className="row-wrap" dir="ltr">
             {initialPool.map((tok, i) => {
               const used = pickedIndices.includes(i);
               return (
@@ -615,7 +652,7 @@ export const PuzzlesView: React.FC = () => {
                 setSentenceSolved(false);
               }}
             >
-              Reset
+              {tr('Reset', 'مسح')}
             </button>
             {!sentenceSolved ? (
               <button
@@ -635,7 +672,7 @@ export const PuzzlesView: React.FC = () => {
                       xpDelta: 30,
                       wordsPracticed: curSentence.tokens.length,
                     });
-                    toast('Spot on! +30 XP', 'info');
+                    toast(tr('Spot on! +30 XP', 'برافو! +30 XP'), 'info');
                   } else {
                     sfx.playError();
                     recordMistake({
@@ -646,11 +683,17 @@ export const PuzzlesView: React.FC = () => {
                       explanation: curSentence.explanation || 'Arrange the tokens in natural English order.',
                       cefrLevel: String(curSentence.cefrLevel),
                     });
-                    toast('Word order is not quite right yet — tap any placed tile to remove it.', 'error');
+                    toast(
+                      tr(
+                        'Word order is not quite right yet — tap any placed tile to remove it.',
+                        'ترتيب الكلمات لسّا مو صح تمام — اكبس على أي كلمة فوق لتشيلها.'
+                      ),
+                      'error'
+                    );
                   }
                 }}
               >
-                Check Order
+                {tr('Check Order', 'تأكّد من الترتيب')}
               </button>
             ) : (
               <button
@@ -662,7 +705,7 @@ export const PuzzlesView: React.FC = () => {
                   setSentenceSolved(false);
                 }}
               >
-                Next Puzzle →
+                {tr('Next Puzzle →', 'اللغز الجاي →')}
               </button>
             )}
           </div>
@@ -678,7 +721,7 @@ export const PuzzlesView: React.FC = () => {
             <CefrBadge level={curMatch.cefrLevel} />
           </div>
           {curMatch.teachingTip ? <p className="xs muted">{curMatch.teachingTip}</p> : null}
-          <div className="grid-2">
+          <div className="grid-2" dir="ltr">
             <div className="stack-xs">
               {shuffledLeft.map((p) => {
                 const done = matchedPairs.includes(p.left);
@@ -713,7 +756,7 @@ export const PuzzlesView: React.FC = () => {
                     className={`btn btn-outline ${done ? 'card-soft-mint' : ''}`}
                     onClick={() => {
                       if (!selLeft) {
-                        toast('Select a left-column starter first.', 'info');
+                        toast(tr('Select a left-column starter first.', 'اختر كلمة من العمود الأوّل بالأوّل.'), 'info');
                         return;
                       }
                       const matchObj = curMatch.pairs.find((p) => p.left === selLeft);
@@ -732,7 +775,7 @@ export const PuzzlesView: React.FC = () => {
                             xpDelta: 40,
                             wordsPracticed: curMatch.pairs.length,
                           });
-                          toast('All pairs matched! +40 XP', 'info');
+                          toast(tr('All pairs matched! +40 XP', 'كل الثنائيات تطابقت! +40 XP'), 'info');
                         }
                       } else {
                         sfx.playError();
@@ -747,7 +790,7 @@ export const PuzzlesView: React.FC = () => {
                           });
                         }
                         setSelLeft(null);
-                        toast('Not a pair — try another combo!', 'error');
+                        toast(tr('Not a pair — try another combo!', 'ما طابقوا — جرّب كلمة تانية!'), 'error');
                       }
                     }}
                   >
@@ -759,7 +802,7 @@ export const PuzzlesView: React.FC = () => {
           </div>
           <div className="row-between">
             <span className="small muted">
-              Matched {matchedPairs.length}/{curMatch.pairs.length}
+              {tr('Matched', 'تطابق')} {matchedPairs.length}/{curMatch.pairs.length}
             </span>
             <button
               type="button"
@@ -770,7 +813,7 @@ export const PuzzlesView: React.FC = () => {
                 setSelLeft(null);
               }}
             >
-              Next Set →
+              {tr('Next Set →', 'المجموعة التالية →')}
             </button>
           </div>
         </section>
@@ -780,18 +823,18 @@ export const PuzzlesView: React.FC = () => {
         <section className="card stack-md">
           <div className="row-between">
             <span className="badge-pill card-soft-primary">
-              Cloze {(clozeIdx % clozeQueue.length) + 1}/{clozeQueue.length}
+              {tr('Cloze', 'فراغ')} {(clozeIdx % clozeQueue.length) + 1}/{clozeQueue.length}
             </span>
             <CefrBadge level={curCloze.cefrLevel} />
           </div>
-          <div className="card card-soft-primary" style={{ fontSize: '1.15rem', lineHeight: 1.65 }}>
+          <div className="card card-soft-primary ltr-text" dir="ltr" style={{ fontSize: '1.15rem', lineHeight: 1.65 }}>
             {curCloze.before || curCloze.beforeBlank || ''}{' '}
             <strong style={{ color: 'var(--primary)', textDecoration: 'underline' }}>
               {clozePick || '_____'}
             </strong>{' '}
             {curCloze.after || curCloze.afterBlank || ''}
           </div>
-          <div className="grid-2" key={`cloze-grid-${clozeIdx}`}>
+          <div className="grid-2" dir="ltr" key={`cloze-grid-${clozeIdx}`}>
             {shuffledClozeOpts.map((opt, idx) => {
               const target = curCloze.answer || curCloze.correctWord || '';
               const chosen = clozePick === opt;
@@ -845,7 +888,7 @@ export const PuzzlesView: React.FC = () => {
                   setClozeIdx((i) => i + 1);
                 }}
               >
-                Next Cloze →
+                {tr('Next Cloze →', 'السؤال اللي بعده →')}
               </button>
             </div>
           ) : null}

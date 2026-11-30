@@ -60,6 +60,7 @@ function clampQuestionCount(n: unknown): number {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => {
@@ -344,6 +345,7 @@ async function startServer() {
     const topic = clampString(body.topic || 'Café & Bakery Order', 120) || 'Café & Bakery Order';
     const cefrLevel = normalizeCefr(body.cefrLevel);
     const tone = clampString(body.tone || 'Friendly', 40) || 'Friendly';
+    const isArabicUi = String(body.language || '').toUpperCase() === 'AR';
 
     const ai = getAiClient();
     if (!ai) {
@@ -354,7 +356,11 @@ async function startServer() {
     try {
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
-        contents: `Generate a realistic two-speaker English roleplay script for CEFR ${cefrLevel} learners. Topic: "${topic}". Tone: ${tone}. Include 6 alternating dialogue lines (speakerRole A or B, text, keyHint), 1-2 helpful vocabulary highlights per line when useful, and 2 fun plot twists.`,
+        contents: `Generate a realistic two-speaker English roleplay script for CEFR ${cefrLevel} learners. Topic: "${topic}". Tone: ${tone}. Include 6 alternating dialogue lines (speakerRole A or B, text, keyHint), 1-2 helpful vocabulary highlights per line when useful, and 2 fun plot twists.${
+          isArabicUi
+            ? ' For each highlight meaning and keyHint, provide friendly Syrian Arabic explanations alongside concise English context so Arabic-speaking learners understand naturally.'
+            : ''
+        }`,
         config: {
           responseMimeType: 'application/json',
           responseSchema: {
@@ -412,6 +418,7 @@ async function startServer() {
     const targetLine = clampString(body.expected ?? body.targetLine ?? '', 500);
     const spokenText = clampString(body.spoken ?? body.spokenText ?? '', 500);
     const cefrLevel = normalizeCefr(body.cefrLevel);
+    const isArabicUi = String(body.language || '').toUpperCase() === 'AR';
     if (!targetLine || !spokenText) {
       res.status(400).json({ error: 'Both expected line and spoken text are required.' });
       return;
@@ -426,7 +433,11 @@ async function startServer() {
     try {
       const response = await ai.models.generateContent({
         model: MODEL_NAME,
-        contents: `Evaluate a CEFR ${cefrLevel} English learner speaking practice.\nTarget sentence: "${targetLine}"\nLearner said: "${spokenText}"\nReturn accuracyPct (0-100), short encouraging feedback, and one pronunciation or fluency tip.`,
+        contents: `Evaluate a CEFR ${cefrLevel} English learner speaking practice.\nTarget sentence: "${targetLine}"\nLearner said: "${spokenText}"\nReturn accuracyPct (0-100), short encouraging feedback, and one pronunciation or fluency tip.${
+          isArabicUi
+            ? ' Write the feedback and tip in warm, natural Syrian Arabic dialect (اللهجة السورية) while keeping any cited English target words in English.'
+            : ''
+        }`,
         config: {
           responseMimeType: 'application/json',
           responseSchema: {

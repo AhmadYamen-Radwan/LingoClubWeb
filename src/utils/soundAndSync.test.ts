@@ -121,6 +121,60 @@ test('soundManager.play respects global sound mute toggle and volume state', (t)
   assert.equal(soundManager.play('answer-correct'), false);
 });
 
+test('soundEngine.toggleMute persists state to localStorage, updates data-sfx, and syncFromStorage propagates cross-tab updates', (t) => {
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const prevDocument = (globalThis as Record<string, unknown>).document;
+  const storage = createMemoryStorage();
+  const attrs = new Map<string, string>();
+
+  (globalThis as Record<string, unknown>).window = { localStorage: storage };
+  (globalThis as Record<string, unknown>).localStorage = storage;
+  (globalThis as Record<string, unknown>).document = {
+    documentElement: {
+      setAttribute(name: string, val: string) {
+        attrs.set(name, val);
+      },
+      getAttribute(name: string) {
+        return attrs.get(name) ?? null;
+      },
+    },
+  };
+
+  t.after(() => {
+    soundEngine.setMuted(false);
+    soundEngine.setVolume(85);
+    soundEngine.resetPreloadCacheForTesting();
+    soundManager.resetCacheForTesting();
+    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWindow;
+    if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+    else (globalThis as Record<string, unknown>).localStorage = prevStorage;
+    if (prevDocument === undefined) delete (globalThis as Record<string, unknown>).document;
+    else (globalThis as Record<string, unknown>).document = prevDocument;
+  });
+
+  soundEngine.setMuted(false);
+  soundEngine.setVolume(85);
+  assert.equal(storage.getItem('lingoclub_sfx_muted_v1'), '0');
+  assert.equal(attrs.get('data-sfx'), 'active');
+
+  const nowMuted = soundEngine.toggleMute();
+  assert.equal(nowMuted, true);
+  assert.equal(storage.getItem('lingoclub_sfx_muted_v1'), '1');
+  assert.equal(attrs.get('data-sfx'), 'muted');
+  assert.equal(soundEngine.playEvent('buzzer-press'), false);
+  assert.equal(soundManager.play('button-click'), false);
+
+  // Simulate another browser tab toggling SFX back on via localStorage
+  storage.setItem('lingoclub_sfx_muted_v1', '0');
+  soundEngine.syncFromStorage();
+  assert.equal(soundEngine.isMuted(), false);
+  assert.equal(attrs.get('data-sfx'), 'active');
+  assert.equal(soundEngine.playEvent('game-win'), true);
+  assert.equal(soundManager.play('team-win'), true);
+});
+
 test('resolveInitialRouteFromSearch defaults to login page first unless view/autostart provided', () => {
   assert.deepEqual(resolveInitialRouteFromSearch(''), { route: 'auth', autostart: false });
   assert.deepEqual(resolveInitialRouteFromSearch('?foo=bar'), { route: 'auth', autostart: false });
