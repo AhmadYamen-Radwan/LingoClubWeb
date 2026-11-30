@@ -13,6 +13,7 @@ import {
 } from '../services/speechMedia';
 import { LocalSpeakingRoom, nearbySync } from '../services/nearbySync';
 import { firebaseClient } from '../services/firebaseClient';
+import { applySpeakingTurnScoreUpdate } from '../utils/gameScoreTransactions';
 import { useSoundEffects } from '../hooks/useSoundEffects';
 import {
   CATEGORY_LABELS,
@@ -744,26 +745,38 @@ export const SpeakingView: React.FC = () => {
     };
 
     if (speakingRoomMode === 'CLOUD') {
-      const nextTurns = [...(speakingRoom.turns || []), turnPayload].slice(-60);
-      const nextPlayers = { ...(speakingRoom.players || {}) };
-      const playerTurns = nextTurns.filter((t) => t.playerUid === currentUid);
-      nextPlayers[currentUid] = {
+      const nick = profile.displayName || 'Speaker';
+      const avatarColor = speakingRoom.players?.[currentUid]?.avatarColor || 'INDIGO';
+      const optimistic = applySpeakingTurnScoreUpdate(speakingRoom, {
         playerUid: currentUid,
-        nickname: profile.displayName || 'Speaker',
-        avatarColor: nextPlayers[currentUid]?.avatarColor || 'INDIGO',
-        totalScore: playerTurns.reduce((s, t) => s + Number(t.totalScore || 0), 0),
-        turnsPlayed: playerTurns.length,
-        bestTurnScore: playerTurns.reduce((mx, t) => Math.max(mx, Number(t.totalScore || 0)), 0),
-        bonusWordsMatched: playerTurns.reduce(
-          (s, t) => s + (t.matchedTargetWords?.length || 0),
-          0
-        ),
-      };
-      await firebaseClient.updateCloudSpeakingRoom(speakingRoom.roomCode, {
-        turns: nextTurns,
-        players: nextPlayers,
+        nickname: nick,
+        avatarColor,
+        turn: turnPayload,
       });
-      setSpeakingRoom({ ...speakingRoom, turns: nextTurns, players: nextPlayers, updatedAtMs: Date.now() });
+      setSpeakingRoom({
+        ...speakingRoom,
+        turns: optimistic.turns,
+        players: optimistic.players,
+        updatedAtMs: Date.now(),
+      });
+      const committed = await firebaseClient.recordCloudSpeakingTurnTransaction({
+        roomCode: speakingRoom.roomCode,
+        nickname: nick,
+        avatarColor,
+        turn: turnPayload,
+      });
+      if (committed) {
+        setSpeakingRoom((prev) =>
+          prev && prev.roomCode === speakingRoom.roomCode
+            ? {
+                ...prev,
+                turns: committed.turns,
+                players: committed.players,
+                updatedAtMs: Date.now(),
+              }
+            : prev
+        );
+      }
     } else {
       const updated = nearbySync.submitSpeakingRoomTurn({
         roomCode: speakingRoom.roomCode,
@@ -1819,11 +1832,7 @@ export const SpeakingView: React.FC = () => {
                         if (speakingRoom.hostUid === currentUid) {
                           await firebaseClient.deleteCloudSpeakingRoom(speakingRoom.roomCode);
                         } else {
-                          const nextPlayers = { ...(speakingRoom.players || {}) };
-                          delete nextPlayers[currentUid];
-                          await firebaseClient.updateCloudSpeakingRoom(speakingRoom.roomCode, {
-                            players: nextPlayers,
-                          });
+                          await firebaseClient.leaveCloudSpeakingPlayerTransaction(speakingRoom.roomCode);
                         }
                       } else {
                         nearbySync.leaveSpeakingRoom({

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   CEFR_LABELS,
@@ -12,7 +12,11 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { UserProgressCard } from '../components/UserProgressCard';
 import { useTheme } from '../hooks/useTheme';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
-import { AuthPopupBlockedError, isEmbeddedIframe } from '../services/firebaseClient';
+import {
+  AuthPopupBlockedError,
+  isEmbeddedIframe,
+  loadGoogleIdentityServices,
+} from '../services/firebaseClient';
 
 export const ProfileView: React.FC = () => {
   const {
@@ -22,7 +26,9 @@ export const ProfileView: React.FC = () => {
     sessions,
     updateDisplayName,
     setLearningLevel,
+    googleOAuthClientId,
     signInWithGoogle,
+    signInWithGoogleIdToken,
     signInWithGoogleRedirect,
     signOut,
     sfx,
@@ -39,8 +45,57 @@ export const ProfileView: React.FC = () => {
   const [googleBusy, setGoogleBusy] = useState(false);
   const [googleError, setGoogleError] = useState('');
   const [popupBlocked, setPopupBlocked] = useState(false);
+  const [gisReady, setGisReady] = useState(false);
+  const gisBtnRef = useRef<HTMLDivElement | null>(null);
+  const signInTokenRef = useRef(signInWithGoogleIdToken);
+  signInTokenRef.current = signInWithGoogleIdToken;
   const inIframe = isEmbeddedIframe();
   const standaloneHref = typeof window !== 'undefined' ? window.location.href : '#';
+
+  useEffect(() => {
+    if (!isOfflineMode || !googleOAuthClientId) {
+      setGisReady(false);
+      return;
+    }
+    let active = true;
+    void loadGoogleIdentityServices().then((loaded) => {
+      if (!active || !loaded || !window.google?.accounts?.id || !gisBtnRef.current) return;
+      try {
+        window.google.accounts.id.initialize({
+          client_id: googleOAuthClientId,
+          auto_select: false,
+          cancel_on_tap_outside: true,
+          itp_support: true,
+          callback: (resp) => {
+            if (!resp?.credential) return;
+            setGoogleBusy(true);
+            setGoogleError('');
+            void signInTokenRef
+              .current(resp.credential)
+              .catch((err) => {
+                const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
+                setGoogleError(msg);
+                toast(msg, 'error');
+              })
+              .finally(() => setGoogleBusy(false));
+          },
+        });
+        gisBtnRef.current.innerHTML = '';
+        window.google.accounts.id.renderButton(gisBtnRef.current, {
+          theme: 'outline',
+          size: 'medium',
+          text: 'continue_with',
+          shape: 'pill',
+        });
+        setGisReady(true);
+      } catch {
+        setGisReady(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [googleOAuthClientId, isOfflineMode, toast]);
 
   const [nameInput, setNameInput] = useState(profile.displayName);
   useEffect(() => {
@@ -239,6 +294,16 @@ export const ProfileView: React.FC = () => {
                 </button>
               )}
             </div>
+            {isOfflineMode && googleOAuthClientId ? (
+              <div
+                ref={gisBtnRef}
+                style={{
+                  display: gisReady ? 'flex' : 'none',
+                  alignItems: 'center',
+                  marginTop: 4,
+                }}
+              />
+            ) : null}
             <span className="xs muted">
               Tip: Press Alt+Shift+T anytime to switch between light and dark mode.
             </span>

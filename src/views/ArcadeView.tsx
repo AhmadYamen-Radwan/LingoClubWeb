@@ -1479,16 +1479,25 @@ export const ArcadeView: React.FC = () => {
   // Keep Rocket Race canvas lanes synchronized with live Host Room team scores!
   useEffect(() => {
     if (activeMode !== 'ROCKET' || !hostArcadeRoom) return;
-    setRocketLanes(
-      hostArcadeRoom.teams.map((t) => ({
-        id: t.id,
-        name: t.name,
-        color: avatarColorForTag(t.accentColor),
-        dist: Math.min(1000, hostArcadeRoom.teamMetrics[t.id]?.points || 0),
-        goal: 1000,
-      }))
-    );
-  }, [activeMode, hostArcadeRoom]);
+    const synced = hostArcadeRoom.teams.map((t) => ({
+      id: t.id,
+      name: t.name,
+      color: avatarColorForTag(t.accentColor),
+      dist: Math.min(1000, hostArcadeRoom.teamMetrics[t.id]?.points || 0),
+      goal: 1000,
+    }));
+    setRocketLanes(synced);
+    if (!finished && !rocketWinner) {
+      const winner = synced.find((l) => l.dist >= l.goal);
+      if (winner) {
+        setRocketWinner(winner.name);
+        const stats = latestRunStatsRef.current;
+        const practiced = Math.max(1, stats.totalAnswered || 1);
+        const acc = Math.round((stats.correctCount / practiced) * 100);
+        void completeArcadeRun('Rocket Fuel Race', stats.score, acc, practiced, stats.bestCombo);
+      }
+    }
+  }, [activeMode, completeArcadeRun, finished, hostArcadeRoom, rocketWinner]);
 
   const latestRunStatsRef = useRef({
     score,
@@ -1821,18 +1830,28 @@ export const ArcadeView: React.FC = () => {
   // Live Host Multiplayer HUD bar + expandable ArcadeTeamProgress & Player Chat inside active games
   const renderHostLiveHud = () => {
     if (!hostArcadeRoom) return null;
+    const myRoomPlayer = hostArcadeRoom.players?.[currentUid];
     const myTeam = hostArcadeRoom.teams.find((t) => t.id === myRoomTeamId);
+    const myTeamMetric = myTeam ? hostArcadeRoom.teamMetrics[myTeam.id] : undefined;
     const totalPts = hostArcadeRoom.teams.reduce((sum, t) => sum + (hostArcadeRoom.teamMetrics[t.id]?.points || 0), 0);
 
     return (
-      <div className="team-hud stack-sm">
+      <div className="team-hud stack-sm" data-testid="host-arcade-live-hud">
         <div className="row-between row-wrap">
           <div className="row-wrap">
             <span className="badge-pill mono" style={{ background: 'var(--primary)', color: '#FFFFFF' }}>
               PIN: {hostArcadeRoom.roomCode}
             </span>
             <span className="small" style={{ fontWeight: 800 }}>
-              {isHostOfRoom ? '👑 Host Match' : `Player · ${myTeam?.name || 'Team'}`}
+              {isHostOfRoom ? `👑 Host · ${myTeam?.name || 'Team'}` : `Player · ${myTeam?.name || 'Team'}`}
+            </span>
+            <span
+              className="badge-pill card-soft-mint mono tabular-nums"
+              data-testid="host-arcade-my-score"
+              style={{ fontWeight: 800 }}
+            >
+              🏆 Team: {(myTeamMetric?.points || 0).toLocaleString()} pts
+              {myRoomPlayer ? ` · You: ${(myRoomPlayer.points || 0).toLocaleString()} pts` : ''}
             </span>
             <span className="xs muted">{Object.keys(hostArcadeRoom.players).length} online</span>
           </div>

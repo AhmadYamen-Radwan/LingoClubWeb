@@ -5,7 +5,6 @@ import {
   DifficultyLevel,
   QuizPack,
   QuizQuestion,
-  RevealStandingEntry,
   RoomStatus,
 } from '../types';
 import { useApp } from '../context/AppContext';
@@ -49,88 +48,8 @@ import { QuizBuilderModal } from '../components/QuizBuilderModal';
 import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
 import { TrophyCanvas } from '../components/Canvas3D';
 import { ArcadeTeamProgress } from '../components/ArcadeTeamProgress';
-
-const RANK_MEDAL = (rank: number): string => {
-  if (rank === 1) return '🥇';
-  if (rank === 2) return '🥈';
-  if (rank === 3) return '🥉';
-  return `#${rank}`;
-};
-
-const PostQuestionLeaderboardPanel: React.FC<{
-  title: string;
-  standings: RevealStandingEntry[];
-}> = ({ title, standings }) => {
-  return (
-    <section
-      className="card stack-sm"
-      aria-label="Post-question reveal leaderboard"
-      data-testid="post-question-leaderboard"
-      style={{ border: '1.5px solid var(--primary)', background: 'var(--surface)' }}
-    >
-      <div className="row-between row-wrap">
-        <h3 className="card-title" style={{ margin: 0 }}>
-          {title}
-        </h3>
-        <span className="xs muted">{standings.length} contender(s)</span>
-      </div>
-
-      {standings.length === 0 ? (
-        <p className="small muted" style={{ margin: 0 }}>
-          No players scored on this round yet.
-        </p>
-      ) : (
-        <div className="stack-xs">
-          {standings.slice(0, 8).map((entry) => {
-            const colorHex = avatarColorForTag(entry.avatarColor);
-            return (
-              <div
-                key={entry.playerUid}
-                className={`gtl-row ${entry.rank === 1 ? 'leader' : ''} ${entry.isCurrentUser ? 'mine' : ''}`}
-                data-testid={`reveal-standing-row-${entry.rank}`}
-              >
-                <span className="mono" style={{ width: 30, fontWeight: 800, textAlign: 'center' }}>
-                  {RANK_MEDAL(entry.rank)}
-                </span>
-                <div className="gtl-avatar" style={{ background: colorHex }}>
-                  {entry.nickname.slice(0, 2).toUpperCase()}
-                </div>
-                <div className="flex-1 stack-xs" style={{ gap: 2 }}>
-                  <div className="row-between row-wrap">
-                    <span className="small" style={{ fontWeight: 800 }}>
-                      {entry.nickname} {entry.isCurrentUser ? '(You)' : ''}
-                    </span>
-                    <div className="row" style={{ gap: 6 }}>
-                      {entry.answeredThisQuestion ? (
-                        <span
-                          className="badge-pill"
-                          style={{
-                            background: entry.lastAnswerCorrect ? 'var(--tertiary-soft)' : 'var(--secondary-soft)',
-                            color: entry.lastAnswerCorrect ? 'var(--on-tertiary-soft)' : 'var(--on-secondary-soft)',
-                          }}
-                        >
-                          {entry.lastAnswerCorrect ? `+${entry.lastPointsEarned}` : '+0'}
-                        </span>
-                      ) : null}
-                      {entry.streak >= 2 ? (
-                        <span className="badge-pill" style={{ background: 'var(--accent-soft)', color: 'var(--on-accent-soft)' }}>
-                          🔥 {entry.streak}
-                        </span>
-                      ) : null}
-                      <span className="mono small tabular-nums" style={{ fontWeight: 800 }}>
-                        {entry.score.toLocaleString()} pts
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </section>
-  );
-};
+import { PostQuestionLeaderboardPanel } from '../components/PostQuestionLeaderboardPanel';
+import { HostDashboardView } from './HostDashboardView';
 
 interface SoloRunState {
   quiz: QuizPack;
@@ -174,7 +93,6 @@ export const QuizArenaView: React.FC = () => {
     joinRoomByPin,
     setRoomPlayerTeam,
     leaveRoom,
-    advanceRoomPhase,
     submitRoomAnswer,
     sendRoomChatMessage,
     deleteRoomChatMessage,
@@ -507,11 +425,18 @@ export const QuizArenaView: React.FC = () => {
     });
   }, [currentUid, globalScores, profile.displayName, soloRun]);
 
-  // --- LIVE ROOM ACTIVE VIEW ---
+  // --- LIVE ROOM ACTIVE VIEW: STRICT SEPARATION OF HOST VS PLAYER ---
   if (roomSession?.room) {
-    const { room, players, roomMessages, isHost, answeredQuestionIndex, selectedOptionIndex } = roomSession;
+    if (roomSession.isHost) {
+      return <HostDashboardView />;
+    }
+
+    const { room, players, roomMessages, answeredQuestionIndex, selectedOptionIndex } = roomSession;
     const q = room.questions[room.currentQuestionIndex];
-    const hasAnsweredCurrent = answeredQuestionIndex === room.currentQuestionIndex;
+    const myPlayer = players.find((p) => (p.playerUid || p.uid) === currentUid);
+    const hasAnsweredCurrent =
+      answeredQuestionIndex === room.currentQuestionIndex ||
+      Number(myPlayer?.lastAnsweredQuestion ?? -1) === room.currentQuestionIndex;
     const answeredCount = players.filter(
       (p) => Number(p.lastAnsweredQuestion ?? -1) === room.currentQuestionIndex
     ).length;
@@ -587,13 +512,13 @@ export const QuizArenaView: React.FC = () => {
     };
 
     return (
-      <div className="stack-lg" data-testid="live-quiz-room">
-        {/* Prominent Host/Player PIN Control Header */}
+      <div className="stack-lg" data-testid="player-quiz-stage">
+        {/* Player-Facing PIN & Live Score Header (zero host-only controls) */}
         <div className="host-pin-hero">
           <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: 1 }}>
             <div className="row-wrap">
               <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-                {isHost ? '🎙️ HOST STAGE' : '🙋 PLAYER STAGE'}
+                🙋 PLAYER STAGE
               </span>
               <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
                 {room.cefrLevel} · {roomSession.mode}
@@ -601,6 +526,16 @@ export const QuizArenaView: React.FC = () => {
               <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
                 👥 {players.length} joined
               </span>
+              {myPlayer ? (
+                <span
+                  className="badge-pill mono tabular-nums"
+                  data-testid="live-room-my-score"
+                  style={{ background: 'rgba(16, 185, 129, 0.28)', color: '#FFFFFF', fontWeight: 800 }}
+                >
+                  🏆 Your Score: {Number(myPlayer.score || 0).toLocaleString()} pts
+                  {Number(myPlayer.streak || 0) >= 2 ? ` · 🔥${myPlayer.streak}` : ''}
+                </span>
+              ) : null}
             </div>
             <h1
               dir={resolveTextDirection(room.quizTitle)}
@@ -628,13 +563,13 @@ export const QuizArenaView: React.FC = () => {
               className="btn btn-danger-soft btn-sm"
               onClick={() => void leaveRoom()}
             >
-              {isHost ? 'Close Room' : 'Leave Room'}
+              Leave Room
             </button>
           </div>
         </div>
 
         <div className="host-stage-grid">
-          {/* Primary Game / Hosting Visualization Column */}
+          {/* Primary Player Stage Column */}
           <div className="stack-md">
             {/* LOBBY PHASE */}
             {room.status === RoomStatus.LOBBY ? (
@@ -649,20 +584,7 @@ export const QuizArenaView: React.FC = () => {
                         {room.questions.length} questions ready · Share PIN <strong className="mono">{room.roomCode}</strong>
                       </span>
                     </div>
-                    {isHost ? (
-                      <button
-                        type="button"
-                        className="btn btn-mint"
-                        onClick={() => {
-                          play('quiz-transition');
-                          void advanceRoomPhase(RoomStatus.QUESTION, 0);
-                        }}
-                      >
-                        ▶ Start Question 1
-                      </button>
-                    ) : (
-                      <span className="badge-pill">Waiting for host {room.hostName} to start...</span>
-                    )}
+                    <span className="badge-pill">Waiting for host {room.hostName} to start...</span>
                   </div>
 
                   {players.length === 0 ? (
@@ -673,23 +595,27 @@ export const QuizArenaView: React.FC = () => {
                     </div>
                   ) : (
                     <div className="row-wrap">
-                      {players.map((p) => (
-                        <div key={p.playerUid || p.uid} className="badge-pill" style={{ padding: '8px 12px' }}>
-                          <span
-                            style={{
-                              width: 10,
-                              height: 10,
-                              borderRadius: '50%',
-                              background: avatarColorForTag(p.avatarColor),
-                              display: 'inline-block',
-                            }}
-                          />
-                          <span dir={resolveTextDirection(p.nickname)} className="bidi-auto">
-                            {p.nickname}
-                          </span>
-                          {p.teamName ? <span className="xs muted">· {p.teamName}</span> : null}
-                        </div>
-                      ))}
+                      {players.map((p) => {
+                        const pUid = p.playerUid || p.uid;
+                        return (
+                          <div key={pUid} className="badge-pill" style={{ padding: '8px 12px' }}>
+                            <span
+                              style={{
+                                width: 10,
+                                height: 10,
+                                borderRadius: '50%',
+                                background: avatarColorForTag(p.avatarColor),
+                                display: 'inline-block',
+                              }}
+                            />
+                            <span dir={resolveTextDirection(p.nickname)} className="bidi-auto">
+                              {p.nickname}
+                            </span>
+                            {pUid === room.hostUid ? <span className="xs">👑</span> : null}
+                            {p.teamName ? <span className="xs muted">· {p.teamName}</span> : null}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -734,7 +660,7 @@ export const QuizArenaView: React.FC = () => {
                       teamMetrics={metrics}
                       myTeamId={me?.teamId}
                       onSelectTeam={
-                        !isHost && roomSession.mode === 'LOCAL' && me
+                        me
                           ? (tid) => {
                               const target = lobbyTeams.find((lt) => lt.id === tid);
                               if (target) setRoomPlayerTeam(currentUid, target.id, target.name);
@@ -822,20 +748,18 @@ export const QuizArenaView: React.FC = () => {
                           ))}
                         </ul>
                       ) : null}
-                      {!isHost ? (
-                        <button
-                          type="button"
-                          className="btn btn-mint"
-                          disabled={hasAnsweredCurrent}
-                          onClick={() => {
-                            const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
-                            sfx.playSuccess();
-                            void submitRoomAnswer(0, true, 0, Number(me?.streak || 0));
-                          }}
-                        >
-                          {hasAnsweredCurrent ? '✓ Marked Ready' : '👍 Got It · Ready'}
-                        </button>
-                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-mint"
+                        disabled={hasAnsweredCurrent}
+                        onClick={() => {
+                          const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
+                          sfx.playSuccess();
+                          void submitRoomAnswer(0, true, 0, Number(me?.streak || 0));
+                        }}
+                      >
+                        {hasAnsweredCurrent ? '✓ Marked Ready' : '👍 Got It · Ready'}
+                      </button>
                     </div>
                   ) : (
                     <>
@@ -1008,21 +932,6 @@ export const QuizArenaView: React.FC = () => {
                       </span>
                     </div>
                   ) : null}
-
-                  {isHost ? (
-                    <div className="row-wrap">
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => {
-                          playEffect('answer-reveal');
-                          void advanceRoomPhase(RoomStatus.REVEAL, room.currentQuestionIndex);
-                        }}
-                      >
-                        {qType === 'SLIDE' ? 'Show Standings & Next →' : 'Reveal Answer & Standings →'}
-                      </button>
-                    </div>
-                  ) : null}
                 </div>
               );
             })() : null}
@@ -1126,40 +1035,13 @@ export const QuizArenaView: React.FC = () => {
                     </div>
                   ) : null}
 
-                  {isHost ? (
-                    <div className="row-wrap">
-                      {room.currentQuestionIndex + 1 < room.questions.length ? (
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          onClick={() => {
-                            playEffect('answer-reveal');
-                            void advanceRoomPhase(RoomStatus.QUESTION, room.currentQuestionIndex + 1);
-                          }}
-                        >
-                          Next Question ({room.currentQuestionIndex + 2}/{room.questions.length}) →
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-mint"
-                          onClick={() => {
-                            playEffect('game-win');
-                            void advanceRoomPhase(RoomStatus.PODIUM, room.currentQuestionIndex);
-                          }}
-                        >
-                          🏆 Show Final Podium
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <span className="small muted">Waiting for host to advance to the next question...</span>
-                  )}
+                  <span className="small muted">Waiting for host to advance to the next question...</span>
                 </div>
 
                 <PostQuestionLeaderboardPanel
                   title={`Leaderboard After Question ${room.currentQuestionIndex + 1}`}
                   standings={revealStandings}
+                  hostUid={room.hostUid}
                 />
               </div>
               );
@@ -1173,7 +1055,11 @@ export const QuizArenaView: React.FC = () => {
                   Final Club Podium!
                 </h2>
                 <div style={{ width: '100%' }}>
-                  <PostQuestionLeaderboardPanel title="Final Rankings" standings={revealStandings} />
+                  <PostQuestionLeaderboardPanel
+                    title="Final Rankings"
+                    standings={revealStandings}
+                    hostUid={room.hostUid}
+                  />
                 </div>
                 <button type="button" className="btn btn-primary" onClick={() => void leaveRoom()}>
                   Exit Podium
@@ -1200,9 +1086,10 @@ export const QuizArenaView: React.FC = () => {
               ) : (
                 <div className="stack-xs">
                   {players.slice(0, 8).map((p) => {
+                    const pUid = p.playerUid || p.uid;
                     const answeredNow = Number(p.lastAnsweredQuestion ?? -1) === room.currentQuestionIndex;
                     return (
-                      <div key={p.playerUid || p.uid} className="row-between" style={{ gap: 8 }}>
+                      <div key={pUid} className="row-between" style={{ gap: 8 }}>
                         <div className="row" style={{ gap: 8, minWidth: 0 }}>
                           <span
                             style={{
@@ -1218,7 +1105,7 @@ export const QuizArenaView: React.FC = () => {
                             className="small bidi-auto"
                             style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                           >
-                            {p.nickname}
+                            {p.nickname} {pUid === room.hostUid ? '👑' : ''}
                           </span>
                         </div>
                         <div className="row" style={{ gap: 6, flexShrink: 0 }}>
@@ -1226,7 +1113,7 @@ export const QuizArenaView: React.FC = () => {
                             <span className="xs">{answeredNow ? '✅' : '⏳'}</span>
                           ) : null}
                           <span className="xs mono tabular-nums" style={{ fontWeight: 800 }}>
-                            {p.score}
+                            {Number(p.score || 0).toLocaleString()}
                           </span>
                         </div>
                       </div>
@@ -1264,7 +1151,7 @@ export const QuizArenaView: React.FC = () => {
                           <span dir={resolveTextDirection(m.senderName)} className="xs muted bidi-auto" style={{ fontWeight: 700 }}>
                             {m.senderName} {m.hostSender ? '· Host' : ''}
                           </span>
-                          {(mine || isHost) ? (
+                          {mine ? (
                             <button
                               type="button"
                               className="btn btn-ghost btn-sm"

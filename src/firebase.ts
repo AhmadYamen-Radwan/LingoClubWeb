@@ -1,7 +1,16 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, initializeFirestore } from 'firebase/firestore';
+import {
+  GoogleAuthProvider,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  getAuth,
+  inMemoryPersistence,
+  indexedDBLocalPersistence,
+  initializeAuth,
+} from 'firebase/auth';
+import { initializeFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import { buildGoogleOAuthCustomParams, extractGoogleOAuthClientId } from './utils/authConfig';
 
 const app = initializeApp(firebaseConfig);
 export const db = initializeFirestore(
@@ -12,9 +21,36 @@ export const db = initializeFirestore(
   },
   firebaseConfig.firestoreDatabaseId
 );
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+function createResilientAuth() {
+  try {
+    return initializeAuth(app, {
+      persistence: [
+        indexedDBLocalPersistence,
+        browserLocalPersistence,
+        browserSessionPersistence,
+        inMemoryPersistence,
+      ],
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
+export const auth = createResilientAuth();
+
+export const googleOAuthClientId = extractGoogleOAuthClientId(firebaseConfig);
+
+export function createGoogleAuthProvider(clientId: string = googleOAuthClientId): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  provider.addScope('openid');
+  provider.addScope('profile');
+  provider.addScope('email');
+  provider.setCustomParameters(buildGoogleOAuthCustomParams(clientId));
+  return provider;
+}
+
+export const googleProvider = createGoogleAuthProvider(googleOAuthClientId);
 
 export enum OperationType {
   CREATE = 'create',
@@ -68,17 +104,9 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function testConnection(): Promise<void> {
+export async function testConnection(): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    return;
+    return false;
   }
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
+  return Boolean(firebaseConfig.projectId && firebaseConfig.apiKey);
 }
-
-void testConnection();

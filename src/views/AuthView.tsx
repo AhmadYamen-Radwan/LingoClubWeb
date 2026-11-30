@@ -1,16 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CefrLevel } from '../types';
 import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
 import { CEFR_LEVELS, CEFR_LABELS } from '../utils/constants';
-import { AuthPopupBlockedError, isEmbeddedIframe } from '../services/firebaseClient';
+import {
+  AuthPopupBlockedError,
+  isEmbeddedIframe,
+  loadGoogleIdentityServices,
+} from '../services/firebaseClient';
 import { LanguageCubeCanvas } from '../components/Canvas3D';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const AuthView: React.FC = () => {
   const {
+    googleOAuthClientId,
     signInWithGoogle,
+    signInWithGoogleIdToken,
     signInWithGoogleRedirect,
     enterOfflineMode,
     profile,
@@ -29,8 +35,56 @@ export const AuthView: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [popupBlocked, setPopupBlocked] = useState(false);
+  const [gisReady, setGisReady] = useState(false);
+  const gisBtnRef = useRef<HTMLDivElement | null>(null);
+  const signInTokenRef = useRef(signInWithGoogleIdToken);
+  signInTokenRef.current = signInWithGoogleIdToken;
   const inIframe = isEmbeddedIframe();
   const standaloneHref = typeof window !== 'undefined' ? window.location.href : '#';
+
+  useEffect(() => {
+    if (!googleOAuthClientId) return;
+    let active = true;
+    void loadGoogleIdentityServices().then((loaded) => {
+      if (!active || !loaded || !window.google?.accounts?.id || !gisBtnRef.current) return;
+      try {
+        window.google.accounts.id.initialize({
+          client_id: googleOAuthClientId,
+          auto_select: false,
+          cancel_on_tap_outside: true,
+          itp_support: true,
+          callback: (resp) => {
+            if (!resp?.credential) return;
+            setBusy(true);
+            setErrorMsg('');
+            void signInTokenRef
+              .current(resp.credential)
+              .catch((err) => {
+                setErrorMsg(
+                  err instanceof Error
+                    ? err.message
+                    : 'Google credential sign-in could not be completed.'
+                );
+              })
+              .finally(() => setBusy(false));
+          },
+        });
+        gisBtnRef.current.innerHTML = '';
+        window.google.accounts.id.renderButton(gisBtnRef.current, {
+          theme: 'outline',
+          size: 'large',
+          text: 'continue_with',
+          shape: 'pill',
+        });
+        setGisReady(true);
+      } catch {
+        setGisReady(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [googleOAuthClientId]);
 
   const handleGoogle = async () => {
     setBusy(true);
@@ -208,6 +262,18 @@ export const AuthView: React.FC = () => {
         >
           {busy ? 'Opening Google Sign-In...' : 'Continue with Google'}
         </button>
+
+        {googleOAuthClientId ? (
+          <div
+            ref={gisBtnRef}
+            data-testid="auth-gis-button"
+            style={{
+              display: gisReady ? 'flex' : 'none',
+              justifyContent: 'center',
+              minHeight: gisReady ? 42 : 0,
+            }}
+          />
+        ) : null}
 
         <div className="row-between row-wrap" style={{ gap: 8 }}>
           <span className="xs muted">
