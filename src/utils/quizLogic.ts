@@ -648,3 +648,91 @@ export function pickFiftyFiftyEliminations(
   }
   return shuffleArray(wrongIndices).slice(0, Math.min(2, Math.max(0, wrongIndices.length - 1)));
 }
+
+/**
+ * Computes the visible remaining seconds for a live quiz question,
+ * freezing cleanly when the host pauses the room.
+ */
+export function computeLiveQuestionRemainingSec({
+  questionStartedAtMs,
+  limitSec,
+  nowMs = Date.now(),
+  paused = false,
+  pausedAtMs = 0,
+  pausedRemainingSec,
+}: {
+  questionStartedAtMs: number;
+  limitSec: number;
+  nowMs?: number;
+  paused?: boolean;
+  pausedAtMs?: number;
+  pausedRemainingSec?: number;
+}): number {
+  const safeLimit = Math.max(1, Math.round(limitSec || 20));
+  if (paused) {
+    if (typeof pausedRemainingSec === 'number' && Number.isFinite(pausedRemainingSec) && pausedRemainingSec >= 0) {
+      return Math.min(safeLimit, Math.max(0, Math.round(pausedRemainingSec)));
+    }
+    const refMs = pausedAtMs > 0 ? pausedAtMs : nowMs;
+    const elapsedWhenPaused = Math.max(0, Math.floor((refMs - (questionStartedAtMs || refMs)) / 1000));
+    return Math.max(0, safeLimit - elapsedWhenPaused);
+  }
+  const startedAt = questionStartedAtMs || nowMs;
+  const elapsedSec = Math.max(0, Math.floor((nowMs - startedAt) / 1000));
+  return Math.max(0, safeLimit - elapsedSec);
+}
+
+/**
+ * Captures snapshot fields when the host pauses an active quiz question.
+ */
+export function computePausedQuizRoomFields({
+  questionStartedAtMs,
+  limitSec,
+  nowMs = Date.now(),
+}: {
+  questionStartedAtMs: number;
+  limitSec: number;
+  nowMs?: number;
+}): { paused: true; pausedAtMs: number; pausedRemainingSec: number } {
+  const pausedRemainingSec = computeLiveQuestionRemainingSec({
+    questionStartedAtMs,
+    limitSec,
+    nowMs,
+    paused: false,
+  });
+  return {
+    paused: true,
+    pausedAtMs: Math.max(0, Math.round(nowMs)),
+    pausedRemainingSec,
+  };
+}
+
+/**
+ * Recomputes `questionStartedAtMs` when the host resumes a paused question
+ * so the clock and speed-bonus calculation continue from the exact frozen second.
+ */
+export function computeResumedQuestionStartedAtMs({
+  questionStartedAtMs,
+  pausedAtMs = 0,
+  pausedRemainingSec,
+  limitSec,
+  nowMs = Date.now(),
+}: {
+  questionStartedAtMs: number;
+  pausedAtMs?: number;
+  pausedRemainingSec?: number;
+  limitSec: number;
+  nowMs?: number;
+}): number {
+  const safeLimit = Math.max(1, Math.round(limitSec || 20));
+  const remaining = computeLiveQuestionRemainingSec({
+    questionStartedAtMs,
+    limitSec: safeLimit,
+    nowMs,
+    paused: true,
+    pausedAtMs,
+    pausedRemainingSec,
+  });
+  const elapsedSec = Math.max(0, safeLimit - remaining);
+  return Math.max(0, Math.round(nowMs - elapsedSec * 1000));
+}

@@ -22,6 +22,7 @@ import {
   buildRevealLeaderboardStandings,
   buildSoloBlitzStandings,
   computeAdaptiveDifficulty,
+  computeLiveQuestionRemainingSec,
   computeQuizPointsEarned,
   countGradedQuizQuestions,
   evaluateQuizQuestionAnswer,
@@ -202,6 +203,9 @@ export const QuizArenaView: React.FC = () => {
   const roomQuestionIndex = roomSession?.room?.currentQuestionIndex ?? 0;
   const roomQuestionStartedAtMs = roomSession?.room?.questionStartedAtMs;
   const roomCurrentQuestion = roomSession?.room?.questions[roomQuestionIndex];
+  const roomPaused = Boolean(roomSession?.room?.paused);
+  const roomPausedAtMs = roomSession?.room?.pausedAtMs ?? 0;
+  const roomPausedRemainingSec = roomSession?.room?.pausedRemainingSec;
   const roomMsgCount = roomSession?.roomMessages?.length ?? 0;
 
   useEffect(() => {
@@ -213,15 +217,30 @@ export const QuizArenaView: React.FC = () => {
   useEffect(() => {
     if (roomStatus !== RoomStatus.QUESTION) return;
     const limit = resolveQuestionLimitSec(roomCurrentQuestion, DifficultyLevel.MEDIUM);
-    const startedAt = roomQuestionStartedAtMs || Date.now();
     const update = () => {
-      const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
-      setRoomTimeLeft(Math.max(0, limit - elapsedSec));
+      setRoomTimeLeft(
+        computeLiveQuestionRemainingSec({
+          questionStartedAtMs: roomQuestionStartedAtMs,
+          limitSec: limit,
+          nowMs: Date.now(),
+          paused: roomPaused,
+          pausedAtMs: roomPausedAtMs,
+          pausedRemainingSec: roomPausedRemainingSec,
+        })
+      );
     };
     update();
+    if (roomPaused) return;
     const id = window.setInterval(update, 400);
     return () => window.clearInterval(id);
-  }, [roomCurrentQuestion, roomQuestionStartedAtMs, roomStatus]);
+  }, [
+    roomCurrentQuestion,
+    roomPaused,
+    roomPausedAtMs,
+    roomPausedRemainingSec,
+    roomQuestionStartedAtMs,
+    roomStatus,
+  ]);
 
   // Reset per-question inputs when live room question advances
   useEffect(() => {
@@ -461,7 +480,7 @@ export const QuizArenaView: React.FC = () => {
       text?: string;
       orderedTokens?: string[];
     }) => {
-      if (!q || hasAnsweredCurrent || room.status !== RoomStatus.QUESTION) return;
+      if (!q || hasAnsweredCurrent || room.status !== RoomStatus.QUESTION || room.paused) return;
       const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
       const curStreak = Number(me?.streak || 0);
       const evalRes = evaluateQuizQuestionAnswer(q, payload);
@@ -693,11 +712,25 @@ export const QuizArenaView: React.FC = () => {
                       <span className="badge-pill">
                         {answeredCount}/{players.length} {qType === 'SLIDE' ? 'ready' : 'answered'}
                       </span>
-                      <span className="mono badge-pill tabular-nums" style={{ fontWeight: 800 }}>
-                        ⏱ {roomTimeLeft}s
+                      <span
+                        className={`mono badge-pill tabular-nums ${room.paused ? 'card-soft-amber' : ''}`}
+                        data-testid="player-question-timer"
+                        style={{ fontWeight: 800 }}
+                      >
+                        {room.paused ? `⏸ ${roomTimeLeft}s Paused` : `⏱ ${roomTimeLeft}s`}
                       </span>
                     </div>
                   </div>
+
+                  {room.paused ? (
+                    <div
+                      className="card card-soft-amber small"
+                      data-testid="player-room-paused-banner"
+                      style={{ padding: 12, fontWeight: 700 }}
+                    >
+                      ⏸ Paused by Host — Please wait until your host resumes the quiz.
+                    </div>
+                  ) : null}
 
                   <div className="progress-track">
                     <div
@@ -751,8 +784,9 @@ export const QuizArenaView: React.FC = () => {
                       <button
                         type="button"
                         className="btn btn-mint"
-                        disabled={hasAnsweredCurrent}
+                        disabled={hasAnsweredCurrent || Boolean(room.paused)}
                         onClick={() => {
+                          if (room.paused) return;
                           const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
                           sfx.playSuccess();
                           void submitRoomAnswer(0, true, 0, Number(me?.streak || 0));
@@ -809,7 +843,7 @@ export const QuizArenaView: React.FC = () => {
                             type="text"
                             dir="auto"
                             className="field"
-                            disabled={hasAnsweredCurrent}
+                            disabled={hasAnsweredCurrent || Boolean(room.paused)}
                             value={roomTypedAnswer}
                             onChange={(e) => setRoomTypedAnswer(e.target.value)}
                             onKeyDown={(e) => {
@@ -821,7 +855,7 @@ export const QuizArenaView: React.FC = () => {
                           <button
                             type="submit"
                             className="btn btn-primary"
-                            disabled={hasAnsweredCurrent || !roomTypedAnswer.trim()}
+                            disabled={hasAnsweredCurrent || Boolean(room.paused) || !roomTypedAnswer.trim()}
                           >
                             Submit Answer
                           </button>
@@ -839,7 +873,7 @@ export const QuizArenaView: React.FC = () => {
                                 <button
                                   key={`${poolIdx}_${pos}`}
                                   type="button"
-                                  disabled={hasAnsweredCurrent}
+                                  disabled={hasAnsweredCurrent || Boolean(room.paused)}
                                   className="chip selected"
                                   onClick={() => {
                                     sfx.playClick();
@@ -858,7 +892,7 @@ export const QuizArenaView: React.FC = () => {
                                 <button
                                   key={`${tok}_${ti}`}
                                   type="button"
-                                  disabled={used || hasAnsweredCurrent}
+                                  disabled={used || hasAnsweredCurrent || Boolean(room.paused)}
                                   className="btn btn-outline btn-sm"
                                   style={{ opacity: used ? 0.35 : 1 }}
                                   onClick={() => {
@@ -875,7 +909,7 @@ export const QuizArenaView: React.FC = () => {
                             <button
                               type="button"
                               className="btn btn-outline btn-sm"
-                              disabled={hasAnsweredCurrent}
+                              disabled={hasAnsweredCurrent || Boolean(room.paused)}
                               onClick={() => setRoomPickedTokenIndices([])}
                             >
                               Reset
@@ -883,7 +917,7 @@ export const QuizArenaView: React.FC = () => {
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"
-                              disabled={hasAnsweredCurrent || roomPickedTokenIndices.length === 0}
+                              disabled={hasAnsweredCurrent || Boolean(room.paused) || roomPickedTokenIndices.length === 0}
                               onClick={() => {
                                 const ordered = roomPickedTokenIndices.map((i) => roomCurrentTokensPool[i]);
                                 void handlePlayerAnswer({ orderedTokens: ordered });
@@ -906,7 +940,7 @@ export const QuizArenaView: React.FC = () => {
                                 key={`room-${room.currentQuestionIndex}-${idx}`}
                                 type="button"
                                 dir={resolveTextDirection(opt)}
-                                disabled={hasAnsweredCurrent}
+                                disabled={hasAnsweredCurrent || Boolean(room.paused)}
                                 onClick={(e) => {
                                   e.currentTarget.blur();
                                   void handlePlayerAnswer({ selectedIndex: idx });

@@ -203,6 +203,7 @@ export interface AppContextValue {
   toggleHostQuizParticipation: (participate: boolean) => Promise<void>;
   leaveRoom: () => Promise<void>;
   advanceRoomPhase: (newStatus: RoomStatus | string, nextQuestionIndex?: number) => Promise<void>;
+  toggleQuizRoomPause: (paused?: boolean) => Promise<void>;
   syncMasterLeaderboard: () => Promise<void>;
   lastMasterSyncAtMs: number;
   submitRoomAnswer: (selectedIndex: number, isCorrect: boolean, pointsEarned: number, newStreak: number) => Promise<void>;
@@ -230,6 +231,7 @@ export interface AppContextValue {
     targetTasks?: number;
     teamCount?: number;
   }) => void;
+  toggleHostArcadePause: (paused?: boolean) => Promise<void>;
   recordHostArcadeTask: (params: {
     correct: boolean;
     pointsDelta: number;
@@ -1862,9 +1864,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [currentUid, hostArcadeMode, hostArcadeRoom, sfx]
   );
 
+  const toggleHostArcadePause = useCallback<AppContextValue['toggleHostArcadePause']>(
+    async (paused) => {
+      if (!hostArcadeRoom || hostArcadeRoom.hostUid !== currentUid || hostArcadeRoom.status === 'FINISHED') {
+        return;
+      }
+      const nextPaused = typeof paused === 'boolean' ? paused : !hostArcadeRoom.paused;
+      sfx.playClick();
+      if (hostArcadeMode === 'CLOUD') {
+        const committed = await firebaseClient.setCloudArcadeRoomPausedTransaction(
+          hostArcadeRoom.roomCode,
+          nextPaused
+        );
+        if (committed) {
+          setHostArcadeRoom((prev) =>
+            prev && prev.roomCode === hostArcadeRoom.roomCode
+              ? { ...prev, paused: committed.paused, pausedAtMs: committed.pausedAtMs, updatedAtMs: Date.now() }
+              : prev
+          );
+          toast(committed.paused ? 'Match paused for all players.' : 'Match resumed!', 'info');
+        }
+        return;
+      }
+      const updated = nearbySync.toggleHostArcadePause({
+        roomCode: hostArcadeRoom.roomCode,
+        hostUid: currentUid,
+        paused: nextPaused,
+      });
+      if (updated) {
+        setHostArcadeRoom({ ...updated });
+        toast(updated.paused ? 'Match paused for all players.' : 'Match resumed!', 'info');
+      }
+    },
+    [currentUid, hostArcadeMode, hostArcadeRoom, sfx, toast]
+  );
+
   const recordHostArcadeTask = useCallback<AppContextValue['recordHostArcadeTask']>(
     ({ correct, pointsDelta, streak, eventLabel, teamIdFallback }) => {
-      if (!hostArcadeRoom) return;
+      if (!hostArcadeRoom || hostArcadeRoom.paused) return;
       if (hostArcadeMode === 'CLOUD') {
         const nick =
           hostArcadeRoom.players?.[currentUid]?.nickname ||
@@ -2416,6 +2453,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 status: newStatus,
                 currentQuestionIndex: idx,
                 questionStartedAtMs: startedAt,
+                paused: false,
+                pausedAtMs: 0,
+                pausedRemainingSec: 0,
                 leaderboard,
               },
               answeredQuestionIndex:
@@ -2433,9 +2473,59 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [roomSession, sfx, triggerConfetti]
   );
 
+  const toggleQuizRoomPause = useCallback<AppContextValue['toggleQuizRoomPause']>(
+    async (paused) => {
+      if (!roomSession?.room || !roomSession.isHost || roomSession.room.status !== RoomStatus.QUESTION) {
+        return;
+      }
+      const nextPaused = typeof paused === 'boolean' ? paused : !roomSession.room.paused;
+      sfx.playClick();
+      if (roomSession.mode === 'LOCAL') {
+        const updated = nearbySync.toggleLocalQuizPause({
+          roomCode: roomSession.roomCode,
+          hostUid: currentUid,
+          paused: nextPaused,
+        });
+        if (updated) {
+          setRoomSession((prev) =>
+            prev && prev.roomCode === roomSession.roomCode ? { ...prev, room: updated } : prev
+          );
+          toast(updated.paused ? 'Quiz paused for all contenders.' : 'Quiz resumed!', 'info');
+        }
+        return;
+      }
+      const committed = await firebaseClient.setQuizRoomPausedTransaction(
+        roomSession.roomCode,
+        nextPaused
+      );
+      if (committed) {
+        setRoomSession((prev) =>
+          prev && prev.room && prev.roomCode === roomSession.roomCode
+            ? {
+                ...prev,
+                room: {
+                  ...prev.room,
+                  paused: committed.paused,
+                  pausedAtMs: committed.pausedAtMs,
+                  pausedRemainingSec: committed.pausedRemainingSec,
+                  questionStartedAtMs: committed.questionStartedAtMs,
+                },
+              }
+            : prev
+        );
+        toast(committed.paused ? 'Quiz paused for all contenders.' : 'Quiz resumed!', 'info');
+      }
+    },
+    [currentUid, roomSession, sfx, toast]
+  );
+
   const submitRoomAnswer = useCallback(
     async (selectedIndex: number, isCorrect: boolean, pointsEarned: number, newStreak: number) => {
       if (!roomSession?.room) return;
+      if (roomSession.room.paused) {
+        toast('Quiz is currently paused by the host.', 'info');
+        return;
+      }
       const qIdx = roomSession.room.currentQuestionIndex;
       if (roomSession.answeredQuestionIndex === qIdx) return;
 
@@ -2558,7 +2648,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       }
     },
-    [currentUid, roomSession, sfx]
+    [currentUid, roomSession, sfx, toast]
   );
 
   const sendRoomChatMessage = useCallback(
@@ -2960,6 +3050,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toggleHostQuizParticipation,
     leaveRoom,
     advanceRoomPhase,
+    toggleQuizRoomPause,
     syncMasterLeaderboard,
     lastMasterSyncAtMs,
     submitRoomAnswer,
@@ -2969,6 +3060,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     joinHostArcadeRoom,
     switchHostArcadeTeam,
     startHostArcadeRoom,
+    toggleHostArcadePause,
     recordHostArcadeTask,
     sendHostArcadeChatMessage,
     deleteHostArcadeChatMessage,

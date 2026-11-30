@@ -161,6 +161,7 @@ const AnimatedArcadeCanvas: React.FC<{
   progressNorm: number;
   hearts: number;
   maxHearts: number;
+  paused?: boolean;
   lanes?: Array<{ id: string; name: string; color: string; dist: number; goal: number }>;
   runnerLane?: number;
   runnerOpts?: string[];
@@ -172,6 +173,7 @@ const AnimatedArcadeCanvas: React.FC<{
   progressNorm,
   hearts,
   maxHearts,
+  paused = false,
   lanes = [],
   runnerLane = 1,
   runnerOpts = [],
@@ -181,8 +183,8 @@ const AnimatedArcadeCanvas: React.FC<{
   const boxRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hitboxesRef = useRef<Array<{ cx: number; cy: number; rx: number; ry: number; opt: string; laneIdx?: number }>>([]);
-  const propsRef = useRef({ kind, wave, progressNorm, hearts, maxHearts, lanes, runnerLane, runnerOpts });
-  propsRef.current = { kind, wave, progressNorm, hearts, maxHearts, lanes, runnerLane, runnerOpts };
+  const propsRef = useRef({ kind, wave, progressNorm, hearts, maxHearts, paused, lanes, runnerLane, runnerOpts });
+  propsRef.current = { kind, wave, progressNorm, hearts, maxHearts, paused, lanes, runnerLane, runnerOpts };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -400,7 +402,7 @@ const AnimatedArcadeCanvas: React.FC<{
       }
 
       ctx.restore();
-      if (!document.hidden && inView && !isReduced()) {
+      if (!propsRef.current.paused && !document.hidden && inView && !isReduced()) {
         raf = requestAnimationFrame(draw);
       }
     };
@@ -411,7 +413,7 @@ const AnimatedArcadeCanvas: React.FC<{
     };
 
     const onVisibility = () => {
-      if (!document.hidden && inView) {
+      if (!document.hidden && inView && !propsRef.current.paused) {
         startOrSingleFrame();
       } else {
         cancelAnimationFrame(raf);
@@ -423,7 +425,7 @@ const AnimatedArcadeCanvas: React.FC<{
       io = new IntersectionObserver(
         (entries) => {
           inView = Boolean(entries[0]?.isIntersecting ?? true);
-          if (inView && !document.hidden) startOrSingleFrame();
+          if (inView && !document.hidden && !propsRef.current.paused) startOrSingleFrame();
           else cancelAnimationFrame(raf);
         },
         { threshold: 0.05 }
@@ -439,9 +441,10 @@ const AnimatedArcadeCanvas: React.FC<{
       document.removeEventListener('visibilitychange', onVisibility);
       io?.disconnect();
     };
-  }, []);
+  }, [paused]);
 
   const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (paused) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -495,6 +498,7 @@ export const ArcadeView: React.FC = () => {
     joinHostArcadeRoom,
     switchHostArcadeTeam,
     startHostArcadeRoom,
+    toggleHostArcadePause,
     recordHostArcadeTask,
     sendHostArcadeChatMessage,
     deleteHostArcadeChatMessage,
@@ -694,6 +698,7 @@ export const ArcadeView: React.FC = () => {
   );
 
   const isHostOfRoom = Boolean(hostArcadeRoom && hostArcadeRoom.hostUid === currentUid);
+  const isRoomPaused = Boolean(hostArcadeRoom?.paused);
   const myRoomTeamId = hostArcadeRoom?.players[currentUid]?.teamId || hostArcadeRoom?.teams[0]?.id;
 
   const buzzerTeamsFromRoom: Team[] | undefined = useMemo(() => {
@@ -1510,12 +1515,12 @@ export const ArcadeView: React.FC = () => {
 
   // Countdown timers for DASH / AR_BLITZ / DUEL / AR_DUEL (stable interval, never resets on answer clicks)
   useEffect(() => {
-    if (!activeMode || finished) return;
+    if (!activeMode || finished || isRoomPaused) return;
     if (activeMode !== 'DASH' && activeMode !== 'AR_BLITZ' && activeMode !== 'DUEL' && activeMode !== 'AR_DUEL') {
       return;
     }
     const id = window.setInterval(() => {
-      if (Date.now() < frozenUntilMs) return;
+      if (isRoomPaused || Date.now() < frozenUntilMs) return;
       setTimeLeft((prev) => {
         if (prev <= 1) return 0;
         if (prev <= 5) sfx.playTick();
@@ -1523,7 +1528,7 @@ export const ArcadeView: React.FC = () => {
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [activeMode, finished, frozenUntilMs, sfx]);
+  }, [activeMode, finished, frozenUntilMs, isRoomPaused, sfx]);
 
   // Complete timed blitz/duel when timeLeft hits 0
   useEffect(() => {
@@ -1543,7 +1548,7 @@ export const ArcadeView: React.FC = () => {
 
   // Motion tick for BALLOON / METEOR / AR_METEOR / AR_RUNNER
   useEffect(() => {
-    if (!activeMode || finished) return;
+    if (!activeMode || finished || isRoomPaused) return;
     if (activeMode !== 'BALLOON' && activeMode !== 'METEOR' && activeMode !== 'AR_METEOR' && activeMode !== 'AR_RUNNER') {
       return;
     }
@@ -1551,7 +1556,7 @@ export const ArcadeView: React.FC = () => {
     const speedPerStep = difficulty === DifficultyLevel.HARD ? 0.011 : difficulty === DifficultyLevel.EASY ? 0.0055 : 0.008;
     const resetVal = activeMode === 'BALLOON' ? 0.78 : activeMode === 'AR_RUNNER' ? 0.88 : 0.12;
     const id = window.setInterval(() => {
-      if (Date.now() < frozenUntilMs || curWaveKindRef.current === 'SLIDE_TIP') return;
+      if (isRoomPaused || Date.now() < frozenUntilMs || curWaveKindRef.current === 'SLIDE_TIP') return;
       const next =
         activeMode === 'BALLOON' || activeMode === 'AR_RUNNER'
           ? progressNormRef.current - speedPerStep
@@ -1571,7 +1576,7 @@ export const ArcadeView: React.FC = () => {
       }
     }, stepMs);
     return () => window.clearInterval(id);
-  }, [activeMode, difficulty, finished, frozenUntilMs, recordArcadeOutcome, sfx]);
+  }, [activeMode, difficulty, finished, frozenUntilMs, isRoomPaused, recordArcadeOutcome, sfx]);
 
   // Complete heart/wave arcade games safely outside state updaters
   useEffect(() => {
@@ -1594,7 +1599,7 @@ export const ArcadeView: React.FC = () => {
 
   const handleWaveOption = useCallback(
     (opt: string) => {
-      if (finished || !waves[waveIdx]) return;
+      if (finished || isRoomPaused || !waves[waveIdx]) return;
       const cur = waves[waveIdx];
       const accepted =
         cur.kind === 'TYPE_ANSWER'
@@ -1673,11 +1678,11 @@ export const ArcadeView: React.FC = () => {
         setWaveIdx(nextWave % waves.length);
       }
     },
-    [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, finished, hostArcadeRoom, playGameSound, profile.learningLevel, recordArcadeOutcome, recordMistake, score, toast, totalAnswered, waveIdx, waves]
+    [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, finished, hostArcadeRoom, isRoomPaused, playGameSound, profile.learningLevel, recordArcadeOutcome, recordMistake, score, toast, totalAnswered, waveIdx, waves]
   );
 
   const handleSlideAdvance = useCallback(() => {
-    if (finished || !waves[waveIdx]) return;
+    if (finished || isRoomPaused || !waves[waveIdx]) return;
     playSoundEffect('answer-reveal');
     setHiddenIndices([]);
     setWaveTypeInput('');
@@ -1700,7 +1705,7 @@ export const ArcadeView: React.FC = () => {
     } else {
       setWaveIdx(nextWave % waves.length);
     }
-  }, [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, finished, hostArcadeRoom, playSoundEffect, recordArcadeOutcome, score, totalAnswered, waveIdx, waves]);
+  }, [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, finished, hostArcadeRoom, isRoomPaused, playSoundEffect, recordArcadeOutcome, score, totalAnswered, waveIdx, waves]);
 
   const handleSendHostChat = (e?: React.FormEvent, customText?: string) => {
     if (e) e.preventDefault();
@@ -1854,8 +1859,26 @@ export const ArcadeView: React.FC = () => {
               {myRoomPlayer ? ` · You: ${(myRoomPlayer.points || 0).toLocaleString()} pts` : ''}
             </span>
             <span className="xs muted">{Object.keys(hostArcadeRoom.players).length} online</span>
+            {hostArcadeRoom.paused ? (
+              <span className="badge-pill card-soft-amber mono" style={{ fontWeight: 800 }}>
+                ⏸ PAUSED
+              </span>
+            ) : null}
           </div>
           <div className="row-wrap">
+            {isHostOfRoom && hostArcadeRoom.status !== 'FINISHED' ? (
+              <button
+                type="button"
+                className={`btn btn-sm ${hostArcadeRoom.paused ? 'btn-mint' : 'btn-outline'}`}
+                data-testid="host-arcade-pause-btn"
+                onClick={() => {
+                  playGameSound('button-click');
+                  void toggleHostArcadePause();
+                }}
+              >
+                {hostArcadeRoom.paused ? '▶ Resume Match' : '⏸ Pause Match'}
+              </button>
+            ) : null}
             <button
               type="button"
               className="btn btn-outline btn-sm"
@@ -1879,7 +1902,9 @@ export const ArcadeView: React.FC = () => {
             <button
               type="button"
               className="btn btn-secondary btn-sm"
+              disabled={Boolean(hostArcadeRoom.paused)}
               onClick={() => {
+                if (hostArcadeRoom.paused) return;
                 playSoundEffect('buzzer-press');
                 openTeamBuzzer({
                   contextKey: `arcade_host_${hostArcadeRoom.roomCode}`,
@@ -1893,6 +1918,16 @@ export const ArcadeView: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {hostArcadeRoom.paused ? (
+          <div
+            className="card card-soft-amber small"
+            data-testid="arcade-paused-banner"
+            style={{ padding: 10, fontWeight: 700 }}
+          >
+            ⏸ Match Paused by Host — Wave timers, animations, and scoring are paused until {hostArcadeRoom.hostName} resumes.
+          </div>
+        ) : null}
 
         {totalPts > 0 ? (
           <div className="tug-bar-track">
@@ -1984,6 +2019,7 @@ export const ArcadeView: React.FC = () => {
             mode={activeMode}
             difficulty={difficulty}
             playerName={profile.displayName || 'Player'}
+            paused={isRoomPaused}
             onTaskRecord={(correct, pts, st, label) => recordArcadeOutcome(correct, pts, st, label)}
             onRecordMistake={(m) =>
               recordMistake({
@@ -2022,9 +2058,9 @@ export const ArcadeView: React.FC = () => {
                 <button
                   type="button"
                   className="chip"
-                  disabled={used5050 || cur.opts.length <= 2 || cur.kind === 'TYPE_ANSWER'}
+                  disabled={isRoomPaused || used5050 || cur.opts.length <= 2 || cur.kind === 'TYPE_ANSWER'}
                   onClick={() => {
-                    if (used5050 || cur.opts.length <= 2 || cur.kind === 'TYPE_ANSWER') return;
+                    if (isRoomPaused || used5050 || cur.opts.length <= 2 || cur.kind === 'TYPE_ANSWER') return;
                     const wrongIdxs = cur.opts
                       .map((o, i) => (o !== cur.answer ? i : -1))
                       .filter((i) => i >= 0);
@@ -2038,9 +2074,9 @@ export const ArcadeView: React.FC = () => {
                 <button
                   type="button"
                   className="chip"
-                  disabled={usedFreeze}
+                  disabled={isRoomPaused || usedFreeze}
                   onClick={() => {
-                    if (usedFreeze) return;
+                    if (isRoomPaused || usedFreeze) return;
                     setFrozenUntilMs(Date.now() + 5000);
                     setUsedFreeze(true);
                     playSoundEffect('answer-reveal');
@@ -2090,6 +2126,7 @@ export const ArcadeView: React.FC = () => {
                   <button
                     type="button"
                     className="btn btn-primary"
+                    disabled={isRoomPaused}
                     onClick={handleSlideAdvance}
                     data-testid="arcade-slide-continue-btn"
                   >
@@ -2129,7 +2166,7 @@ export const ArcadeView: React.FC = () => {
                     className="row"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (!waveTypeInput.trim()) return;
+                      if (isRoomPaused || !waveTypeInput.trim()) return;
                       handleWaveOption(waveTypeInput);
                     }}
                   >
@@ -2137,6 +2174,7 @@ export const ArcadeView: React.FC = () => {
                       type="text"
                       dir="auto"
                       className="field flex-1"
+                      disabled={isRoomPaused}
                       value={waveTypeInput}
                       onChange={(e) => setWaveTypeInput(e.target.value)}
                       onKeyDown={(e) => {
@@ -2148,7 +2186,7 @@ export const ArcadeView: React.FC = () => {
                       aria-label="Type blitz answer"
                       data-testid="arcade-blitz-type-input"
                     />
-                    <button type="submit" className="btn btn-primary" disabled={!waveTypeInput.trim()}>
+                    <button type="submit" className="btn btn-primary" disabled={isRoomPaused || !waveTypeInput.trim()}>
                       ⚡ Check
                     </button>
                   </form>
@@ -2159,7 +2197,7 @@ export const ArcadeView: React.FC = () => {
                         key={`blitz-${waveIdx}-${idx}`}
                         type="button"
                         dir="ltr"
-                        disabled={hiddenIndices.includes(idx)}
+                        disabled={isRoomPaused || hiddenIndices.includes(idx)}
                         className="btn btn-outline"
                         style={{
                           minHeight: 56,
@@ -2276,6 +2314,7 @@ export const ArcadeView: React.FC = () => {
                   <button
                     type="button"
                     className="btn btn-primary"
+                    disabled={isRoomPaused}
                     onClick={handleSlideAdvance}
                     data-testid="arcade-canvas-slide-btn"
                   >
@@ -2350,11 +2389,13 @@ export const ArcadeView: React.FC = () => {
                   progressNorm={progressNorm}
                   hearts={hearts}
                   maxHearts={3}
+                  paused={isRoomPaused}
                   lanes={rocketLanes}
                   runnerLane={runnerLane}
                   runnerOpts={cur.opts}
                   onCanvasOptionHit={handleWaveOption}
                   onRunnerLanePick={(laneIdx) => {
+                    if (isRoomPaused) return;
                     setRunnerLane(laneIdx);
                     const opt = cur.opts[laneIdx];
                     if (opt) handleWaveOption(opt);
@@ -2366,7 +2407,7 @@ export const ArcadeView: React.FC = () => {
                     className="row"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (!waveTypeInput.trim()) return;
+                      if (isRoomPaused || !waveTypeInput.trim()) return;
                       handleWaveOption(waveTypeInput);
                     }}
                   >
@@ -2374,6 +2415,7 @@ export const ArcadeView: React.FC = () => {
                       type="text"
                       dir="auto"
                       className="field flex-1"
+                      disabled={isRoomPaused}
                       value={waveTypeInput}
                       onChange={(e) => setWaveTypeInput(e.target.value)}
                       onKeyDown={(e) => {
@@ -2384,7 +2426,7 @@ export const ArcadeView: React.FC = () => {
                       placeholder={isArabicMode ? 'اكتب الكلمة...' : 'Type word to launch rocket...'}
                       aria-label="Type rocket answer"
                     />
-                    <button type="submit" className="btn btn-primary" disabled={!waveTypeInput.trim()}>
+                    <button type="submit" className="btn btn-primary" disabled={isRoomPaused || !waveTypeInput.trim()}>
                       🚀 Boost
                     </button>
                   </form>
@@ -2395,10 +2437,12 @@ export const ArcadeView: React.FC = () => {
                         key={`wave-${waveIdx}-${idx}`}
                         type="button"
                         dir="ltr"
+                        disabled={isRoomPaused}
                         className="btn btn-outline"
                         style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
                         onClick={(e) => {
                           e.currentTarget.blur();
+                          if (isRoomPaused) return;
                           if (activeMode === 'AR_RUNNER') setRunnerLane(idx);
                           handleWaveOption(opt);
                         }}
@@ -2511,9 +2555,10 @@ export const ArcadeView: React.FC = () => {
                   <button
                     key={ch}
                     type="button"
-                    disabled={picked || allFound || lost}
+                    disabled={isRoomPaused || picked || allFound || lost}
                     className={`alpha-key ${hit ? 'hit' : miss ? 'miss' : ''}`}
                     onClick={() => {
+                      if (isRoomPaused) return;
                       const nextGuessed = [...detectiveGuessed, ch];
                       setDetectiveGuessed(nextGuessed);
                       if (detectiveTarget.includes(ch)) {
@@ -2686,8 +2731,9 @@ export const ArcadeView: React.FC = () => {
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
-                          disabled={Boolean(pickedSuspectId)}
+                          disabled={isRoomPaused || Boolean(pickedSuspectId)}
                           onClick={() => {
+                            if (isRoomPaused) return;
                             setPickedSuspectId(sus.id);
                             setTotalAnswered((n) => n + 1);
                             if (sus.isGuilty) {
@@ -3312,8 +3358,10 @@ export const ArcadeView: React.FC = () => {
                   <button
                     key={ch}
                     type="button"
+                    disabled={isRoomPaused}
                     className={`alpha-key ${cls}`}
                     onClick={() => {
+                      if (isRoomPaused) return;
                       if (Array.from(vaultInput).length < targetChars.length) {
                         sfx.playClick();
                         setVaultInput((v) => v + ch);
@@ -3330,6 +3378,7 @@ export const ArcadeView: React.FC = () => {
               <button
                 type="button"
                 className="btn btn-outline"
+                disabled={isRoomPaused}
                 onClick={() => {
                   const arr = Array.from(vaultInput);
                   arr.pop();
@@ -3338,7 +3387,14 @@ export const ArcadeView: React.FC = () => {
               >
                 ⌫ Delete
               </button>
-              <button type="button" className="btn btn-primary" onClick={submitVault}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={isRoomPaused}
+                onClick={() => {
+                  if (!isRoomPaused) submitVault();
+                }}
+              >
                 Unlock Vault →
               </button>
             </div>
@@ -3412,7 +3468,7 @@ export const ArcadeView: React.FC = () => {
                 className="row"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (!duelTypeInput.trim()) return;
+                  if (isRoomPaused || !duelTypeInput.trim()) return;
                   setTotalAnswered((n) => n + 1);
                   const expected = round.answerText || round.opts[0] || '';
                   const isOk =
@@ -3449,6 +3505,7 @@ export const ArcadeView: React.FC = () => {
                   type="text"
                   dir="auto"
                   className="field flex-1"
+                  disabled={isRoomPaused}
                   value={duelTypeInput}
                   onChange={(e) => setDuelTypeInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -3459,7 +3516,7 @@ export const ArcadeView: React.FC = () => {
                   placeholder={isArabicMode ? 'اكتب الإجابة...' : 'Type your answer...'}
                   aria-label="Type duel answer"
                 />
-                <button type="submit" className="btn btn-primary" disabled={!duelTypeInput.trim()}>
+                <button type="submit" className="btn btn-primary" disabled={isRoomPaused || !duelTypeInput.trim()}>
                   ⚔️ Strike
                 </button>
               </form>
@@ -3469,11 +3526,13 @@ export const ArcadeView: React.FC = () => {
                   <button
                     key={`duel-${duelIdx}-${idx}`}
                     type="button"
+                    disabled={isRoomPaused}
                     dir={resolveTextDirection(opt)}
                     className={`btn btn-outline ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
                     style={{ minHeight: 58, whiteSpace: 'normal' }}
                     onClick={(e) => {
                       e.currentTarget.blur();
+                      if (isRoomPaused) return;
                       setTotalAnswered((n) => n + 1);
                       if (idx === round.oddIndex) {
                         sfx.playSuccess();
@@ -3527,13 +3586,14 @@ export const ArcadeView: React.FC = () => {
                 const isMatched = memMatched.includes(tile.pairId);
                 const isOpen = isMatched || memFlipped.includes(idx);
                 return (
-                  <button
+                    <button
                     key={tile.uid}
                     type="button"
+                    disabled={isRoomPaused}
                     className="memory-tile-scene"
                     style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer' }}
                     onClick={() => {
-                      if (memLocked || isOpen || memFlipped.includes(idx)) return;
+                      if (isRoomPaused || memLocked || isOpen || memFlipped.includes(idx)) return;
                       sfx.playFlip();
                       const nextFlipped = [...memFlipped, idx];
                       setMemFlipped(nextFlipped);
@@ -3611,8 +3671,9 @@ export const ArcadeView: React.FC = () => {
             <button
               type="button"
               className="btn btn-primary btn-lg"
-              disabled={wheelSpinning}
+              disabled={isRoomPaused || wheelSpinning}
               onClick={() => {
+                if (isRoomPaused) return;
                 setWheelSpinning(true);
                 sfx.playClick();
                 let pickedIdx = Math.floor(Math.random() * wheelSlices.length);
@@ -3778,7 +3839,7 @@ export const ArcadeView: React.FC = () => {
                     className="row"
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (!waveTypeInput.trim()) return;
+                      if (isRoomPaused || !waveTypeInput.trim()) return;
                       setTotalAnswered((n) => n + 1);
                       const isOk =
                         Boolean(normalizeAnswerText(waveTypeInput)) &&
@@ -3807,6 +3868,7 @@ export const ArcadeView: React.FC = () => {
                       type="text"
                       dir="rtl"
                       className="field flex-1 arabic-text"
+                      disabled={isRoomPaused}
                       value={waveTypeInput}
                       onChange={(e) => setWaveTypeInput(e.target.value)}
                       onKeyDown={(e) => {
@@ -3817,7 +3879,7 @@ export const ArcadeView: React.FC = () => {
                       placeholder="اكتب الكلمة هنا..."
                       aria-label="Type maze Arabic answer"
                     />
-                    <button type="submit" className="btn btn-primary" disabled={!waveTypeInput.trim()}>
+                    <button type="submit" className="btn btn-primary" disabled={isRoomPaused || !waveTypeInput.trim()}>
                       فتح البوابة ←
                     </button>
                   </form>
@@ -3827,9 +3889,11 @@ export const ArcadeView: React.FC = () => {
                       <button
                         key={`maze-${waveIdx}-${idx}`}
                         type="button"
+                        disabled={isRoomPaused}
                         className="btn btn-outline arabic-text"
                         onClick={(e) => {
                           e.currentTarget.blur();
+                          if (isRoomPaused) return;
                           setTotalAnswered((n) => n + 1);
                           if (opt === curQ.answer) {
                             sfx.playSuccess();
@@ -4024,6 +4088,19 @@ export const ArcadeView: React.FC = () => {
               <div className="row-wrap">
                 {isHostOfRoom ? (
                   <>
+                    {hostArcadeRoom.status === 'PLAYING' ? (
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${hostArcadeRoom.paused ? 'btn-mint' : 'btn-outline'}`}
+                        data-testid="host-lobby-pause-btn"
+                        onClick={() => {
+                          playGameSound('button-click');
+                          void toggleHostArcadePause();
+                        }}
+                      >
+                        {hostArcadeRoom.paused ? '▶ Resume Match' : '⏸ Pause Match'}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"

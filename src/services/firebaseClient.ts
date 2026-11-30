@@ -1,6 +1,7 @@
 import {
   GoogleAuthProvider,
   User,
+  browserPopupRedirectResolver,
   getRedirectResult,
   onAuthStateChanged,
   signInWithCredential,
@@ -45,6 +46,7 @@ import {
   CardMasteryState,
   CefrLevel,
   ChatMessage,
+  DifficultyLevel,
   FlashcardDeck,
   HostArcadeRoom,
   HostArcadeTeamDef,
@@ -85,6 +87,11 @@ import {
   rebuildArcadeTeamMetrics,
   sanitizeMasterLeaderboardEntries,
 } from '../utils/gameScoreTransactions';
+import {
+  computePausedQuizRoomFields,
+  computeResumedQuestionStartedAtMs,
+  resolveQuestionLimitSec,
+} from '../utils/quizLogic';
 
 function toMillis(ts: unknown): number {
   if (!ts) return 0;
@@ -278,7 +285,7 @@ class FirebaseClient {
       ? createGoogleAuthProvider(this.googleOAuthClientId)
       : googleProvider;
     try {
-      const cred = await signInWithPopup(auth, provider);
+      const cred = await signInWithPopup(auth, provider, browserPopupRedirectResolver);
       this.currentUser = cred.user;
       return cred.user;
     } catch (err: unknown) {
@@ -299,7 +306,7 @@ class FirebaseClient {
       ? createGoogleAuthProvider(this.googleOAuthClientId)
       : googleProvider;
     try {
-      await signInWithRedirect(auth, provider);
+      await signInWithRedirect(auth, provider, browserPopupRedirectResolver);
     } catch (err: unknown) {
       throw mapGoogleAuthError(err);
     }
@@ -307,7 +314,7 @@ class FirebaseClient {
 
   async consumeGoogleRedirectResult(): Promise<User | null> {
     try {
-      const result = await getRedirectResult(auth);
+      const result = await getRedirectResult(auth, browserPopupRedirectResolver);
       if (result?.user) {
         this.currentUser = result.user;
         return result.user;
@@ -1102,6 +1109,9 @@ class FirebaseClient {
         status: RoomStatus.LOBBY,
         currentQuestionIndex: 0,
         questionStartedAtMs: 0,
+        paused: false,
+        pausedAtMs: 0,
+        pausedRemainingSec: 0,
         questions: questions.slice(0, 60),
         leaderboard: [],
         createdAt: serverTimestamp(),
@@ -1305,6 +1315,9 @@ class FirebaseClient {
         }
         const d = snap.data() || {};
         const roomData = roomSnap.exists() ? (roomSnap.data() as Record<string, unknown>) : null;
+        if (roomData && roomData.paused === true) {
+          throw new Error('Quiz is paused by the host.');
+        }
         if (roomData && roomData.status === RoomStatus.PODIUM) {
           return {
             score: Math.max(0, Number(d.score || 0)),
@@ -1476,6 +1489,9 @@ class FirebaseClient {
           status: newStatus,
           currentQuestionIndex: questionIndex,
           questionStartedAtMs,
+          paused: false,
+          pausedAtMs: 0,
+          pausedRemainingSec: 0,
           leaderboard: masterLeaderboard,
           updatedAt: serverTimestamp(),
         });
@@ -1484,6 +1500,76 @@ class FirebaseClient {
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
       return sanitizeMasterLeaderboardEntries(leaderboard || []);
+    }
+  }
+
+  async setQuizRoomPausedTransaction(
+    roomCode: string,
+    paused?: boolean
+  ): Promise<{ paused: boolean; pausedAtMs: number; pausedRemainingSec: number; questionStartedAtMs: number } | null> {
+    const uid = this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const path = `quiz_rooms/${clean}`;
+    const roomRef = doc(db, 'quiz_rooms', clean);
+    try {
+      return await runTransaction(db, async (tx) => {
+        const snap = await tx.get(roomRef);
+        if (!snap.exists()) return null;
+        const roomData = snap.data() || {};
+        if (roomData.hostUid !== uid || roomData.status !== RoomStatus.QUESTION) return null;
+        const questions = Array.isArray(roomData.questions) ? (roomData.questions as QuizQuestion[]) : [];
+        const qIdx = Number(roomData.currentQuestionIndex || 0);
+        const limitSec = resolveQuestionLimitSec(questions[qIdx], DifficultyLevel.MEDIUM);
+        const nowMs = Date.now();
+        const currentlyPaused = Boolean(roomData.paused);
+        const nextPaused = typeof paused === 'boolean' ? paused : !currentlyPaused;
+        const startedAtMs = Number(roomData.questionStartedAtMs || nowMs);
+
+        if (nextPaused) {
+          const snapFields = computePausedQuizRoomFields({
+            questionStartedAtMs: startedAtMs,
+            limitSec,
+            nowMs,
+          });
+          tx.update(roomRef, {
+            paused: snapFields.paused,
+            pausedAtMs: snapFields.pausedAtMs,
+            pausedRemainingSec: snapFields.pausedRemainingSec,
+            updatedAt: serverTimestamp(),
+          });
+          return {
+            paused: true,
+            pausedAtMs: snapFields.pausedAtMs,
+            pausedRemainingSec: snapFields.pausedRemainingSec,
+            questionStartedAtMs: startedAtMs,
+          };
+        }
+
+        const resumedStart = computeResumedQuestionStartedAtMs({
+          questionStartedAtMs: startedAtMs,
+          pausedAtMs: Number(roomData.pausedAtMs || 0),
+          pausedRemainingSec:
+            typeof roomData.pausedRemainingSec === 'number' ? roomData.pausedRemainingSec : undefined,
+          limitSec,
+          nowMs,
+        });
+        tx.update(roomRef, {
+          paused: false,
+          pausedAtMs: 0,
+          pausedRemainingSec: 0,
+          questionStartedAtMs: resumedStart,
+          updatedAt: serverTimestamp(),
+        });
+        return {
+          paused: false,
+          pausedAtMs: 0,
+          pausedRemainingSec: 0,
+          questionStartedAtMs: resumedStart,
+        };
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+      return null;
     }
   }
 
@@ -2219,6 +2305,8 @@ class FirebaseClient {
       gameMode: String(gameMode || 'ROBLOX_OBBY').slice(0, 40),
       gameTitle: String(gameTitle || 'Arcade Room').trim().slice(0, 80) || 'Arcade Room',
       status: 'LOBBY' as const,
+      paused: false,
+      pausedAtMs: 0,
       teamCount: clampedCount,
       targetTasks: safeTarget,
       teams,
@@ -2457,6 +2545,8 @@ class FirebaseClient {
 
         tx.update(ref, {
           status: 'PLAYING',
+          paused: false,
+          pausedAtMs: 0,
           gameMode: nextGameMode,
           gameTitle: nextGameTitle,
           teamCount: clampedCount,
@@ -2471,6 +2561,8 @@ class FirebaseClient {
           ...room,
           roomCode: clean,
           status: 'PLAYING',
+          paused: false,
+          pausedAtMs: 0,
           gameMode: nextGameMode,
           gameTitle: nextGameTitle,
           teamCount: clampedCount,
@@ -2480,6 +2572,35 @@ class FirebaseClient {
           teamMetrics: nextMetrics,
           updatedAtMs: Date.now(),
         };
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+      return null;
+    }
+  }
+
+  async setCloudArcadeRoomPausedTransaction(
+    roomCode: string,
+    paused?: boolean
+  ): Promise<{ paused: boolean; pausedAtMs: number } | null> {
+    const uid = this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const path = `arcade_rooms/${clean}`;
+    const ref = doc(db, 'arcade_rooms', clean);
+    try {
+      return await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return null;
+        const room = mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(snap);
+        if (room.hostUid !== uid || room.status === 'FINISHED') return null;
+        const nextPaused = typeof paused === 'boolean' ? paused : !room.paused;
+        const pausedAtMs = nextPaused ? Date.now() : 0;
+        tx.update(ref, {
+          paused: nextPaused,
+          pausedAtMs,
+          updatedAt: serverTimestamp(),
+        });
+        return { paused: nextPaused, pausedAtMs };
       });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
@@ -2519,7 +2640,7 @@ class FirebaseClient {
         const snap = await tx.get(ref);
         if (!snap.exists()) return null;
         const room = mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(snap);
-        if (room.status === 'FINISHED') {
+        if (room.paused || room.status === 'FINISHED') {
           return { players: room.players, teamMetrics: room.teamMetrics };
         }
         const merged = applyArcadeTaskScoreUpdate(room, {
@@ -2668,6 +2789,8 @@ class FirebaseClient {
       hostUid: uid,
       hostName: String(hostName || 'Host').trim().slice(0, 50) || 'Host',
       status: 'ACTIVE' as const,
+      paused: false,
+      pausedAtMs: 0,
       roundNumber: 1,
       totalRounds: Math.min(5, Math.max(1, totalRounds)),
       turnDurationSec: Math.min(120, Math.max(15, turnDurationSec)),
@@ -2758,7 +2881,7 @@ class FirebaseClient {
         const snap = await tx.get(ref);
         if (!snap.exists()) return null;
         const room = mapSnapshotDoc<LocalSpeakingRoom & Record<string, unknown>>(snap);
-        if (room.status === 'FINISHED') {
+        if (room.paused || room.status === 'FINISHED') {
           return { players: room.players, turns: room.turns };
         }
         const merged = applySpeakingTurnScoreUpdate(room, {

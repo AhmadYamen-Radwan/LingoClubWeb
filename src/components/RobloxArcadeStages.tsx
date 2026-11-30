@@ -150,6 +150,7 @@ interface RobloxStageProps {
   mode: RobloxModeId;
   difficulty: DifficultyLevel;
   playerName: string;
+  paused?: boolean;
   onTaskRecord: (correct: boolean, pointsDelta: number, streak: number, eventLabel: string) => void;
   onRecordMistake?: (mistake: { english: string; arabic: string; prompt: string; source: string }) => void;
   onFinish: (title: string, finalScore: number, accuracyPct: number, tasksTotal: number, bestStreak: number) => void;
@@ -167,6 +168,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   mode,
   difficulty,
   playerName,
+  paused = false,
   onTaskRecord,
   onRecordMistake,
   onFinish,
@@ -241,6 +243,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   const boxRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef({
     mode,
+    paused,
     obbyIdx,
     jumpBoostUntil,
     mm2CaseIdx,
@@ -253,6 +256,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   });
   stateRef.current = {
     mode,
+    paused,
     obbyIdx,
     jumpBoostUntil,
     mm2CaseIdx,
@@ -323,6 +327,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
     let inView = true;
 
     const isPaused = () =>
+      stateRef.current.paused ||
       document.hidden ||
       !inView ||
       document.documentElement.classList.contains('reduce-effects') ||
@@ -592,10 +597,10 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
       mo.disconnect();
       io?.disconnect();
     };
-  }, [coinPositions]);
+  }, [coinPositions, paused]);
 
   const handleCanvasTap = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (mode !== 'ROBLOX_MM2' || !canvasRef.current) return;
+    if (paused || mode !== 'ROBLOX_MM2' || !canvasRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
     const nx = (e.clientX - rect.left) / Math.max(1, rect.width);
     const ny = (e.clientY - rect.top) / Math.max(1, rect.height);
@@ -614,6 +619,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
   // ---------------- 1) ROBLOX TOWER OBBY ----------------
   if (mode === 'ROBLOX_OBBY') {
     const submitObbyResult = (isCorrect: boolean, submittedLabel: string, expectedLabel: string) => {
+      if (paused) return;
       const nextAttempts = attempts + 1;
       setAttempts(nextAttempts);
       if (isCorrect) {
@@ -672,6 +678,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
         : '🔘 4-Pad Jump';
 
     const acknowledgeObbySlide = () => {
+      if (paused) return;
       playGameSound('answer-correct');
       const nextScore = score + 35;
       setScore(nextScore);
@@ -745,7 +752,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
             </ul>
             <div className="row-between row-wrap">
               <span className="xs muted">Review this safe checkpoint before the next jump.</span>
-              <button type="button" className="btn btn-primary" onClick={acknowledgeObbySlide}>
+              <button type="button" className="btn btn-primary" disabled={paused} onClick={acknowledgeObbySlide}>
                 👍 Got It · Advance (+35 pts) →
               </button>
             </div>
@@ -786,6 +793,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
               <button
                 key={choice.label}
                 type="button"
+                disabled={paused}
                 className="btn btn-outline"
                 style={{ minHeight: 56, fontWeight: 800 }}
                 onClick={() =>
@@ -805,7 +813,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
             className="row"
             onSubmit={(e) => {
               e.preventDefault();
-              if (!stageTypedInput.trim()) return;
+              if (paused || !stageTypedInput.trim()) return;
               const ok = normalizeAnswerText(stageTypedInput) === normalizeAnswerText(curObby.answer);
               submitObbyResult(ok, stageTypedInput, curObby.answer);
             }}
@@ -814,6 +822,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
               type="text"
               dir="auto"
               className="field flex-1"
+              disabled={paused}
               value={stageTypedInput}
               onChange={(e) => setStageTypedInput(e.target.value)}
               onKeyDown={(e) => {
@@ -822,7 +831,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
               placeholder={`Type ${curObby.answer.length}-letter word...`}
               aria-label="Type checkpoint answer"
             />
-            <button type="submit" className="btn btn-primary" disabled={!stageTypedInput.trim()}>
+            <button type="submit" className="btn btn-primary" disabled={paused || !stageTypedInput.trim()}>
               Leap! →
             </button>
           </form>
@@ -836,6 +845,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                   <button
                     key={`${pi}_${pos}`}
                     type="button"
+                    disabled={paused}
                     className="chip selected"
                     onClick={() => setStagePickedTokens((prev) => prev.filter((_, p) => p !== pos))}
                   >
@@ -851,7 +861,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                   <button
                     key={`${tok}_${ti}`}
                     type="button"
-                    disabled={used}
+                    disabled={paused || used}
                     className="btn btn-outline btn-sm"
                     style={{ opacity: used ? 0.35 : 1 }}
                     onClick={() => {
@@ -865,13 +875,13 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
               })}
             </div>
             <div className="row-between">
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => setStagePickedTokens([])}>
+              <button type="button" className="btn btn-outline btn-sm" disabled={paused} onClick={() => setStagePickedTokens([])}>
                 Reset
               </button>
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                disabled={stagePickedTokens.length === 0}
+                disabled={paused || stagePickedTokens.length === 0}
                 onClick={() => {
                   const built = stagePickedTokens.map((i) => obbyOrderPool[i]).join(' ');
                   const expected = (curObby.orderTokens || []).join(' ');
@@ -895,6 +905,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                   key={`obby-${obbyIdx}-${idx}`}
                   type="button"
                   dir="ltr"
+                  disabled={paused}
                   className="btn btn-outline"
                   style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
                   onClick={(e) => {
@@ -972,6 +983,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 className="row"
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (paused) return;
                   const targetWord = curMm2.mapName.split(' ')[0];
                   if (normalizeAnswerText(stageTypedInput) === normalizeAnswerText(targetWord)) {
                     sfx.playSuccess();
@@ -988,11 +1000,12 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 <input
                   type="text"
                   className="field flex-1"
+                  disabled={paused}
                   value={stageTypedInput}
                   onChange={(e) => setStageTypedInput(e.target.value)}
                   placeholder={`Type first word of map (${curMm2.mapName.split(' ')[0][0]}...)`}
                 />
-                <button type="submit" className="btn btn-primary btn-sm">Verify</button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={paused}>Verify</button>
               </form>
             ) : (
               <div className="stack-xs">
@@ -1002,8 +1015,10 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 <div className="row">
                   <button
                     type="button"
+                    disabled={paused}
                     className="btn btn-outline btn-sm"
                     onClick={() => {
+                      if (paused) return;
                       sfx.playError();
                       toast('Scan the clues — there is a hidden weapon!', 'error');
                     }}
@@ -1012,8 +1027,10 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={paused}
                     className="btn btn-primary btn-sm"
                     onClick={() => {
+                      if (paused) return;
                       sfx.playSuccess();
                       setMm2AlibiSolvedCase(mm2CaseIdx);
                       setScore((s) => s + 60);
@@ -1073,7 +1090,9 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                     <button
                       type="button"
                       className="btn btn-outline btn-sm"
+                      disabled={paused}
                       onClick={() => {
+                        if (paused) return;
                         sfx.playClick();
                         if (!scanned) setMm2ScannedIds((p) => [...p, sus.id]);
                       }}
@@ -1083,8 +1102,9 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      disabled={Boolean(mm2AccusedId)}
+                      disabled={paused || Boolean(mm2AccusedId)}
                       onClick={() => {
+                        if (paused) return;
                         setMm2AccusedId(sus.id);
                         const nextAttempts = attempts + 1;
                         setAttempts(nextAttempts);
@@ -1157,6 +1177,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
 
   // ---------------- 3) ROBLOX DOORS ESCAPE ----------------
   const submitDoorResult = (isCorrect: boolean, submittedLabel: string, expectedLabel: string) => {
+    if (paused) return;
     const nextAttempts = attempts + 1;
     setAttempts(nextAttempts);
     if (isCorrect) {
@@ -1216,6 +1237,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
       : '🚪 4-Door Lock';
 
   const acknowledgeDoorSlide = () => {
+    if (paused) return;
     playGameSound('answer-correct');
     const nextScore = score + 35;
     setScore(nextScore);
@@ -1266,7 +1288,9 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
           <button
             type="button"
             className="btn btn-primary btn-sm"
+            disabled={paused}
             onClick={() => {
+              if (paused) return;
               sfx.playReveal();
               setClosetSafe(true);
               setScore((s) => s + 30);
@@ -1311,7 +1335,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
           </ul>
           <div className="row-between row-wrap">
             <span className="xs muted">Study this hotel survival tip before opening the next door.</span>
-            <button type="button" className="btn btn-primary" onClick={acknowledgeDoorSlide}>
+            <button type="button" className="btn btn-primary" disabled={paused} onClick={acknowledgeDoorSlide}>
               👍 Got It · Next Door (+35 pts) →
             </button>
           </div>
@@ -1344,6 +1368,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
             <button
               key={choice.label}
               type="button"
+              disabled={paused}
               className="btn btn-outline"
               style={{ minHeight: 56, fontWeight: 800 }}
               onClick={() =>
@@ -1363,7 +1388,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
           className="row"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!stageTypedInput.trim()) return;
+            if (paused || !stageTypedInput.trim()) return;
             const ok = normalizeAnswerText(stageTypedInput) === normalizeAnswerText(curDoor.answer);
             submitDoorResult(ok, stageTypedInput, curDoor.answer);
           }}
@@ -1372,6 +1397,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
             type="text"
             dir="auto"
             className="field flex-1"
+            disabled={paused}
             value={stageTypedInput}
             onChange={(e) => setStageTypedInput(e.target.value)}
             onKeyDown={(e) => {
@@ -1380,7 +1406,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
             placeholder={`Type keypad unlock (${curDoor.answer.length} chars)...`}
             aria-label="Type door padlock code"
           />
-          <button type="submit" className="btn btn-primary" disabled={!stageTypedInput.trim()}>
+          <button type="submit" className="btn btn-primary" disabled={paused || !stageTypedInput.trim()}>
             Unlock →
           </button>
         </form>
@@ -1394,6 +1420,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 <button
                   key={`${pi}_${pos}`}
                   type="button"
+                  disabled={paused}
                   className="chip selected"
                   onClick={() => setStagePickedTokens((prev) => prev.filter((_, p) => p !== pos))}
                 >
@@ -1409,7 +1436,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 <button
                   key={`${tok}_${ti}`}
                   type="button"
-                  disabled={used}
+                  disabled={paused || used}
                   className="btn btn-outline btn-sm"
                   style={{ opacity: used ? 0.35 : 1 }}
                   onClick={() => {
@@ -1423,13 +1450,13 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
             })}
           </div>
           <div className="row-between">
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => setStagePickedTokens([])}>
+            <button type="button" className="btn btn-outline btn-sm" disabled={paused} onClick={() => setStagePickedTokens([])}>
               Reset
             </button>
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              disabled={stagePickedTokens.length === 0}
+              disabled={paused || stagePickedTokens.length === 0}
               onClick={() => {
                 const built = stagePickedTokens.map((i) => doorOrderPool[i]).join(' ');
                 const expected = (curDoor.orderTokens || []).join(' ');
@@ -1453,6 +1480,7 @@ export const RobloxArcadeStage: React.FC<RobloxStageProps> = ({
                 key={`door-${doorIdx}-${idx}`}
                 type="button"
                 dir="ltr"
+                disabled={paused}
                 className="btn btn-outline"
                 style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
                 onClick={(e) => {

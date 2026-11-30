@@ -248,6 +248,9 @@ service cloud.firestore {
              isValidRoomStatus(data.status) &&
              data.currentQuestionIndex is int && data.currentQuestionIndex >= 0 && data.currentQuestionIndex <= 60 &&
              data.questionStartedAtMs is int && data.questionStartedAtMs >= 0 &&
+             (!('paused' in data) || data.paused is bool) &&
+             (!('pausedAtMs' in data) || (data.pausedAtMs is int && data.pausedAtMs >= 0)) &&
+             (!('pausedRemainingSec' in data) || (data.pausedRemainingSec is int && data.pausedRemainingSec >= 0 && data.pausedRemainingSec <= 120)) &&
              data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 60 &&
              data.questions[0] is map &&
              data.leaderboard is list && data.leaderboard.size() <= 25 &&
@@ -326,6 +329,8 @@ service cloud.firestore {
              data.gameMode is string && data.gameMode.size() >= 1 && data.gameMode.size() <= 40 &&
              data.gameTitle is string && data.gameTitle.size() >= 1 && data.gameTitle.size() <= 80 &&
              data.status is string && data.status in ['LOBBY', 'PLAYING', 'FINISHED'] &&
+             (!('paused' in data) || data.paused is bool) &&
+             (!('pausedAtMs' in data) || (data.pausedAtMs is int && data.pausedAtMs >= 0)) &&
              data.teamCount is int && data.teamCount >= 2 && data.teamCount <= 4 &&
              data.targetTasks is int && data.targetTasks >= 1 && data.targetTasks <= 50 &&
              data.teams is list && data.teams.size() >= 2 && data.teams.size() <= 4 &&
@@ -342,6 +347,8 @@ service cloud.firestore {
              data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
              data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 50 &&
              data.status is string && data.status in ['LOBBY', 'ACTIVE', 'FINISHED'] &&
+             (!('paused' in data) || data.paused is bool) &&
+             (!('pausedAtMs' in data) || (data.pausedAtMs is int && data.pausedAtMs >= 0)) &&
              data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 10 &&
              data.totalRounds is int && data.totalRounds >= 1 && data.totalRounds <= 5 &&
              data.turnDurationSec is int && data.turnDurationSec >= 15 && data.turnDurationSec <= 120 &&
@@ -634,7 +641,7 @@ service cloud.firestore {
                        incoming().status == 'LOBBY' &&
                        incoming().currentQuestionIndex == 0 &&
                        incoming().keys().hasAll(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'paused', 'pausedAtMs', 'pausedRemainingSec', 'questions', 'leaderboard', 'createdAt', 'updatedAt']) &&
                        isValidQuizRoom(incoming());
 
       allow update: if isValidRoomCode(roomCode) &&
@@ -644,7 +651,7 @@ service cloud.firestore {
                        existing().status != 'PODIUM' &&
                        incoming().hostUid == existing().hostUid &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentQuestionIndex', 'questionStartedAtMs', 'leaderboard', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentQuestionIndex', 'questionStartedAtMs', 'paused', 'pausedAtMs', 'pausedRemainingSec', 'leaderboard', 'updatedAt']);
 
       allow delete: if isValidRoomCode(roomCode) &&
                        isSignedIn() &&
@@ -735,7 +742,7 @@ service cloud.firestore {
                        incoming().roomCode == roomCode &&
                        incoming().status == 'LOBBY' &&
                        incoming().keys().hasAll(['visibility', 'roomCode', 'hostUid', 'hostName', 'gameMode', 'gameTitle', 'status', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['visibility', 'roomCode', 'hostUid', 'hostName', 'gameMode', 'gameTitle', 'status', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['visibility', 'roomCode', 'hostUid', 'hostName', 'gameMode', 'gameTitle', 'status', 'paused', 'pausedAtMs', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'createdAt', 'updatedAt']) &&
                        isValidArcadeRoom(incoming());
 
       allow update: if isValidRoomCode(roomCode) &&
@@ -749,7 +756,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        (
                          (existing().hostUid == request.auth.uid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['gameMode', 'gameTitle', 'status', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['gameMode', 'gameTitle', 'status', 'paused', 'pausedAtMs', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'updatedAt'])) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['players', 'teamMetrics', 'updatedAt'])
                        );
 
@@ -797,7 +804,7 @@ service cloud.firestore {
                        incoming().roomCode == roomCode &&
                        incoming().status in ['LOBBY', 'ACTIVE'] &&
                        incoming().keys().hasAll(['visibility', 'roomCode', 'hostUid', 'hostName', 'status', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['visibility', 'roomCode', 'hostUid', 'hostName', 'status', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['visibility', 'roomCode', 'hostUid', 'hostName', 'status', 'paused', 'pausedAtMs', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'createdAt', 'updatedAt']) &&
                        isValidSpeakingRoom(incoming());
 
       allow update: if isValidRoomCode(roomCode) &&
@@ -811,7 +818,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        (
                          (existing().hostUid == request.auth.uid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paused', 'pausedAtMs', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'updatedAt'])) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['players', 'turns', 'updatedAt'])
                        );
 

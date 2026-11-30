@@ -267,4 +267,61 @@ test('SLIDE and IMAGE_CHOICE quiz helpers sanitize media, preserve optionImages 
   assert.equal(summarizeQuizTypes(prepared).length, 2);
 });
 
+test('pause/resume countdown helpers freeze remaining time and preserve resumed speed bonus', async () => {
+  const {
+    computeLiveQuestionRemainingSec,
+    computePausedQuizRoomFields,
+    computeResumedQuestionStartedAtMs,
+  } = await import('./quizLogic');
 
+  const limitSec = 20;
+  const startedAt = 1_000_000;
+  // 8s elapsed -> 12s remaining at pause moment
+  const pausedAt = startedAt + 8_000;
+
+  const snap = computePausedQuizRoomFields({
+    questionStartedAtMs: startedAt,
+    limitSec,
+    nowMs: pausedAt,
+  });
+  assert.equal(snap.paused, true);
+  assert.equal(snap.pausedAtMs, pausedAt);
+  assert.equal(snap.pausedRemainingSec, 12);
+
+  // Even 30 seconds later while still paused, remaining stays frozen at 12s
+  const frozenRem = computeLiveQuestionRemainingSec({
+    questionStartedAtMs: startedAt,
+    limitSec,
+    nowMs: pausedAt + 30_000,
+    paused: snap.paused,
+    pausedAtMs: snap.pausedAtMs,
+    pausedRemainingSec: snap.pausedRemainingSec,
+  });
+  assert.equal(frozenRem, 12);
+
+  // When host resumes 30s later, questionStartedAtMs shifts forward by the 30s pause duration
+  const resumedNow = pausedAt + 30_000;
+  const resumedStart = computeResumedQuestionStartedAtMs({
+    questionStartedAtMs: startedAt,
+    pausedAtMs: snap.pausedAtMs,
+    pausedRemainingSec: snap.pausedRemainingSec,
+    limitSec,
+    nowMs: resumedNow,
+  });
+  const resumedRem = computeLiveQuestionRemainingSec({
+    questionStartedAtMs: resumedStart,
+    limitSec,
+    nowMs: resumedNow,
+    paused: false,
+  });
+  assert.equal(resumedRem, 12);
+  // 2 seconds after resume -> 10s left -> half time + 0 streak = 500 + 250 = 750 pts
+  const remAfter2s = computeLiveQuestionRemainingSec({
+    questionStartedAtMs: resumedStart,
+    limitSec,
+    nowMs: resumedNow + 2_000,
+    paused: false,
+  });
+  assert.equal(remAfter2s, 10);
+  assert.equal(computeQuizPointsEarned(true, remAfter2s, limitSec, 0), 750);
+});

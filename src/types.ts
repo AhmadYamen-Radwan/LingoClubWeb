@@ -489,6 +489,9 @@ export interface QuizRoom {
   status: RoomStatus | string;
   currentQuestionIndex: number;
   questionStartedAtMs: number;
+  paused?: boolean;
+  pausedAtMs?: number;
+  pausedRemainingSec?: number;
   questions: QuizQuestion[];
   leaderboard: RoomPlayer[];
 }
@@ -594,6 +597,8 @@ export interface HostArcadeRoom {
   gameMode: string;
   gameTitle: string;
   status: 'LOBBY' | 'PLAYING' | 'FINISHED';
+  paused?: boolean;
+  pausedAtMs?: number;
   teamCount: number;
   targetTasks: number;
   teams: HostArcadeTeamDef[];

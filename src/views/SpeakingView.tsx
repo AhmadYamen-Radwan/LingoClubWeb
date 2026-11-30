@@ -266,10 +266,24 @@ export const SpeakingView: React.FC = () => {
     }
   };
 
+  useEffect(() => {
+    if (arenaMode === 'ROOM' && speakingRoom?.paused) {
+      if (listening) {
+        speechCtrlRef.current?.stop();
+        setListening(false);
+        setMicBands(new Array(10).fill(0.08));
+      }
+    }
+  }, [arenaMode, listening, speakingRoom?.paused]);
+
   const toggleMic = async (
     targetSetter: React.Dispatch<React.SetStateAction<string>>,
     currentVal: string
   ) => {
+    if (arenaMode === 'ROOM' && speakingRoom?.paused) {
+      toast('Speaking room is paused by the host.', 'info');
+      return;
+    }
     if (!speechCtrlRef.current) {
       speechCtrlRef.current = new SpeechInputController();
     }
@@ -716,6 +730,10 @@ export const SpeakingView: React.FC = () => {
 
   const handleSubmitRoomTurn = async () => {
     if (!speakingRoom) return;
+    if (speakingRoom.paused) {
+      toast('Speaking room is paused by the host.', 'info');
+      return;
+    }
     stopMicIfActive();
     const evaluation = evaluateSpeakingTurn({
       challenge: roomChallenge,
@@ -1770,58 +1788,107 @@ export const SpeakingView: React.FC = () => {
                 <div className="row-wrap">
                   <div className="host-pin-code">{speakingRoom.roomCode}</div>
                   {speakingRoom.hostUid === currentUid ? (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      style={{
-                        background: 'rgba(255,255,255,0.22)',
-                        color: '#FFFFFF',
-                        border: '1px solid rgba(255,255,255,0.38)',
-                      }}
-                      onClick={async () => {
-                        const next = pickRandomSpeakingChallenge({
-                          cefrFilter: speakingRoom.cefrFilter,
-                          categoryFilter: speakingRoom.categoryFilter,
-                          excludeIds: [roomChallenge.id],
-                        });
-                        const nextRound = speakingRoom.roundNumber + 1;
-                        if (speakingRoomMode === 'CLOUD') {
-                          await firebaseClient.updateCloudSpeakingRoom(speakingRoom.roomCode, {
-                            challengeId: next.id,
-                            roundNumber: nextRound,
+                    <>
+                      {speakingRoom.status !== 'FINISHED' ? (
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${speakingRoom.paused ? 'btn-mint' : ''}`}
+                          data-testid="host-speaking-pause-btn"
+                          style={
+                            speakingRoom.paused
+                              ? undefined
+                              : {
+                                  background: 'rgba(255,255,255,0.22)',
+                                  color: '#FFFFFF',
+                                  border: '1px solid rgba(255,255,255,0.38)',
+                                }
+                          }
+                          onClick={async () => {
+                            const nextPaused = !speakingRoom.paused;
+                            const nextPausedAtMs = nextPaused ? Date.now() : 0;
+                            if (speakingRoomMode === 'CLOUD') {
+                              setSpeakingRoom({
+                                ...speakingRoom,
+                                paused: nextPaused,
+                                pausedAtMs: nextPausedAtMs,
+                                updatedAtMs: Date.now(),
+                              });
+                              await firebaseClient.updateCloudSpeakingRoom(speakingRoom.roomCode, {
+                                paused: nextPaused,
+                                pausedAtMs: nextPausedAtMs,
+                              });
+                            } else {
+                              const updated = nearbySync.toggleSpeakingRoomPause({
+                                roomCode: speakingRoom.roomCode,
+                                hostUid: currentUid,
+                                paused: nextPaused,
+                              });
+                              if (updated) setSpeakingRoom({ ...updated });
+                            }
+                            sfx.playClick();
+                            toast(nextPaused ? '⏸ Speaking room paused' : '▶ Speaking room resumed', 'info');
+                          }}
+                        >
+                          {speakingRoom.paused ? '▶ Resume Room' : '⏸ Pause Room'}
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{
+                          background: 'rgba(255,255,255,0.22)',
+                          color: '#FFFFFF',
+                          border: '1px solid rgba(255,255,255,0.38)',
+                        }}
+                        onClick={async () => {
+                          const next = pickRandomSpeakingChallenge({
+                            cefrFilter: speakingRoom.cefrFilter,
+                            categoryFilter: speakingRoom.categoryFilter,
+                            excludeIds: [roomChallenge.id],
                           });
-                          setSpeakingRoom({
-                            ...speakingRoom,
-                            challengeId: next.id,
-                            roundNumber: nextRound,
+                          const nextRound = speakingRoom.roundNumber + 1;
+                          if (speakingRoomMode === 'CLOUD') {
+                            await firebaseClient.updateCloudSpeakingRoom(speakingRoom.roomCode, {
+                              challengeId: next.id,
+                              roundNumber: nextRound,
+                              paused: false,
+                              pausedAtMs: 0,
+                            });
+                            setSpeakingRoom({
+                              ...speakingRoom,
+                              challengeId: next.id,
+                              roundNumber: nextRound,
+                              paused: false,
+                              pausedAtMs: 0,
+                              updatedAtMs: Date.now(),
+                            });
+                          } else {
+                            const updated = nearbySync.rollSpeakingRoomChallenge({
+                              roomCode: speakingRoom.roomCode,
+                              challengeId: next.id,
+                              nextRound,
+                            });
+                            if (updated) setSpeakingRoom({ ...updated });
+                          }
+                          setRoomBookmark({
+                            kind: 'SPEAKING',
+                            mode: speakingRoomMode,
+                            roomCode: speakingRoom.roomCode,
+                            title: next.title,
                             updatedAtMs: Date.now(),
                           });
-                        } else {
-                          const updated = nearbySync.rollSpeakingRoomChallenge({
-                            roomCode: speakingRoom.roomCode,
-                            challengeId: next.id,
-                            nextRound,
+                          setRoomTranscript('');
+                          setRoomLastEval(null);
+                          setSpeechSnapshot({
+                            ...EMPTY_SPEECH_SNAPSHOT,
+                            speechApiSupported: isSpeechRecognitionAvailable(),
                           });
-                          if (updated) setSpeakingRoom({ ...updated });
-                        }
-                        setRoomBookmark({
-                          kind: 'SPEAKING',
-                          mode: speakingRoomMode,
-                          roomCode: speakingRoom.roomCode,
-                          title: next.title,
-                          updatedAtMs: Date.now(),
-                        });
-                        setRoomTranscript('');
-                        setRoomLastEval(null);
-                        setSpeechSnapshot({
-                          ...EMPTY_SPEECH_SNAPSHOT,
-                          speechApiSupported: isSpeechRecognitionAvailable(),
-                        });
-                        sfx.playClick();
-                      }}
-                    >
-                      🎲 Next Round Topic
-                    </button>
+                          sfx.playClick();
+                        }}
+                      >
+                        🎲 Next Round Topic
+                      </button>
+                    </>
                   ) : null}
                   <button
                     type="button"
@@ -1848,6 +1915,16 @@ export const SpeakingView: React.FC = () => {
                   </button>
                 </div>
               </div>
+
+              {speakingRoom.paused ? (
+                <div
+                  className="card card-soft-amber small"
+                  data-testid="speaking-paused-banner"
+                  style={{ padding: 12, fontWeight: 700 }}
+                >
+                  ⏸ Speaking Room Paused by Host — Microphone capture and turn submissions are paused until {speakingRoom.hostName} resumes.
+                </div>
+              ) : null}
 
               <div className="host-stage-grid">
                 <div className="stack-md">
@@ -1883,6 +1960,7 @@ export const SpeakingView: React.FC = () => {
                               type="button"
                               className="target-word-toggle"
                               aria-pressed={isSelected}
+                              disabled={Boolean(speakingRoom.paused)}
                               onClick={() => toggleTargetWord(w, setRoomSelectedWords)}
                             >
                               <span>
@@ -2014,6 +2092,7 @@ export const SpeakingView: React.FC = () => {
                       dir="auto"
                       className="field"
                       rows={4}
+                      disabled={Boolean(speakingRoom.paused)}
                       value={roomTranscript}
                       onChange={(e) => setRoomTranscript(e.target.value)}
                       placeholder="Speak into your mic or type your competitive response..."
@@ -2023,6 +2102,7 @@ export const SpeakingView: React.FC = () => {
                       <button
                         type="button"
                         className={`btn ${listening ? 'btn-secondary' : 'btn-outline'}`}
+                        disabled={Boolean(speakingRoom.paused)}
                         onClick={() => void toggleMic(setRoomTranscript, roomTranscript)}
                       >
                         {listening ? '⏹ Stop Microphone' : '🎤 Start Microphone'}
@@ -2030,6 +2110,7 @@ export const SpeakingView: React.FC = () => {
                       <button
                         type="button"
                         className="btn btn-primary"
+                        disabled={Boolean(speakingRoom.paused)}
                         onClick={() => void handleSubmitRoomTurn()}
                       >
                         Submit Turn (+45 XP)

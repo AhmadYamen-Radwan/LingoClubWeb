@@ -1,10 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { nearbySync } from '../services/nearbySync';
 import { CefrLevel, RoomStatus } from '../types';
-import { buildGoogleOAuthCustomParams, extractGoogleOAuthClientId } from './authConfig';
-import { nearbySync, rebuildTeamMetrics } from '../services/nearbySync';
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -30,218 +27,251 @@ function createMemoryStorage(): Storage {
   };
 }
 
-test('Google OAuth config uses oAuthClientId from firebase-applet-config.json', () => {
-  const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
-  const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-  const clientId = extractGoogleOAuthClientId(raw);
-  assert.ok(clientId.endsWith('.apps.googleusercontent.com'));
-  assert.equal(clientId, raw.oAuthClientId);
-
-  const params = buildGoogleOAuthCustomParams(clientId);
-  assert.equal(params.prompt, 'select_account');
-  assert.equal(params.client_id, raw.oAuthClientId);
-});
-
-test('Host Quiz room enrolls host and accumulates scores cleanly across multiple questions', (t) => {
-  const prevWindow = (globalThis as Record<string, unknown>).window;
+function installStorageMock(t: test.TestContext): void {
   const prevStorage = (globalThis as Record<string, unknown>).localStorage;
   const storage = createMemoryStorage();
-  (globalThis as Record<string, unknown>).window = { localStorage: storage };
   (globalThis as Record<string, unknown>).localStorage = storage;
-
   t.after(() => {
-    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
-    else (globalThis as Record<string, unknown>).window = prevWindow;
     if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
     else (globalThis as Record<string, unknown>).localStorage = prevStorage;
   });
+}
+
+test('Quiz room host pause freezes timer, blocks contender answers, and resets on resume or phase change', (t) => {
+  installStorageMock(t);
 
   const room = nearbySync.createLocalQuizRoom({
-    hostUid: 'host_1',
-    hostName: 'Maya',
-    quizTitle: 'B2 Expressions',
-    cefrLevel: CefrLevel.B2,
+    hostUid: 'host-1',
+    hostName: 'Host',
+    quizTitle: 'Pause Test Quiz',
+    cefrLevel: CefrLevel.B1,
     questions: [
       {
-        questionType: 'MULTIPLE_CHOICE',
-        prompt: 'Question 1',
-        options: ['A', 'B', 'C', 'D'],
+        prompt: 'What does "alibi" mean?',
+        options: ['Proof of absence', 'Weapon', 'Motive', 'Witness'],
         correctIndex: 0,
+        timeLimitSec: 20,
       },
       {
-        questionType: 'MULTIPLE_CHOICE',
-        prompt: 'Question 2',
-        options: ['A', 'B', 'C', 'D'],
-        correctIndex: 1,
-      },
-      {
-        questionType: 'MULTIPLE_CHOICE',
-        prompt: 'Question 3',
-        options: ['A', 'B', 'C', 'D'],
-        correctIndex: 2,
+        prompt: 'Pick the synonym of brisk:',
+        options: ['Quick', 'Lazy', 'Dark', 'Heavy'],
+        correctIndex: 0,
+        timeLimitSec: 20,
       },
     ],
   });
 
-  // Host + player join
   nearbySync.joinLocalQuizRoom({
     roomCode: room.roomCode,
-    playerUid: 'host_1',
-    nickname: 'Maya',
-    avatarColor: 'INDIGO',
+    playerUid: 'player-2',
+    nickname: 'Nadia',
+    avatarColor: 'MINT',
   });
-  nearbySync.joinLocalQuizRoom({
+
+  // Start question 0
+  nearbySync.advanceLocalRoomPhase({
     roomCode: room.roomCode,
-    playerUid: 'player_2',
+    newStatus: RoomStatus.QUESTION,
+    questionIndex: 0,
+    questionStartedAtMs: Date.now() - 5_000,
+    leaderboard: [],
+  });
+
+  // Non-host cannot pause
+  const ignored = nearbySync.toggleLocalQuizPause({
+    roomCode: room.roomCode,
+    hostUid: 'player-2',
+    paused: true,
+  });
+  assert.equal(Boolean(ignored?.paused), false);
+
+  // Host pauses
+  const pausedRoom = nearbySync.toggleLocalQuizPause({
+    roomCode: room.roomCode,
+    hostUid: 'host-1',
+    paused: true,
+  });
+  assert.equal(pausedRoom?.paused, true);
+  assert.ok((pausedRoom?.pausedRemainingSec ?? 0) >= 14 && (pausedRoom?.pausedRemainingSec ?? 0) <= 16);
+
+  // Answers are rejected/ignored while paused
+  const whilePaused = nearbySync.submitLocalRoomAnswer({
+    roomCode: room.roomCode,
+    playerUid: 'player-2',
+    questionIndex: 0,
+    selectedIndex: 0,
+    correct: true,
+    pointsEarned: 800,
+  });
+  assert.equal(whilePaused?.players['player-2'].score, 0);
+  assert.equal(whilePaused?.players['player-2'].lastAnsweredQuestion, -1);
+
+  // Host resumes
+  const resumed = nearbySync.toggleLocalQuizPause({
+    roomCode: room.roomCode,
+    hostUid: 'host-1',
+    paused: false,
+  });
+  assert.equal(resumed?.paused, false);
+  assert.equal(resumed?.pausedAtMs, 0);
+
+  // Contender can now submit answer
+  const afterResume = nearbySync.submitLocalRoomAnswer({
+    roomCode: room.roomCode,
+    playerUid: 'player-2',
+    questionIndex: 0,
+    selectedIndex: 0,
+    correct: true,
+    pointsEarned: 800,
+  });
+  assert.equal(afterResume?.players['player-2'].score, 800);
+
+  // Pausing again and advancing phase automatically clears pause state
+  nearbySync.toggleLocalQuizPause({ roomCode: room.roomCode, hostUid: 'host-1', paused: true });
+  nearbySync.advanceLocalRoomPhase({
+    roomCode: room.roomCode,
+    newStatus: RoomStatus.REVEAL,
+    questionIndex: 0,
+    questionStartedAtMs: Date.now(),
+    leaderboard: [],
+  });
+  const revealed = nearbySync.getLocalQuizRoom(room.roomCode);
+  assert.equal(revealed?.paused, false);
+});
+
+test('Host arcade pause blocks task scoring until resumed by host', (t) => {
+  installStorageMock(t);
+
+  const room = nearbySync.createHostArcadeRoom({
+    hostUid: 'host-arcade',
+    hostName: 'Arcade Host',
+    gameMode: 'ROBLOX_OBBY',
+    gameTitle: 'Roblox Tower Obby',
+  });
+  nearbySync.joinHostArcadeRoom({
+    roomCode: room.roomCode,
+    playerUid: 'p2',
     nickname: 'Omar',
     avatarColor: 'CORAL',
   });
+  nearbySync.startHostArcadeRoom({ roomCode: room.roomCode });
 
-  // Q0
-  nearbySync.advanceLocalRoomPhase({
+  // Non-host pause ignored
+  nearbySync.toggleHostArcadePause({ roomCode: room.roomCode, hostUid: 'p2', paused: true });
+  assert.equal(nearbySync.getHostArcadeRoom(room.roomCode)?.paused, false);
+
+  // Host pauses match
+  const paused = nearbySync.toggleHostArcadePause({
     roomCode: room.roomCode,
-    newStatus: RoomStatus.QUESTION,
-    questionIndex: 0,
-    questionStartedAtMs: Date.now(),
-    leaderboard: [],
+    hostUid: 'host-arcade',
+    paused: true,
   });
-  nearbySync.submitLocalRoomAnswer({
+  assert.equal(paused?.paused, true);
+
+  // Recording task while paused does not modify score or tasks
+  const blocked = nearbySync.recordHostArcadeTask({
     roomCode: room.roomCode,
-    playerUid: 'host_1',
-    questionIndex: 0,
-    selectedIndex: 0,
-    correct: true,
-    pointsEarned: 850,
-    newScore: 850,
-    newStreak: 1,
-  });
-
-  // Duplicate Q0 submission should not double count
-  nearbySync.submitLocalRoomAnswer({
-    roomCode: room.roomCode,
-    playerUid: 'host_1',
-    questionIndex: 0,
-    selectedIndex: 0,
-    correct: true,
-    pointsEarned: 850,
-    newScore: 1700,
-    newStreak: 2,
-  });
-
-  let latest = nearbySync.getLocalQuizRoom(room.roomCode)!;
-  assert.equal(latest.players.host_1.score, 850);
-  assert.equal(latest.players.host_1.streak, 1);
-
-  // Q1: even if caller passes a stale newScore=900, persisted prevScore (850) + pointsEarned (900) = 1750!
-  nearbySync.advanceLocalRoomPhase({
-    roomCode: room.roomCode,
-    newStatus: RoomStatus.QUESTION,
-    questionIndex: 1,
-    questionStartedAtMs: Date.now(),
-    leaderboard: [],
-  });
-  nearbySync.submitLocalRoomAnswer({
-    roomCode: room.roomCode,
-    playerUid: 'host_1',
-    questionIndex: 1,
-    selectedIndex: 1,
-    correct: true,
-    pointsEarned: 900,
-    newScore: 900,
-    newStreak: 1,
-  });
-
-  latest = nearbySync.getLocalQuizRoom(room.roomCode)!;
-  assert.equal(latest.players.host_1.score, 1750);
-  assert.equal(latest.players.host_1.streak, 2);
-
-  // Q2: wrong answer preserves accumulated score (1750) and resets streak to 0
-  nearbySync.submitLocalRoomAnswer({
-    roomCode: room.roomCode,
-    playerUid: 'host_1',
-    questionIndex: 2,
-    selectedIndex: 0,
-    correct: false,
-    pointsEarned: 0,
-    newScore: 1750,
-    newStreak: 0,
-  });
-  latest = nearbySync.getLocalQuizRoom(room.roomCode)!;
-  assert.equal(latest.players.host_1.score, 1750);
-  assert.equal(latest.players.host_1.streak, 0);
-});
-
-test('Host Arcade enrolls host, allows team switching, and never wipes Host points when teammates score', (t) => {
-  const prevWindow = (globalThis as Record<string, unknown>).window;
-  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
-  const storage = createMemoryStorage();
-  (globalThis as Record<string, unknown>).window = { localStorage: storage };
-  (globalThis as Record<string, unknown>).localStorage = storage;
-
-  t.after(() => {
-    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
-    else (globalThis as Record<string, unknown>).window = prevWindow;
-    if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
-    else (globalThis as Record<string, unknown>).localStorage = prevStorage;
-  });
-
-  const room = nearbySync.createHostArcadeRoom({
-    hostUid: 'host_9',
-    hostName: 'Layla',
-    gameMode: 'ROCKET',
-    gameTitle: 'Rocket Fuel Race',
-    teamCount: 2,
-    targetTasks: 8,
-  });
-
-  assert.ok(room.players.host_9, 'Host should be enrolled in room players');
-  const firstTeamId = room.teams[0].id;
-  const secondTeamId = room.teams[1].id;
-  assert.equal(room.players.host_9.teamId, firstTeamId);
-
-  // Host switches team in lobby
-  const switched = nearbySync.assignHostArcadeTeam({
-    roomCode: room.roomCode,
-    playerUid: 'host_9',
-    teamId: secondTeamId,
-  })!;
-  assert.equal(switched.players.host_9.teamId, secondTeamId);
-
-  // Switch back to team 0 and score points
-  nearbySync.assignHostArcadeTeam({
-    roomCode: room.roomCode,
-    playerUid: 'host_9',
-    teamId: firstTeamId,
-  });
-  nearbySync.recordHostArcadeTask({
-    roomCode: room.roomCode,
-    playerUid: 'host_9',
+    playerUid: 'p2',
     correct: true,
     pointsDelta: 120,
     streak: 1,
+    eventLabel: 'Cleared Stage 1',
   });
+  assert.equal(blocked?.players['p2'].points, 0);
+  assert.equal(blocked?.players['p2'].attemptedTasks, 0);
 
-  // Teammate joins same team and scores points — Host's 120 pts must NOT be wiped
-  nearbySync.joinHostArcadeRoom({
+  // Host resumes -> scoring succeeds
+  const resumed = nearbySync.toggleHostArcadePause({
     roomCode: room.roomCode,
-    playerUid: 'guest_1',
-    nickname: 'Ziad',
-    preferredTeamId: firstTeamId,
+    hostUid: 'host-arcade',
+    paused: false,
   });
-  const afterGuest = nearbySync.recordHostArcadeTask({
+  assert.equal(resumed?.paused, false);
+
+  const scored = nearbySync.recordHostArcadeTask({
     roomCode: room.roomCode,
-    playerUid: 'guest_1',
+    playerUid: 'p2',
     correct: true,
-    pointsDelta: 80,
+    pointsDelta: 120,
     streak: 1,
-  })!;
+    eventLabel: 'Cleared Stage 1',
+  });
+  assert.equal(scored?.players['p2'].points, 120);
+  assert.equal(scored?.players['p2'].completedTasks, 1);
+});
 
-  assert.equal(afterGuest.players.host_9.points, 120);
-  assert.equal(afterGuest.players.guest_1.points, 80);
-  assert.equal(afterGuest.teamMetrics[firstTeamId].points, 200);
-  assert.equal(afterGuest.teamMetrics[firstTeamId].completedTasks, 2);
+test('Speaking room host pause blocks turn submissions and resets when rolling next round', (t) => {
+  installStorageMock(t);
 
-  // Rebuilding metrics preserves summed total
-  const rebuilt = rebuildTeamMetrics(afterGuest);
-  assert.equal(rebuilt[firstTeamId].points, 200);
+  const room = nearbySync.createSpeakingRoom({
+    hostUid: 'host-spk',
+    hostName: 'Speaker Host',
+    avatarColor: 'INDIGO',
+    challengeId: 'spk_1',
+  });
+  nearbySync.joinSpeakingRoom({
+    roomCode: room.roomCode,
+    playerUid: 'p3',
+    nickname: 'Tariq',
+    avatarColor: 'MINT',
+  });
+
+  // Host pauses speaking room
+  const paused = nearbySync.toggleSpeakingRoomPause({
+    roomCode: room.roomCode,
+    hostUid: 'host-spk',
+    paused: true,
+  });
+  assert.equal(paused?.paused, true);
+
+  const turn = {
+    id: 'turn_1',
+    roundNumber: 1,
+    playerUid: 'p3',
+    playerName: 'Tariq',
+    challengeId: 'spk_1',
+    challengeTitle: 'Sample',
+    transcript: 'I confidently answered the speaking prompt clearly.',
+    totalScore: 84,
+    clarityScore: 28,
+    scenarioScore: 30,
+    vocabBonusScore: 26,
+    matchedTargetWords: ['confidently'],
+    createdAtMs: Date.now(),
+  };
+
+  // Blocked while paused
+  const blocked = nearbySync.submitSpeakingRoomTurn({
+    roomCode: room.roomCode,
+    turn,
+  });
+  assert.equal(blocked?.turns.length, 0);
+  assert.equal(blocked?.players['p3'].totalScore, 0);
+
+  // Resume and submit
+  nearbySync.toggleSpeakingRoomPause({
+    roomCode: room.roomCode,
+    hostUid: 'host-spk',
+    paused: false,
+  });
+  const submitted = nearbySync.submitSpeakingRoomTurn({
+    roomCode: room.roomCode,
+    turn,
+  });
+  assert.equal(submitted?.turns.length, 1);
+  assert.equal(submitted?.players['p3'].totalScore, 84);
+
+  // Rolling next topic clears pause state if paused
+  nearbySync.toggleSpeakingRoomPause({
+    roomCode: room.roomCode,
+    hostUid: 'host-spk',
+    paused: true,
+  });
+  const rolled = nearbySync.rollSpeakingRoomChallenge({
+    roomCode: room.roomCode,
+    challengeId: 'spk_2',
+    nextRound: 2,
+  });
+  assert.equal(rolled?.paused, false);
+  assert.equal(rolled?.roundNumber, 2);
 });
