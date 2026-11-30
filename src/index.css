@@ -370,16 +370,71 @@ img {
   min-width: 0;
 }
 
+.app-topbar select.field.field-compact {
+  min-width: 72px;
+}
+
 @media (max-width: 440px) {
   .app-topbar {
     padding: calc(8px + var(--safe-top)) calc(10px + var(--safe-right)) 8px calc(10px + var(--safe-left));
   }
 
+  .app-topbar-inner {
+    gap: 6px;
+  }
+
+  .app-topbar-actions {
+    gap: 4px !important;
+  }
+
+  .app-topbar .btn-icon {
+    width: 38px;
+    min-width: 38px;
+    height: 38px;
+    min-height: 38px;
+    padding: 0;
+    font-size: 0.95rem;
+  }
+
   .app-topbar select.field.field-compact {
-    min-width: 62px;
-    padding-inline-start: 8px;
-    padding-inline-end: 26px;
-    background-position: right 7px center;
+    min-width: 56px;
+    min-height: 38px;
+    padding-inline-start: 7px;
+    padding-inline-end: 22px;
+    background-position: right 6px center;
+    font-size: 0.82rem;
+  }
+
+  .app-topbar .lang-toggle-btn,
+  .app-topbar .sfx-toggle-btn {
+    min-width: 38px;
+    width: 38px;
+    min-height: 38px;
+    height: 38px;
+    padding: 0;
+  }
+
+  .app-topbar .theme-toggle-switch {
+    min-height: 38px;
+    padding: 4px 5px;
+  }
+
+  .app-topbar .theme-switch-track {
+    width: 40px;
+    height: 24px;
+  }
+
+  .app-topbar .theme-switch-thumb {
+    width: 18px;
+    height: 18px;
+  }
+
+  .app-topbar .theme-toggle-switch.is-dark .theme-switch-thumb {
+    transform: translateX(16px);
+  }
+
+  [dir="rtl"] .app-topbar .theme-toggle-switch.is-dark .theme-switch-thumb {
+    transform: translateX(-16px);
   }
 }
 
@@ -2271,7 +2326,7 @@ textarea.field {
   display: none;
 }
 
-@media (min-width: 420px) {
+@media (min-width: 460px) {
   .lang-toggle-label {
     display: inline;
   }
@@ -2365,6 +2420,15 @@ textarea.field {
   box-shadow: var(--shadow-md);
 }
 
+.host-pin-hero > * {
+  min-width: 0;
+}
+
+.host-pin-meta {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
 .host-pin-controls {
   display: flex;
   flex-wrap: wrap;
@@ -2408,12 +2472,30 @@ textarea.field {
   gap: 8px;
 }
 
-@media (max-width: 560px) {
+.host-master-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
   .host-pin-hero {
     flex-direction: column;
     align-items: stretch;
     padding: 13px 14px;
     gap: 10px;
+  }
+
+  .host-pin-hero > * {
+    flex: none !important;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .host-pin-meta {
+    flex: none;
+    width: 100%;
   }
 
   .host-pin-controls {
@@ -2438,6 +2520,16 @@ textarea.field {
   .host-pin-actions .btn {
     width: 100%;
     min-height: 44px;
+  }
+
+  .host-master-actions {
+    width: 100%;
+  }
+
+  .host-master-actions > .host-mobile-cta {
+    flex: 1 1 100%;
+    width: 100%;
+    min-height: 48px;
   }
 
   .host-mobile-cta {

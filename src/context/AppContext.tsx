@@ -15,6 +15,7 @@ import {
   CardMasteryState,
   CefrLevel,
   ChatMessage,
+  DifficultyLevel,
   FlashcardDeck,
   GlobalTeamEntry,
   HostAlert,
@@ -28,6 +29,7 @@ import {
   RoomStatus,
   ScoreRecord,
   SessionRecord,
+  SrsRating,
   Team,
   TeamBuzzerState,
   TeamContribution,
@@ -38,6 +40,7 @@ import {
 import { SoundEffectsApi, useSoundEffects } from '../hooks/useSoundEffects';
 import { useTheme } from '../hooks/useTheme';
 import { useHaptics } from '../hooks/useHaptics';
+import { useUiLanguage } from '../hooks/useUiLanguage';
 import { soundManager } from '../hooks/useSound';
 import { HapticPatternName } from '../utils/haptics';
 import { firebaseClient } from '../services/firebaseClient';
@@ -48,15 +51,24 @@ import {
   BadgeEngine,
   DEFAULT_BATTLE_TEAMS,
   avatarColorForTag,
-  computeSrsCardUpdate,
   epochDayNow,
   generatePin6,
   sanitizeId,
   updateStreakAndDailyXp,
 } from '../utils/constants';
-import { buildRoomLeaderboardEntries, detectDepartedPlayers } from '../utils/quizLogic';
+import {
+  buildRoomLeaderboardEntries,
+  computePausedQuizRoomFields,
+  computeResumedQuestionStartedAtMs,
+  detectDepartedPlayers,
+  resolveQuestionLimitSec,
+} from '../utils/quizLogic';
 import { isSystemControlMessage, resolveInitialRouteFromSearch } from '../utils/gameLogic';
+import { sanitizeMasterLeaderboardEntries } from '../utils/gameScoreTransactions';
 import { ThemeMode } from '../utils/theme';
+import { UiLanguage } from '../utils/i18n';
+import { RewardEvent, RewardTriggerOptions, buildRewardEvent } from '../utils/rewardAnimation';
+import { computeSrsReview } from '../utils/srsFlashcards';
 
 export { resolveInitialRouteFromSearch };
 
@@ -80,6 +92,10 @@ export interface AppContextValue {
   sfx: SoundEffectsApi;
   toggleSfxMuted: () => void;
   setSfxVolume: (volume: number) => void;
+  uiLanguage: UiLanguage;
+  isArabic: boolean;
+  toggleUiLanguage: () => void;
+  tr: (en: string, arSy: string) => string;
   authReady: boolean;
   user: User | null;
   isOfflineMode: boolean;
@@ -92,6 +108,7 @@ export interface AppContextValue {
     cardKey: string;
     deckId: string;
     known: boolean;
+    rating?: SrsRating;
   }) => Promise<{ state: CardMasteryState; awardXpEligible: boolean }>;
   markAudiobookChapterDone: (chapterKey: string) => Promise<boolean>;
   mistakes: MistakeReviewItem[];
@@ -132,7 +149,8 @@ export interface AppContextValue {
   toasts: ToastItem[];
   toast: (message: string, kind?: ToastItem['kind']) => void;
   confettiVersion: number;
-  triggerConfetti: () => void;
+  rewardEvent: RewardEvent | null;
+  triggerConfetti: (opts?: RewardTriggerOptions) => void;
   signInWithGoogle: () => Promise<void>;
   signInWithGoogleRedirect: () => Promise<void>;
   enterOfflineMode: (name?: string) => void;
@@ -194,6 +212,10 @@ export interface AppContextValue {
   setRoomPlayerTeam: (playerUid: string, teamId: string, teamName: string) => void;
   leaveRoom: () => Promise<void>;
   advanceRoomPhase: (newStatus: RoomStatus | string, nextQuestionIndex?: number) => Promise<void>;
+  lastMasterSyncAtMs: number;
+  toggleQuizRoomPause: (paused?: boolean) => Promise<void>;
+  syncMasterLeaderboard: () => Promise<void>;
+  toggleHostQuizParticipation: (playAlong: boolean) => Promise<void>;
   submitRoomAnswer: (selectedIndex: number, isCorrect: boolean, pointsEarned: number, newStreak: number) => Promise<void>;
   sendRoomChatMessage: (text: string, messageType?: 'TEXT' | 'REACTION') => Promise<void>;
   deleteRoomChatMessage: (messageId: string) => Promise<void>;
@@ -219,6 +241,7 @@ export interface AppContextValue {
     targetTasks?: number;
     teamCount?: number;
   }) => void;
+  toggleHostArcadePause: (paused?: boolean) => void;
   recordHostArcadeTask: (params: {
     correct: boolean;
     pointsDelta: number;
@@ -258,6 +281,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const initial = useMemo(() => readInitialRoute(), []);
   const sfx = useSoundEffects();
   const haptics = useHaptics();
+  const { uiLanguage, isArabic, tr, toggleUiLanguage: toggleUiLanguageRaw } = useUiLanguage();
   const {
     theme,
     setTheme: setThemePreference,
@@ -357,6 +381,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confettiVersion, setConfettiVersion] = useState<number>(0);
+  const [rewardEvent, setRewardEvent] = useState<RewardEvent | null>(null);
+  const [lastMasterSyncAtMs, setLastMasterSyncAtMs] = useState<number>(0);
 
   const tabOfflineUid = useMemo(() => {
     const base = profile.userId || 'offline_explorer';
@@ -394,9 +420,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 3800);
   }, []);
 
-  const triggerConfetti = useCallback(() => {
-    setConfettiVersion((v) => v + 1);
+  const triggerConfetti = useCallback((opts?: RewardTriggerOptions) => {
+    setConfettiVersion((v) => {
+      const next = v + 1;
+      setRewardEvent(opts ? buildRewardEvent(opts, next) : null);
+      return next;
+    });
   }, []);
+
+  const toggleUiLanguage = useCallback(() => {
+    sfx.playClick();
+    toggleUiLanguageRaw();
+  }, [sfx, toggleUiLanguageRaw]);
 
   const dismissHostAlert = useCallback((id: string) => {
     setHostAlerts((prev) => prev.filter((a) => a.id !== id));
@@ -971,12 +1006,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const recordCardMastery = useCallback<AppContextValue['recordCardMastery']>(
-    async ({ cardKey, deckId, known }) => {
+    async ({ cardKey, deckId, known, rating }) => {
       const cleanKey = sanitizeId(cardKey);
       const prev = cardMasteryMapRef.current[cleanKey];
       const nowMs = Date.now();
       const awardXpEligible = !prev || prev.nextReviewAtMs <= nowMs || !prev.mastered;
-      const nextState = computeSrsCardUpdate(prev, known, nowMs, cleanKey);
+      const effectiveRating: SrsRating = rating ?? (known ? 'GOOD' : 'AGAIN');
+      const nextState = computeSrsReview(prev, effectiveRating, nowMs, cleanKey);
 
       setCardMasteryMap((cur) => {
         const updated = { ...cur, [cleanKey]: nextState };
@@ -1798,6 +1834,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [currentUid, hostArcadeMode, hostArcadeRoom, sfx]
   );
 
+  const toggleHostArcadePause = useCallback(
+    (paused?: boolean) => {
+      if (!hostArcadeRoom || hostArcadeRoom.hostUid !== currentUid || hostArcadeRoom.status === 'FINISHED') {
+        return;
+      }
+      const nextPaused = typeof paused === 'boolean' ? paused : !hostArcadeRoom.paused;
+      const nextPausedAtMs = nextPaused ? Date.now() : 0;
+      if (hostArcadeMode === 'CLOUD') {
+        setHostArcadeRoom((prev) =>
+          prev
+            ? {
+                ...prev,
+                paused: nextPaused,
+                pausedAtMs: nextPausedAtMs,
+                updatedAtMs: Date.now(),
+              }
+            : prev
+        );
+        void firebaseClient.updateCloudArcadeRoom(hostArcadeRoom.roomCode, {
+          paused: nextPaused,
+          pausedAtMs: nextPausedAtMs,
+        });
+      } else {
+        const updated = nearbySync.toggleHostArcadePause({
+          roomCode: hostArcadeRoom.roomCode,
+          hostUid: currentUid,
+          paused: nextPaused,
+        });
+        if (updated) setHostArcadeRoom(updated);
+      }
+      sfx.playClick();
+    },
+    [currentUid, hostArcadeMode, hostArcadeRoom, sfx]
+  );
+
   const recordHostArcadeTask = useCallback<AppContextValue['recordHostArcadeTask']>(
     ({ correct, pointsDelta, streak, eventLabel, teamIdFallback }) => {
       if (!hostArcadeRoom) return;
@@ -2277,6 +2348,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 status: newStatus,
                 currentQuestionIndex: idx,
                 questionStartedAtMs: startedAt,
+                paused: false,
+                pausedAtMs: 0,
+                pausedRemainingSec: 0,
                 leaderboard,
               },
               answeredQuestionIndex:
@@ -2290,8 +2364,162 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           : prev
       );
+      setLastMasterSyncAtMs(Date.now());
     },
     [roomSession, sfx, triggerConfetti]
+  );
+
+  const toggleQuizRoomPause = useCallback(
+    async (paused?: boolean) => {
+      if (!roomSession?.room || !roomSession.isHost || roomSession.room.status !== RoomStatus.QUESTION) {
+        return;
+      }
+      const room = roomSession.room;
+      const q = room.questions?.[room.currentQuestionIndex || 0];
+      const limitSec = resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM);
+      const nowMs = Date.now();
+      const nextPaused = typeof paused === 'boolean' ? paused : !room.paused;
+
+      if (roomSession.mode === 'LOCAL') {
+        const updated = nearbySync.toggleLocalQuizPause({
+          roomCode: roomSession.roomCode,
+          hostUid: currentUid,
+          paused: nextPaused,
+        });
+        if (updated) {
+          setRoomSession((prev) =>
+            prev && prev.roomCode === roomSession.roomCode ? { ...prev, room: updated } : prev
+          );
+        }
+        return;
+      }
+
+      const snapFields = nextPaused
+        ? computePausedQuizRoomFields({
+            questionStartedAtMs: room.questionStartedAtMs || nowMs,
+            limitSec,
+            nowMs,
+          })
+        : {
+            paused: false as const,
+            pausedAtMs: 0,
+            pausedRemainingSec: 0,
+          };
+      const nextStartedAtMs = nextPaused
+        ? room.questionStartedAtMs
+        : computeResumedQuestionStartedAtMs({
+            questionStartedAtMs: room.questionStartedAtMs || nowMs,
+            pausedAtMs: room.pausedAtMs || 0,
+            pausedRemainingSec: room.pausedRemainingSec,
+            limitSec,
+            nowMs,
+          });
+
+      setRoomSession((prev) =>
+        prev && prev.room
+          ? {
+              ...prev,
+              room: {
+                ...prev.room,
+                paused: snapFields.paused,
+                pausedAtMs: snapFields.pausedAtMs,
+                pausedRemainingSec: snapFields.pausedRemainingSec,
+                questionStartedAtMs: nextStartedAtMs,
+              },
+            }
+          : prev
+      );
+
+      let targetCode = roomSession.roomCode;
+      const pendingCreate = pendingCloudRoomsRef.current[targetCode];
+      if (pendingCreate) {
+        targetCode = (await pendingCreate) || targetCode;
+      }
+      await firebaseClient.toggleCloudQuizPause(targetCode, nextPaused);
+    },
+    [currentUid, roomSession]
+  );
+
+  const syncMasterLeaderboard = useCallback(async () => {
+    if (!roomSession?.room) return;
+    const entries = sanitizeMasterLeaderboardEntries(roomSession.players || []);
+    if (roomSession.mode === 'LOCAL') {
+      if (!roomSession.room.paused) {
+        nearbySync.advanceLocalRoomPhase({
+          roomCode: roomSession.roomCode,
+          newStatus: roomSession.room.status,
+          questionIndex: roomSession.room.currentQuestionIndex,
+          questionStartedAtMs: roomSession.room.questionStartedAtMs,
+          leaderboard: entries,
+        });
+      }
+    } else {
+      let targetCode = roomSession.roomCode;
+      const pendingCreate = pendingCloudRoomsRef.current[targetCode];
+      if (pendingCreate) {
+        targetCode = (await pendingCreate) || targetCode;
+      }
+      await firebaseClient.syncCloudQuizLeaderboard(targetCode, entries);
+    }
+    setRoomSession((prev) =>
+      prev && prev.room
+        ? { ...prev, room: { ...prev.room, leaderboard: entries } }
+        : prev
+    );
+    setLastMasterSyncAtMs(Date.now());
+  }, [roomSession]);
+
+  const toggleHostQuizParticipation = useCallback(
+    async (playAlong: boolean) => {
+      if (!roomSession?.room || !roomSession.isHost) return;
+      const clean = roomSession.roomCode;
+      const nick = roomSession.nickname || profileRef.current.displayName || 'Host';
+      const avatarColor = roomSession.avatarColor || 'INDIGO';
+
+      if (roomSession.mode === 'LOCAL') {
+        const updated = playAlong
+          ? nearbySync.joinLocalQuizRoom({
+              roomCode: clean,
+              playerUid: currentUid,
+              nickname: nick,
+              avatarColor,
+              teamId: profileRef.current.teamId,
+              teamName: profileRef.current.teamName,
+            })
+          : nearbySync.leaveLocalQuizRoom({
+              roomCode: clean,
+              playerUid: currentUid,
+            });
+        if (updated) {
+          const players = Object.values(updated.players || {}).sort(
+            (a, b) => (b.score || 0) - (a.score || 0)
+          );
+          prevPlayersByRoomRef.current[clean] = players;
+          setRoomSession((prev) =>
+            prev && prev.roomCode === clean ? { ...prev, room: updated, players } : prev
+          );
+        }
+        return;
+      }
+
+      let targetCode = clean;
+      const pendingCreate = pendingCloudRoomsRef.current[targetCode];
+      if (pendingCreate) {
+        targetCode = (await pendingCreate) || targetCode;
+      }
+      if (playAlong) {
+        await firebaseClient.joinRoom({
+          roomCode: targetCode,
+          nickname: nick,
+          avatarColor,
+          teamId: profileRef.current.teamId,
+          teamName: profileRef.current.teamName,
+        });
+      } else {
+        await firebaseClient.leaveRoomPlayer({ roomCode: targetCode });
+      }
+    },
+    [currentUid, roomSession]
   );
 
   const submitRoomAnswer = useCallback(
@@ -2668,6 +2896,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toggleSfxMuted,
     setSfxVolume,
     authReady,
+    uiLanguage,
+    isArabic,
+    toggleUiLanguage,
+    tr,
     user,
     isOfflineMode,
     currentUid,
@@ -2710,6 +2942,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toasts,
     toast,
     confettiVersion,
+    rewardEvent,
     triggerConfetti,
     signInWithGoogle,
     signInWithGoogleRedirect,
@@ -2738,6 +2971,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRoomPlayerTeam,
     leaveRoom,
     advanceRoomPhase,
+    lastMasterSyncAtMs,
+    toggleQuizRoomPause,
+    syncMasterLeaderboard,
+    toggleHostQuizParticipation,
     submitRoomAnswer,
     sendRoomChatMessage,
     deleteRoomChatMessage,
@@ -2745,6 +2982,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     joinHostArcadeRoom,
     switchHostArcadeTeam,
     startHostArcadeRoom,
+    toggleHostArcadePause,
     recordHostArcadeTask,
     sendHostArcadeChatMessage,
     deleteHostArcadeChatMessage,

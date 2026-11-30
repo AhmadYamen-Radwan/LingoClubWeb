@@ -4295,50 +4295,63 @@ export const ArcadeView: React.FC = () => {
       {hostArcadeRoom ? (
         <section className="card stack-md" style={{ border: '2px solid var(--primary)' }} data-testid="host-arcade-lobby">
           <div className="host-pin-hero">
-            <div className="row-between row-wrap">
-              <div className="stack-xs" style={{ gap: 4 }}>
-                <span className="xs muted" style={{ fontWeight: 800, textTransform: 'uppercase' }}>
+            <div className="stack-xs host-pin-meta" style={{ gap: 4 }}>
+              <div className="row-wrap">
+                <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.22)', color: '#FFFFFF', fontWeight: 800 }}>
                   {isHostOfRoom
                     ? tr('👑 Host Multiplayer Lobby', '👑 صالة استضافة اللعب الجماعي')
                     : tr(`📡 Joined ${hostArcadeRoom.hostName}'s Lobby`, `📡 منضمّ لصالة ${hostArcadeRoom.hostName}`)}
                 </span>
-                <div className="row-wrap" style={{ alignItems: 'center' }}>
-                  <span className="host-pin-code mono">{hostArcadeRoom.roomCode}</span>
-                  <span className="badge-pill card-soft-primary">
-                    {hostArcadeMode === 'CLOUD'
-                      ? tr('☁️ Cloud Cross-Device', '☁️ سحابي بين الأجهزة')
-                      : tr('📡 Local Cross-Tab', '📡 محلي بين التبويبات')}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-soft btn-sm"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(hostArcadeRoom.roomCode).catch(() => undefined);
-                      setPinCopied(true);
-                      playGameSound('button-click');
-                      window.setTimeout(() => setPinCopied(false), 1800);
-                    }}
-                  >
-                    {pinCopied ? tr('✓ Copied PIN', '✓ اننسخ الكود') : tr('📋 Copy PIN', '📋 انسخ الـ PIN')}
-                  </button>
-                  <span className="badge-pill card-soft-mint">
-                    {Object.keys(hostArcadeRoom.players).length} {tr('player(s) joined', 'لاعبين منضمّين')}
-                  </span>
-                </div>
-                <span className="xs muted">
-                  {tr('Active Game:', 'اللعبة الحالية:')} <strong>{hostArcadeRoom.gameTitle}</strong> ·{' '}
-                  {tr('Target:', 'الهدف:')} {hostArcadeRoom.targetTasks} {tr('tasks/team', 'مهمّة/فريق')}
+                <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
+                  {hostArcadeMode === 'CLOUD'
+                    ? tr('☁️ Cloud Cross-Device', '☁️ سحابي بين الأجهزة')
+                    : tr('📡 Local Cross-Tab', '📡 محلي بين التبويبات')}
+                </span>
+                <span className="badge-pill" style={{ background: 'rgba(16, 185, 129, 0.28)', color: '#FFFFFF', fontWeight: 700 }}>
+                  {Object.keys(hostArcadeRoom.players).length} {tr('player(s) joined', 'لاعبين منضمّين')}
                 </span>
               </div>
+              <span className="small" style={{ color: 'rgba(255,255,255,0.92)' }}>
+                {tr('Active Game:', 'اللعبة الحالية:')} <strong>{hostArcadeRoom.gameTitle}</strong> ·{' '}
+                {tr('Target:', 'الهدف:')} {hostArcadeRoom.targetTasks} {tr('tasks/team', 'مهمّة/فريق')}
+              </span>
+            </div>
 
-              <div className="row-wrap">
+            <div className="host-pin-controls">
+              <div className="host-pin-code" dir="ltr">
+                <span className="host-pin-label">PIN</span>
+                <span>{hostArcadeRoom.roomCode}</span>
+              </div>
+              <div className="host-pin-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  style={{ background: 'rgba(255,255,255,0.22)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.35)' }}
+                  onClick={() => {
+                    navigator.clipboard?.writeText(hostArcadeRoom.roomCode).catch(() => undefined);
+                    setPinCopied(true);
+                    playGameSound('button-click');
+                    window.setTimeout(() => setPinCopied(false), 1800);
+                  }}
+                >
+                  {pinCopied ? tr('✓ Copied PIN', '✓ اننسخ الكود') : tr('📋 Copy PIN', '📋 انسخ الـ PIN')}
+                </button>
                 {isHostOfRoom ? (
                   <>
                     {hostArcadeRoom.status === 'PLAYING' ? (
                       <button
                         type="button"
-                        className={`btn btn-sm ${hostArcadeRoom.paused ? 'btn-mint' : 'btn-outline'}`}
+                        className={`btn btn-sm ${hostArcadeRoom.paused ? 'btn-mint' : ''}`}
                         data-testid="host-lobby-pause-btn"
+                        style={
+                          hostArcadeRoom.paused
+                            ? undefined
+                            : {
+                                background: 'rgba(255,255,255,0.22)',
+                                color: '#FFFFFF',
+                                border: '1px solid rgba(255,255,255,0.35)',
+                              }
+                        }
                         onClick={() => {
                           playGameSound('button-click');
                           void toggleHostArcadePause();
@@ -4349,7 +4362,7 @@ export const ArcadeView: React.FC = () => {
                     ) : null}
                     <button
                       type="button"
-                      className="btn btn-primary btn-sm"
+                      className="btn btn-mint btn-sm"
                       onClick={() => {
                         playGameSound('quiz-transition');
                         startHostArcadeRoom({
@@ -4377,7 +4390,7 @@ export const ArcadeView: React.FC = () => {
                     {hostArcadeRoom.status === 'PLAYING' ? (
                       <button
                         type="button"
-                        className="btn btn-primary btn-sm"
+                        className="btn btn-mint btn-sm"
                         onClick={() => startMode(hostArcadeRoom.gameMode as ArcadeModeId)}
                       >
                         {tr('▶ Enter Live Game', '▶ فوت عاللعبة المباشرة')}

@@ -24,6 +24,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -34,6 +35,7 @@ import {
   CardMasteryState,
   CefrLevel,
   ChatMessage,
+  DifficultyLevel,
   FlashcardDeck,
   HostArcadeRoom,
   HostArcadeTeamDef,
@@ -60,7 +62,16 @@ import {
   sanitizeId,
   updateStreakAndDailyXp,
 } from '../utils/constants';
-import type { LocalSpeakingRoom } from './nearbySync';
+import {
+  applySpeakingTurnScoreUpdate,
+  sanitizeMasterLeaderboardEntries,
+} from '../utils/gameScoreTransactions';
+import {
+  computePausedQuizRoomFields,
+  computeResumedQuestionStartedAtMs,
+  resolveQuestionLimitSec,
+} from '../utils/quizLogic';
+import type { LocalSpeakingPlayer, LocalSpeakingRoom, LocalSpeakingTurn } from './nearbySync';
 
 function toMillis(ts: unknown): number {
   if (!ts) return 0;
@@ -1200,7 +1211,84 @@ class FirebaseClient {
         status: newStatus,
         currentQuestionIndex: questionIndex,
         questionStartedAtMs,
-        leaderboard: (leaderboard || []).slice(0, 25),
+        paused: false,
+        pausedAtMs: 0,
+        pausedRemainingSec: 0,
+        leaderboard: sanitizeMasterLeaderboardEntries(leaderboard || []),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }
+
+  async toggleCloudQuizPause(
+    roomCode: string,
+    paused?: boolean
+  ): Promise<{ paused: boolean; pausedAtMs: number; pausedRemainingSec: number; questionStartedAtMs: number } | null> {
+    const uid = this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const path = `quiz_rooms/${clean}`;
+    const ref = doc(db, 'quiz_rooms', clean);
+    try {
+      return await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return null;
+        const data = snap.data() as QuizRoom;
+        if (data.hostUid !== uid || data.status !== RoomStatus.QUESTION) return null;
+        const q = data.questions?.[data.currentQuestionIndex || 0];
+        const limitSec = resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM);
+        const nowMs = Date.now();
+        const nextPaused = typeof paused === 'boolean' ? paused : !data.paused;
+        if (nextPaused) {
+          const snapFields = computePausedQuizRoomFields({
+            questionStartedAtMs: data.questionStartedAtMs || nowMs,
+            limitSec,
+            nowMs,
+          });
+          tx.update(ref, {
+            ...snapFields,
+            updatedAt: serverTimestamp(),
+          });
+          return {
+            ...snapFields,
+            questionStartedAtMs: data.questionStartedAtMs || nowMs,
+          };
+        }
+        const resumedStart = computeResumedQuestionStartedAtMs({
+          questionStartedAtMs: data.questionStartedAtMs || nowMs,
+          pausedAtMs: data.pausedAtMs || 0,
+          pausedRemainingSec: data.pausedRemainingSec,
+          limitSec,
+          nowMs,
+        });
+        tx.update(ref, {
+          paused: false,
+          pausedAtMs: 0,
+          pausedRemainingSec: 0,
+          questionStartedAtMs: resumedStart,
+          updatedAt: serverTimestamp(),
+        });
+        return {
+          paused: false,
+          pausedAtMs: 0,
+          pausedRemainingSec: 0,
+          questionStartedAtMs: resumedStart,
+        };
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+      return null;
+    }
+  }
+
+  async syncCloudQuizLeaderboard(roomCode: string, players: RoomPlayer[]): Promise<void> {
+    this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const path = `quiz_rooms/${clean}`;
+    try {
+      await updateDoc(doc(db, 'quiz_rooms', clean), {
+        leaderboard: sanitizeMasterLeaderboardEntries(players || []),
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
@@ -2287,6 +2375,77 @@ class FirebaseClient {
       await updateDoc(doc(db, 'speaking_rooms', clean), payload);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `speaking_rooms/${clean}`);
+    }
+  }
+
+  async recordCloudSpeakingTurnTransaction({
+    roomCode,
+    nickname,
+    avatarColor = 'INDIGO',
+    turn,
+  }: {
+    roomCode: string;
+    nickname: string;
+    avatarColor?: string;
+    turn: LocalSpeakingTurn;
+  }): Promise<{ turns: LocalSpeakingTurn[]; players: Record<string, LocalSpeakingPlayer> } | null> {
+    const uid = this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(clean)) return null;
+    const ref = doc(db, 'speaking_rooms', clean);
+    const path = `speaking_rooms/${clean}`;
+    try {
+      return await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return null;
+        const data = snap.data() as LocalSpeakingRoom;
+        if (data.paused || data.status === 'FINISHED') return null;
+        const res = applySpeakingTurnScoreUpdate(
+          { players: data.players || {}, turns: data.turns || [] },
+          {
+            playerUid: uid,
+            nickname,
+            avatarColor,
+            turn: { ...turn, playerUid: uid },
+          }
+        );
+        if (res.alreadyRecorded) {
+          return { turns: res.turns, players: res.players };
+        }
+        tx.update(ref, {
+          players: res.players,
+          turns: res.turns,
+          updatedAt: serverTimestamp(),
+        });
+        return { turns: res.turns, players: res.players };
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+      return null;
+    }
+  }
+
+  async leaveCloudSpeakingPlayerTransaction(roomCode: string): Promise<void> {
+    const uid = this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(clean)) return;
+    const ref = doc(db, 'speaking_rooms', clean);
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const data = snap.data() as LocalSpeakingRoom;
+        if (data.status === 'FINISHED') return;
+        const players = { ...(data.players || {}) };
+        if (!(uid in players)) return;
+        delete players[uid];
+        tx.update(ref, {
+          players,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    } catch {
+      // Ignore cleanup errors if room already closed
     }
   }
 

@@ -93,11 +93,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               className="row-between app-topbar-inner"
               style={{ maxWidth: 1080, margin: '0 auto', width: '100%' }}
             >
-              <div className="row" style={{ minWidth: 0 }}>
+              <div className="row" style={{ minWidth: 0, flex: '1 1 auto' }}>
                 {route !== 'home' ? (
                   <button
                     type="button"
                     className="btn-icon"
+                    style={{ flexShrink: 0 }}
                     aria-label={tr('Back to Home', 'رجوع عالرئيسية')}
                     onClick={() => navigate('home')}
                   >
@@ -133,7 +134,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </div>
               </div>
 
-              <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+              <div className="row app-topbar-actions" style={{ gap: 6, flexShrink: 0 }}>
                 <label htmlFor="header-cefr-select" className="sr-only">
                   {tr('Active CEFR level', 'مستوى CEFR الحالي')}
                 </label>
@@ -143,7 +144,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   value={profile.learningLevel}
                   onChange={(e) => void setLearningLevel(e.target.value)}
                   aria-label={tr('Active CEFR level', 'مستوى CEFR الحالي')}
-                  style={{ minWidth: 74, fontWeight: 800 }}
+                  style={{ fontWeight: 800 }}
                 >
                   {CEFR_LEVELS.map((lvl) => (
                     <option key={lvl} value={lvl}>

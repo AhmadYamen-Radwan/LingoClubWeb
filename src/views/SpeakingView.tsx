@@ -1896,152 +1896,157 @@ export const SpeakingView: React.FC = () => {
           ) : (
             <div className="stack-md">
               <div className="host-pin-hero">
-                <div className="stack-xs" style={{ gap: 2 }}>
+                <div className="stack-xs host-pin-meta" style={{ gap: 2 }}>
                   <span className="xs" style={{ opacity: 0.85, fontWeight: 800 }}>
                     {speakingRoomMode === 'CLOUD' ? tr('☁️ CLOUD', '☁️ سحابي') : tr('📡 LOCAL', '📡 محلّي')}{' '}
                     {isArabic
                       ? `غرفة حكي · الجولة ${speakingRoom.roundNumber} · ${Object.keys(speakingRoom.players).length} لاعب`
                       : `SPEAKING ROOM · ROUND ${speakingRoom.roundNumber} · ${Object.keys(speakingRoom.players).length} PLAYER(S)`}
                   </span>
-                  <h2 className="section-title ltr-text" dir="ltr" style={{ margin: 0, color: '#FFFFFF' }}>
+                  <h2 className="section-title ltr-text" dir="ltr" style={{ margin: 0, color: '#FFFFFF', overflowWrap: 'anywhere' }}>
                     {roomChallenge.title}
                   </h2>
                 </div>
-                <div className="row-wrap">
-                  <div className="host-pin-code">{speakingRoom.roomCode}</div>
-                  {speakingRoom.hostUid === currentUid ? (
-                    <>
-                      {speakingRoom.status !== 'FINISHED' ? (
+                <div className="host-pin-controls">
+                  <div className="host-pin-code" dir="ltr">
+                    <span className="host-pin-label">PIN</span>
+                    <span>{speakingRoom.roomCode}</span>
+                  </div>
+                  <div className="host-pin-actions">
+                    {speakingRoom.hostUid === currentUid ? (
+                      <>
+                        {speakingRoom.status !== 'FINISHED' ? (
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${speakingRoom.paused ? 'btn-mint' : ''}`}
+                            data-testid="host-speaking-pause-btn"
+                            style={
+                              speakingRoom.paused
+                                ? undefined
+                                : {
+                                    background: 'rgba(255,255,255,0.22)',
+                                    color: '#FFFFFF',
+                                    border: '1px solid rgba(255,255,255,0.38)',
+                                  }
+                            }
+                            onClick={async () => {
+                              const nextPaused = !speakingRoom.paused;
+                              const nextPausedAtMs = nextPaused ? Date.now() : 0;
+                              if (speakingRoomMode === 'CLOUD') {
+                                setSpeakingRoom({
+                                  ...speakingRoom,
+                                  paused: nextPaused,
+                                  pausedAtMs: nextPausedAtMs,
+                                  updatedAtMs: Date.now(),
+                                });
+                                await firebaseClient.updateCloudSpeakingRoom(speakingRoom.roomCode, {
+                                  paused: nextPaused,
+                                  pausedAtMs: nextPausedAtMs,
+                                });
+                              } else {
+                                const updated = nearbySync.toggleSpeakingRoomPause({
+                                  roomCode: speakingRoom.roomCode,
+                                  hostUid: currentUid,
+                                  paused: nextPaused,
+                                });
+                                if (updated) setSpeakingRoom({ ...updated });
+                              }
+                              sfx.playClick();
+                              toast(
+                                nextPaused
+                                  ? tr('⏸ Speaking room paused', '⏸ توقّفت غرفة الحكي مؤقتاً')
+                                  : tr('▶ Speaking room resumed', '▶ رجعت غرفة الحكي شغّالة'),
+                                'info'
+                              );
+                            }}
+                          >
+                            {speakingRoom.paused
+                              ? tr('▶ Resume Room', '▶ كمّل الغرفة')
+                              : tr('⏸ Pause Room', '⏸ وقّف الغرفة')}
+                          </button>
+                        ) : null}
                         <button
                           type="button"
-                          className={`btn btn-sm ${speakingRoom.paused ? 'btn-mint' : ''}`}
-                          data-testid="host-speaking-pause-btn"
-                          style={
-                            speakingRoom.paused
-                              ? undefined
-                              : {
-                                  background: 'rgba(255,255,255,0.22)',
-                                  color: '#FFFFFF',
-                                  border: '1px solid rgba(255,255,255,0.38)',
-                                }
-                          }
+                          className="btn btn-sm"
+                          style={{
+                            background: 'rgba(255,255,255,0.22)',
+                            color: '#FFFFFF',
+                            border: '1px solid rgba(255,255,255,0.38)',
+                          }}
                           onClick={async () => {
-                            const nextPaused = !speakingRoom.paused;
-                            const nextPausedAtMs = nextPaused ? Date.now() : 0;
+                            const next = pickRandomSpeakingChallenge({
+                              cefrFilter: speakingRoom.cefrFilter,
+                              categoryFilter: speakingRoom.categoryFilter,
+                              excludeIds: [roomChallenge.id],
+                            });
+                            const nextRound = speakingRoom.roundNumber + 1;
                             if (speakingRoomMode === 'CLOUD') {
+                              await firebaseClient.updateCloudSpeakingRoom(speakingRoom.roomCode, {
+                                challengeId: next.id,
+                                roundNumber: nextRound,
+                                paused: false,
+                                pausedAtMs: 0,
+                              });
                               setSpeakingRoom({
                                 ...speakingRoom,
-                                paused: nextPaused,
-                                pausedAtMs: nextPausedAtMs,
+                                challengeId: next.id,
+                                roundNumber: nextRound,
+                                paused: false,
+                                pausedAtMs: 0,
                                 updatedAtMs: Date.now(),
                               });
-                              await firebaseClient.updateCloudSpeakingRoom(speakingRoom.roomCode, {
-                                paused: nextPaused,
-                                pausedAtMs: nextPausedAtMs,
-                              });
                             } else {
-                              const updated = nearbySync.toggleSpeakingRoomPause({
+                              const updated = nearbySync.rollSpeakingRoomChallenge({
                                 roomCode: speakingRoom.roomCode,
-                                hostUid: currentUid,
-                                paused: nextPaused,
+                                challengeId: next.id,
+                                nextRound,
                               });
                               if (updated) setSpeakingRoom({ ...updated });
                             }
-                            sfx.playClick();
-                            toast(
-                              nextPaused
-                                ? tr('⏸ Speaking room paused', '⏸ توقّفت غرفة الحكي مؤقتاً')
-                                : tr('▶ Speaking room resumed', '▶ رجعت غرفة الحكي شغّالة'),
-                              'info'
-                            );
-                          }}
-                        >
-                          {speakingRoom.paused
-                            ? tr('▶ Resume Room', '▶ كمّل الغرفة')
-                            : tr('⏸ Pause Room', '⏸ وقّف الغرفة')}
-                        </button>
-                      ) : null}
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        style={{
-                          background: 'rgba(255,255,255,0.22)',
-                          color: '#FFFFFF',
-                          border: '1px solid rgba(255,255,255,0.38)',
-                        }}
-                        onClick={async () => {
-                          const next = pickRandomSpeakingChallenge({
-                            cefrFilter: speakingRoom.cefrFilter,
-                            categoryFilter: speakingRoom.categoryFilter,
-                            excludeIds: [roomChallenge.id],
-                          });
-                          const nextRound = speakingRoom.roundNumber + 1;
-                          if (speakingRoomMode === 'CLOUD') {
-                            await firebaseClient.updateCloudSpeakingRoom(speakingRoom.roomCode, {
-                              challengeId: next.id,
-                              roundNumber: nextRound,
-                              paused: false,
-                              pausedAtMs: 0,
-                            });
-                            setSpeakingRoom({
-                              ...speakingRoom,
-                              challengeId: next.id,
-                              roundNumber: nextRound,
-                              paused: false,
-                              pausedAtMs: 0,
+                            setRoomBookmark({
+                              kind: 'SPEAKING',
+                              mode: speakingRoomMode,
+                              roomCode: speakingRoom.roomCode,
+                              title: next.title,
                               updatedAtMs: Date.now(),
                             });
-                          } else {
-                            const updated = nearbySync.rollSpeakingRoomChallenge({
-                              roomCode: speakingRoom.roomCode,
-                              challengeId: next.id,
-                              nextRound,
+                            setRoomTranscript('');
+                            setRoomLastEval(null);
+                            setSpeechSnapshot({
+                              ...EMPTY_SPEECH_SNAPSHOT,
+                              speechApiSupported: isSpeechRecognitionAvailable(),
                             });
-                            if (updated) setSpeakingRoom({ ...updated });
+                            sfx.playClick();
+                          }}
+                        >
+                          🎲 {tr('Next Round Topic', 'موضوع جولة جديدة')}
+                        </button>
+                      </>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn btn-danger-soft btn-sm"
+                      onClick={async () => {
+                        stopMicIfActive();
+                        if (speakingRoomMode === 'CLOUD') {
+                          if (speakingRoom.hostUid === currentUid) {
+                            await firebaseClient.deleteCloudSpeakingRoom(speakingRoom.roomCode);
+                          } else {
+                            await firebaseClient.leaveCloudSpeakingPlayerTransaction(speakingRoom.roomCode);
                           }
-                          setRoomBookmark({
-                            kind: 'SPEAKING',
-                            mode: speakingRoomMode,
-                            roomCode: speakingRoom.roomCode,
-                            title: next.title,
-                            updatedAtMs: Date.now(),
-                          });
-                          setRoomTranscript('');
-                          setRoomLastEval(null);
-                          setSpeechSnapshot({
-                            ...EMPTY_SPEECH_SNAPSHOT,
-                            speechApiSupported: isSpeechRecognitionAvailable(),
-                          });
-                          sfx.playClick();
-                        }}
-                      >
-                        🎲 {tr('Next Round Topic', 'موضوع جولة جديدة')}
-                      </button>
-                    </>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="btn btn-danger-soft btn-sm"
-                    onClick={async () => {
-                      stopMicIfActive();
-                      if (speakingRoomMode === 'CLOUD') {
-                        if (speakingRoom.hostUid === currentUid) {
-                          await firebaseClient.deleteCloudSpeakingRoom(speakingRoom.roomCode);
                         } else {
-                          await firebaseClient.leaveCloudSpeakingPlayerTransaction(speakingRoom.roomCode);
+                          nearbySync.leaveSpeakingRoom({
+                            roomCode: speakingRoom.roomCode,
+                            playerUid: currentUid,
+                          });
                         }
-                      } else {
-                        nearbySync.leaveSpeakingRoom({
-                          roomCode: speakingRoom.roomCode,
-                          playerUid: currentUid,
-                        });
-                      }
-                      setRoomBookmark(null);
-                      setSpeakingRoom(null);
-                    }}
-                  >
-                    {tr('Leave Room', 'اطلع من الغرفة')}
-                  </button>
+                        setRoomBookmark(null);
+                        setSpeakingRoom(null);
+                      }}
+                    >
+                      {tr('Leave Room', 'اطلع من الغرفة')}
+                    </button>
+                  </div>
                 </div>
               </div>
 

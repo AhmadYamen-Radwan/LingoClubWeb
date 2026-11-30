@@ -325,3 +325,57 @@ test('phase-aware score masking holds round points until REVEAL and reveals full
   assert.equal(summary.leader?.nickname, 'Amira');
   assert.equal(summary.leader?.score, 1750);
 });
+
+test('computeLiveQuestionRemainingSec, pause snapshot, and resumed start timestamp preserve exact remaining seconds', async () => {
+  const {
+    computeLiveQuestionRemainingSec,
+    computePausedQuizRoomFields,
+    computeResumedQuestionStartedAtMs,
+  } = await import('./quizLogic');
+
+  const t0 = 1_700_000_000_000;
+  // 5s elapsed out of 20s -> 15s left
+  assert.equal(
+    computeLiveQuestionRemainingSec({ questionStartedAtMs: t0, limitSec: 20, nowMs: t0 + 5_000 }),
+    15
+  );
+
+  // Pause at +5s -> 15s frozen even 30s later
+  const pauseSnap = computePausedQuizRoomFields({
+    questionStartedAtMs: t0,
+    limitSec: 20,
+    nowMs: t0 + 5_000,
+  });
+  assert.equal(pauseSnap.paused, true);
+  assert.equal(pauseSnap.pausedRemainingSec, 15);
+  assert.equal(
+    computeLiveQuestionRemainingSec({
+      questionStartedAtMs: t0,
+      limitSec: 20,
+      nowMs: t0 + 35_000,
+      paused: pauseSnap.paused,
+      pausedAtMs: pauseSnap.pausedAtMs,
+      pausedRemainingSec: pauseSnap.pausedRemainingSec,
+    }),
+    15
+  );
+
+  // Resume at +35s -> shifted startedAt yields 15s remaining at resume time
+  const resumedStart = computeResumedQuestionStartedAtMs({
+    questionStartedAtMs: t0,
+    pausedAtMs: pauseSnap.pausedAtMs,
+    pausedRemainingSec: pauseSnap.pausedRemainingSec,
+    limitSec: 20,
+    nowMs: t0 + 35_000,
+  });
+  assert.equal(
+    computeLiveQuestionRemainingSec({
+      questionStartedAtMs: resumedStart,
+      limitSec: 20,
+      nowMs: t0 + 35_000,
+      paused: false,
+    }),
+    15
+  );
+});
+

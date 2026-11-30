@@ -706,3 +706,87 @@ export function computeRevealRoundSummary(standings: RevealStandingEntry[] = [])
   };
 }
 
+export function computeLiveQuestionRemainingSec({
+  questionStartedAtMs,
+  limitSec,
+  nowMs = Date.now(),
+  paused = false,
+  pausedAtMs = 0,
+  pausedRemainingSec,
+}: {
+  questionStartedAtMs: number;
+  limitSec: number;
+  nowMs?: number;
+  paused?: boolean;
+  pausedAtMs?: number;
+  pausedRemainingSec?: number;
+}): number {
+  const safeLimit = Math.max(5, Math.min(120, Math.round(Number(limitSec) || 20)));
+  if (paused) {
+    if (
+      typeof pausedRemainingSec === 'number' &&
+      Number.isFinite(pausedRemainingSec) &&
+      pausedRemainingSec >= 0
+    ) {
+      return Math.max(0, Math.min(safeLimit, Math.round(pausedRemainingSec)));
+    }
+    const effectiveNow = pausedAtMs > 0 ? pausedAtMs : nowMs;
+    if (!questionStartedAtMs || questionStartedAtMs <= 0) return safeLimit;
+    const elapsedSec = Math.max(0, Math.floor((effectiveNow - questionStartedAtMs) / 1000));
+    return Math.max(0, Math.min(safeLimit, safeLimit - elapsedSec));
+  }
+  if (!questionStartedAtMs || questionStartedAtMs <= 0) return safeLimit;
+  const elapsedSec = Math.max(0, Math.floor((nowMs - questionStartedAtMs) / 1000));
+  return Math.max(0, Math.min(safeLimit, safeLimit - elapsedSec));
+}
+
+export function computePausedQuizRoomFields({
+  questionStartedAtMs,
+  limitSec,
+  nowMs = Date.now(),
+}: {
+  questionStartedAtMs: number;
+  limitSec: number;
+  nowMs?: number;
+}): { paused: true; pausedAtMs: number; pausedRemainingSec: number } {
+  const pausedRemainingSec = computeLiveQuestionRemainingSec({
+    questionStartedAtMs,
+    limitSec,
+    nowMs,
+    paused: false,
+  });
+  return {
+    paused: true,
+    pausedAtMs: nowMs,
+    pausedRemainingSec,
+  };
+}
+
+export function computeResumedQuestionStartedAtMs({
+  questionStartedAtMs,
+  pausedAtMs = 0,
+  pausedRemainingSec,
+  limitSec,
+  nowMs = Date.now(),
+}: {
+  questionStartedAtMs: number;
+  pausedAtMs?: number;
+  pausedRemainingSec?: number;
+  limitSec: number;
+  nowMs?: number;
+}): number {
+  const safeLimit = Math.max(5, Math.min(120, Math.round(Number(limitSec) || 20)));
+  if (
+    typeof pausedRemainingSec === 'number' &&
+    Number.isFinite(pausedRemainingSec) &&
+    pausedRemainingSec >= 0
+  ) {
+    const remainingClamped = Math.max(0, Math.min(safeLimit, Math.round(pausedRemainingSec)));
+    const elapsedSec = Math.max(0, safeLimit - remainingClamped);
+    return nowMs - elapsedSec * 1000;
+  }
+  if (pausedAtMs > 0 && questionStartedAtMs > 0 && nowMs >= pausedAtMs) {
+    return questionStartedAtMs + (nowMs - pausedAtMs);
+  }
+  return questionStartedAtMs || nowMs;
+}

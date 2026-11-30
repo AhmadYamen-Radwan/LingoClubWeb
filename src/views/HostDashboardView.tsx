@@ -11,8 +11,11 @@ import { useSoundEffects } from '../hooks/useSoundEffects';
 import { DEFAULT_BATTLE_TEAMS, avatarColorForTag } from '../utils/constants';
 import {
   buildRevealLeaderboardStandings,
+  buildRoomContendersForPhase,
+  computeDisplayScoreForPhase,
   computeLiveQuestionRemainingSec,
   computeQuizPointsEarned,
+  computeRevealRoundSummary,
   evaluateQuizQuestionAnswer,
   getQuizQuestionTypeMeta,
   normalizeQuizQuestionType,
@@ -154,6 +157,17 @@ export const HostDashboardView: React.FC = () => {
     room.currentQuestionIndex,
     currentUid
   );
+  const phaseRoster = buildRoomContendersForPhase(
+    players,
+    room.status,
+    room.currentQuestionIndex
+  );
+  const myDisplayScore = myPlayer
+    ? computeDisplayScoreForPhase(myPlayer, room.status, room.currentQuestionIndex)
+    : 0;
+  const masterDisplayByUid = new Map(
+    phaseRoster.map((item) => [String(item.player.playerUid || item.player.uid || ''), item])
+  );
 
   const masterLeaderboardCount = Array.isArray(room.leaderboard) ? room.leaderboard.length : 0;
 
@@ -237,7 +251,7 @@ export const HostDashboardView: React.FC = () => {
     <div className="stack-lg" data-testid="host-dashboard-view">
       {/* Host Header Banner */}
       <div className="host-pin-hero">
-        <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: 1 }}>
+        <div className="stack-xs host-pin-meta" style={{ gap: 4 }}>
           <div className="row-wrap">
             <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.22)', color: '#FFFFFF', fontWeight: 800 }}>
               {tr('🎙️ HOST DASHBOARD', '🎙️ لوحة المضيف')}
@@ -262,40 +276,45 @@ export const HostDashboardView: React.FC = () => {
                 data-testid="live-room-my-score"
                 style={{ background: 'rgba(255,255,255,0.22)', color: '#FFFFFF', fontWeight: 800 }}
               >
-                {tr('🏆 Your Score:', '🏆 علامتك:')} {Number(myPlayer.score || 0).toLocaleString()} {tr('pts', 'نقطة')}
-                {Number(myPlayer.streak || 0) >= 2 ? ` · 🔥${myPlayer.streak}` : ''}
+                {tr('🏆 Your Score:', '🏆 علامتك:')} {myDisplayScore.toLocaleString()} {tr('pts', 'نقطة')}
+                {Number(myPlayer.streak || 0) >= 2 && room.status !== RoomStatus.QUESTION
+                  ? ` · 🔥${myPlayer.streak}`
+                  : ''}
               </span>
             ) : null}
           </div>
           <h1
             dir={resolveTextDirection(room.quizTitle)}
             className={`section-title ${hasArabicChars(room.quizTitle) ? 'arabic-text' : 'bidi-auto'}`}
-            style={{ margin: 0, color: '#FFFFFF' }}
+            style={{ margin: 0, color: '#FFFFFF', overflowWrap: 'anywhere' }}
           >
             {room.quizTitle}
           </h1>
         </div>
 
-        <div className="row-wrap" style={{ alignItems: 'center' }}>
+        <div className="host-pin-controls">
           <div className="host-pin-code" dir="ltr" data-testid="live-room-pin">
-            {room.roomCode}
+            <span className="host-pin-label">PIN</span>
+            <span>{room.roomCode}</span>
           </div>
-          <button
-            type="button"
-            className="btn btn-sm"
-            style={{ background: 'rgba(255,255,255,0.22)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.35)' }}
-            onClick={handleCopyPin}
-          >
-            {copiedPin ? tr('✓ Copied!', '✓ اننسخ!') : tr('📋 Copy PIN', '📋 انسخ الرمز')}
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger-soft btn-sm"
-            data-testid="host-close-room-btn"
-            onClick={() => void leaveRoom()}
-          >
-            {tr('Close Room', 'سكّر الغرفة')}
-          </button>
+          <div className="host-pin-actions">
+            <button
+              type="button"
+              className="btn btn-sm"
+              style={{ background: 'rgba(255,255,255,0.22)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.35)' }}
+              onClick={handleCopyPin}
+            >
+              {copiedPin ? tr('✓ Copied!', '✓ اننسخ!') : tr('📋 Copy PIN', '📋 انسخ الرمز')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger-soft btn-sm"
+              data-testid="host-close-room-btn"
+              onClick={() => void leaveRoom()}
+            >
+              {tr('Close Room', 'سكّر الغرفة')}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -331,7 +350,7 @@ export const HostDashboardView: React.FC = () => {
           </span>
         </div>
 
-        <div className="row-wrap" style={{ gap: 8 }}>
+        <div className="host-master-actions">
           <button
             type="button"
             className={`chip ${hostPlaysAlong ? 'selected' : ''}`}
@@ -356,7 +375,7 @@ export const HostDashboardView: React.FC = () => {
           {room.status === RoomStatus.LOBBY ? (
             <button
               type="button"
-              className="btn btn-mint btn-sm"
+              className="btn btn-mint btn-sm host-mobile-cta"
               data-testid="host-start-question-btn"
               onClick={() => {
                 play('quiz-transition');
@@ -382,7 +401,7 @@ export const HostDashboardView: React.FC = () => {
               </button>
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
+                className="btn btn-primary btn-sm host-mobile-cta"
                 data-testid="host-reveal-answer-btn"
                 onClick={() => {
                   playEffect('answer-reveal');
@@ -411,7 +430,7 @@ export const HostDashboardView: React.FC = () => {
             room.currentQuestionIndex + 1 < room.questions.length ? (
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
+                className="btn btn-primary btn-sm host-mobile-cta"
                 data-testid="host-next-question-btn"
                 onClick={() => {
                   playEffect('answer-reveal');
@@ -425,7 +444,7 @@ export const HostDashboardView: React.FC = () => {
             ) : (
               <button
                 type="button"
-                className="btn btn-mint btn-sm"
+                className="btn btn-mint btn-sm host-mobile-cta"
                 data-testid="host-show-podium-btn"
                 onClick={() => {
                   playEffect('game-win');
@@ -821,7 +840,7 @@ export const HostDashboardView: React.FC = () => {
                     ) : (
                       <div
                         className="kahoot-grid"
-                        style={qType === 'TRUE_FALSE' ? { gridTemplateColumns: '1fr 1fr' } : undefined}
+                        style={qType === 'TRUE_FALSE' ? { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } : undefined}
                         key={`host-q-${room.currentQuestionIndex}`}
                       >
                         {q.options.map((opt, idx) => {
@@ -854,8 +873,8 @@ export const HostDashboardView: React.FC = () => {
                   <div className="card card-soft-primary" style={{ padding: 12 }}>
                     <span className="small" style={{ fontWeight: 700 }}>
                       {tr(
-                        'Your host answer is locked! Use Reveal Answer & Standings when players finish.',
-                        'تثبّت جوابك! اكبس كشف الجواب والترتيب بس يخلّصوا اللاعبين.'
+                        'Your host answer is locked! Your round score updates after Reveal Answer & Standings.',
+                        'تثبّت جوابك! علامة هالجولة بتتحدّث بعد ما تكشف الجواب والترتيب.'
                       )}
                     </span>
                   </div>
@@ -919,12 +938,91 @@ export const HostDashboardView: React.FC = () => {
                     {q.prompt}
                   </h2>
 
+                  {(() => {
+                    const myStanding = masterStandings.find((s) => s.isCurrentUser) || null;
+                    const roundSummary = computeRevealRoundSummary(masterStandings);
+                    if (myStanding) {
+                      return (
+                        <div
+                          className={`card ${
+                            qType === 'SLIDE'
+                              ? 'card-soft-primary'
+                              : myStanding.lastAnswerCorrect
+                              ? 'card-soft-mint'
+                              : 'card-soft-secondary'
+                          } row-between row-wrap`}
+                          style={{ padding: 12 }}
+                          data-testid="reveal-score-banner"
+                        >
+                          <div className="stack-xs" style={{ gap: 2 }}>
+                            <strong className="small">
+                              {qType === 'SLIDE'
+                                ? tr('🎞️ Slide reviewed', '🎞️ تم عرض الشريحة')
+                                : myStanding.answeredThisQuestion
+                                ? myStanding.lastAnswerCorrect
+                                  ? tr(
+                                      `✓ Correct! +${myStanding.lastPointsEarned.toLocaleString()} pts`,
+                                      `✓ صح! +${myStanding.lastPointsEarned.toLocaleString()} نقطة`
+                                    )
+                                  : tr('✕ Incorrect · +0 pts', '✕ غلط · +0 نقطة')
+                                : tr('⏱ No answer submitted · +0 pts', '⏱ ما تبعت جواب · +0 نقطة')}
+                            </strong>
+                            <span className="xs muted">
+                              {isArabic
+                                ? `المركز #${myStanding.rank} من ${masterStandings.length}`
+                                : `Rank #${myStanding.rank} of ${masterStandings.length}`}
+                              {myStanding.streak >= 2 ? ` · 🔥 ${myStanding.streak}x` : ''}
+                            </span>
+                          </div>
+                          <span
+                            className="badge-pill mono tabular-nums"
+                            style={{ fontSize: '0.92rem', padding: '6px 12px', background: 'var(--surface)', color: 'var(--ink)' }}
+                          >
+                            {tr('Score:', 'العلامة:')} {myStanding.score.toLocaleString()} {tr('pts', 'نقطة')}
+                          </span>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div
+                        className="card card-soft-primary row-between row-wrap"
+                        style={{ padding: 12 }}
+                        data-testid="reveal-score-banner"
+                      >
+                        <div className="stack-xs" style={{ gap: 2 }}>
+                          <strong className="small">
+                            {qType === 'SLIDE'
+                              ? isArabic
+                                ? `خلصت الشريحة · ${players.length} متنافس`
+                                : `Slide complete · ${players.length} contender(s) in room`
+                              : isArabic
+                              ? `تحدّثت علامات الجولة · ${roundSummary.correctCount}/${Math.max(players.length, roundSummary.answeredCount)} صح`
+                              : `Round Scores Updated · ${roundSummary.correctCount}/${Math.max(players.length, roundSummary.answeredCount)} correct`}
+                          </strong>
+                          <span className="xs muted">
+                            {roundSummary.leader
+                              ? isArabic
+                                ? `المتصدّر: ${roundSummary.leader.nickname} (${roundSummary.leader.score.toLocaleString()} نقطة)`
+                                : `Leader: ${roundSummary.leader.nickname} (${roundSummary.leader.score.toLocaleString()} pts)`
+                              : tr('Waiting for contenders to score', 'بانتظار تسجيل نقاط المتنافسين')}
+                          </span>
+                        </div>
+                        <span className="badge-pill mono tabular-nums">
+                          {isArabic ? `س${room.currentQuestionIndex + 1} محسوب` : `Q${room.currentQuestionIndex + 1} Scored`}
+                        </span>
+                      </div>
+                    );
+                  })()}
+
                   {qType !== 'SLIDE' ? (
                     <div className="stack-xs">
                       <span className="xs muted" style={{ fontWeight: 800 }}>
                         {tr('LIVE ANSWER DISTRIBUTION', 'توزيع إجابات اللاعبين')}
                       </span>
-                      <div className="dist-chart" data-testid="answer-distribution-chart">
+                      <div
+                        className={`dist-chart ${distItems.length <= 2 ? 'dist-chart-2' : ''}`}
+                        data-testid="answer-distribution-chart"
+                      >
                         {distItems.map((item, idx) => {
                           const pct = Math.round((item.votes / totalVotes) * 100);
                           return (
@@ -940,14 +1038,9 @@ export const HostDashboardView: React.FC = () => {
                               </div>
                               <span
                                 dir={resolveTextDirection(item.label)}
-                                className={`xs ${hasArabicChars(item.label) ? 'arabic-text' : 'bidi-auto'}`}
+                                className={`xs dist-label ${hasArabicChars(item.label) ? 'arabic-text' : 'bidi-auto'}`}
                                 style={{
                                   fontWeight: item.isRight ? 800 : 600,
-                                  textAlign: 'center',
-                                  maxWidth: '100%',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
                                 }}
                               >
                                 {item.label}
@@ -1030,6 +1123,13 @@ export const HostDashboardView: React.FC = () => {
               <div className="stack-xs">
                 {masterStandings.slice(0, 12).map((entry) => {
                   const pUid = entry.playerUid;
+                  const liveMeta = masterDisplayByUid.get(pUid);
+                  const shownScore =
+                    room.status === RoomStatus.QUESTION
+                      ? liveMeta
+                        ? liveMeta.displayScore
+                        : Math.max(0, Number(entry.score || 0) - (entry.answeredThisQuestion ? Number(entry.lastPointsEarned || 0) : 0))
+                      : Number(entry.score || 0);
                   return (
                     <div key={pUid} className="row-between" style={{ gap: 8 }}>
                       <div className="row" style={{ gap: 8, minWidth: 0 }}>
@@ -1060,7 +1160,7 @@ export const HostDashboardView: React.FC = () => {
                           <span className="xs">{entry.answeredThisQuestion ? '✅' : '⏳'}</span>
                         ) : null}
                         <span className="xs mono tabular-nums" style={{ fontWeight: 800 }}>
-                          {Number(entry.score || 0).toLocaleString()}
+                          {shownScore.toLocaleString()}
                         </span>
                       </div>
                     </div>
