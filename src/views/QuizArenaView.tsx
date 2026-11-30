@@ -355,14 +355,22 @@ export const QuizArenaView: React.FC = () => {
     const gradedTotal = Math.max(1, countGradedQuizQuestions(soloRun.quiz.questions));
     if (nextIdx >= soloRun.quiz.questions.length) {
       const accuracyPct = Math.min(100, Math.round((soloRun.correctCount / gradedTotal) * 100));
+      const earnedXp = Math.max(40, Math.round(soloRun.score / 25));
       playEffect('game-win');
-      triggerConfetti();
+      triggerConfetti({
+        variant: 'victory',
+        title: accuracyPct >= 80 ? 'Quiz Challenge Won!' : 'Quiz Run Complete!',
+        arTitle: accuracyPct >= 80 ? 'فزت بتحدّي الأسئلة!' : 'خلصت جولة الأسئلة!',
+        subtitle: `${soloRun.quiz.title} · ${accuracyPct}% accuracy`,
+        arSubtitle: `${soloRun.quiz.title} · دقّة ${accuracyPct}%`,
+        xp: earnedXp,
+      });
       void awardActivity({
         activityType: ActivityType.QUIZ,
         title: soloRun.quiz.title,
         cefrLevel: soloRun.quiz.cefrLevel,
         score: soloRun.score,
-        xpDelta: Math.max(40, Math.round(soloRun.score / 25)),
+        xpDelta: earnedXp,
         accuracyPct,
         wordsPracticed: soloRun.quiz.questions.length,
         quizzesPlayedDelta: 1,

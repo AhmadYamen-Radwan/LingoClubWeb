@@ -188,7 +188,13 @@ export const PuzzlesView: React.FC = () => {
             const pts = 80 + Math.min(nextStreak, 5) * 15;
             setMixedStreak(nextStreak);
             setMixedScore((s) => s + pts);
-            triggerConfetti();
+            triggerConfetti({
+              variant: nextStreak >= 3 ? 'streak' : 'victory',
+              title: nextStreak >= 3 ? `${nextStreak}x Puzzle Streak!` : 'Word Puzzle Solved!',
+              arTitle: nextStreak >= 3 ? `سلسلة ${nextStreak} ألغاز صح!` : 'حلّيت اللغز بنجاح!',
+              subtitle: titleLabel,
+              xp: 30,
+            });
             void awardActivity({
               activityType: ActivityType.PUZZLE,
               title: `Mixed Forge · ${titleLabel}`,

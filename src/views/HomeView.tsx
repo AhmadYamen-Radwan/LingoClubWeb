@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { AppRoute } from '../types';
 import { useApp } from '../context/AppContext';
 import { DailyGoalRingCanvas, LanguageCubeCanvas } from '../components/Canvas3D';
@@ -6,6 +6,9 @@ import { GlobalTeamLeaderboard } from '../components/GlobalTeamLeaderboard';
 import { CefrBadge } from '../components/CefrBadge';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 import { DAILY_XP_TARGET, buildDailyQuests, epochDayNow } from '../utils/constants';
+import { FLASHCARD_DECKS } from '../data/curatedContent';
+import { WEEKLY_CURRICULUM } from '../data/weeklyCurriculum';
+import { SMART_DUE_QUEUE_ID, buildUnifiedSrsQueue } from '../utils/srsFlashcards';
 import { ttsSpeaker } from '../services/speechMedia';
 import { useSound } from '../hooks/useSound';
 import { getDailyQuestLocalized, getPhaseLabel } from '../utils/i18n';
@@ -76,6 +79,15 @@ const MODE_TILES: ModeTile[] = [
     accentBg: 'var(--accent-soft)',
   },
   {
+    route: 'voice',
+    title: 'Voice Training',
+    arTitle: 'تدريب النطق والصوت',
+    subtitle: 'Guided phonics, slow audio & mic feedback',
+    arSubtitle: 'تدريب نطق موجّه، صوت بطيء وتقييم فوري بالمايك',
+    icon: '🎙️',
+    accentBg: 'var(--tertiary-soft)',
+  },
+  {
     route: 'curriculum',
     title: 'Weekly 200 Words',
     arTitle: 'تحدّي الـ 200 كلمة الأسبوعي',
@@ -135,6 +147,9 @@ export const HomeView: React.FC = () => {
   const {
     profile,
     sessions,
+    customDecks,
+    weeklyProgress,
+    cardMasteryMap,
     mistakes,
     resolveMistake,
     clearMistakes,
@@ -162,6 +177,22 @@ export const HomeView: React.FC = () => {
     profile.dailyXpEpochDay === todayEpoch ? Math.max(0, Number(profile.dailyXp || 0)) : 0;
   const dailyPct = Math.min(100, Math.round((dailyXpToday / DAILY_XP_TARGET) * 100));
   const dailyQuests = buildDailyQuests({ profile, sessions, nowEpochDay: todayEpoch });
+
+  const dueSrsCards = useMemo(
+    () =>
+      buildUnifiedSrsQueue({
+        decks: [...customDecks, ...FLASHCARD_DECKS],
+        weeklyProgress,
+        weekCurriculum: WEEKLY_CURRICULUM,
+        masteryMap: cardMasteryMap,
+        mistakes,
+        scope: SMART_DUE_QUEUE_ID,
+        onlyDue: true,
+        lang: uiLanguage,
+      }),
+    [cardMasteryMap, customDecks, mistakes, uiLanguage, weeklyProgress]
+  );
+  const dueSrsCount = dueSrsCards.length;
 
   const showBookmarkBanner = Boolean(
     activeRoomBookmark &&
@@ -251,6 +282,15 @@ export const HomeView: React.FC = () => {
                   onClick={() => navigate('arcade')}
                 >
                   {tr('🎮 Open Arcade', '🎮 فوت عالأركيد')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  style={{ background: 'rgba(255,255,255,0.16)', color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.38)' }}
+                  onClick={() => navigate('voice')}
+                  data-testid="hero-voice-training-btn"
+                >
+                  {tr('🎙️ Voice Training', '🎙️ تدريب الصوت')}
                 </button>
               </div>
             </div>
@@ -435,6 +475,45 @@ export const HomeView: React.FC = () => {
         </form>
       </div>
 
+      {/* SRS Due-Review Reminder Card */}
+      <div
+        className={`srs-reminder-banner ${dueSrsCount > 0 ? 'has-due' : ''}`}
+        data-testid="home-srs-reminder"
+      >
+        <div className="row" style={{ gap: 12, flex: 1, minWidth: 220 }}>
+          <span style={{ fontSize: '1.6rem' }} aria-hidden="true">
+            {dueSrsCount > 0 ? '🧠' : '🎉'}
+          </span>
+          <div className="stack-xs" style={{ gap: 2 }}>
+            <strong className="small">
+              {dueSrsCount > 0
+                ? isArabic
+                  ? `${dueSrsCount} بطاقة مستحقّة للمراجعة الذكية اليوم`
+                  : `${dueSrsCount} cards due for SRS review`
+                : tr('All SRS flashcards caught up!', 'خلصت كل بطاقات التكرار المتباعد اليوم!')}
+            </strong>
+            <span className="xs muted">
+              {mistakes.length > 0
+                ? isArabic
+                  ? `متضمّنة ${mistakes.length} خطأ مزامَن من سجل الأخطاء للمراجعة`
+                  : `Includes ${mistakes.length} synced item(s) from your Mistake Bank`
+                : tr(
+                    'Short spaced-repetition sessions lock vocabulary into long-term memory',
+                    'جلسات المراجعة القصيرة بتثبّت المفردات بالذاكرة طويلة المدى'
+                  )}
+            </span>
+          </div>
+        </div>
+        <button
+          type="button"
+          className={`btn btn-sm ${dueSrsCount > 0 ? 'btn-primary' : 'btn-outline'}`}
+          onClick={() => navigate('cards')}
+          data-testid="home-srs-review-cta"
+        >
+          {dueSrsCount > 0 ? tr('Review Now →', 'راجع الآن ←') : tr('Open SRS Studio →', 'افتح البطاقات ←')}
+        </button>
+      </div>
+
       {/* Today's Quests */}
       <section className="stack-sm" aria-label={tr("Today's quests", 'مهمّات اليوم')} data-testid="daily-quests-section">
         <div className="row-between">
@@ -496,7 +575,7 @@ export const HomeView: React.FC = () => {
           <h2 className="section-title" style={{ margin: 0 }}>
             {tr('Explore All Studios', 'استكشف كل الاستوديوهات')}
           </h2>
-          <span className="xs muted">{tr('12 interactive modes', '12 نمط تفاعلي')}</span>
+          <span className="xs muted">{tr('13 interactive modes', '13 نمط تفاعلي')}</span>
         </div>
 
         <div className="grid-modes">

@@ -1451,8 +1451,141 @@ textarea.field {
 .confetti-layer {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
   z-index: 120;
+}
+
+.reward-banner-wrap {
+  position: fixed;
+  bottom: calc(84px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 125;
+  width: min(92vw, 460px);
+  pointer-events: none;
+}
+
+@media (min-width: 860px) {
+  .reward-banner-wrap {
+    bottom: 24px;
+  }
+}
+
+.reward-banner {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1.5px solid var(--outline);
+  box-shadow: var(--shadow-lg);
+  animation: rewardPopIn 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.reward-banner.reward-variant-victory {
+  border-color: var(--primary);
+}
+
+.reward-banner.reward-variant-lesson {
+  border-color: var(--tertiary);
+}
+
+.reward-banner.reward-variant-badge {
+  border-color: var(--accent);
+}
+
+.reward-banner.reward-variant-streak {
+  border-color: var(--secondary);
+}
+
+.reward-banner-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--primary-soft);
+  display: grid;
+  place-items: center;
+  font-size: 1.35rem;
+  flex-shrink: 0;
+}
+
+.reward-variant-lesson .reward-banner-icon {
+  background: var(--tertiary-soft);
+}
+
+.reward-variant-badge .reward-banner-icon {
+  background: var(--accent-soft);
+}
+
+.reward-variant-streak .reward-banner-icon {
+  background: var(--secondary-soft);
+}
+
+.reward-banner-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reward-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.reward-banner-title {
+  font-size: 0.94rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.reward-banner-xp {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--tertiary);
+  white-space: nowrap;
+}
+
+.reward-banner-sub {
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  line-height: 1.35;
+}
+
+.reward-banner-close {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+@keyframes rewardPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reward-banner {
+    animation: none;
+  }
+}
+
+:root.reduce-effects .reward-banner {
+  animation: none;
 }
 
 /* Audiobook Equalizer Bars */
@@ -3079,4 +3212,377 @@ textarea.field {
     height: 58px;
   }
 }
+
+/* SRS Flashcards Review Studio */
+.srs-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .srs-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.srs-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 9px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1.5px solid var(--outline-soft);
+  box-shadow: var(--shadow-sm);
+}
+
+.srs-stat-card.is-due {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.srs-stat-value {
+  font-size: 1.22rem;
+  font-weight: 900;
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.srs-stat-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.srs-box-meter {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.srs-box-segment {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px;
+  border-radius: var(--r-md);
+  background: var(--surface-variant);
+  border: 1px solid var(--outline-soft);
+}
+
+.srs-box-segment.is-active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.srs-box-bar {
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--outline-soft);
+  overflow: hidden;
+}
+
+.srs-box-bar-fill {
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--primary) 0%, var(--secondary) 100%);
+  transition: width 0.3s ease;
+}
+
+.srs-flip-card {
+  min-height: 204px;
+}
+
+.srs-flip-card .flip-face {
+  padding: 16px 20px;
+}
+
+.srs-flip-card .flip-front {
+  background: linear-gradient(160deg, var(--surface) 0%, var(--surface-variant) 100%);
+  border: 1.5px solid var(--outline-soft);
+}
+
+.srs-flip-card .flip-back {
+  background: linear-gradient(155deg, var(--primary-soft) 0%, var(--surface) 100%);
+  color: var(--ink);
+  border: 1.5px solid var(--primary);
+}
+
+.srs-rating-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 600px) {
+  .srs-rating-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.srs-rate-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 64px;
+  padding: 10px 8px;
+  border-radius: var(--r-lg);
+  border: 1.5px solid var(--outline-soft);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.srs-rate-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.srs-rate-btn:active {
+  transform: translateY(1px);
+}
+
+.srs-rate-again {
+  border-color: color-mix(in srgb, var(--error) 55%, var(--outline-soft));
+  background: color-mix(in srgb, var(--error) 10%, var(--surface));
+}
+
+.srs-rate-hard {
+  border-color: color-mix(in srgb, var(--accent) 65%, var(--outline-soft));
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+}
+
+.srs-rate-good {
+  border-color: color-mix(in srgb, var(--primary) 65%, var(--outline-soft));
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface));
+}
+
+.srs-rate-easy {
+  border-color: color-mix(in srgb, var(--tertiary) 65%, var(--outline-soft));
+  background: color-mix(in srgb, var(--tertiary) 12%, var(--surface));
+}
+
+.srs-rate-title {
+  font-size: 0.92rem;
+  font-weight: 900;
+}
+
+.srs-rate-interval {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.srs-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 6px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  font-family: var(--font-mono, monospace);
+  background: var(--surface-variant);
+  border: 1px solid var(--outline-soft);
+  color: var(--muted);
+}
+
+:root.reduce-effects .flip-card {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flip-card {
+    transition: none;
+  }
+}
+
+/* Home SRS Due-Review Reminder Card */
+.srs-reminder-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1.5px solid var(--outline-soft);
+  box-shadow: var(--shadow-sm);
+}
+
+.srs-reminder-banner.has-due {
+  background: linear-gradient(135deg, var(--accent-soft) 0%, var(--primary-soft) 100%);
+  border-color: var(--primary);
+}
+
+/* SRS Typed Recall Input & Feedback */
+.srs-type-recall-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  border: 1.5px solid var(--outline-soft);
+  box-shadow: var(--shadow-sm);
+}
+
+.srs-recall-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: var(--r-md);
+  font-size: 0.85rem;
+}
+
+.srs-recall-banner.is-pass {
+  background: var(--tertiary-soft);
+  color: var(--on-tertiary-soft);
+  border: 1.5px solid var(--tertiary);
+}
+
+.srs-recall-banner.is-retry {
+  background: var(--accent-soft);
+  color: var(--on-accent-soft);
+  border: 1.5px solid var(--accent);
+}
+
+/* Achievement & Mastery Rank System */
+.achievement-rank-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--r-lg);
+  background: linear-gradient(150deg, var(--primary-soft) 0%, var(--surface) 75%);
+  border: 1.5px solid var(--primary);
+}
+
+.achievement-rank-crest {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  font-size: 1.9rem;
+  background: var(--surface);
+  border: 1.5px solid var(--primary);
+  box-shadow: var(--shadow-sm);
+  flex-shrink: 0;
+}
+
+.achievement-rank-next {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.achievement-dual-bars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 600px) {
+  .achievement-dual-bars {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.achievement-meter-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--outline-soft);
+}
+
+.achievement-ladder {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+@media (max-width: 560px) {
+  .achievement-ladder {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.achievement-ladder-step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--outline-soft);
+  opacity: 0.65;
+}
+
+.achievement-ladder-step.is-reached {
+  opacity: 0.92;
+  border-color: var(--tertiary);
+}
+
+.achievement-ladder-step.is-current {
+  opacity: 1;
+  background: var(--tertiary-soft);
+  color: var(--on-tertiary-soft);
+  border: 1.5px solid var(--tertiary);
+}
+
+.achievement-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 900px) {
+  .achievement-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .achievement-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.achievement-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px;
+  border-radius: var(--r-lg);
+  background: var(--surface-variant);
+  border: 1.5px solid var(--outline-soft);
+  opacity: 0.78;
+}
+
+.achievement-card.is-unlocked {
+  background: var(--surface);
+  border-color: var(--tertiary);
+  box-shadow: var(--shadow-sm);
+  opacity: 1;
+}
+
+
 

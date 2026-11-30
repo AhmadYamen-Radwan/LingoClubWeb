@@ -8,8 +8,14 @@ import {
 import { CefrBadge } from '../components/CefrBadge';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { UserProgressCard } from '../components/UserProgressCard';
+import { AchievementSystem } from '../components/AchievementSystem';
 import { useTheme } from '../hooks/useTheme';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
+import {
+  computeAchievementMetrics,
+  getRankDisplayTitle,
+  resolveAchievementRank,
+} from '../utils/achievementSystem';
 import {
   formatRelTimeLocalized,
   getActivityLabel,
@@ -29,6 +35,8 @@ export const ProfileView: React.FC = () => {
     isOfflineMode,
     user,
     sessions,
+    weeklyProgress,
+    cardMasteryMap,
     updateDisplayName,
     setLearningLevel,
     googleOAuthClientId,
@@ -111,6 +119,13 @@ export const ProfileView: React.FC = () => {
   }, [profile.displayName]);
   const rank = computePlayerRank(profile.xp);
   const rankTitle = getPlayerRankTitle(rank.level, rank.title, uiLanguage);
+  const achievementMetrics = computeAchievementMetrics({
+    profile,
+    weeklyProgress,
+    cardMasteryMap,
+    sessions,
+  });
+  const achievementRank = resolveAchievementRank(achievementMetrics).currentRank;
   const localizedBadges = getLocalizedBadges(uiLanguage);
   const initials = (profile.displayName || 'EX').trim().slice(0, 2).toUpperCase();
 
@@ -181,6 +196,9 @@ export const ProfileView: React.FC = () => {
             <div className="row-wrap">
               <span className="badge-pill card-soft-primary">
                 {rank.icon} {isArabic ? `مستوى ${rank.level} · ${rankTitle}` : `Lv.${rank.level} · ${rankTitle}`}
+              </span>
+              <span className="badge-pill card-soft-mint" data-testid="profile-achievement-rank-pill">
+                {achievementRank.icon} {getRankDisplayTitle(achievementRank, uiLanguage)}
               </span>
               <CefrBadge level={profile.learningLevel} />
               <span className="badge-pill card-soft-amber">
@@ -418,6 +436,9 @@ export const ProfileView: React.FC = () => {
 
       {/* Recharts Proficiency & Activity Visualization */}
       <UserProgressCard />
+
+      {/* Achievement & Mastery Rank System */}
+      <AchievementSystem />
 
       {/* Badges Grid */}
       <section className="card stack-sm">

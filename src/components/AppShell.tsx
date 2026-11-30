@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { AppRoute } from '../types';
 import { useApp } from '../context/AppContext';
 import { CEFR_LEVELS } from '../utils/constants';
@@ -6,6 +6,7 @@ import { TeamBuzzerOverlay } from './TeamBuzzerOverlay';
 import { ThemeToggle } from './ThemeToggle';
 import { SfxToggle } from './SfxToggle';
 import { LanguageToggle } from './LanguageToggle';
+import { RewardAnimation } from './RewardAnimation';
 import { RAIL_LABELS_AR, getRouteTitle } from '../utils/i18n';
 
 interface NavItem {
@@ -33,65 +34,6 @@ const MOBILE_TABS: NavItem[] = [
   { id: 'profile', label: 'Profile', labelAr: 'ملفي', icon: '👤' },
 ];
 
-const ConfettiOverlay: React.FC<{ trigger: number }> = ({ trigger }) => {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  useEffect(() => {
-    if (!trigger) return;
-    if (
-      document.documentElement.classList.contains('reduce-effects') ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    ) {
-      return;
-    }
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
-    const colors = ['#563AE4', '#FF5A5F', '#0E9F6E', '#F59E0B', '#1368CE'];
-    const particles = Array.from({ length: 48 }, () => ({
-      x: Math.random() * canvas.width,
-      y: -20 - Math.random() * 120,
-      vx: (Math.random() - 0.5) * 6,
-      vy: 3 + Math.random() * 5,
-      size: 6 + Math.random() * 6,
-      color: colors[Math.floor(Math.random() * colors.length)],
-      rot: Math.random() * Math.PI * 2,
-    }));
-
-    let raf = 0;
-    let frames = 0;
-    const tick = () => {
-      frames += 1;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      particles.forEach((p) => {
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vy += 0.12;
-        p.rot += 0.1;
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rot);
-        ctx.fillStyle = p.color;
-        ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
-        ctx.restore();
-      });
-      if (frames < 110) {
-        raf = requestAnimationFrame(tick);
-      } else {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-      }
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [trigger]);
-
-  return <canvas ref={canvasRef} className="confetti-layer" aria-hidden="true" />;
-};
-
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
     route,
@@ -106,6 +48,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     dismissHostAlert,
     toasts,
     confettiVersion,
+    rewardEvent,
     openTeamBuzzer,
     uiLanguage,
     isArabic,
@@ -300,7 +243,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       ) : null}
 
       <TeamBuzzerOverlay />
-      <ConfettiOverlay trigger={confettiVersion} />
+      <RewardAnimation trigger={confettiVersion} event={rewardEvent} lang={uiLanguage} />
     </div>
   );
 };

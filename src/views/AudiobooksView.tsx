@@ -109,7 +109,13 @@ export const AudiobooksView: React.FC = () => {
       return;
     }
     sfx.playFanfare();
-    triggerConfetti();
+    triggerConfetti({
+      variant: 'lesson',
+      title: 'Chapter Lesson Complete!',
+      arTitle: 'خلصت فصل القصة!',
+      subtitle: `${book.title} · ${chapter?.title || 'Chapter'}`,
+      xp: 55,
+    });
     await markAudiobookChapterDone(chapKey);
     await awardActivity({
       activityType: ActivityType.AUDIOBOOK,

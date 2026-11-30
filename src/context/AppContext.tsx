@@ -28,6 +28,7 @@ import {
   RoomStatus,
   ScoreRecord,
   SessionRecord,
+  SrsRating,
   Team,
   TeamBuzzerState,
   TeamContribution,
@@ -40,6 +41,11 @@ import { useTheme } from '../hooks/useTheme';
 import { useHaptics } from '../hooks/useHaptics';
 import { soundManager } from '../hooks/useSound';
 import { HapticPatternName } from '../utils/haptics';
+import {
+  RewardEvent,
+  RewardTriggerOptions,
+  buildRewardEvent,
+} from '../utils/rewardAnimation';
 import { firebaseClient } from '../services/firebaseClient';
 import { googleOAuthClientId } from '../firebase';
 import { LocalArcadeRoom, nearbySync } from '../services/nearbySync';
@@ -62,6 +68,8 @@ import {
 } from '../utils/constants';
 import { detectDepartedPlayers } from '../utils/quizLogic';
 import { isSystemControlMessage, resolveInitialRouteFromSearch } from '../utils/gameLogic';
+import { computeSrsReview } from '../utils/srsFlashcards';
+import { evaluateAchievementSystem } from '../utils/achievementSystem';
 import { ThemeMode } from '../utils/theme';
 import { useUiLanguage } from '../hooks/useUiLanguage';
 import { UiLanguage } from '../utils/i18n';
@@ -105,6 +113,7 @@ export interface AppContextValue {
     cardKey: string;
     deckId: string;
     known: boolean;
+    rating?: SrsRating;
   }) => Promise<{ state: CardMasteryState; awardXpEligible: boolean }>;
   markAudiobookChapterDone: (chapterKey: string) => Promise<boolean>;
   mistakes: MistakeReviewItem[];
@@ -145,7 +154,8 @@ export interface AppContextValue {
   toasts: ToastItem[];
   toast: (message: string, kind?: ToastItem['kind']) => void;
   confettiVersion: number;
-  triggerConfetti: () => void;
+  rewardEvent: RewardEvent | null;
+  triggerConfetti: (options?: RewardTriggerOptions) => void;
   googleOAuthClientId: string;
   signInWithGoogle: () => Promise<void>;
   signInWithGoogleIdToken: (idToken: string) => Promise<void>;
@@ -311,6 +321,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   profileRef.current = profile;
 
   const [sessions, setSessions] = useState<SessionRecord[]>(() => offlineStore.getSessions());
+  const sessionsRef = useRef<SessionRecord[]>(sessions);
+  sessionsRef.current = sessions;
   const [weeklyProgress, setWeeklyProgress] = useState<Record<string, WeeklyProgressRecord>>(() =>
     offlineStore.getAllWeeklyProgress()
   );
@@ -390,6 +402,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [confettiVersion, setConfettiVersion] = useState<number>(0);
+  const [rewardEvent, setRewardEvent] = useState<RewardEvent | null>(null);
 
   const currentUid = user?.uid && !isOfflineMode ? user.uid : profile.userId || 'offline_explorer';
 
@@ -422,8 +435,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 3800);
   }, []);
 
-  const triggerConfetti = useCallback(() => {
-    setConfettiVersion((v) => v + 1);
+  const confettiCounterRef = useRef<number>(0);
+  const lastRewardBannerAtRef = useRef<number>(0);
+
+  const triggerConfetti = useCallback((options?: RewardTriggerOptions) => {
+    const nextId = confettiCounterRef.current + 1;
+    confettiCounterRef.current = nextId;
+    const evt = buildRewardEvent(options, nextId);
+    if (evt.showBanner) {
+      lastRewardBannerAtRef.current = Date.now();
+    }
+    setConfettiVersion(nextId);
+    setRewardEvent(evt);
   }, []);
 
   const dismissHostAlert = useCallback((id: string) => {
@@ -1162,12 +1185,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const recordCardMastery = useCallback<AppContextValue['recordCardMastery']>(
-    async ({ cardKey, deckId, known }) => {
+    async ({ cardKey, deckId, known, rating }) => {
       const cleanKey = sanitizeId(cardKey);
       const prev = cardMasteryMapRef.current[cleanKey];
       const nowMs = Date.now();
       const awardXpEligible = !prev || prev.nextReviewAtMs <= nowMs || !prev.mastered;
-      const nextState = computeSrsCardUpdate(prev, known, nowMs, cleanKey);
+      const nextState = rating
+        ? computeSrsReview(prev, rating, nowMs, cleanKey)
+        : computeSrsCardUpdate(prev, known, nowMs, cleanKey);
 
       setCardMasteryMap((cur) => {
         const updated = { ...cur, [cleanKey]: nextState };
@@ -1186,20 +1211,60 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (delta !== 0) {
         const curProf = profileRef.current;
+        const prevEval = evaluateAchievementSystem({
+          profile: curProf,
+          weeklyProgress: weeklyProgressRef.current,
+          cardMasteryMap: cardMasteryMapRef.current,
+          sessions: sessionsRef.current,
+          lang: uiLanguage,
+        });
         const nextCardsCount = Math.max(0, curProf.cardsMastered + delta);
-        const updatedProf = { ...curProf, cardsMastered: nextCardsCount };
+        const candidateProf = { ...curProf, cardsMastered: nextCardsCount };
+        const nextEval = evaluateAchievementSystem({
+          profile: candidateProf,
+          weeklyProgress: weeklyProgressRef.current,
+          cardMasteryMap: { ...cardMasteryMapRef.current, [cleanKey]: nextState },
+          sessions: sessionsRef.current,
+          lang: uiLanguage,
+        });
+        const newAchIds = nextEval.newlyEarnedIds;
+        const updatedProf =
+          newAchIds.length > 0
+            ? {
+                ...candidateProf,
+                earnedBadges: Array.from(new Set([...candidateProf.earnedBadges, ...newAchIds])).slice(0, 30),
+              }
+            : candidateProf;
         profileRef.current = updatedProf;
         setProfile(updatedProf);
         if (isOfflineMode) {
           offlineStore.saveProfile(updatedProf);
         } else {
-          void firebaseClient.awardProgress({ cardsMasteredDelta: delta }).catch(() => {});
+          void firebaseClient
+            .awardProgress({ cardsMasteredDelta: delta, newEarnedBadgeIds: newAchIds })
+            .catch(() => {});
+        }
+        if (nextEval.currentRank.tier > prevEval.currentRank.tier) {
+          sfx.playBadgeUnlock();
+          triggerConfetti({
+            variant: 'badge',
+            icon: nextEval.currentRank.icon,
+            title: `Rank Up: ${nextEval.currentRank.title}!`,
+            arTitle: `ترقية رتبة: ${nextEval.currentRank.arTitle}!`,
+            subtitle: nextEval.currentRank.tagline,
+            showBanner: true,
+          });
+        } else if (newAchIds.length > 0) {
+          const unlockedBadge = nextEval.badges.find((b) => b.id === newAchIds[0]);
+          if (unlockedBadge) {
+            toast(`${unlockedBadge.icon} ${unlockedBadge.displayTitle}!`, 'badge');
+          }
         }
       }
 
       return { state: nextState, awardXpEligible };
     },
-    [isOfflineMode]
+    [isOfflineMode, sfx, toast, triggerConfetti, uiLanguage]
   );
 
   const markAudiobookChapterDone = useCallback<AppContextValue['markAudiobookChapterDone']>(
@@ -1268,12 +1333,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         highCombo,
       };
 
-      const unlocked = BadgeEngine.computeNewBadges({
-        existingIds: p.earnedBadges,
-        ...nextCounts,
-      });
-      const newBadgeIds = unlocked.map((b) => b.id);
-
       const sessionEntry: SessionRecord = {
         id: `sess_${Date.now()}`,
         activityType,
@@ -1285,6 +1344,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         durationMinutes,
         createdAtMs: Date.now(),
       };
+
+      const prevAchievementEval = evaluateAchievementSystem({
+        profile: p,
+        weeklyProgress: weeklyProgressRef.current,
+        cardMasteryMap: cardMasteryMapRef.current,
+        sessions: sessionsRef.current,
+        lang: uiLanguage,
+      });
+
+      const candidateProfileForAch: UserProfile = {
+        ...p,
+        xp: p.xp + xpDelta,
+        cardsMastered: Math.max(0, p.cardsMastered + cardsMasteredDelta),
+        sessionsCompleted: nextCounts.sessionsCompleted,
+        quizzesPlayed: nextCounts.quizzesPlayed,
+        audiobooksFinished: nextCounts.audiobooksFinished,
+        weeklyWordsMastered: nextCounts.weeklyWordsMastered,
+      };
+      const nextAchievementEval = evaluateAchievementSystem({
+        profile: candidateProfileForAch,
+        weeklyProgress: weeklyProgressRef.current,
+        cardMasteryMap: cardMasteryMapRef.current,
+        sessions: [sessionEntry, ...sessionsRef.current],
+        lang: uiLanguage,
+      });
+
+      const unlocked = BadgeEngine.computeNewBadges({
+        existingIds: p.earnedBadges,
+        ...nextCounts,
+      });
+      const newBadgeIds = Array.from(
+        new Set([...unlocked.map((b) => b.id), ...nextAchievementEval.newlyEarnedIds])
+      );
+      const rankPromoted =
+        nextAchievementEval.currentRank.tier > prevAchievementEval.currentRank.tier;
+      const unlockedAchBadges = nextAchievementEval.badges.filter((b) =>
+        nextAchievementEval.newlyEarnedIds.includes(b.id)
+      );
 
       const pronunciationCandidate =
         activityType === ActivityType.SPEAKING
@@ -1381,13 +1478,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      if (unlocked.length > 0) {
+      if (unlocked.length > 0 || unlockedAchBadges.length > 0 || rankPromoted) {
         sfx.playBadgeUnlock();
-        triggerConfetti();
+        const recentPrimaryBanner = Date.now() - lastRewardBannerAtRef.current < 1500;
+        if (!recentPrimaryBanner) {
+          if (rankPromoted) {
+            triggerConfetti({
+              variant: 'badge',
+              icon: nextAchievementEval.currentRank.icon,
+              title: `Rank Up: ${nextAchievementEval.currentRank.title}!`,
+              arTitle: `ترقية رتبة: ${nextAchievementEval.currentRank.arTitle}!`,
+              subtitle: nextAchievementEval.currentRank.tagline,
+              showBanner: true,
+            });
+          } else if (unlocked.length > 0) {
+            const firstBadge = unlocked[0];
+            triggerConfetti({
+              variant: 'badge',
+              icon: firstBadge.icon,
+              title: `Badge Unlocked: ${firstBadge.title}`,
+              arTitle: `وسام جديد: ${firstBadge.title}`,
+              subtitle: firstBadge.subtitle,
+              showBanner: true,
+            });
+          } else if (unlockedAchBadges.length > 0) {
+            const firstAch = unlockedAchBadges[0];
+            triggerConfetti({
+              variant: 'badge',
+              icon: firstAch.icon,
+              title: `Achievement Unlocked: ${firstAch.title}`,
+              arTitle: `إنجاز جديد: ${firstAch.arTitle}`,
+              subtitle: firstAch.description,
+              showBanner: true,
+            });
+          }
+        }
         unlocked.forEach((b) => toast(`Badge Unlocked: ${b.icon} ${b.title}!`, 'badge'));
+        unlockedAchBadges.forEach((b) => toast(`Achievement: ${b.icon} ${b.displayTitle}!`, 'badge'));
       }
     },
-    [currentUid, isOfflineMode, sfx, toast, triggerConfetti]
+    [currentUid, isOfflineMode, sfx, toast, triggerConfetti, uiLanguage]
   );
 
   const togglePinEvidence = useCallback(
@@ -1480,7 +1610,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sessionsCompletedDelta: newlyCompleted ? 1 : 0,
       });
       sfx.playSuccess();
-      triggerConfetti();
+      triggerConfetti({
+        variant: 'lesson',
+        title: `Session ${sessionNumber} Completed!`,
+        arTitle: `خلصت الحصة ${sessionNumber}!`,
+        subtitle: `Week ${weekNumber} · ${wordIds.length} words practiced`,
+        arSubtitle: `الأسبوع ${weekNumber} · تدرّبت على ${wordIds.length} كلمة`,
+        xp: 80,
+      });
       toast(`Session ${sessionNumber} completed! +80 XP`, 'info');
     },
     [awardActivity, isOfflineMode, profile.learningLevel, sfx, toast, triggerConfetti, weeklyProgress]
@@ -2527,7 +2664,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (newStatus === RoomStatus.REVEAL) sfx.playReveal();
       else if (newStatus === RoomStatus.PODIUM) {
         sfx.playFanfare();
-        triggerConfetti();
+        triggerConfetti({
+          variant: 'victory',
+          title: 'Live Room Podium!',
+          arTitle: 'منصّة تتويج الغرفة!',
+          subtitle: roomSession.room.quizTitle,
+        });
       } else {
         sfx.playClick();
       }
@@ -3146,6 +3288,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toasts,
     toast,
     confettiVersion,
+    rewardEvent,
     triggerConfetti,
     googleOAuthClientId,
     signInWithGoogle,

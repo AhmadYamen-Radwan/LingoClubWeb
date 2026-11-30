@@ -883,6 +883,17 @@ export const SpeakingView: React.FC = () => {
         <div className="row-wrap">
           <button
             type="button"
+            className="btn btn-soft btn-sm"
+            onClick={() => {
+              stopMicIfActive();
+              navigate('voice');
+            }}
+            data-testid="speaking-to-voice-btn"
+          >
+            🎧 {tr('Voice Training', 'تدريب النطق')}
+          </button>
+          <button
+            type="button"
             className="btn btn-outline btn-sm"
             onClick={() => navigate('roleplay')}
           >

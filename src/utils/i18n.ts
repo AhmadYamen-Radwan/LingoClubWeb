@@ -59,6 +59,7 @@ export const ROUTE_TITLES_AR: Record<AppRoute, string> = {
   guessing: 'تحدّي التمثيل والتلميح',
   roleplay: 'مسرح الحوار والتمثيل',
   speaking: 'ساحة تحدّي الحكي',
+  voice: 'استوديو تدريب النطق والصوت',
   dictionary: 'قاموس 18.6 ألف كلمة',
 };
 
@@ -77,6 +78,7 @@ export const ROUTE_TITLES_EN: Record<AppRoute, string> = {
   guessing: 'Taboo & Charades',
   roleplay: 'Roleplay Stage',
   speaking: 'Speaking Clash Arena',
+  voice: 'Voice Training Studio',
   dictionary: '18.6K Bilingual Dictionary',
 };
 
