@@ -30,6 +30,10 @@ export interface CloudSyncInput {
   bridgedCloudPin?: string | null;
   isHost?: boolean;
   lastSyncedAtMs?: number | null;
+  pendingQueueCount?: number;
+  indexedDbReady?: boolean;
+  serviceWorkerReady?: boolean;
+  cacheStoragePopulated?: boolean;
 }
 
 export interface CloudSyncSnapshot {
@@ -47,6 +51,10 @@ export interface CloudSyncSnapshot {
   fromCache: boolean;
   activeSyncOps: number;
   lastSyncedAtMs: number | null;
+  pendingQueueCount: number;
+  indexedDbReady: boolean;
+  serviceWorkerReady: boolean;
+  cacheStoragePopulated: boolean;
 }
 
 export function resolveRoomCloudSyncStatus(input: CloudSyncInput): CloudSyncSnapshot {
@@ -64,6 +72,10 @@ export function resolveRoomCloudSyncStatus(input: CloudSyncInput): CloudSyncSnap
     bridgedCloudPin = null,
     isHost = false,
     lastSyncedAtMs = null,
+    pendingQueueCount = 0,
+    indexedDbReady = false,
+    serviceWorkerReady = false,
+    cacheStoragePopulated = false,
   } = input;
 
   const base: Omit<CloudSyncSnapshot, 'status' | 'reason'> = {
@@ -79,6 +91,10 @@ export function resolveRoomCloudSyncStatus(input: CloudSyncInput): CloudSyncSnap
     fromCache: Boolean(fromCache),
     activeSyncOps: Math.max(0, Number(activeSyncOps || 0)),
     lastSyncedAtMs: lastSyncedAtMs ?? null,
+    pendingQueueCount: Math.max(0, Number(pendingQueueCount || 0)),
+    indexedDbReady: Boolean(indexedDbReady),
+    serviceWorkerReady: Boolean(serviceWorkerReady),
+    cacheStoragePopulated: Boolean(cacheStoragePopulated),
   };
 
   if (!browserOnline) {
@@ -105,7 +121,7 @@ export function resolveRoomCloudSyncStatus(input: CloudSyncInput): CloudSyncSnap
         reason: 'CLOUD_DISCONNECTED',
       };
     }
-    if (hasPendingWrites || fromCache) {
+    if (hasPendingWrites || fromCache || base.pendingQueueCount > 0) {
       return {
         ...base,
         status: 'SYNCING',
@@ -128,7 +144,7 @@ export function resolveRoomCloudSyncStatus(input: CloudSyncInput): CloudSyncSnap
           reason: isOfflineMode ? 'ACCOUNT_OFFLINE' : 'CLOUD_DISCONNECTED',
         };
       }
-      if (hasPendingWrites) {
+      if (hasPendingWrites || base.pendingQueueCount > 0) {
         return {
           ...base,
           status: 'SYNCING',
@@ -173,7 +189,7 @@ export function resolveRoomCloudSyncStatus(input: CloudSyncInput): CloudSyncSnap
     };
   }
 
-  if (hasPendingWrites) {
+  if (hasPendingWrites || base.pendingQueueCount > 0) {
     return {
       ...base,
       status: 'SYNCING',

@@ -118,6 +118,16 @@ export interface UiStrings {
     sfxMuteAria: string;
     sfxEnableAria: string;
     cefrLabels: Record<'A1' | 'A2' | 'B1' | 'B2', string>;
+    offlineReadyLine: string;
+    entryBadgeLine: string;
+    orDivider: string;
+    showcaseCards: Array<{
+      id: 'quiz' | 'arcade' | 'stories';
+      image: string;
+      tag: string;
+      title: string;
+      desc: string;
+    }>;
   };
   nav: {
     railAria: string;
@@ -188,6 +198,24 @@ export interface UiStrings {
     signInRequiredFallback: string;
     closeBtnAria: string;
     buildPillAria: (statusLabel: string) => string;
+    offlineCacheHeading: string;
+    idbReadyLabel: string;
+    idbUnavailableLabel: string;
+    swReadyLabel: string;
+    swWarmingLabel: string;
+    pendingQueueBadge: (count: number) => string;
+    syncQueueNowBtn: string;
+    queueFlushedToast: (count: number) => string;
+    offlineQueuedToast: string;
+  };
+  pwa: {
+    installBtn: string;
+    installAria: string;
+    iosTitle: string;
+    iosSubtitle: string;
+    iosSteps: string[];
+    gotItBtn: string;
+    offlineReadyBadge: string;
   };
   home: {
     streakBadge: (days: number) => string;
@@ -475,6 +503,32 @@ const EN_STRINGS: UiStrings = {
       B1: 'B1 · Intermediate',
       B2: 'B2 · Upper-Int',
     },
+    offlineReadyLine: 'Works offline · 18.6K dictionary, audio & progress cached locally',
+    entryBadgeLine: 'Bilingual EN ↔ AR Studio · Sync or Play Offline',
+    orDivider: 'or jump straight in',
+    showcaseCards: [
+      {
+        id: 'quiz',
+        image: '/assets/img_quiz_arena.jpg',
+        tag: 'PIN ROOMS',
+        title: 'Live Quiz Clash',
+        desc: 'Host slides, polls & fast buzzers',
+      },
+      {
+        id: 'arcade',
+        image: '/assets/img_party_cards.jpg',
+        tag: '21 GAMES',
+        title: 'Arcade & Roblox',
+        desc: 'Crime clues, team battles & obbies',
+      },
+      {
+        id: 'stories',
+        image: '/assets/img_roleplay_stage.jpg',
+        tag: 'VOICE + STORIES',
+        title: 'Speaking & Stories',
+        desc: 'Live mic scoring & 24 chapters',
+      },
+    ],
   },
   nav: {
     railAria: 'Primary navigation rail',
@@ -582,6 +636,28 @@ const EN_STRINGS: UiStrings = {
     closeBtnAria: 'Close sync details',
     buildPillAria: (statusLabel) =>
       `Firebase Cloud sync status: ${statusLabel}. Open connection details.`,
+    offlineCacheHeading: 'Offline Storage & Service Worker',
+    idbReadyLabel: 'IndexedDB Vault Ready',
+    idbUnavailableLabel: 'Memory Fallback',
+    swReadyLabel: 'Offline Assets Cached',
+    swWarmingLabel: 'Caching Assets...',
+    pendingQueueBadge: (count) => `${count} update${count === 1 ? '' : 's'} queued offline`,
+    syncQueueNowBtn: 'Sync Queued Updates Now',
+    queueFlushedToast: (count) => `Synced ${count} offline update${count === 1 ? '' : 's'} to Firebase Cloud!`,
+    offlineQueuedToast: 'Saved to IndexedDB offline vault — will auto-sync when connection returns.',
+  },
+  pwa: {
+    installBtn: 'Install App',
+    installAria: 'Install LingoClub Studio for offline access',
+    iosTitle: 'Install LingoClub on iPhone / iPad',
+    iosSubtitle: 'Save to your Home Screen for full-screen offline access.',
+    iosSteps: [
+      'Tap the Share button at the bottom or top of Safari.',
+      'Scroll down and choose "Add to Home Screen".',
+      'Tap "Add" to launch LingoClub directly with cached audio and dictionary.',
+    ],
+    gotItBtn: 'Got It',
+    offlineReadyBadge: 'Offline Ready',
   },
   home: {
     streakBadge: (days) => `🔥 ${days} day streak`,
@@ -940,6 +1016,32 @@ const AR_STRINGS: UiStrings = {
       B1: 'B1 · متوسط',
       B2: 'B2 · فوق المتوسط',
     },
+    offlineReadyLine: 'بيشتغل بدون إنترنت · القاموس 18.6 ألف كلمة والصوتيات محفوظة محلياً',
+    entryBadgeLine: 'ستوديو إنجليزي ↔ عربي · مزامنة سحابية أو لعب محلي',
+    orDivider: 'أو فوت دغري بدون حساب',
+    showcaseCards: [
+      {
+        id: 'quiz',
+        image: '/assets/img_quiz_arena.jpg',
+        tag: 'غرف PIN',
+        title: 'مسابقات كلاش المباشرة',
+        desc: 'شرائح تعليمية وتصويت وجرس سريع',
+      },
+      {
+        id: 'arcade',
+        image: '/assets/img_party_cards.jpg',
+        tag: '21 لعبة',
+        title: 'الأركيد وعوالم روبلكس',
+        desc: 'ألغاز تحرّي وتحديات فرق جماعية',
+      },
+      {
+        id: 'stories',
+        image: '/assets/img_roleplay_stage.jpg',
+        tag: 'صوت + قصص',
+        title: 'منافسات التحدّث والقصص',
+        desc: 'تقييم فوري للنطق و 24 فصل قصصي',
+      },
+    ],
   },
   nav: {
     railAria: 'شريط التنقل الرئيسي',
@@ -1046,6 +1148,28 @@ const AR_STRINGS: UiStrings = {
     signInRequiredFallback: 'لازم تسجّل دخول أول.',
     closeBtnAria: 'إغلاق تفاصيل المزامنة',
     buildPillAria: (statusLabel) => `حالة المزامنة مع سحابة Firebase: ${statusLabel}. افتح التفاصيل.`,
+    offlineCacheHeading: 'التخزين المحلي والعمل بدون إنترنت',
+    idbReadyLabel: 'خزنة IndexedDB جاهزة',
+    idbUnavailableLabel: 'تخزين مؤقت',
+    swReadyLabel: 'الملفات محفوظة للأوفلاين',
+    swWarmingLabel: 'عم نحفظ الملفات...',
+    pendingQueueBadge: (count) => `في ${count} تحديث محفوظ محلياً بانتظار الاتصال`,
+    syncQueueNowBtn: 'مزامنة التحديثات المعلّقة هلق',
+    queueFlushedToast: (count) => `تمت مزامنة ${count} تحديث مع سحابة Firebase بنجاح!`,
+    offlineQueuedToast: 'انحفظ تقدّمك بخزنة IndexedDB ورح يتزامن تلقائياً بس يرجع النت.',
+  },
+  pwa: {
+    installBtn: 'تثبيت التطبيق',
+    installAria: 'ثبّت تطبيق LingoClub للعب بدون إنترنت',
+    iosTitle: 'تثبيت LingoClub على الآيفون والآيباد',
+    iosSubtitle: 'أضف الستوديو للشاشة الرئيسية لتشغيله بملء الشاشة وبدون نت.',
+    iosSteps: [
+      'اكبس زر المشاركة (Share) بأسفل أو أعلى متصفح Safari.',
+      'انزل لتحت واختار "إضافة إلى الشاشة الرئيسية" (Add to Home Screen).',
+      'اكبس "إضافة" لتفتح LingoClub مباشرة مع القاموس والصوتيات المحفوظة.',
+    ],
+    gotItBtn: 'فهمت عليك',
+    offlineReadyBadge: 'جاهز بدون نت',
   },
   home: {
     streakBadge: (days) => `🔥 سلسلة ${days} يوم`,

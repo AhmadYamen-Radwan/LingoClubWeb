@@ -60,6 +60,14 @@ import { isSystemControlMessage, resolveInitialRouteFromSearch } from '../utils/
 import { ThemeMode } from '../utils/theme';
 import { AppLanguage, UiStrings } from '../utils/i18n';
 import { CloudSyncSnapshot, resolveRoomCloudSyncStatus } from '../utils/syncStatus';
+import { idbStorage } from '../services/idbStorage';
+import {
+  AwardActivityQueuePayload,
+  PendingSyncMutation,
+  createPendingMutation,
+  isTransientNetworkOrOfflineError,
+  processMutationQueue,
+} from '../utils/offlineSyncQueue';
 
 export { resolveInitialRouteFromSearch };
 
@@ -83,6 +91,8 @@ export interface AppContextValue {
   toggleLanguage: () => AppLanguage;
   resetLanguageToSystem: () => AppLanguage;
   cloudSyncState: CloudSyncSnapshot;
+  pendingSyncCount: number;
+  flushPendingSyncQueue: () => Promise<number>;
   recheckCloudConnection: () => Promise<boolean>;
   trackCloudSync: <T>(task: () => Promise<T>) => Promise<T>;
   reportCloudMetadata: (meta: { hasPendingWrites: boolean; fromCache: boolean }) => void;
@@ -311,6 +321,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     lastSyncedAtMs: number | null;
   }>({ hasPendingWrites: false, fromCache: false, lastSyncedAtMs: null });
   const [activeSyncOps, setActiveSyncOps] = useState<number>(0);
+  const [storageDiagnostics, setStorageDiagnostics] = useState<{
+    indexedDbReady: boolean;
+    persistedKeys: number;
+    pendingMutations: number;
+    serviceWorkerReady: boolean;
+    cacheStoragePopulated: boolean;
+  }>({
+    indexedDbReady: false,
+    persistedKeys: 0,
+    pendingMutations: 0,
+    serviceWorkerReady: false,
+    cacheStoragePopulated: false,
+  });
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
+  const flushingQueueRef = useRef<boolean>(false);
 
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [user, setUser] = useState<User | null>(null);
@@ -466,6 +491,77 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveSyncOps((c) => Math.max(0, c - 1));
     }
   }, []);
+
+  const refreshStorageDiagnostics = useCallback(async () => {
+    const diag = await idbStorage.getDiagnostics();
+    setStorageDiagnostics(diag);
+    setPendingSyncCount(diag.pendingMutations);
+    return diag;
+  }, []);
+
+  // Hydrate offline cache from IndexedDB vault & monitor Service Worker asset readiness
+  useEffect(() => {
+    let cancelled = false;
+    const hasLocal = (key: string) => {
+      try {
+        return typeof localStorage !== 'undefined' && Boolean(localStorage.getItem(key));
+      } catch {
+        return false;
+      }
+    };
+
+    const hadLocalProfile = hasLocal('lingoclub_v1_profile');
+    const hadLocalSessions = hasLocal('lingoclub_v1_sessions');
+    const hadLocalWeekly = hasLocal('lingoclub_v1_weekly');
+    const hadLocalMastery = hasLocal('lingoclub_v1_card_mastery');
+    const hadLocalMistakes = hasLocal('lingoclub_v1_mistakes');
+    const hadLocalDecks = hasLocal('lingoclub_v1_custom_decks');
+    const hadLocalQuizzes = hasLocal('lingoclub_v1_custom_quizzes');
+    const hadLocalRoleplays = hasLocal('lingoclub_v1_custom_roleplays');
+    const hadLocalTeams = hasLocal('lingoclub_v1_teams');
+    const hadLocalLeaderboard = hasLocal('lingoclub_v1_leaderboard');
+    const hadLocalContribs = hasLocal('lingoclub_v1_team_contribs');
+    const hadLocalRoom = hasLocal('lingoclub_v1_active_room');
+    const hadLocalStickers = hasLocal('lingoclub_v1_recent_stickers');
+
+    void offlineStore.hydrateFromIndexedDb().then(async (snap) => {
+      if (cancelled) return;
+      if (!firebaseClient.isSignedIn()) {
+        if (!hadLocalProfile && snap.profile) {
+          profileRef.current = snap.profile;
+          setProfile(snap.profile);
+        }
+        if (!hadLocalSessions && snap.sessions) setSessions(snap.sessions);
+        if (!hadLocalWeekly && snap.weekly) {
+          weeklyProgressRef.current = snap.weekly;
+          setWeeklyProgress(snap.weekly);
+        }
+        if (!hadLocalMastery && snap.cardMastery) {
+          cardMasteryMapRef.current = snap.cardMastery;
+          setCardMasteryMap(snap.cardMastery);
+        }
+        if (!hadLocalDecks && snap.customDecks) setCustomDecks(snap.customDecks);
+        if (!hadLocalQuizzes && snap.customQuizzes) setCustomQuizzes(snap.customQuizzes);
+        if (!hadLocalRoleplays && snap.customRoleplays) setCustomRoleplays(snap.customRoleplays);
+        if (!hadLocalTeams && snap.teams) setTeams(snap.teams);
+        if (!hadLocalLeaderboard && snap.leaderboard) setGlobalScores(snap.leaderboard);
+        if (!hadLocalContribs && snap.teamContributions) setTeamContributions(snap.teamContributions);
+      }
+      if (!hadLocalMistakes && snap.mistakes) setMistakes(snap.mistakes);
+      if (!hadLocalRoom && snap.activeRoom) setActiveRoomBookmarkState(snap.activeRoom);
+      if (!hadLocalStickers && snap.recentStickers) setRecentStickers(snap.recentStickers);
+      await refreshStorageDiagnostics();
+    });
+
+    const onSwReady = () => {
+      void refreshStorageDiagnostics();
+    };
+    window.addEventListener('lingoclub:sw-offline-ready', onSwReady);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('lingoclub:sw-offline-ready', onSwReady);
+    };
+  }, [refreshStorageDiagnostics]);
 
   // Real-time browser online/offline & Firestore reachability monitor
   useEffect(() => {
@@ -626,6 +722,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           (cloudProf) => {
             if (cloudProf) {
               setProfile(cloudProf);
+              offlineStore.mirrorCloudSnapshot({ profile: cloudProf });
               if (typeof cloudProf.sfxMuted === 'boolean' || typeof cloudProf.sfxVolume === 'number') {
                 sfxApplyRef.current({
                   muted: cloudProf.sfxMuted,
@@ -642,18 +739,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           },
           reportCloudMetadata
         );
-        unsubSessions = firebaseClient.observeSessionHistory(authUser.uid, setSessions);
-        unsubWeekly = firebaseClient.observeWeeklyProgress(authUser.uid, setWeeklyProgress);
-        unsubCardMastery = firebaseClient.observeCardMastery(authUser.uid, setCardMasteryMap);
-        unsubQuizzes = firebaseClient.observeCustomQuizzes(authUser.uid, setCustomQuizzes);
-        unsubDecks = firebaseClient.observeCustomDecks(authUser.uid, setCustomDecks);
-        unsubRoleplays = firebaseClient.observeCustomRoleplays(authUser.uid, setCustomRoleplays);
+        unsubSessions = firebaseClient.observeSessionHistory(authUser.uid, (list) => {
+          setSessions(list);
+          offlineStore.mirrorCloudSnapshot({ sessions: list });
+        });
+        unsubWeekly = firebaseClient.observeWeeklyProgress(authUser.uid, (map) => {
+          setWeeklyProgress(map);
+          offlineStore.mirrorCloudSnapshot({ weekly: map });
+        });
+        unsubCardMastery = firebaseClient.observeCardMastery(authUser.uid, (map) => {
+          setCardMasteryMap(map);
+          offlineStore.mirrorCloudSnapshot({ cardMastery: map });
+        });
+        unsubQuizzes = firebaseClient.observeCustomQuizzes(authUser.uid, (list) => {
+          setCustomQuizzes(list);
+          offlineStore.mirrorCloudSnapshot({ customQuizzes: list });
+        });
+        unsubDecks = firebaseClient.observeCustomDecks(authUser.uid, (list) => {
+          setCustomDecks(list);
+          offlineStore.mirrorCloudSnapshot({ customDecks: list });
+        });
+        unsubRoleplays = firebaseClient.observeCustomRoleplays(authUser.uid, (list) => {
+          setCustomRoleplays(list);
+          offlineStore.mirrorCloudSnapshot({ customRoleplays: list });
+        });
         unsubTeams = firebaseClient.observeTeams((cloudTeams) => {
           const hiddenSet = new Set(hiddenClubIdsRef.current);
-          setTeams(cloudTeams.filter((t) => !hiddenSet.has(t.id)));
+          const filtered = cloudTeams.filter((t) => !hiddenSet.has(t.id));
+          setTeams(filtered);
+          offlineStore.mirrorCloudSnapshot({ teams: filtered });
         });
-        unsubScores = firebaseClient.observeGlobalScores(setGlobalScores);
-        unsubContribs = firebaseClient.observeTeamContributions(setTeamContributions);
+        unsubScores = firebaseClient.observeGlobalScores((list) => {
+          setGlobalScores(list);
+          offlineStore.mirrorCloudSnapshot({ leaderboard: list });
+        });
+        unsubContribs = firebaseClient.observeTeamContributions((list) => {
+          setTeamContributions(list);
+          offlineStore.mirrorCloudSnapshot({ teamContributions: list });
+        });
         unsubCloudArcade = firebaseClient.observeCloudArcadeRooms(setCloudArcadeRooms);
       } else {
         setIsOfflineMode(true);
@@ -969,6 +1092,152 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await firebaseClient.signInWithGoogleRedirect();
   }, []);
 
+  const enqueueCloudMutation = useCallback(
+    async <T extends Record<string, unknown>>(params: {
+      type: PendingSyncMutation['type'];
+      payload: T;
+      dedupeKey?: string;
+    }) => {
+      if (!user?.uid || isOfflineMode) return;
+      const mut = createPendingMutation({
+        type: params.type,
+        userUid: user.uid,
+        payload: params.payload,
+        dedupeKey: params.dedupeKey,
+      });
+      const updated = await idbStorage.enqueuePendingMutation(mut);
+      setPendingSyncCount(updated.length);
+      setStorageDiagnostics((prev) => ({ ...prev, pendingMutations: updated.length }));
+    },
+    [isOfflineMode, user?.uid]
+  );
+
+  const executePendingMutation = useCallback(async (item: PendingSyncMutation) => {
+    const p = item.payload || {};
+    switch (item.type) {
+      case 'UPDATE_LEARNING_LEVEL':
+        await firebaseClient.updateLearningLevel(String(p.level || 'B1'));
+        break;
+      case 'UPDATE_DISPLAY_NAME':
+        await firebaseClient.updateDisplayName(String(p.displayName || 'Lingo Member'));
+        break;
+      case 'UPDATE_SOUND_PREFS':
+        await firebaseClient.updateSoundPreferences({
+          sfxMuted: typeof p.sfxMuted === 'boolean' ? p.sfxMuted : undefined,
+          sfxVolume: typeof p.sfxVolume === 'number' ? p.sfxVolume : undefined,
+        });
+        break;
+      case 'UPDATE_REDUCE_EFFECTS':
+        await firebaseClient.updateReduceEffects(Boolean(p.reduceEffects));
+        break;
+      case 'PIN_EVIDENCE':
+        await firebaseClient.togglePinEvidence(String(p.cardId || ''), Boolean(p.pinned));
+        break;
+      case 'CARD_MASTERY': {
+        const state = p.state as CardMasteryState;
+        await firebaseClient.saveCardMastery(state, String(p.deckId || 'default'));
+        const delta = Number(p.cardsMasteredDelta || 0);
+        if (delta !== 0) {
+          await firebaseClient.awardProgress({ cardsMasteredDelta: delta });
+        }
+        break;
+      }
+      case 'AUDIOBOOK_CHAPTER':
+        await firebaseClient.markAudiobookChapterDone(String(p.chapterKey || ''));
+        break;
+      case 'WEEKLY_WORDS': {
+        await firebaseClient.updateWeeklyWordMastery(
+          Number(p.weekNumber || 1),
+          Array.isArray(p.masteredWordIds) ? (p.masteredWordIds as string[]) : []
+        );
+        const wDelta = Number(p.weeklyWordsDelta || 0);
+        if (wDelta !== 0) {
+          await firebaseClient.awardProgress({ weeklyWordsMasteredDelta: wDelta });
+        }
+        break;
+      }
+      case 'WEEKLY_SESSION':
+        await firebaseClient.updateWeeklyWordMastery(
+          Number(p.weekNumber || 1),
+          Array.isArray(p.mergedWords) ? (p.mergedWords as string[]) : []
+        );
+        await firebaseClient.markWeeklySessionComplete(
+          Number(p.weekNumber || 1),
+          Number(p.sessionNumber || 1),
+          false
+        );
+        break;
+      case 'WEEKLY_GAME':
+        await firebaseClient.recordWeeklyGamePlayed(Number(p.weekNumber || 1));
+        break;
+      case 'AWARD_ACTIVITY': {
+        const data = p as unknown as AwardActivityQueuePayload;
+        await firebaseClient.awardProgress(data.progressArgs);
+        await firebaseClient.logSessionRecord(data.sessionEntry);
+        if (data.leaderboardScore) {
+          await firebaseClient.publishScoreRecord(data.leaderboardScore);
+        }
+        if (data.teamContribution) {
+          await firebaseClient.addTeamContribution(data.teamContribution);
+        }
+        break;
+      }
+      case 'SEND_CLUB_MESSAGE':
+        await firebaseClient.sendTeamMessage({
+          teamId: String(p.teamId || ''),
+          senderName: String(p.senderName || 'Player'),
+          senderTeamName: String(p.senderTeamName || ''),
+          text: String(p.text || ''),
+          pinned: Boolean(p.pinned),
+        });
+        break;
+    }
+  }, []);
+
+  const flushPendingSyncQueue = useCallback(async (): Promise<number> => {
+    if (flushingQueueRef.current || isOfflineMode || !user?.uid || !browserOnline || !firestoreConnected) {
+      return 0;
+    }
+    const queue = await idbStorage.getPendingMutations();
+    if (queue.length === 0) {
+      setPendingSyncCount(0);
+      return 0;
+    }
+
+    flushingQueueRef.current = true;
+    try {
+      const outcome = await trackCloudSync(() =>
+        processMutationQueue(queue, user.uid, executePendingMutation)
+      );
+      await idbStorage.replacePendingMutations(outcome.remaining);
+      await refreshStorageDiagnostics();
+      if (outcome.flushedIds.length > 0) {
+        toast(uiStrings.sync.queueFlushedToast(outcome.flushedIds.length), 'info');
+      }
+      return outcome.flushedIds.length;
+    } catch {
+      return 0;
+    } finally {
+      flushingQueueRef.current = false;
+    }
+  }, [
+    browserOnline,
+    executePendingMutation,
+    firestoreConnected,
+    isOfflineMode,
+    refreshStorageDiagnostics,
+    toast,
+    trackCloudSync,
+    uiStrings.sync,
+    user?.uid,
+  ]);
+
+  useEffect(() => {
+    if (browserOnline && firestoreConnected && !isOfflineMode && user?.uid && pendingSyncCount > 0) {
+      void flushPendingSyncQueue();
+    }
+  }, [browserOnline, firestoreConnected, flushPendingSyncQueue, isOfflineMode, pendingSyncCount, user?.uid]);
+
   const toggleSfxMuted = useCallback(() => {
     const nextMuted = sfx.toggleMute();
     setProfile((prev) => {
@@ -977,10 +1246,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return next;
     });
     if (!isOfflineMode) {
-      void firebaseClient.updateSoundPreferences({ sfxMuted: nextMuted }).catch(() => {});
+      if (!browserOnline || !firestoreConnected) {
+        void enqueueCloudMutation({
+          type: 'UPDATE_SOUND_PREFS',
+          dedupeKey: 'sound_muted',
+          payload: { sfxMuted: nextMuted },
+        });
+      } else {
+        void firebaseClient.updateSoundPreferences({ sfxMuted: nextMuted }).catch((err) => {
+          if (isTransientNetworkOrOfflineError(err)) {
+            setFirestoreConnected(false);
+            void enqueueCloudMutation({
+              type: 'UPDATE_SOUND_PREFS',
+              dedupeKey: 'sound_muted',
+              payload: { sfxMuted: nextMuted },
+            });
+          }
+        });
+      }
     }
     toast(nextMuted ? 'Sound effects muted' : 'Sound effects enabled', 'info');
-  }, [isOfflineMode, sfx, toast]);
+  }, [browserOnline, enqueueCloudMutation, firestoreConnected, isOfflineMode, sfx, toast]);
 
   const setSfxVolume = useCallback(
     (volume: number) => {
@@ -992,10 +1278,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return next;
       });
       if (!isOfflineMode) {
-        void firebaseClient.updateSoundPreferences({ sfxVolume: clamped }).catch(() => {});
+        if (!browserOnline || !firestoreConnected) {
+          void enqueueCloudMutation({
+            type: 'UPDATE_SOUND_PREFS',
+            dedupeKey: 'sound_volume',
+            payload: { sfxVolume: clamped },
+          });
+        } else {
+          void firebaseClient.updateSoundPreferences({ sfxVolume: clamped }).catch((err) => {
+            if (isTransientNetworkOrOfflineError(err)) {
+              setFirestoreConnected(false);
+              void enqueueCloudMutation({
+                type: 'UPDATE_SOUND_PREFS',
+                dedupeKey: 'sound_volume',
+                payload: { sfxVolume: clamped },
+              });
+            }
+          });
+        }
       }
     },
-    [isOfflineMode, sfx]
+    [browserOnline, enqueueCloudMutation, firestoreConnected, isOfflineMode, sfx]
   );
 
   const enterOfflineMode = useCallback(
@@ -1043,32 +1346,69 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return next;
       });
       if (!isOfflineMode) {
-        void firebaseClient.updateDisplayName(clean).catch(() => {});
+        if (!browserOnline || !firestoreConnected) {
+          void enqueueCloudMutation({
+            type: 'UPDATE_DISPLAY_NAME',
+            dedupeKey: 'display_name',
+            payload: { displayName: clean },
+          });
+        } else {
+          void firebaseClient.updateDisplayName(clean).catch((err) => {
+            if (isTransientNetworkOrOfflineError(err)) {
+              setFirestoreConnected(false);
+              void enqueueCloudMutation({
+                type: 'UPDATE_DISPLAY_NAME',
+                dedupeKey: 'display_name',
+                payload: { displayName: clean },
+              });
+            }
+          });
+        }
       }
       toast(
         isArabic ? `تم تحديث الاسم إلى ${clean}` : `Display name updated to ${clean}`,
         'info'
       );
     },
-    [isArabic, isOfflineMode, toast, uiStrings.auth.defaultOfflineName]
+    [browserOnline, enqueueCloudMutation, firestoreConnected, isArabic, isOfflineMode, toast, uiStrings.auth.defaultOfflineName]
   );
 
   const setLearningLevel = useCallback(
     async (level: CefrLevel | string) => {
-      if (isOfflineMode) {
-        const next = { ...profile, learningLevel: level };
-        offlineStore.saveProfile(next);
-        setProfile(next);
-      } else {
-        setProfile((prev) => ({ ...prev, learningLevel: level }));
-        await firebaseClient.updateLearningLevel(level);
+      const next = { ...profileRef.current, learningLevel: level };
+      profileRef.current = next;
+      offlineStore.saveProfile(next);
+      setProfile(next);
+      if (!isOfflineMode) {
+        if (!browserOnline || !firestoreConnected) {
+          await enqueueCloudMutation({
+            type: 'UPDATE_LEARNING_LEVEL',
+            dedupeKey: 'learning_level',
+            payload: { level },
+          });
+        } else {
+          try {
+            await firebaseClient.updateLearningLevel(level);
+          } catch (err) {
+            if (isTransientNetworkOrOfflineError(err)) {
+              setFirestoreConnected(false);
+              await enqueueCloudMutation({
+                type: 'UPDATE_LEARNING_LEVEL',
+                dedupeKey: 'learning_level',
+                payload: { level },
+              });
+            } else {
+              throw err;
+            }
+          }
+        }
       }
       toast(
         isArabic ? `تم تغيير مستوى CEFR إلى ${level}` : `Active CEFR Level switched to ${level}`,
         'info'
       );
     },
-    [isArabic, isOfflineMode, profile, toast]
+    [browserOnline, enqueueCloudMutation, firestoreConnected, isArabic, isOfflineMode, toast]
   );
 
   const toggleReduceEffects = useCallback(() => {
@@ -1077,14 +1417,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     offlineStore.setReduceEffects(next);
     setProfile((p) => {
       const updated = { ...p, reduceEffects: next };
-      if (isOfflineMode) offlineStore.saveProfile(updated);
+      offlineStore.saveProfile(updated);
       return updated;
     });
     if (!isOfflineMode) {
-      void firebaseClient.updateReduceEffects(next).catch(() => {});
+      if (!browserOnline || !firestoreConnected) {
+        void enqueueCloudMutation({
+          type: 'UPDATE_REDUCE_EFFECTS',
+          dedupeKey: 'reduce_effects',
+          payload: { reduceEffects: next },
+        });
+      } else {
+        void firebaseClient.updateReduceEffects(next).catch((err) => {
+          if (isTransientNetworkOrOfflineError(err)) {
+            setFirestoreConnected(false);
+            void enqueueCloudMutation({
+              type: 'UPDATE_REDUCE_EFFECTS',
+              dedupeKey: 'reduce_effects',
+              payload: { reduceEffects: next },
+            });
+          }
+        });
+      }
     }
     toast(next ? 'Reduced visual effects enabled' : 'Full visual effects restored', 'info');
-  }, [isOfflineMode, reduceEffects, toast]);
+  }, [browserOnline, enqueueCloudMutation, firestoreConnected, isOfflineMode, reduceEffects, toast]);
 
   const toggleHaptics = useCallback(() => {
     const next = haptics.toggle();
@@ -1128,10 +1485,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       offlineStore.saveCardMasteryState(nextState);
 
-      if (!isOfflineMode) {
-        void firebaseClient.saveCardMastery(nextState, deckId).catch(() => {});
-      }
-
       const wasMastered = Boolean(prev?.mastered);
       const isMastered = Boolean(nextState.mastered);
       const delta = !wasMastered && isMastered ? 1 : wasMastered && !isMastered ? -1 : 0;
@@ -1141,17 +1494,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const nextCardsCount = Math.max(0, curProf.cardsMastered + delta);
         const updatedProf = { ...curProf, cardsMastered: nextCardsCount };
         profileRef.current = updatedProf;
+        offlineStore.saveProfile(updatedProf);
         setProfile(updatedProf);
-        if (isOfflineMode) {
-          offlineStore.saveProfile(updatedProf);
+      }
+
+      if (!isOfflineMode) {
+        if (!browserOnline || !firestoreConnected) {
+          await enqueueCloudMutation({
+            type: 'CARD_MASTERY',
+            dedupeKey: `card_${cleanKey}`,
+            payload: { state: nextState, deckId, cardsMasteredDelta: delta },
+          });
         } else {
-          void firebaseClient.awardProgress({ cardsMasteredDelta: delta }).catch(() => {});
+          try {
+            await firebaseClient.saveCardMastery(nextState, deckId);
+            if (delta !== 0) {
+              await firebaseClient.awardProgress({ cardsMasteredDelta: delta });
+            }
+          } catch (err) {
+            if (isTransientNetworkOrOfflineError(err)) {
+              setFirestoreConnected(false);
+              await enqueueCloudMutation({
+                type: 'CARD_MASTERY',
+                dedupeKey: `card_${cleanKey}`,
+                payload: { state: nextState, deckId, cardsMasteredDelta: delta },
+              });
+            }
+          }
         }
       }
 
       return { state: nextState, awardXpEligible };
     },
-    [isOfflineMode]
+    [browserOnline, enqueueCloudMutation, firestoreConnected, isOfflineMode]
   );
 
   const markAudiobookChapterDone = useCallback<AppContextValue['markAudiobookChapterDone']>(
@@ -1163,15 +1538,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const updatedList = [...existing, cleanKey].slice(-200);
       const updatedProf = { ...profileRef.current, completedAudiobookChapters: updatedList };
       profileRef.current = updatedProf;
+      offlineStore.saveProfile(updatedProf);
       setProfile(updatedProf);
 
       if (isOfflineMode) {
-        offlineStore.saveProfile(updatedProf);
         return true;
       }
-      return firebaseClient.markAudiobookChapterDone(cleanKey);
+      if (!browserOnline || !firestoreConnected) {
+        await enqueueCloudMutation({
+          type: 'AUDIOBOOK_CHAPTER',
+          dedupeKey: `book_${cleanKey}`,
+          payload: { chapterKey: cleanKey },
+        });
+        return true;
+      }
+      try {
+        return await firebaseClient.markAudiobookChapterDone(cleanKey);
+      } catch (err) {
+        if (isTransientNetworkOrOfflineError(err)) {
+          setFirestoreConnected(false);
+          await enqueueCloudMutation({
+            type: 'AUDIOBOOK_CHAPTER',
+            dedupeKey: `book_${cleanKey}`,
+            payload: { chapterKey: cleanKey },
+          });
+          return true;
+        }
+        throw err;
+      }
     },
-    [isOfflineMode]
+    [browserOnline, enqueueCloudMutation, firestoreConnected, isOfflineMode]
   );
 
   const awardActivity = useCallback<AppContextValue['awardActivity']>(
@@ -1243,28 +1639,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? Math.max(highCombo, p.pronunciationStreak || 0)
           : 0;
 
-      if (resolvedTeamId && score > 0) {
-        const contrib: TeamContribution = {
-          teamId: resolvedTeamId,
-          teamName: resolvedTeamName || resolvedTeamId,
-          playerName: p.displayName,
-          avatarColor: 'INDIGO',
-          points: score,
-          title,
-          gameMode,
-          cefrLevel: String(cefrLevel),
-          accuracyPct,
-          createdAtMs: Date.now(),
-        };
-        if (isOfflineMode) {
-          const updatedContribs = offlineStore.addTeamContribution(contrib);
-          setTeamContributions(updatedContribs);
-        } else {
-          void firebaseClient.addTeamContribution(contrib).catch(() => {});
-        }
-      }
+      const contrib: TeamContribution | null =
+        resolvedTeamId && score > 0
+          ? {
+              teamId: resolvedTeamId,
+              teamName: resolvedTeamName || resolvedTeamId,
+              playerName: p.displayName,
+              avatarColor: 'INDIGO',
+              points: score,
+              title,
+              gameMode,
+              cefrLevel: String(cefrLevel),
+              accuracyPct,
+              createdAtMs: Date.now(),
+            }
+          : null;
 
-      if (isOfflineMode) {
+      const applyLocalProgress = () => {
         const nextProfile: UserProfile = {
           ...p,
           xp: p.xp + xpDelta,
@@ -1286,6 +1677,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         offlineStore.saveProfile(nextProfile);
         setProfile(nextProfile);
         setSessions(offlineStore.saveSession(sessionEntry));
+        if (contrib) {
+          setTeamContributions(offlineStore.addTeamContribution(contrib));
+        }
         if (publishLeaderboard && score > 0) {
           setGlobalScores(
             offlineStore.addLocalLeaderboardScore({
@@ -1305,8 +1699,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             })
           );
         }
-      } else {
-        await firebaseClient.awardProgress({
+      };
+
+      const queuePayload: AwardActivityQueuePayload = {
+        progressArgs: {
           xpDelta,
           quizzesHostedDelta,
           quizzesPlayedDelta,
@@ -1317,19 +1713,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           bestLiveQuizScoreCandidate,
           pronunciationStreakCandidate: pronunciationCandidate,
           newEarnedBadgeIds: newBadgeIds,
+        },
+        sessionEntry,
+        leaderboardScore:
+          publishLeaderboard && score > 0
+            ? {
+                quizTitle: title,
+                cefrLevel: String(cefrLevel),
+                score,
+                accuracyPct,
+                streak: streakSync.streak,
+                gameMode,
+                teamId: resolvedTeamId,
+                teamName: resolvedTeamName,
+              }
+            : null,
+        teamContribution: contrib,
+      };
+
+      if (isOfflineMode) {
+        applyLocalProgress();
+      } else if (!browserOnline || !firestoreConnected) {
+        applyLocalProgress();
+        await enqueueCloudMutation({
+          type: 'AWARD_ACTIVITY',
+          payload: queuePayload as unknown as Record<string, unknown>,
         });
-        await firebaseClient.logSessionRecord(sessionEntry);
-        if (publishLeaderboard && score > 0) {
-          await firebaseClient.publishScoreRecord({
-            quizTitle: title,
-            cefrLevel,
-            score,
-            accuracyPct,
-            streak: streakSync.streak,
-            gameMode,
-            teamId: resolvedTeamId,
-            teamName: resolvedTeamName,
-          });
+        toast(uiStrings.sync.offlineQueuedToast, 'info');
+      } else {
+        try {
+          if (contrib) {
+            void firebaseClient.addTeamContribution(contrib).catch(() => {});
+          }
+          await firebaseClient.awardProgress(queuePayload.progressArgs);
+          await firebaseClient.logSessionRecord(sessionEntry);
+          if (queuePayload.leaderboardScore) {
+            await firebaseClient.publishScoreRecord(queuePayload.leaderboardScore);
+          }
+        } catch (err) {
+          if (isTransientNetworkOrOfflineError(err)) {
+            setFirestoreConnected(false);
+            applyLocalProgress();
+            await enqueueCloudMutation({
+              type: 'AWARD_ACTIVITY',
+              payload: queuePayload as unknown as Record<string, unknown>,
+            });
+            toast(uiStrings.sync.offlineQueuedToast, 'info');
+          } else {
+            throw err;
+          }
         }
       }
 
@@ -1339,7 +1771,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         unlocked.forEach((b) => toast(`Badge Unlocked: ${b.icon} ${b.title}!`, 'badge'));
       }
     },
-    [currentUid, isOfflineMode, sfx, toast, triggerConfetti]
+    [
+      browserOnline,
+      currentUid,
+      enqueueCloudMutation,
+      firestoreConnected,
+      isOfflineMode,
+      sfx,
+      toast,
+      triggerConfetti,
+      uiStrings.sync.offlineQueuedToast,
+    ]
   );
 
   const togglePinEvidence = useCallback(
@@ -1351,15 +1793,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         : cur.pinnedEvidenceIds.filter((id) => id !== cardId);
       setProfile((prev) => {
         const next = { ...prev, pinnedEvidenceIds: nextIds };
-        if (isOfflineMode) offlineStore.saveProfile(next);
+        offlineStore.saveProfile(next);
         return next;
       });
       if (!isOfflineMode) {
-        await firebaseClient.togglePinEvidence(cardId, pinned);
+        if (!browserOnline || !firestoreConnected) {
+          await enqueueCloudMutation({
+            type: 'PIN_EVIDENCE',
+            dedupeKey: `pin_${cardId}`,
+            payload: { cardId, pinned },
+          });
+        } else {
+          try {
+            await firebaseClient.togglePinEvidence(cardId, pinned);
+          } catch (err) {
+            if (isTransientNetworkOrOfflineError(err)) {
+              setFirestoreConnected(false);
+              await enqueueCloudMutation({
+                type: 'PIN_EVIDENCE',
+                dedupeKey: `pin_${cardId}`,
+                payload: { cardId, pinned },
+              });
+            } else {
+              throw err;
+            }
+          }
+        }
       }
       sfx.playClick();
     },
-    [isOfflineMode, sfx]
+    [browserOnline, enqueueCloudMutation, firestoreConnected, isOfflineMode, sfx]
   );
 
   const toggleWeeklyWordMastered = useCallback(
@@ -1379,9 +1842,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const mergedWeekly = { ...allWeekly, [String(weekNumber)]: nextRec };
       weeklyProgressRef.current = mergedWeekly;
       setWeeklyProgress(mergedWeekly);
+      offlineStore.saveWeeklyProgress(weekNumber, nextRec);
 
-      if (isOfflineMode) {
-        offlineStore.saveWeeklyProgress(weekNumber, nextRec);
+      const updateLocalWeeklyCount = () => {
         const totalMastered = Math.max(
           0,
           Object.values(mergedWeekly).reduce((sum, w) => sum + w.masteredWordIds.length, 0)
@@ -1390,13 +1853,46 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         profileRef.current = nextProf;
         offlineStore.saveProfile(nextProf);
         setProfile(nextProf);
+      };
+
+      if (isOfflineMode) {
+        updateLocalWeeklyCount();
+      } else if (!browserOnline || !firestoreConnected) {
+        updateLocalWeeklyCount();
+        await enqueueCloudMutation({
+          type: 'WEEKLY_WORDS',
+          dedupeKey: `weekly_words_${weekNumber}`,
+          payload: {
+            weekNumber,
+            masteredWordIds: nextIds,
+            weeklyWordsDelta: exists ? -1 : 1,
+          },
+        });
       } else {
-        await firebaseClient.updateWeeklyWordMastery(weekNumber, nextIds);
-        await firebaseClient.awardProgress({ weeklyWordsMasteredDelta: exists ? -1 : 1 });
+        try {
+          await firebaseClient.updateWeeklyWordMastery(weekNumber, nextIds);
+          await firebaseClient.awardProgress({ weeklyWordsMasteredDelta: exists ? -1 : 1 });
+        } catch (err) {
+          if (isTransientNetworkOrOfflineError(err)) {
+            setFirestoreConnected(false);
+            updateLocalWeeklyCount();
+            await enqueueCloudMutation({
+              type: 'WEEKLY_WORDS',
+              dedupeKey: `weekly_words_${weekNumber}`,
+              payload: {
+                weekNumber,
+                masteredWordIds: nextIds,
+                weeklyWordsDelta: exists ? -1 : 1,
+              },
+            });
+          } else {
+            throw err;
+          }
+        }
       }
       sfx.playClick();
     },
-    [isOfflineMode, sfx]
+    [browserOnline, enqueueCloudMutation, firestoreConnected, isOfflineMode, sfx]
   );
 
   const completeWeeklySession = useCallback(
@@ -1416,11 +1912,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         completedSessions: mergedSessions,
       };
       setWeeklyProgress((prev) => ({ ...prev, [String(weekNumber)]: nextRec }));
-      if (isOfflineMode) {
-        offlineStore.saveWeeklyProgress(weekNumber, nextRec);
-      } else {
-        await firebaseClient.updateWeeklyWordMastery(weekNumber, mergedWords);
-        await firebaseClient.markWeeklySessionComplete(weekNumber, sessionNumber, false);
+      offlineStore.saveWeeklyProgress(weekNumber, nextRec);
+
+      if (!isOfflineMode) {
+        if (!browserOnline || !firestoreConnected) {
+          await enqueueCloudMutation({
+            type: 'WEEKLY_SESSION',
+            dedupeKey: `weekly_session_${weekNumber}_${sessionNumber}`,
+            payload: { weekNumber, sessionNumber, mergedWords },
+          });
+        } else {
+          try {
+            await firebaseClient.updateWeeklyWordMastery(weekNumber, mergedWords);
+            await firebaseClient.markWeeklySessionComplete(weekNumber, sessionNumber, false);
+          } catch (err) {
+            if (isTransientNetworkOrOfflineError(err)) {
+              setFirestoreConnected(false);
+              await enqueueCloudMutation({
+                type: 'WEEKLY_SESSION',
+                dedupeKey: `weekly_session_${weekNumber}_${sessionNumber}`,
+                payload: { weekNumber, sessionNumber, mergedWords },
+              });
+            } else {
+              throw err;
+            }
+          }
+        }
       }
       await awardActivity({
         activityType: ActivityType.WEEKLY_SESSION,
@@ -1435,7 +1952,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       triggerConfetti();
       toast(`Session ${sessionNumber} completed! +80 XP`, 'info');
     },
-    [awardActivity, isOfflineMode, profile.learningLevel, sfx, toast, triggerConfetti, weeklyProgress]
+    [
+      awardActivity,
+      browserOnline,
+      enqueueCloudMutation,
+      firestoreConnected,
+      isOfflineMode,
+      profile.learningLevel,
+      sfx,
+      toast,
+      triggerConfetti,
+      weeklyProgress,
+    ]
   );
 
   const recordWeeklyGamePlayed = useCallback(
@@ -1448,13 +1976,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       const nextRec = { ...cur, gamesPlayed: cur.gamesPlayed + 1 };
       setWeeklyProgress((prev) => ({ ...prev, [String(weekNumber)]: nextRec }));
-      if (isOfflineMode) {
-        offlineStore.saveWeeklyProgress(weekNumber, nextRec);
-      } else {
-        await firebaseClient.recordWeeklyGamePlayed(weekNumber);
+      offlineStore.saveWeeklyProgress(weekNumber, nextRec);
+      if (!isOfflineMode) {
+        if (!browserOnline || !firestoreConnected) {
+          await enqueueCloudMutation({
+            type: 'WEEKLY_GAME',
+            payload: { weekNumber },
+          });
+        } else {
+          try {
+            await firebaseClient.recordWeeklyGamePlayed(weekNumber);
+          } catch (err) {
+            if (isTransientNetworkOrOfflineError(err)) {
+              setFirestoreConnected(false);
+              await enqueueCloudMutation({
+                type: 'WEEKLY_GAME',
+                payload: { weekNumber },
+              });
+            } else {
+              throw err;
+            }
+          }
+        }
       }
     },
-    [isOfflineMode, weeklyProgress]
+    [browserOnline, enqueueCloudMutation, firestoreConnected, isOfflineMode, weeklyProgress]
   );
 
   const saveCustomQuiz = useCallback(
@@ -1645,32 +2191,77 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (teamId: string, text: string, pinned = false) => {
       const clean = text.trim();
       if (!clean) return;
+      const msg: ChatMessage = {
+        id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        teamId,
+        senderUid: currentUid,
+        senderName: profile.displayName,
+        senderTeamName: profile.teamName || '',
+        senderRole: 'PLAYER',
+        text: clean,
+        pinned,
+        createdAtMs: Date.now(),
+      };
       if (isOfflineMode) {
-        const msg: ChatMessage = {
-          id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          teamId,
-          senderUid: currentUid,
-          senderName: profile.displayName,
-          senderTeamName: profile.teamName || '',
-          senderRole: 'PLAYER',
-          text: clean,
-          pinned,
-          createdAtMs: Date.now(),
-        };
         const updated = offlineStore.addLocalMessage(teamId, msg);
         setMessagesByTeam((prev) => ({ ...prev, [teamId]: updated }));
         nearbySync.sendClubMessage(msg);
-      } else {
-        await firebaseClient.sendTeamMessage({
-          teamId,
-          senderName: profile.displayName,
-          senderTeamName: profile.teamName || '',
-          text: clean,
-          pinned,
+      } else if (!browserOnline || !firestoreConnected) {
+        const updated = offlineStore.addLocalMessage(teamId, msg);
+        setMessagesByTeam((prev) => ({ ...prev, [teamId]: updated }));
+        await enqueueCloudMutation({
+          type: 'SEND_CLUB_MESSAGE',
+          payload: {
+            teamId,
+            senderName: profile.displayName,
+            senderTeamName: profile.teamName || '',
+            text: clean,
+            pinned,
+          },
         });
+        toast(uiStrings.sync.offlineQueuedToast, 'info');
+      } else {
+        try {
+          await firebaseClient.sendTeamMessage({
+            teamId,
+            senderName: profile.displayName,
+            senderTeamName: profile.teamName || '',
+            text: clean,
+            pinned,
+          });
+        } catch (err) {
+          if (isTransientNetworkOrOfflineError(err)) {
+            setFirestoreConnected(false);
+            const updated = offlineStore.addLocalMessage(teamId, msg);
+            setMessagesByTeam((prev) => ({ ...prev, [teamId]: updated }));
+            await enqueueCloudMutation({
+              type: 'SEND_CLUB_MESSAGE',
+              payload: {
+                teamId,
+                senderName: profile.displayName,
+                senderTeamName: profile.teamName || '',
+                text: clean,
+                pinned,
+              },
+            });
+            toast(uiStrings.sync.offlineQueuedToast, 'info');
+          } else {
+            throw err;
+          }
+        }
       }
     },
-    [currentUid, isOfflineMode, profile.displayName, profile.teamName]
+    [
+      browserOnline,
+      currentUid,
+      enqueueCloudMutation,
+      firestoreConnected,
+      isOfflineMode,
+      profile.displayName,
+      profile.teamName,
+      toast,
+      uiStrings.sync.offlineQueuedToast,
+    ]
   );
 
   const toggleTeamMessagePin = useCallback(
@@ -2931,6 +3522,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       bridgedCloudPin,
       isHost,
       lastSyncedAtMs: cloudMetadata.lastSyncedAtMs,
+      pendingQueueCount: pendingSyncCount,
+      indexedDbReady: storageDiagnostics.indexedDbReady,
+      serviceWorkerReady: storageDiagnostics.serviceWorkerReady,
+      cacheStoragePopulated: storageDiagnostics.cacheStoragePopulated,
     });
   }, [
     activeRoomBookmark,
@@ -2945,7 +3540,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     hostArcadeMode,
     hostArcadeRoom,
     isOfflineMode,
+    pendingSyncCount,
     roomSession,
+    storageDiagnostics.cacheStoragePopulated,
+    storageDiagnostics.indexedDbReady,
+    storageDiagnostics.serviceWorkerReady,
   ]);
 
   const value: AppContextValue = {
@@ -2963,6 +3562,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toggleLanguage,
     resetLanguageToSystem,
     cloudSyncState,
+    pendingSyncCount,
+    flushPendingSyncQueue,
     recheckCloudConnection,
     trackCloudSync,
     reportCloudMetadata,

@@ -7,6 +7,7 @@ import { AuthPopupBlockedError, isEmbeddedIframe } from '../services/firebaseCli
 import { LanguageCubeCanvas } from '../components/Canvas3D';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { LanguageToggle } from '../components/LanguageToggle';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const AuthView: React.FC = () => {
@@ -82,23 +83,28 @@ export const AuthView: React.FC = () => {
 
   return (
     <div
-      className="stack-lg"
-      style={{ maxWidth: 700, margin: '16px auto' }}
+      className="auth-entrance-shell stack-lg"
       data-testid="auth-view"
       dir={isArabic ? 'rtl' : 'ltr'}
     >
-      {/* Compact Login Utility Strip */}
-      <div className="row-between row-wrap">
-        <div className="row" style={{ gap: 10 }}>
-          <div className="rail-brand" style={{ width: 38, height: 38, borderRadius: 12, fontSize: '0.92rem' }}>
-            LC
+      {/* Top Studio Header Bar */}
+      <header className="auth-top-bar row-between row-wrap">
+        <div className="row" style={{ gap: 12, minWidth: 0 }}>
+          <div className="auth-brand-mark" aria-hidden="true">
+            <img src="/assets/app_icon_lingoclub.jpg" alt="" />
           </div>
-          <div className="stack-xs" style={{ gap: 1 }}>
-            <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>{a.studioName}</strong>
-            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>{a.utilitySubtitle}</span>
+          <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
+            <strong className={`auth-brand-title ${isArabic ? 'arabic-text' : ''}`}>
+              {a.studioName}
+            </strong>
+            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+              {a.utilitySubtitle}
+            </span>
           </div>
         </div>
+
         <div className="row row-wrap auth-utility-controls" style={{ gap: 8 }}>
+          <PWAInstallButton variant="compact" testId="auth-pwa-install-btn" />
           <LanguageToggle testId="auth-language-toggle" />
           <button
             type="button"
@@ -115,200 +121,246 @@ export const AuthView: React.FC = () => {
           </button>
           <ThemeToggle theme={theme} onToggle={toggleTheme} testId="theme-toggle" />
         </div>
-      </div>
+      </header>
 
-      {/* Login Intro Hero Banner with Embedded Bilingual Language Switcher */}
-      <section className="hero-banner" data-testid="auth-login-intro">
-        <div className="hero-banner-media">
-          <img src="/assets/img_hero_studio.jpg" alt="LingoClub social English and Arabic learning studio" />
-          <div className="hero-banner-overlay row-between row-wrap">
-            <div className="stack-xs" style={{ flex: 1, minWidth: 210 }}>
-              <div className="row-between row-wrap" style={{ gap: 8 }}>
-                <span className="xs" style={{ fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                  {a.heroEyebrow}
-                </span>
+      {/* Responsive Split Studio Entrance: Editorial Stage + Entry Deck */}
+      <div className="auth-entrance-grid">
+        {/* Left Column: Hero Visual Stage & 3-Tile Feature Strip */}
+        <div className="auth-showcase-col stack-md">
+          <section className="auth-hero-stage" data-testid="auth-login-intro">
+            <img
+              className="auth-hero-bg"
+              src="/assets/img_hero_studio.jpg"
+              alt="LingoClub social English and Arabic learning studio"
+            />
+            <div className="auth-hero-scrim" aria-hidden="true" />
+            <div className="auth-hero-content stack-md">
+              <div className="row-between row-wrap" style={{ gap: 10 }}>
+                <span className="auth-hero-eyebrow">{a.heroEyebrow}</span>
                 <LanguageToggle variant="intro" testId="auth-intro-language-toggle" />
               </div>
-              <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ color: '#FFFFFF', margin: 0 }}>
-                {a.heroTitle}
-              </h1>
-              <p className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ color: 'rgba(255,255,255,0.92)', margin: 0 }}>
-                {a.heroSubtitle}
+
+              <div className="auth-hero-focal">
+                <div className="stack-sm flex-1" style={{ minWidth: 0 }}>
+                  <h1 className={`auth-hero-title ${isArabic ? 'arabic-text' : ''}`}>
+                    {a.heroTitle}
+                  </h1>
+                  <p className={`auth-hero-lead ${isArabic ? 'arabic-text' : ''}`}>
+                    {a.heroSubtitle}
+                  </p>
+                </div>
+
+                <div className="auth-cube-pedestal">
+                  <LanguageCubeCanvas size={108} />
+                </div>
+              </div>
+
+              <div className={`auth-offline-strip ${isArabic ? 'arabic-text' : ''}`}>
+                <span className="auth-offline-dot" aria-hidden="true" />
+                <span>{a.offlineReadyLine}</span>
+              </div>
+            </div>
+          </section>
+
+          <div className="auth-showcase-grid">
+            {a.showcaseCards.map((item) => (
+              <article key={item.id} className="auth-showcase-card">
+                <div className="auth-showcase-thumb">
+                  <img src={item.image} alt={item.title} loading="lazy" />
+                  <span className={`auth-showcase-tag ${isArabic ? 'arabic-text' : ''}`}>
+                    {item.tag}
+                  </span>
+                </div>
+                <div className="auth-showcase-body stack-xs" style={{ gap: 3 }}>
+                  <h2 className={`auth-showcase-title ${isArabic ? 'arabic-text' : ''}`}>
+                    {item.title}
+                  </h2>
+                  <p className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                    {item.desc}
+                  </p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+
+        {/* Right Column: Signed-in Resume Card + Cloud / Instant Local Entry Deck */}
+        <div className="auth-entry-col stack-md">
+          {user && !isOfflineMode ? (
+            <div className="card card-soft-mint row-between row-wrap">
+              <div className="stack-xs" style={{ gap: 2 }}>
+                <strong
+                  dir={isArabic ? 'rtl' : resolveTextDirection(profile.displayName)}
+                  className={isArabic || hasArabicChars(profile.displayName) ? 'arabic-text' : 'bidi-auto'}
+                >
+                  {a.welcomeBack(profile.displayName)}
+                </strong>
+                <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                  {a.signedInViaGoogle(user.email || a.cloudAccountFallback)}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`btn btn-mint btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => {
+                  play('answer-correct');
+                  navigate('home');
+                }}
+              >
+                {a.continueToStudio}
+              </button>
+            </div>
+          ) : null}
+
+          <section className="card auth-entry-deck stack-md">
+            <div className="stack-xs">
+              <span className={`auth-entry-kicker ${isArabic ? 'arabic-text' : ''}`}>
+                {a.entryBadgeLine}
+              </span>
+              <h2 className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                {a.cloudTitle}
+              </h2>
+              <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                {a.cloudDesc}
               </p>
             </div>
-            <LanguageCubeCanvas size={98} />
-          </div>
-        </div>
-      </section>
 
-      {user && !isOfflineMode ? (
-        <div className="card card-soft-mint row-between row-wrap">
-          <div className="stack-xs" style={{ gap: 2 }}>
-            <strong
-              dir={isArabic ? 'rtl' : resolveTextDirection(profile.displayName)}
-              className={isArabic || hasArabicChars(profile.displayName) ? 'arabic-text' : 'bidi-auto'}
+            {errorMsg ? (
+              <div className="card card-soft-secondary stack-xs" role="alert" style={{ padding: 12 }}>
+                <span className={`small ${isArabic ? 'arabic-text' : ''}`}>{errorMsg}</span>
+                {popupBlocked ? (
+                  <div className="row-wrap" style={{ gap: 8, marginTop: 4 }}>
+                    {inIframe ? (
+                      <a
+                        href={standaloneHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                        data-testid="auth-open-tab-link"
+                      >
+                        {a.openInNewTab}
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                        disabled={busy}
+                        onClick={handleGoogleRedirect}
+                        data-testid="auth-redirect-btn"
+                      >
+                        {a.fullPageSignIn}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                      disabled={busy}
+                      onClick={handleGoogle}
+                    >
+                      {a.retryPopup}
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            <button
+              type="button"
+              className={`btn btn-primary btn-full ${isArabic ? 'arabic-text' : ''}`}
+              data-testid="auth-google-btn"
+              disabled={busy}
+              onClick={handleGoogle}
             >
-              {a.welcomeBack(profile.displayName)}
-            </strong>
-            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-              {a.signedInViaGoogle(user.email || a.cloudAccountFallback)}
-            </span>
-          </div>
-          <button
-            type="button"
-            className={`btn btn-mint btn-sm ${isArabic ? 'arabic-text' : ''}`}
-            onClick={() => {
-              play('answer-correct');
-              navigate('home');
-            }}
-          >
-            {a.continueToStudio}
-          </button>
-        </div>
-      ) : null}
+              {busy ? a.openingGoogle : a.continueWithGoogle}
+            </button>
 
-      <div className="card stack-md">
-        <div className="stack-xs">
-          <h2 className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-            {a.cloudTitle}
-          </h2>
-          <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-            {a.cloudDesc}
-          </p>
-        </div>
-
-        {errorMsg ? (
-          <div className="card card-soft-secondary stack-xs" role="alert" style={{ padding: 12 }}>
-            <span className={`small ${isArabic ? 'arabic-text' : ''}`}>{errorMsg}</span>
-            {popupBlocked ? (
-              <div className="row-wrap" style={{ gap: 8, marginTop: 4 }}>
-                {inIframe ? (
-                  <a
-                    href={standaloneHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                    data-testid="auth-open-tab-link"
-                  >
-                    {a.openInNewTab}
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                    disabled={busy}
-                    onClick={handleGoogleRedirect}
-                    data-testid="auth-redirect-btn"
-                  >
-                    {a.fullPageSignIn}
-                  </button>
-                )}
+            <div className="row-between row-wrap" style={{ gap: 8 }}>
+              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                {inIframe ? a.popupBlockedPreview : a.popupBlockedBrowser}
+              </span>
+              {inIframe ? (
+                <a
+                  href={standaloneHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`xs ${isArabic ? 'arabic-text' : ''}`}
+                  style={{ fontWeight: 700, color: 'var(--primary)' }}
+                >
+                  {a.openInNewTab}
+                </a>
+              ) : (
                 <button
                   type="button"
                   className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                   disabled={busy}
-                  onClick={handleGoogle}
+                  onClick={handleGoogleRedirect}
+                  data-testid="auth-redirect-fallback-btn"
                 >
-                  {a.retryPopup}
+                  {a.signInWithoutPopup}
                 </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        <button
-          type="button"
-          className={`btn btn-primary btn-full ${isArabic ? 'arabic-text' : ''}`}
-          data-testid="auth-google-btn"
-          disabled={busy}
-          onClick={handleGoogle}
-        >
-          {busy ? a.openingGoogle : a.continueWithGoogle}
-        </button>
-
-        <div className="row-between row-wrap" style={{ gap: 8 }}>
-          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-            {inIframe ? a.popupBlockedPreview : a.popupBlockedBrowser}
-          </span>
-          {inIframe ? (
-            <a
-              href={standaloneHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`xs ${isArabic ? 'arabic-text' : ''}`}
-              style={{ fontWeight: 700, color: 'var(--primary)' }}
-            >
-              {a.openInNewTab}
-            </a>
-          ) : (
-            <button
-              type="button"
-              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              disabled={busy}
-              onClick={handleGoogleRedirect}
-              data-testid="auth-redirect-fallback-btn"
-            >
-              {a.signInWithoutPopup}
-            </button>
-          )}
-        </div>
-
-        <hr style={{ border: 0, borderTop: '1px solid var(--outline-soft)', margin: '4px 0' }} />
-
-        <form onSubmit={handleOffline} className="stack-sm" data-testid="auth-offline-form">
-          <div className="stack-xs">
-            <h2 className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-              {a.offlineClubTitle}
-            </h2>
-            <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-              {a.offlineClubDesc}
-            </p>
-          </div>
-
-          <div className="stack-xs">
-            <label htmlFor="auth-nickname" className={`field-label ${isArabic ? 'arabic-text' : ''}`}>
-              {a.displayNameLabel}
-            </label>
-            <input
-              id="auth-nickname"
-              type="text"
-              dir="auto"
-              className="field"
-              data-testid="auth-nickname-input"
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              placeholder={a.displayNamePlaceholder}
-              maxLength={40}
-            />
-          </div>
-
-          <div className="stack-xs">
-            <span className={`field-label ${isArabic ? 'arabic-text' : ''}`}>{a.cefrLabel}</span>
-            <div className="row-wrap">
-              {CEFR_LEVELS.map((lvl) => (
-                <button
-                  key={lvl}
-                  type="button"
-                  className={`chip ${selectedCefr === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-                  onClick={() => {
-                    play('button-click');
-                    setSelectedCefr(lvl);
-                  }}
-                >
-                  {a.cefrLabels[lvl as 'A1' | 'A2' | 'B1' | 'B2']}
-                </button>
-              ))}
+              )}
             </div>
-          </div>
 
-          <button
-            type="submit"
-            className={`btn btn-mint btn-full ${isArabic ? 'arabic-text' : ''}`}
-            data-testid="auth-enter-btn"
-          >
-            {a.enterStudioBtn}
-          </button>
-        </form>
+            <div className="auth-divider">
+              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>{a.orDivider}</span>
+            </div>
+
+            <form onSubmit={handleOffline} className="stack-sm" data-testid="auth-offline-form">
+              <div className="stack-xs">
+                <h2 className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                  {a.offlineClubTitle}
+                </h2>
+                <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                  {a.offlineClubDesc}
+                </p>
+              </div>
+
+              <div className="stack-xs">
+                <label htmlFor="auth-nickname" className={`field-label ${isArabic ? 'arabic-text' : ''}`}>
+                  {a.displayNameLabel}
+                </label>
+                <input
+                  id="auth-nickname"
+                  type="text"
+                  dir="auto"
+                  className="field"
+                  data-testid="auth-nickname-input"
+                  value={nickname}
+                  onChange={(e) => setNickname(e.target.value)}
+                  placeholder={a.displayNamePlaceholder}
+                  maxLength={40}
+                />
+              </div>
+
+              <div className="stack-xs">
+                <span className={`field-label ${isArabic ? 'arabic-text' : ''}`}>{a.cefrLabel}</span>
+                <div className="row-wrap">
+                  {CEFR_LEVELS.map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      className={`chip ${selectedCefr === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                      onClick={() => {
+                        play('button-click');
+                        setSelectedCefr(lvl);
+                      }}
+                    >
+                      {a.cefrLabels[lvl as 'A1' | 'A2' | 'B1' | 'B2']}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className={`btn btn-mint btn-lg btn-full ${isArabic ? 'arabic-text' : ''}`}
+                data-testid="auth-enter-btn"
+              >
+                {a.enterStudioBtn}
+              </button>
+            </form>
+          </section>
+        </div>
       </div>
     </div>
   );

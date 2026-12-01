@@ -22,6 +22,8 @@ const SyncSpinnerIcon: React.FC = () => (
 export const CloudSyncIndicator: React.FC = () => {
   const {
     cloudSyncState,
+    pendingSyncCount,
+    flushPendingSyncQueue,
     uiStrings,
     language,
     isArabic,
@@ -123,7 +125,20 @@ export const CloudSyncIndicator: React.FC = () => {
     setBusyAction(true);
     try {
       const ok = await recheckCloudConnection();
+      if (ok && pendingSyncCount > 0 && !isOfflineMode) {
+        await flushPendingSyncQueue();
+      }
       toast(ok ? s.firestoreReachable : s.firestoreUnreachable, ok ? 'info' : 'error');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleFlushQueue = async () => {
+    sfx.playClick();
+    setBusyAction(true);
+    try {
+      await flushPendingSyncQueue();
     } finally {
       setBusyAction(false);
     }
@@ -258,6 +273,46 @@ export const CloudSyncIndicator: React.FC = () => {
           </div>
 
           <div className="stack-xs" style={{ gap: 6 }}>
+            <span className="xs muted" style={{ fontWeight: 800 }}>
+              {s.offlineCacheHeading}
+            </span>
+            <div className="row-wrap" style={{ gap: 6 }}>
+              <span
+                className={`badge-pill ${cloudSyncState.indexedDbReady ? 'card-soft-mint' : 'card-soft-amber'}`}
+                data-testid="cloud-sync-idb-status"
+              >
+                {cloudSyncState.indexedDbReady ? s.idbReadyLabel : s.idbUnavailableLabel}
+              </span>
+              <span
+                className={`badge-pill ${cloudSyncState.serviceWorkerReady || cloudSyncState.cacheStoragePopulated ? 'card-soft-mint' : ''}`}
+                data-testid="cloud-sync-sw-status"
+              >
+                {cloudSyncState.serviceWorkerReady || cloudSyncState.cacheStoragePopulated
+                  ? s.swReadyLabel
+                  : s.swWarmingLabel}
+              </span>
+              {pendingSyncCount > 0 ? (
+                <span className="badge-pill card-soft-amber" data-testid="cloud-sync-queue-count">
+                  {s.pendingQueueBadge(pendingSyncCount)}
+                </span>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="stack-xs" style={{ gap: 6 }}>
+            {!isOfflineMode &&
+            pendingSyncCount > 0 &&
+            cloudSyncState.browserOnline &&
+            cloudSyncState.firestoreConnected ? (
+              <button
+                type="button"
+                className="btn btn-mint btn-sm btn-full"
+                disabled={busyAction}
+                onClick={() => void handleFlushQueue()}
+              >
+                {s.syncQueueNowBtn}
+              </button>
+            ) : null}
             {canBridgeQuiz ? (
               <button
                 type="button"

@@ -4,6 +4,7 @@ import { CEFR_LEVELS, computePlayerRank, LINGO_BADGES } from '../utils/constants
 import { CefrBadge } from '../components/CefrBadge';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { LanguageToggle } from '../components/LanguageToggle';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { UserProgressCard } from '../components/UserProgressCard';
 import { useTheme } from '../hooks/useTheme';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
@@ -267,6 +268,7 @@ export const ProfileView: React.FC = () => {
               >
                 {hapticsEnabled ? p.hapticsOn : p.hapticsOff}
               </button>
+              <PWAInstallButton variant="chip" testId="profile-pwa-install-btn" />
               {isOfflineMode ? (
                 <button
                   type="button"

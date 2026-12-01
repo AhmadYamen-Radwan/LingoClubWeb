@@ -22,6 +22,7 @@ import {
   normalizeStoredTheme,
   resolveThemePreference,
 } from '../utils/theme';
+import { idbStorage } from './idbStorage';
 
 const KEYS = {
   theme: THEME_STORAGE_KEY,
@@ -101,13 +102,114 @@ function safeGet<T>(key: string, fallback: T): T {
 
 function safeSet(key: string, value: unknown): void {
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, JSON.stringify(value));
+    }
   } catch {
     // Ignore storage quota or private mode issues
   }
+  void idbStorage.setState(key, value);
+}
+
+export interface HydratedOfflineSnapshot {
+  profile: UserProfile | null;
+  sessions: SessionRecord[] | null;
+  weekly: Record<string, WeeklyProgressRecord> | null;
+  cardMastery: Record<string, CardMasteryState> | null;
+  mistakes: MistakeReviewItem[] | null;
+  customDecks: FlashcardDeck[] | null;
+  customQuizzes: QuizPack[] | null;
+  customRoleplays: RoleplayScenario[] | null;
+  teams: Team[] | null;
+  leaderboard: ScoreRecord[] | null;
+  teamContributions: TeamContribution[] | null;
+  activeTeamId: string | null;
+  activeRoom: ActiveRoomBookmark | null;
+  recentStickers: string[] | null;
+  hiddenClubIds: string[] | null;
 }
 
 export const offlineStore = {
+  async hydrateFromIndexedDb(): Promise<HydratedOfflineSnapshot> {
+    await idbStorage.init();
+    const all = await idbStorage.getAllStates();
+    const syncKeyToLocal = (key: string) => {
+      if (key in all && all[key] !== undefined) {
+        try {
+          if (typeof localStorage !== 'undefined' && !localStorage.getItem(key)) {
+            localStorage.setItem(key, JSON.stringify(all[key]));
+          }
+        } catch {
+          // Ignore localStorage quota failures; IndexedDB remains authoritative
+        }
+      }
+    };
+
+    Object.values(KEYS).forEach(syncKeyToLocal);
+
+    return {
+      profile: (all[KEYS.profile] as UserProfile | undefined) ?? null,
+      sessions: Array.isArray(all[KEYS.sessions]) ? (all[KEYS.sessions] as SessionRecord[]) : null,
+      weekly:
+        all[KEYS.weekly] && typeof all[KEYS.weekly] === 'object'
+          ? (all[KEYS.weekly] as Record<string, WeeklyProgressRecord>)
+          : null,
+      cardMastery:
+        all[KEYS.cardMastery] && typeof all[KEYS.cardMastery] === 'object'
+          ? (all[KEYS.cardMastery] as Record<string, CardMasteryState>)
+          : null,
+      mistakes: Array.isArray(all[KEYS.mistakes]) ? (all[KEYS.mistakes] as MistakeReviewItem[]) : null,
+      customDecks: Array.isArray(all[KEYS.customDecks])
+        ? (all[KEYS.customDecks] as FlashcardDeck[])
+        : null,
+      customQuizzes: Array.isArray(all[KEYS.customQuizzes])
+        ? (all[KEYS.customQuizzes] as QuizPack[])
+        : null,
+      customRoleplays: Array.isArray(all[KEYS.customRoleplays])
+        ? (all[KEYS.customRoleplays] as RoleplayScenario[])
+        : null,
+      teams: Array.isArray(all[KEYS.teams]) ? (all[KEYS.teams] as Team[]) : null,
+      leaderboard: Array.isArray(all[KEYS.leaderboard])
+        ? (all[KEYS.leaderboard] as ScoreRecord[])
+        : null,
+      teamContributions: Array.isArray(all[KEYS.teamContributions])
+        ? (all[KEYS.teamContributions] as TeamContribution[])
+        : null,
+      activeTeamId: typeof all[KEYS.activeTeamId] === 'string' ? (all[KEYS.activeTeamId] as string) : null,
+      activeRoom: (all[KEYS.activeRoom] as ActiveRoomBookmark | null | undefined) ?? null,
+      recentStickers: Array.isArray(all[KEYS.recentStickers])
+        ? (all[KEYS.recentStickers] as string[])
+        : null,
+      hiddenClubIds: Array.isArray(all[KEYS.hiddenClubIds])
+        ? (all[KEYS.hiddenClubIds] as string[])
+        : null,
+    };
+  },
+
+  mirrorCloudSnapshot(snapshot: Partial<{
+    profile: UserProfile;
+    sessions: SessionRecord[];
+    weekly: Record<string, WeeklyProgressRecord>;
+    cardMastery: Record<string, CardMasteryState>;
+    customDecks: FlashcardDeck[];
+    customQuizzes: QuizPack[];
+    customRoleplays: RoleplayScenario[];
+    teams: Team[];
+    leaderboard: ScoreRecord[];
+    teamContributions: TeamContribution[];
+  }>): void {
+    if (snapshot.profile) safeSet(KEYS.profile, snapshot.profile);
+    if (snapshot.sessions) safeSet(KEYS.sessions, snapshot.sessions.slice(0, 60));
+    if (snapshot.weekly) safeSet(KEYS.weekly, snapshot.weekly);
+    if (snapshot.cardMastery) safeSet(KEYS.cardMastery, snapshot.cardMastery);
+    if (snapshot.customDecks) safeSet(KEYS.customDecks, snapshot.customDecks.slice(0, 50));
+    if (snapshot.customQuizzes) safeSet(KEYS.customQuizzes, snapshot.customQuizzes.slice(0, 50));
+    if (snapshot.customRoleplays) safeSet(KEYS.customRoleplays, snapshot.customRoleplays.slice(0, 40));
+    if (snapshot.teams) safeSet(KEYS.teams, snapshot.teams);
+    if (snapshot.leaderboard) safeSet(KEYS.leaderboard, snapshot.leaderboard.slice(0, 60));
+    if (snapshot.teamContributions) safeSet(KEYS.teamContributions, snapshot.teamContributions.slice(0, 120));
+  },
+
   getStoredTheme(): ThemeMode | null {
     try {
       return normalizeStoredTheme(localStorage.getItem(KEYS.theme));
