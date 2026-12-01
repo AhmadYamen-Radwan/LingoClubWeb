@@ -84,7 +84,7 @@
   --safe-right: env(safe-area-inset-right, 0px);
 
   --bottom-nav-h: 64px;
-  --rail-w: 84px;
+  --rail-w: 88px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -392,9 +392,64 @@ img {
   }
 }
 
+@media (max-width: 519px) {
+  .app-topbar-controls {
+    width: 100%;
+    justify-content: space-between;
+    gap: 5px;
+    flex-wrap: nowrap;
+  }
+  .app-topbar-controls .cloud-sync-pill {
+    min-height: 38px;
+    padding: 5px 9px;
+    font-size: 0.72rem;
+    gap: 5px;
+  }
+  .app-topbar-controls select.field.field-compact {
+    min-width: 58px;
+    min-height: 38px;
+    padding-inline-start: 8px;
+    padding-inline-end: 26px;
+    background-position: right 7px center;
+    font-size: 0.8rem;
+  }
+  [dir="rtl"] .app-topbar-controls select.field.field-compact {
+    background-position: left 7px center;
+  }
+  .app-topbar-controls .lang-toggle-btn {
+    min-height: 38px;
+    min-width: 40px;
+    padding: 5px 9px;
+  }
+  .app-topbar-controls .topbar-buzzer-btn {
+    width: 38px;
+    height: 38px;
+    min-width: 38px;
+    min-height: 38px;
+    border-radius: 12px;
+  }
+  .app-topbar-controls .sfx-toggle-btn {
+    min-width: 38px;
+    min-height: 38px;
+    padding: 0 8px;
+  }
+  .app-topbar-controls .theme-toggle-switch {
+    min-height: 38px;
+    padding: 4px 5px;
+  }
+}
+
+.app-topbar-controls .btn-icon {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  border-radius: 12px;
+}
+
 .rail-btn {
-  width: 68px;
+  width: 76px;
   min-height: 54px;
+  padding: 6px 4px;
   border: none;
   background: transparent;
   border-radius: 16px;
@@ -408,6 +463,14 @@ img {
   font-size: 11px;
   font-weight: 700;
   transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+
+.rail-label,
+.rail-label.arabic-text {
+  font-size: 10.5px;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-align: center;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -664,7 +727,7 @@ bdi[dir="rtl"] {
 
 @media (min-width: 720px) {
   .stat-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -2108,8 +2171,8 @@ textarea.field {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 40px;
+  min-height: 40px;
   padding: 0 10px;
   border-radius: var(--r-pill);
   border: 1.5px solid var(--outline);
@@ -2848,8 +2911,8 @@ textarea.field {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
-  padding: 5px 6px;
+  min-height: 40px;
+  padding: 4px 5px;
   border-radius: var(--r-pill);
   border: 1.5px solid var(--outline);
   background: var(--surface);
@@ -2879,6 +2942,7 @@ textarea.field {
 
 .theme-switch-track {
   position: relative;
+  direction: ltr;
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
@@ -2908,15 +2972,21 @@ textarea.field {
   pointer-events: none;
 }
 
-.theme-toggle-switch.is-dark .theme-switch-icon-left {
-  color: rgba(255, 255, 255, 0.72);
-  opacity: 0.75;
+.theme-toggle-switch.is-dark .theme-switch-icon-left,
+.theme-pill-switch.is-on .theme-switch-icon-left {
+  color: rgba(255, 255, 255, 0.85);
+  opacity: 0.9;
+}
+
+.theme-toggle-switch.is-dark .theme-switch-icon-right,
+.theme-pill-switch.is-on .theme-switch-icon-right {
+  color: rgba(255, 255, 255, 0.45);
 }
 
 .theme-switch-thumb {
   position: absolute;
   top: 2px;
-  inset-inline-start: 2px;
+  left: 2px;
   width: 20px;
   height: 20px;
   border-radius: 50%;
@@ -2936,20 +3006,16 @@ textarea.field {
   color: #FBBF24;
 }
 
-[dir="rtl"] .theme-toggle-switch.is-dark .theme-switch-thumb,
-[dir="rtl"] .theme-pill-switch.is-on .theme-switch-thumb {
-  transform: translateX(-20px);
-}
-
 .theme-toggle-label {
   display: none;
+  line-height: 1.3;
 }
 
 @media (min-width: 520px) {
   .theme-toggle-switch {
-    padding-block: 5px;
-    padding-inline-start: 6px;
-    padding-inline-end: 12px;
+    padding-block: 4px;
+    padding-inline-start: 5px;
+    padding-inline-end: 11px;
   }
 
   .theme-toggle-label {
@@ -2960,6 +3026,10 @@ textarea.field {
 .theme-pill-switch {
   padding-inline-start: 8px;
   padding-inline-end: 14px;
+}
+
+.theme-pill-label {
+  line-height: 1.3;
 }
 
 @keyframes themeCrossFade {
@@ -3477,6 +3547,52 @@ textarea.field {
 
 .lang-toggle-code {
   line-height: 1.2;
+}
+
+/* Login Intro Segmented Language Switcher */
+.intro-lang-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: rgba(17, 17, 28, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  backdrop-filter: blur(8px);
+  flex-shrink: 0;
+}
+
+.intro-lang-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, transform 0.1s ease;
+}
+
+.intro-lang-btn.arabic-text {
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.intro-lang-btn.is-active {
+  background: #FFFFFF;
+  color: #171625;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+
+.intro-lang-btn:active {
+  transform: scale(0.96);
 }
 
 /* Real-Time Firebase Cloud Sync Indicator */

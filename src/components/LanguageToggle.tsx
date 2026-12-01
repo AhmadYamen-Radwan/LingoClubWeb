@@ -3,7 +3,7 @@ import { useLanguage } from '../hooks/useLanguage';
 import { soundEngine } from '../hooks/useSoundEffects';
 
 interface LanguageToggleProps {
-  variant?: 'compact' | 'pill';
+  variant?: 'compact' | 'pill' | 'intro';
   testId?: string;
 }
 
@@ -29,12 +29,55 @@ export const LanguageToggle: React.FC<LanguageToggleProps> = ({
   variant = 'compact',
   testId = 'language-toggle',
 }) => {
-  const { language, isArabic, hasManualOverride, strings, toggleLanguage } = useLanguage();
+  const { language, isArabic, hasManualOverride, strings, setLanguage, toggleLanguage } =
+    useLanguage();
 
   const handleToggle = () => {
     soundEngine.playClick();
     toggleLanguage();
   };
+
+  if (variant === 'intro') {
+    return (
+      <div
+        className="intro-lang-switcher"
+        role="group"
+        aria-label={strings.language.introPrompt}
+        data-testid={testId}
+        data-lang-current={language}
+      >
+        <button
+          type="button"
+          aria-pressed={!isArabic}
+          className={`intro-lang-btn ${!isArabic ? 'is-active' : ''}`}
+          data-testid={`${testId}-en`}
+          onClick={() => {
+            if (isArabic) {
+              soundEngine.playClick();
+              setLanguage('en');
+            }
+          }}
+        >
+          <GlobeIcon />
+          <span>English</span>
+        </button>
+        <button
+          type="button"
+          aria-pressed={isArabic}
+          className={`intro-lang-btn arabic-text ${isArabic ? 'is-active' : ''}`}
+          data-testid={`${testId}-ar`}
+          onClick={() => {
+            if (!isArabic) {
+              soundEngine.playClick();
+              setLanguage('ar');
+            }
+          }}
+        >
+          <span>العربية</span>
+        </button>
+      </div>
+    );
+  }
 
   if (variant === 'pill') {
     return (
@@ -45,11 +88,11 @@ export const LanguageToggle: React.FC<LanguageToggleProps> = ({
         title={strings.language.buildTooltip(language)}
         data-testid={testId}
         data-lang-current={language}
-        className={`switch-btn lang-pill-switch ${isArabic ? 'is-on arabic-text' : ''}`}
+        className={`switch-btn lang-pill-switch ${isArabic ? 'is-on' : ''}`}
         onClick={handleToggle}
       >
         <GlobeIcon />
-        <span>
+        <span className={isArabic ? 'arabic-text' : ''}>
           {isArabic ? strings.language.pillArabicActive : strings.language.pillEnglishActive}
         </span>
       </button>

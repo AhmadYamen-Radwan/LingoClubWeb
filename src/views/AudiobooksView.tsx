@@ -8,7 +8,17 @@ import { TranslatableText } from '../components/TranslatableText';
 import { CEFR_LEVELS } from '../utils/constants';
 
 export const AudiobooksView: React.FC = () => {
-  const { profile, awardActivity, markAudiobookChapterDone, sfx, toast, triggerConfetti, navigate } = useApp();
+  const {
+    profile,
+    awardActivity,
+    markAudiobookChapterDone,
+    sfx,
+    toast,
+    triggerConfetti,
+    navigate,
+    isArabic,
+    uiStrings,
+  } = useApp();
 
   const [cefrFilter, setCefrFilter] = useState<string>('ALL');
   const [bookId, setBookId] = useState(CURATED_AUDIOBOOKS[0]?.id || '');
@@ -121,15 +131,19 @@ export const AudiobooksView: React.FC = () => {
     <div className="stack-lg" data-testid="audiobooks-view">
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
-          <h1 className="display-title" style={{ margin: 0 }}>
-            🎧 Bilingual Stories &amp; Chapters
+          <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {uiStrings.views.audiobooksTitle}
           </h1>
-          <span className="small muted">
-            {CURATED_AUDIOBOOKS.length} stories · {totalChaptersCount} chapters · Tap any word for instant Arabic
+          <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+            {uiStrings.views.audiobooksSubtitle(CURATED_AUDIOBOOKS.length, totalChaptersCount)}
           </span>
         </div>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-          ← Home
+        <button
+          type="button"
+          className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+          onClick={() => navigate('home')}
+        >
+          {uiStrings.nav.backHomeBtn}
         </button>
       </div>
 
@@ -154,7 +168,7 @@ export const AudiobooksView: React.FC = () => {
                   }
                 }}
               >
-                {lvl === 'ALL' ? `All (${CURATED_AUDIOBOOKS.length})` : lvl}
+                {lvl === 'ALL' ? uiStrings.views.allWithCount(CURATED_AUDIOBOOKS.length) : lvl}
               </button>
             ))}
           </div>

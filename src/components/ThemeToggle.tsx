@@ -60,7 +60,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
   announceChanges = true,
 }) => {
   const { theme: activeTheme, hasManualOverride, toggleTheme } = useTheme();
-  const { isArabic, strings } = useLanguage();
+  const { language, isArabic, strings } = useLanguage();
   const theme = themeProp ?? activeTheme;
   const isDark = theme === 'dark';
   const [announcement, setAnnouncement] = useState('');
@@ -107,15 +107,25 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           aria-label={descriptiveLabel}
           title={tooltipLabel}
           data-testid={testId}
-          className={`switch-btn theme-pill-switch ${isDark ? 'is-on' : ''} ${isArabic ? 'arabic-text' : ''}`}
+          data-theme-mode={theme}
+          data-lang={language}
+          className={`switch-btn theme-pill-switch ${isDark ? 'is-on is-dark' : 'is-light'}`}
           onClick={handleToggle}
         >
-          <span className="theme-switch-track" aria-hidden="true">
+          <span className="theme-switch-track" dir="ltr" aria-hidden="true">
+            <span className="theme-switch-icon-left">
+              <SunIcon />
+            </span>
+            <span className="theme-switch-icon-right">
+              <MoonIcon />
+            </span>
             <span className="theme-switch-thumb">
               {isDark ? <MoonIcon /> : <SunIcon />}
             </span>
           </span>
-          <span>{isDark ? strings.theme.darkPill : strings.theme.lightPill}</span>
+          <span className={`theme-pill-label ${isArabic ? 'arabic-text' : ''}`}>
+            {isDark ? strings.theme.darkPill : strings.theme.lightPill}
+          </span>
         </button>
         {announceChanges ? (
           <span className="sr-only" aria-live="polite" aria-atomic="true">
@@ -134,10 +144,12 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
         aria-label={descriptiveLabel}
         title={tooltipLabel}
         data-testid={testId}
-        className={`theme-toggle-switch ${isDark ? 'is-dark' : 'is-light'} ${isArabic ? 'arabic-text' : ''}`}
+        data-theme-mode={theme}
+        data-lang={language}
+        className={`theme-toggle-switch ${isDark ? 'is-dark' : 'is-light'}`}
         onClick={handleToggle}
       >
-        <span className="theme-switch-track" aria-hidden="true">
+        <span className="theme-switch-track" dir="ltr" aria-hidden="true">
           <span className="theme-switch-icon-left">
             <SunIcon />
           </span>
@@ -148,7 +160,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
             {isDark ? <MoonIcon /> : <SunIcon />}
           </span>
         </span>
-        <span className="theme-toggle-label">
+        <span className={`theme-toggle-label ${isArabic ? 'arabic-text' : ''}`}>
           {isDark ? strings.theme.darkShort : strings.theme.lightShort}
         </span>
       </button>

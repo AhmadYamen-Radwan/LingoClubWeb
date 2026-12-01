@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { CefrLevel } from '../types';
 import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
-import { CEFR_LEVELS, CEFR_LABELS } from '../utils/constants';
+import { CEFR_LEVELS } from '../utils/constants';
 import { AuthPopupBlockedError, isEmbeddedIframe } from '../services/firebaseClient';
 import { LanguageCubeCanvas } from '../components/Canvas3D';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -20,6 +20,8 @@ export const AuthView: React.FC = () => {
     isOfflineMode,
     navigate,
     toggleSfxMuted,
+    theme,
+    toggleTheme,
     isArabic,
     uiStrings,
   } = useApp();
@@ -27,7 +29,11 @@ export const AuthView: React.FC = () => {
   const a = uiStrings.auth;
 
   const [nickname, setNickname] = useState(
-    profile.displayName && profile.displayName !== 'Offline Explorer' ? profile.displayName : ''
+    profile.displayName &&
+      profile.displayName !== 'Offline Explorer' &&
+      profile.displayName !== 'متصفّح محلي'
+      ? profile.displayName
+      : ''
   );
   const [selectedCefr, setSelectedCefr] = useState<string>(profile.learningLevel || CefrLevel.B1);
   const [busy, setBusy] = useState(false);
@@ -44,10 +50,7 @@ export const AuthView: React.FC = () => {
     try {
       await signInWithGoogle();
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Google sign-in popup was cancelled or unavailable. You can use Instant Offline Club below.';
+      const msg = err instanceof Error ? err.message : a.popupErrorFallback;
       setErrorMsg(msg);
       setPopupBlocked(
         err instanceof AuthPopupBlockedError ||
@@ -65,11 +68,7 @@ export const AuthView: React.FC = () => {
     try {
       await signInWithGoogleRedirect();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Could not start full-page Google Sign-In. You can use Instant Offline Club below.'
-      );
+      setErrorMsg(err instanceof Error ? err.message : a.redirectErrorFallback);
       setBusy(false);
     }
   };
@@ -78,7 +77,7 @@ export const AuthView: React.FC = () => {
     e.preventDefault();
     play('answer-correct');
     await setLearningLevel(selectedCefr);
-    enterOfflineMode(nickname.trim() || 'Explorer');
+    enterOfflineMode(nickname.trim() || a.defaultOfflineName);
   };
 
   return (
@@ -99,7 +98,7 @@ export const AuthView: React.FC = () => {
             <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>{a.utilitySubtitle}</span>
           </div>
         </div>
-        <div className="row row-wrap" style={{ gap: 8 }}>
+        <div className="row row-wrap auth-utility-controls" style={{ gap: 8 }}>
           <LanguageToggle testId="auth-language-toggle" />
           <button
             type="button"
@@ -114,18 +113,22 @@ export const AuthView: React.FC = () => {
               {muted ? a.sfxMuted : a.sfxOn}
             </span>
           </button>
-          <ThemeToggle />
+          <ThemeToggle theme={theme} onToggle={toggleTheme} testId="theme-toggle" />
         </div>
       </div>
 
-      <section className="hero-banner">
+      {/* Login Intro Hero Banner with Embedded Bilingual Language Switcher */}
+      <section className="hero-banner" data-testid="auth-login-intro">
         <div className="hero-banner-media">
           <img src="/assets/img_hero_studio.jpg" alt="LingoClub social English and Arabic learning studio" />
           <div className="hero-banner-overlay row-between row-wrap">
             <div className="stack-xs" style={{ flex: 1, minWidth: 210 }}>
-              <span className="xs" style={{ fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                {a.heroEyebrow}
-              </span>
+              <div className="row-between row-wrap" style={{ gap: 8 }}>
+                <span className="xs" style={{ fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+                  {a.heroEyebrow}
+                </span>
+                <LanguageToggle variant="intro" testId="auth-intro-language-toggle" />
+              </div>
               <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ color: '#FFFFFF', margin: 0 }}>
                 {a.heroTitle}
               </h1>
@@ -148,7 +151,7 @@ export const AuthView: React.FC = () => {
               {a.welcomeBack(profile.displayName)}
             </strong>
             <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-              {a.signedInViaGoogle(user.email || 'Cloud Account')}
+              {a.signedInViaGoogle(user.email || a.cloudAccountFallback)}
             </span>
           </div>
           <button
@@ -176,7 +179,7 @@ export const AuthView: React.FC = () => {
 
         {errorMsg ? (
           <div className="card card-soft-secondary stack-xs" role="alert" style={{ padding: 12 }}>
-            <span className="small">{errorMsg}</span>
+            <span className={`small ${isArabic ? 'arabic-text' : ''}`}>{errorMsg}</span>
             {popupBlocked ? (
               <div className="row-wrap" style={{ gap: 8, marginTop: 4 }}>
                 {inIframe ? (
@@ -286,13 +289,13 @@ export const AuthView: React.FC = () => {
                 <button
                   key={lvl}
                   type="button"
-                  className={`chip ${selectedCefr === lvl ? 'selected' : ''}`}
+                  className={`chip ${selectedCefr === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                   onClick={() => {
                     play('button-click');
                     setSelectedCefr(lvl);
                   }}
                 >
-                  {CEFR_LABELS[lvl]}
+                  {a.cefrLabels[lvl as 'A1' | 'A2' | 'B1' | 'B2']}
                 </button>
               ))}
             </div>

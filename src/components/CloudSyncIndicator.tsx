@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { formatRelTimeLocalized } from '../utils/i18n';
 
 const SyncSpinnerIcon: React.FC = () => (
   <svg
@@ -22,6 +23,7 @@ export const CloudSyncIndicator: React.FC = () => {
   const {
     cloudSyncState,
     uiStrings,
+    language,
     isArabic,
     isOfflineMode,
     recheckCloudConnection,
@@ -99,7 +101,7 @@ export const CloudSyncIndicator: React.FC = () => {
     try {
       await connectLocalQuizRoomToCloud();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Cloud bridge failed.', 'error');
+      toast(err instanceof Error ? err.message : s.bridgeFailedFallback, 'error');
     } finally {
       setBusyAction(false);
     }
@@ -110,7 +112,7 @@ export const CloudSyncIndicator: React.FC = () => {
     try {
       await connectLocalArcadeToCloud();
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Cloud bridge failed.', 'error');
+      toast(err instanceof Error ? err.message : s.bridgeFailedFallback, 'error');
     } finally {
       setBusyAction(false);
     }
@@ -133,7 +135,7 @@ export const CloudSyncIndicator: React.FC = () => {
     try {
       await signInWithGoogle(true);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign in required.';
+      const msg = err instanceof Error ? err.message : s.signInRequiredFallback;
       toast(msg, 'error');
       setOpen(false);
       navigate('auth');
@@ -151,11 +153,15 @@ export const CloudSyncIndicator: React.FC = () => {
         )
       : s.noActiveRoom;
 
+  const lastSyncRel = cloudSyncState.lastSyncedAtMs
+    ? formatRelTimeLocalized(cloudSyncState.lastSyncedAtMs, language)
+    : null;
+
   return (
     <div ref={containerRef} className="cloud-sync-anchor">
       <button
         type="button"
-        className={`cloud-sync-pill ${statusClass} ${isArabic ? 'arabic-text' : ''}`}
+        className={`cloud-sync-pill ${statusClass}`}
         data-testid="cloud-sync-indicator"
         data-sync-status={cloudSyncState.status}
         data-sync-reason={cloudSyncState.reason}
@@ -173,7 +179,7 @@ export const CloudSyncIndicator: React.FC = () => {
         ) : (
           <span className="cloud-sync-dot" aria-hidden="true" />
         )}
-        <span className="cloud-sync-text">{statusLabel}</span>
+        <span className={`cloud-sync-text ${isArabic ? 'arabic-text' : ''}`}>{statusLabel}</span>
       </button>
 
       {open ? (
@@ -200,7 +206,7 @@ export const CloudSyncIndicator: React.FC = () => {
             <button
               type="button"
               className="btn-icon"
-              style={{ width: 32, height: 32, fontSize: '0.85rem' }}
+              style={{ width: 32, height: 32, minWidth: 32, fontSize: '0.85rem' }}
               aria-label={s.closeBtnAria}
               onClick={() => setOpen(false)}
             >
@@ -220,9 +226,17 @@ export const CloudSyncIndicator: React.FC = () => {
               {activeRoomLine}
             </strong>
             {cloudSyncState.bridgedCloudPin ? (
-              <span className="xs" style={{ color: 'var(--mint)', fontWeight: 700 }}>
+              <span className="xs" style={{ color: 'var(--tertiary)', fontWeight: 700 }}>
                 {s.bridgedBadge(cloudSyncState.bridgedCloudPin)}
               </span>
+            ) : null}
+            {cloudSyncState.activeSyncOps > 0 ? (
+              <span className="xs" style={{ color: 'var(--on-accent-soft)', fontWeight: 700 }}>
+                {s.activeSyncOpsBadge(cloudSyncState.activeSyncOps)}
+              </span>
+            ) : null}
+            {lastSyncRel ? (
+              <span className="xs muted">{s.lastSyncedLabel(lastSyncRel)}</span>
             ) : null}
           </div>
 

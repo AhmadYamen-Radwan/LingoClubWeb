@@ -1000,7 +1000,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const enterOfflineMode = useCallback(
     (name?: string) => {
-      const cleanName = (name || '').trim().slice(0, 40) || profile.displayName || 'Offline Explorer';
+      const cleanName =
+        (name || '').trim().slice(0, 40) ||
+        profile.displayName ||
+        uiStrings.auth.defaultOfflineName;
       const next = {
         ...offlineStore.getProfile(cleanName),
         displayName: cleanName,
@@ -1010,10 +1013,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       offlineStore.saveProfile(next);
       setProfile(next);
       setIsOfflineMode(true);
-      toast(`Welcome, ${cleanName}! Offline Club ready.`, 'info');
+      toast(
+        isArabic
+          ? `يا أهلاً ${cleanName}! النادي المحلي جاهز.`
+          : `Welcome, ${cleanName}! Offline Club ready.`,
+        'info'
+      );
       navigate('home');
     },
-    [navigate, profile.displayName, sfx, toast]
+    [isArabic, navigate, profile.displayName, sfx, toast, uiStrings.auth.defaultOfflineName]
   );
 
   const signOut = useCallback(async () => {
@@ -1022,13 +1030,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setIsOfflineMode(true);
     setRoomSession(null);
-    toast('Signed out cleanly.', 'info');
+    toast(isArabic ? 'تم تسجيل الخروج بنجاح.' : 'Signed out cleanly.', 'info');
     navigate('auth');
-  }, [isOfflineMode, navigate, toast]);
+  }, [isArabic, isOfflineMode, navigate, toast]);
 
   const updateDisplayName = useCallback(
     (name: string) => {
-      const clean = name.trim().slice(0, 40) || 'Offline Explorer';
+      const clean = name.trim().slice(0, 40) || uiStrings.auth.defaultOfflineName;
       setProfile((prev) => {
         const next = { ...prev, displayName: clean };
         offlineStore.saveProfile(next);
@@ -1037,9 +1045,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!isOfflineMode) {
         void firebaseClient.updateDisplayName(clean).catch(() => {});
       }
-      toast(`Display name updated to ${clean}`, 'info');
+      toast(
+        isArabic ? `تم تحديث الاسم إلى ${clean}` : `Display name updated to ${clean}`,
+        'info'
+      );
     },
-    [isOfflineMode, toast]
+    [isArabic, isOfflineMode, toast, uiStrings.auth.defaultOfflineName]
   );
 
   const setLearningLevel = useCallback(
@@ -1052,9 +1063,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setProfile((prev) => ({ ...prev, learningLevel: level }));
         await firebaseClient.updateLearningLevel(level);
       }
-      toast(`Active CEFR Level switched to ${level}`, 'info');
+      toast(
+        isArabic ? `تم تغيير مستوى CEFR إلى ${level}` : `Active CEFR Level switched to ${level}`,
+        'info'
+      );
     },
-    [isOfflineMode, profile, toast]
+    [isArabic, isOfflineMode, profile, toast]
   );
 
   const toggleReduceEffects = useCallback(() => {

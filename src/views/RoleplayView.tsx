@@ -19,6 +19,8 @@ export const RoleplayView: React.FC = () => {
     toast,
     triggerConfetti,
     navigate,
+    isArabic,
+    uiStrings,
   } = useApp();
 
   const allScenarios = useMemo(
@@ -149,23 +151,27 @@ export const RoleplayView: React.FC = () => {
     <div className="stack-lg" data-testid="roleplay-view">
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
-          <h1 className="display-title" style={{ margin: 0 }}>
-            🎙️ Roleplay Stage
+          <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {uiStrings.views.roleplayTitle}
           </h1>
-          <span className="small muted">
-            Perform A/B dialogues, trigger plot twists & practice with Speech Coach
+          <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+            {uiStrings.views.roleplaySubtitle}
           </span>
         </div>
         <div className="row-wrap">
           <button
             type="button"
-            className="btn btn-primary btn-sm"
+            className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => navigate('speaking')}
           >
-            🏆 Speaking Competitions
+            {uiStrings.views.speakingTitle}
           </button>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-            ← Home
+          <button
+            type="button"
+            className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => navigate('home')}
+          >
+            {uiStrings.nav.backHomeBtn}
           </button>
         </div>
       </div>

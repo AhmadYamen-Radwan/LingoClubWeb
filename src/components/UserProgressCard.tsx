@@ -17,6 +17,7 @@ import {
   SkillMilestoneEntry,
   buildProficiencyMilestones,
 } from '../utils/progressChart';
+import { UiStrings } from '../utils/i18n';
 
 type ChartTab = 'HISTORY' | 'MILESTONES';
 
@@ -29,13 +30,18 @@ interface TooltipPayloadItem {
 const HistoryTooltip: React.FC<{
   active?: boolean;
   payload?: TooltipPayloadItem[];
-}> = ({ active, payload }) => {
+  labels: UiStrings['progress'];
+  activityLabels: Record<string, string>;
+  isArabic: boolean;
+}> = ({ active, payload, labels, activityLabels, isArabic }) => {
   if (!active || !payload || !payload.length) return null;
   const pt = payload[0]?.payload as ActivityHistoryPoint | undefined;
   if (!pt) return null;
 
   return (
     <div
+      dir={isArabic ? 'rtl' : 'ltr'}
+      className={isArabic ? 'arabic-text' : ''}
       style={{
         background: 'var(--surface)',
         color: 'var(--ink)',
@@ -50,13 +56,13 @@ const HistoryTooltip: React.FC<{
         {pt.title}
       </div>
       <div className="xs muted" style={{ marginBottom: 6 }}>
-        {pt.activityType} · {pt.cefrLevel}
+        {activityLabels[pt.activityType.toUpperCase()] || pt.activityType} · {pt.cefrLevel}
       </div>
       <div className="xs mono tabular-nums" style={{ fontWeight: 700 }}>
-        Score: {pt.score.toLocaleString()} pts
+        {labels.tooltipScore(pt.score.toLocaleString())}
       </div>
       <div className="xs mono tabular-nums">
-        Accuracy: {pt.accuracyPct}% · Words: {pt.wordsPracticed}
+        {labels.tooltipAccWords(pt.accuracyPct, pt.wordsPracticed)}
       </div>
     </div>
   );
@@ -65,13 +71,17 @@ const HistoryTooltip: React.FC<{
 const SkillTooltip: React.FC<{
   active?: boolean;
   payload?: TooltipPayloadItem[];
-}> = ({ active, payload }) => {
+  labels: UiStrings['progress'];
+  isArabic: boolean;
+}> = ({ active, payload, labels, isArabic }) => {
   if (!active || !payload || !payload.length) return null;
   const sk = payload[0]?.payload as SkillMilestoneEntry | undefined;
   if (!sk) return null;
 
   return (
     <div
+      dir={isArabic ? 'rtl' : 'ltr'}
+      className={isArabic ? 'arabic-text' : ''}
       style={{
         background: 'var(--surface)',
         color: 'var(--ink)',
@@ -85,19 +95,37 @@ const SkillTooltip: React.FC<{
         {sk.skill}
       </div>
       <div className="xs mono tabular-nums" style={{ marginTop: 4 }}>
-        Mastery: {sk.masteryPct}% · {sk.metricLabel}
+        {labels.tooltipMastery(sk.masteryPct, sk.metricLabel)}
       </div>
     </div>
   );
 };
 
 export const UserProgressCard: React.FC = () => {
-  const { profile, weeklyProgress, sessions, navigate } = useApp();
+  const { profile, weeklyProgress, sessions, navigate, isArabic, uiStrings } = useApp();
   const [activeTab, setActiveTab] = useState<ChartTab>('HISTORY');
+  const pr = uiStrings.progress;
 
   const snapshot = useMemo(
     () => buildProficiencyMilestones(profile, weeklyProgress, sessions),
     [profile, weeklyProgress, sessions]
+  );
+
+  const localizedSkills = useMemo(
+    () =>
+      snapshot.skills.map((s) => {
+        const mapped = pr.skillNames[s.skill];
+        if (!mapped) return s;
+        const countMatch = s.metricLabel.match(/^\d+/);
+        const countStr = countMatch ? countMatch[0] : String(s.sessionsCount);
+        return {
+          ...s,
+          skill: mapped.skill,
+          shortLabel: mapped.shortLabel,
+          metricLabel: `${countStr} ${mapped.unit}`,
+        };
+      }),
+    [pr.skillNames, snapshot.skills]
   );
 
   const areaChartData = useMemo(() => {
@@ -105,8 +133,8 @@ export const UserProgressCard: React.FC = () => {
     return [
       {
         index: 0,
-        label: 'Start',
-        title: 'Starting Point',
+        label: isArabic ? 'البداية' : 'Start',
+        title: isArabic ? 'نقطة الانطلاق' : 'Starting Point',
         activityType: 'BASELINE',
         cefrLevel: String(profile.learningLevel),
         score: 0,
@@ -116,46 +144,43 @@ export const UserProgressCard: React.FC = () => {
       },
       ...snapshot.history,
     ];
-  }, [profile.learningLevel, snapshot.history]);
+  }, [isArabic, profile.learningLevel, snapshot.history]);
 
   return (
     <section
       className="card stack-md"
       data-testid="user-progress-card"
-      aria-label="Language proficiency milestones and activity history"
+      aria-label={pr.cardAria}
     >
       {/* Header & View Switcher */}
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
-          <h2 className="card-title" style={{ margin: 0 }}>
-            Language Progress &amp; Milestones
+          <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {pr.title}
           </h2>
-          <span className="xs muted">
-            {snapshot.totalSessions} session(s) · Target {profile.learningLevel} ·{' '}
-            {snapshot.xpToNextTier > 0
-              ? `${snapshot.xpToNextTier.toLocaleString()} XP to next CEFR tier`
-              : 'Top CEFR tier unlocked'}
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+            {pr.subtitle(snapshot.totalSessions, profile.learningLevel, snapshot.xpToNextTier)}
           </span>
         </div>
 
-        <div className="seg-switch" role="tablist" aria-label="Progress visualization mode">
+        <div className="seg-switch" role="tablist" aria-label={pr.tabAria}>
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'HISTORY'}
-            className={`seg-btn ${activeTab === 'HISTORY' ? 'active' : ''}`}
+            className={`seg-btn ${activeTab === 'HISTORY' ? 'active' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => setActiveTab('HISTORY')}
           >
-            Activity History
+            {pr.tabHistory}
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={activeTab === 'MILESTONES'}
-            className={`seg-btn ${activeTab === 'MILESTONES' ? 'active' : ''}`}
+            className={`seg-btn ${activeTab === 'MILESTONES' ? 'active' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => setActiveTab('MILESTONES')}
           >
-            Proficiency Milestones
+            {pr.tabMilestones}
           </button>
         </div>
       </div>
@@ -163,32 +188,32 @@ export const UserProgressCard: React.FC = () => {
       {/* KPI Strip */}
       <div className="kpi-strip">
         <div className="kpi-cell">
-          <span className="xs muted" style={{ fontWeight: 700 }}>
-            Avg Accuracy
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+            {pr.kpiAvgAccuracy}
           </span>
           <strong className="section-title mono tabular-nums">
             {snapshot.avgAccuracyPct > 0 ? `${snapshot.avgAccuracyPct}%` : '—'}
           </strong>
         </div>
         <div className="kpi-cell">
-          <span className="xs muted" style={{ fontWeight: 700 }}>
-            Peak Score
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+            {pr.kpiPeakScore}
           </span>
           <strong className="section-title mono tabular-nums">
             {snapshot.bestScore.toLocaleString()}
           </strong>
         </div>
         <div className="kpi-cell">
-          <span className="xs muted" style={{ fontWeight: 700 }}>
-            Words Practiced
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+            {pr.kpiWordsPracticed}
           </span>
           <strong className="section-title mono tabular-nums">
             {snapshot.totalWordsPracticed.toLocaleString()}
           </strong>
         </div>
         <div className="kpi-cell">
-          <span className="xs muted" style={{ fontWeight: 700 }}>
-            Club XP
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+            {pr.kpiClubXp}
           </span>
           <strong className="section-title mono tabular-nums">
             {profile.xp.toLocaleString()}
@@ -208,29 +233,29 @@ export const UserProgressCard: React.FC = () => {
                 border: '1px dashed var(--outline)',
               }}
             >
-              <strong className="small">No activity sessions plotted yet</strong>
-              <p className="xs muted" style={{ margin: 0 }}>
-                Complete a Quiz Clash round, Speaking Duel, or Bilingual Story chapter to chart your score &amp; accuracy trend.
+              <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>{pr.emptyTitle}</strong>
+              <p className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                {pr.emptyDesc}
               </p>
               <div className="row-wrap">
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
                   onClick={() => navigate('quiz')}
                 >
-                  ⚡ Play Quiz Clash
+                  {pr.playQuizBtn}
                 </button>
                 <button
                   type="button"
-                  className="btn btn-outline btn-sm"
+                  className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                   onClick={() => navigate('audiobooks')}
                 >
-                  🎧 Read a Story
+                  {pr.readStoryBtn}
                 </button>
               </div>
             </div>
           ) : (
-            <div className="chart-frame" data-testid="activity-history-chart">
+            <div className="chart-frame" dir="ltr" data-testid="activity-history-chart">
               <ResponsiveContainer width="100%" height={220}>
                 <AreaChart
                   data={areaChartData}
@@ -255,7 +280,15 @@ export const UserProgressCard: React.FC = () => {
                     tickLine={false}
                     width={46}
                   />
-                  <Tooltip content={<HistoryTooltip />} />
+                  <Tooltip
+                    content={
+                      <HistoryTooltip
+                        labels={pr}
+                        activityLabels={uiStrings.profile.activityLabels}
+                        isArabic={isArabic}
+                      />
+                    }
+                  />
                   <Area
                     type="monotone"
                     dataKey="score"
@@ -273,10 +306,10 @@ export const UserProgressCard: React.FC = () => {
         </div>
       ) : (
         <div className="stack-md">
-          <div className="chart-frame" data-testid="proficiency-milestones-chart">
+          <div className="chart-frame" dir="ltr" data-testid="proficiency-milestones-chart">
             <ResponsiveContainer width="100%" height={220}>
               <BarChart
-                data={snapshot.skills}
+                data={localizedSkills}
                 margin={{ top: 10, right: 14, left: 2, bottom: 0 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--outline-soft)" vertical={false} />
@@ -294,9 +327,12 @@ export const UserProgressCard: React.FC = () => {
                   tickLine={false}
                   width={48}
                 />
-                <Tooltip content={<SkillTooltip />} cursor={{ fill: 'var(--surface-variant)', opacity: 0.45 }} />
+                <Tooltip
+                  content={<SkillTooltip labels={pr} isArabic={isArabic} />}
+                  cursor={{ fill: 'var(--surface-variant)', opacity: 0.45 }}
+                />
                 <Bar dataKey="masteryPct" radius={[8, 8, 2, 2]} maxBarSize={46}>
-                  {snapshot.skills.map((entry, idx) => (
+                  {localizedSkills.map((entry, idx) => (
                     <Cell key={entry.skill} fill={SKILL_COLORS[idx % SKILL_COLORS.length]} />
                   ))}
                 </Bar>
@@ -309,11 +345,14 @@ export const UserProgressCard: React.FC = () => {
       {/* CEFR Proficiency Milestone Ladder */}
       <div className="stack-xs">
         <div className="row-between row-wrap">
-          <span className="xs muted" style={{ fontWeight: 800, textTransform: 'uppercase' }}>
-            CEFR Proficiency Ladder
+          <span
+            className={`xs muted ${isArabic ? 'arabic-text' : ''}`}
+            style={{ fontWeight: 800, textTransform: 'uppercase' }}
+          >
+            {pr.cefrLadderTitle}
           </span>
-          <span className="xs muted">
-            A1 (0 XP) · A2 (300 XP) · B1 (900 XP) · B2 (1,800 XP)
+          <span className="xs muted" dir="ltr">
+            {pr.cefrLadderLegend}
           </span>
         </div>
         <div className="milestone-ladder">
@@ -340,12 +379,12 @@ export const UserProgressCard: React.FC = () => {
                   style={{ width: `${node.progressPct}%` }}
                 />
               </div>
-              <span className="xs muted" style={{ opacity: 0.9 }}>
+              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ opacity: 0.9 }}>
                 {node.status === 'COMPLETED'
-                  ? 'Tier cleared'
+                  ? pr.statusCompleted
                   : node.status === 'ACTIVE'
-                  ? 'In progress'
-                  : `Unlocks at ${node.xpThreshold} XP`}
+                  ? pr.statusActive
+                  : pr.statusLocked(node.xpThreshold)}
               </span>
             </div>
           ))}

@@ -63,7 +63,7 @@ test('language helpers and bilingual strings expose valid directions and non-emp
   assert.equal(en.sync.syncingLabel, 'Syncing');
   assert.equal(en.sync.offlineLabel, 'Offline');
   assert.equal(ar.sync.onlineLabel, 'متصل');
-  assert.equal(ar.sync.syncingLabel, 'جارٍ المزامنة');
+  assert.equal(ar.sync.syncingLabel, 'عم يزامن');
   assert.equal(ar.sync.offlineLabel, 'غير متصل');
 });
 

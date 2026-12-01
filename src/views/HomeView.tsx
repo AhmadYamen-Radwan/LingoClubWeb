@@ -9,27 +9,37 @@ import { DAILY_XP_TARGET, buildDailyQuests, epochDayNow } from '../utils/constan
 import { ttsSpeaker } from '../services/speechMedia';
 import { useSound } from '../hooks/useSound';
 
-interface ModeTile {
-  route: AppRoute;
-  title: string;
-  subtitle: string;
+interface ModeTileConfig {
+  route:
+    | 'quiz'
+    | 'arcade'
+    | 'guessing'
+    | 'puzzles'
+    | 'roleplay'
+    | 'speaking'
+    | 'curriculum'
+    | 'cards'
+    | 'audiobooks'
+    | 'dictionary'
+    | 'chat'
+    | 'leaderboard';
   icon: string;
   accentBg: string;
 }
 
-const MODE_TILES: ModeTile[] = [
-  { route: 'quiz', title: 'Live Quiz Clash', subtitle: 'Host PIN rooms, Solo Blitz & CSV', icon: '⚡', accentBg: 'var(--primary-soft)' },
-  { route: 'arcade', title: 'Interactive Arcade', subtitle: '21 EN, AR & Roblox games + Host Rooms', icon: '🎮', accentBg: 'var(--secondary-soft)' },
-  { route: 'guessing', title: 'Taboo & Charades', subtitle: 'Hilarious party word guessing', icon: '🎭', accentBg: 'var(--purple-soft)' },
-  { route: 'puzzles', title: 'Word Forge', subtitle: 'Brain-teaser puzzles & matches', icon: '🧩', accentBg: 'var(--sky-soft)' },
-  { route: 'roleplay', title: 'Roleplay Stage', subtitle: 'Act out plots & voice coach', icon: '🎙️', accentBg: 'var(--blue-soft)' },
-  { route: 'speaking', title: 'Speaking Clash', subtitle: 'Player vs. player random topic duels', icon: '🗣️', accentBg: 'var(--accent-soft)' },
-  { route: 'curriculum', title: 'Weekly 200 Words', subtitle: '400 curated words & story quests', icon: '📅', accentBg: 'var(--tertiary-soft)' },
-  { route: 'cards', title: 'Flashcard Studio', subtitle: '3D flip decks & custom builder', icon: '🃏', accentBg: 'var(--accent-soft)' },
-  { route: 'audiobooks', title: 'Bilingual Stories', subtitle: '8 EN + AR stories · 24 chapters', icon: '🎧', accentBg: 'var(--tertiary-soft)' },
-  { route: 'dictionary', title: '18.6K Dictionary', subtitle: 'Instant EN ↔ AR word lookup', icon: '📖', accentBg: 'var(--primary-soft)' },
-  { route: 'chat', title: 'Club Lounge', subtitle: 'WhatsApp stickers & tap-to-translate', icon: '💬', accentBg: 'var(--sky-soft)' },
-  { route: 'leaderboard', title: 'Hall of Fame', subtitle: 'Top players & host team standings', icon: '🏆', accentBg: 'var(--secondary-soft)' },
+const MODE_TILE_CONFIGS: ModeTileConfig[] = [
+  { route: 'quiz', icon: '⚡', accentBg: 'var(--primary-soft)' },
+  { route: 'arcade', icon: '🎮', accentBg: 'var(--secondary-soft)' },
+  { route: 'guessing', icon: '🎭', accentBg: 'var(--purple-soft)' },
+  { route: 'puzzles', icon: '🧩', accentBg: 'var(--sky-soft)' },
+  { route: 'roleplay', icon: '🎙️', accentBg: 'var(--blue-soft)' },
+  { route: 'speaking', icon: '🗣️', accentBg: 'var(--accent-soft)' },
+  { route: 'curriculum', icon: '📅', accentBg: 'var(--tertiary-soft)' },
+  { route: 'cards', icon: '🃏', accentBg: 'var(--accent-soft)' },
+  { route: 'audiobooks', icon: '🎧', accentBg: 'var(--tertiary-soft)' },
+  { route: 'dictionary', icon: '📖', accentBg: 'var(--primary-soft)' },
+  { route: 'chat', icon: '💬', accentBg: 'var(--sky-soft)' },
+  { route: 'leaderboard', icon: '🏆', accentBg: 'var(--secondary-soft)' },
 ];
 
 export const HomeView: React.FC = () => {
@@ -49,8 +59,11 @@ export const HomeView: React.FC = () => {
     roomSession,
     hostArcadeRoom,
     openTeamBuzzer,
+    isArabic,
+    uiStrings,
   } = useApp();
   const { play: playGameSound } = useSound();
+  const h = uiStrings.home;
   const [pinInput, setPinInput] = useState('');
   const [joining, setJoining] = useState(false);
   const [mistakesOpen, setMistakesOpen] = useState(false);
@@ -60,6 +73,11 @@ export const HomeView: React.FC = () => {
     profile.dailyXpEpochDay === todayEpoch ? Math.max(0, Number(profile.dailyXp || 0)) : 0;
   const dailyPct = Math.min(100, Math.round((dailyXpToday / DAILY_XP_TARGET) * 100));
   const dailyQuests = buildDailyQuests({ profile, sessions, nowEpochDay: todayEpoch });
+
+  const displayPlayerName =
+    isArabic && profile.displayName === 'Offline Explorer'
+      ? uiStrings.auth.defaultOfflineName
+      : profile.displayName;
 
   const showBookmarkBanner = Boolean(
     activeRoomBookmark &&
@@ -71,7 +89,7 @@ export const HomeView: React.FC = () => {
     e.preventDefault();
     const clean = pinInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (clean.length !== 6) {
-      toast('Enter a 6-character Room PIN.', 'error');
+      toast(h.invalidPinToast, 'error');
       return;
     }
     setJoining(true);
@@ -86,7 +104,6 @@ export const HomeView: React.FC = () => {
         navigate('quiz');
         return;
       } catch {
-        // Fallback: check if PIN belongs to a Host Multiplayer Arcade Room
         await joinHostArcadeRoom({
           roomCode: clean,
           nickname: profile.displayName,
@@ -96,7 +113,7 @@ export const HomeView: React.FC = () => {
       }
     } catch (err) {
       playGameSound('answer-wrong');
-      toast(err instanceof Error ? err.message : 'Room PIN not found in Quiz or Arcade.', 'error');
+      toast(err instanceof Error ? err.message : h.pinNotFoundToast, 'error');
     } finally {
       setJoining(false);
     }
@@ -112,31 +129,56 @@ export const HomeView: React.FC = () => {
             <div className="stack-xs" style={{ flex: 1, minWidth: 210 }}>
               <div className="row-wrap">
                 <CefrBadge level={profile.learningLevel} />
-                <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-                  🔥 {profile.streak} day streak
+                <span
+                  className={`badge-pill ${isArabic ? 'arabic-text' : ''}`}
+                  style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}
+                >
+                  {h.streakBadge(profile.streak)}
                 </span>
               </div>
-              <h1 className="display-title" style={{ color: '#FFFFFF', margin: 0 }}>
-                Hey <bdi dir={resolveTextDirection(profile.displayName)} className={hasArabicChars(profile.displayName) ? 'arabic-text' : ''}>{profile.displayName}</bdi>!
+              <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ color: '#FFFFFF', margin: 0 }}>
+                {isArabic ? (
+                  <>
+                    يا هلا{' '}
+                    <bdi
+                      dir={resolveTextDirection(displayPlayerName)}
+                      className={hasArabicChars(displayPlayerName) ? 'arabic-text' : ''}
+                    >
+                      {displayPlayerName}
+                    </bdi>
+                    !
+                  </>
+                ) : (
+                  <>
+                    Hey{' '}
+                    <bdi
+                      dir={resolveTextDirection(displayPlayerName)}
+                      className={hasArabicChars(displayPlayerName) ? 'arabic-text' : ''}
+                    >
+                      {displayPlayerName}
+                    </bdi>
+                    !
+                  </>
+                )}
               </h1>
-              <p className="small" style={{ color: 'rgba(255,255,255,0.92)', margin: 0 }}>
-                Host multiplayer Quiz &amp; Arcade rooms, explore 21 Roblox, Crime &amp; Arabic games, or boost your English daily.
+              <p className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ color: 'rgba(255,255,255,0.92)', margin: 0 }}>
+                {h.heroSubtitle}
               </p>
               <div className="row-wrap" style={{ paddingTop: 6 }}>
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
                   onClick={() => navigate('quiz')}
                 >
-                  ⚡ Start Quiz Clash
+                  {h.startQuizCta}
                 </button>
                 <button
                   type="button"
-                  className="btn btn-outline btn-sm"
+                  className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                   style={{ background: 'rgba(255,255,255,0.16)', color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.38)' }}
                   onClick={() => navigate('arcade')}
                 >
-                  🎮 Open Arcade
+                  {h.openArcadeCta}
                 </button>
               </div>
             </div>
@@ -155,24 +197,26 @@ export const HomeView: React.FC = () => {
               <span className="badge-pill card-soft-primary mono">
                 {activeRoomBookmark.kind} · {activeRoomBookmark.roomCode}
               </span>
-              <span className="xs muted">
-                {activeRoomBookmark.mode === 'CLOUD' ? '☁️ Cloud Room' : '📡 Local Room'}
+              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                {activeRoomBookmark.mode === 'CLOUD' ? h.cloudRoomBadge : h.localRoomBadge}
               </span>
             </div>
-            <strong>Rejoin {activeRoomBookmark.title}</strong>
+            <strong className={isArabic ? 'arabic-text' : ''}>
+              {h.rejoinPrefix(activeRoomBookmark.title)}
+            </strong>
           </div>
           <div className="row" style={{ gap: 8 }}>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => void rejoinBookmarkedRoom()}
             >
-              Rejoin Room →
+              {h.rejoinRoomBtn}
             </button>
             <button
               type="button"
               className="btn-icon"
-              aria-label="Dismiss room bookmark"
+              aria-label={h.dismissBookmarkAria}
               onClick={() => setRoomBookmark(null)}
             >
               ✕
@@ -185,15 +229,19 @@ export const HomeView: React.FC = () => {
       {roomSession?.room ? (
         <div className="card card-soft-primary row-between row-wrap">
           <div>
-            <strong>
-              Live Quiz Room {roomSession.roomCode} · {roomSession.room.quizTitle}
+            <strong className={isArabic ? 'arabic-text' : ''}>
+              {h.liveQuizBannerTitle(roomSession.roomCode, roomSession.room.quizTitle)}
             </strong>
-            <div className="xs muted">
-              Phase: {roomSession.room.status} · {roomSession.players.length} player(s) connected
+            <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+              {h.liveQuizBannerSub(roomSession.room.status, roomSession.players.length)}
             </div>
           </div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('quiz')}>
-            Return to Room →
+          <button
+            type="button"
+            className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => navigate('quiz')}
+          >
+            {h.returnToRoomBtn}
           </button>
         </div>
       ) : null}
@@ -201,15 +249,22 @@ export const HomeView: React.FC = () => {
       {hostArcadeRoom ? (
         <div className="card card-soft-mint row-between row-wrap">
           <div>
-            <strong>
-              Host Arcade Room {hostArcadeRoom.roomCode} · {hostArcadeRoom.gameTitle}
+            <strong className={isArabic ? 'arabic-text' : ''}>
+              {h.hostArcadeBannerTitle(hostArcadeRoom.roomCode, hostArcadeRoom.gameTitle)}
             </strong>
-            <div className="xs muted">
-              {hostArcadeRoom.status} · {Object.keys(hostArcadeRoom.players || {}).length} player(s) in teams
+            <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+              {h.hostArcadeBannerSub(
+                hostArcadeRoom.status,
+                Object.keys(hostArcadeRoom.players || {}).length
+              )}
             </div>
           </div>
-          <button type="button" className="btn btn-mint btn-sm" onClick={() => navigate('arcade')}>
-            Return to Arcade →
+          <button
+            type="button"
+            className={`btn btn-mint btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => navigate('arcade')}
+          >
+            {h.returnToArcadeBtn}
           </button>
         </div>
       ) : null}
@@ -223,31 +278,47 @@ export const HomeView: React.FC = () => {
             size={92}
           />
           <div className="stack-xs flex-1">
-            <span className="xs muted" style={{ fontWeight: 700, textTransform: 'uppercase' }}>
-              Today&apos;s XP Goal
+            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700, textTransform: 'uppercase' }}>
+              {h.todaysXpGoal}
             </span>
             <div className="row-wrap">
-              <strong className="tabular-nums">{profile.weeklyWordsMastered} words</strong>
+              <strong className={`tabular-nums ${isArabic ? 'arabic-text' : ''}`}>
+                {h.wordsCount(profile.weeklyWordsMastered)}
+              </strong>
               <span className="muted">·</span>
-              <strong className="tabular-nums">{profile.earnedBadges.length} badges</strong>
+              <strong className={`tabular-nums ${isArabic ? 'arabic-text' : ''}`}>
+                {h.badgesCount(profile.earnedBadges.length)}
+              </strong>
             </div>
-            <p className="xs muted" style={{ margin: 0 }}>
-              {profile.xp.toLocaleString()} total XP · {profile.quizzesPlayed} quizzes · {profile.sessionsCompleted} quests
+            <p className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+              {h.xpSummaryLine(
+                profile.xp.toLocaleString(),
+                profile.quizzesPlayed,
+                profile.sessionsCompleted
+              )}
             </p>
             <div className="row-wrap">
-              <button type="button" className="btn btn-soft btn-sm" onClick={() => navigate('profile')}>
-                👤 Profile
-              </button>
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('leaderboard')}>
-                🏆 Ranks
+              <button
+                type="button"
+                className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => navigate('profile')}
+              >
+                {h.profileBtn}
               </button>
               <button
                 type="button"
-                className={`btn btn-sm ${mistakes.length > 0 ? 'btn-secondary' : 'btn-outline'}`}
+                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => navigate('leaderboard')}
+              >
+                {h.ranksBtn}
+              </button>
+              <button
+                type="button"
+                className={`btn btn-sm ${mistakes.length > 0 ? 'btn-secondary' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => setMistakesOpen(true)}
                 data-testid="open-mistakes-btn"
               >
-                📝 Mistakes ({mistakes.length})
+                {h.mistakesBtn(mistakes.length)}
               </button>
             </div>
           </div>
@@ -255,60 +326,66 @@ export const HomeView: React.FC = () => {
 
         <form onSubmit={handleQuickJoin} className="card stack-sm">
           <div className="row-between">
-            <h2 className="card-title" style={{ margin: 0 }}>
-              Join Live PIN Room
+            <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+              {h.joinPinTitle}
             </h2>
             <button
               type="button"
-              className="btn btn-outline btn-sm"
+              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
               onClick={() =>
                 openTeamBuzzer({
                   contextKey: 'home_quick_buzz',
-                  title: 'Instant Room Buzzer',
-                  prompt: 'Tap a team button first to lock for 5 seconds!',
+                  title: h.buzzerQuickTitle,
+                  prompt: h.buzzerQuickPrompt,
                 })
               }
             >
-              🚨 Buzzer
+              {h.buzzerBtn}
             </button>
           </div>
           <div className="row">
             <label htmlFor="home-pin-input" className="sr-only">
-              6-character Room PIN
+              {h.pinInputLabel}
             </label>
             <input
               id="home-pin-input"
               type="text"
+              dir="ltr"
               className="field mono flex-1"
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
-              placeholder="ENTER 6-CHAR PIN"
+              placeholder={h.pinPlaceholder}
               maxLength={6}
               style={{ textTransform: 'uppercase', letterSpacing: '0.12em', fontWeight: 800 }}
             />
-            <button type="submit" className="btn btn-primary btn-sm" disabled={joining}>
-              {joining ? '...' : 'Join'}
+            <button
+              type="submit"
+              className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+              disabled={joining}
+            >
+              {joining ? '...' : h.joinBtn}
             </button>
           </div>
-          <span className="xs muted">
-            Works for both Quiz Clash and Host Multiplayer Arcade room PINs.
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+            {h.joinPinHint}
           </span>
         </form>
       </div>
 
       {/* Today's Quests */}
-      <section className="stack-sm" aria-label="Today's quests" data-testid="daily-quests-section">
+      <section className="stack-sm" aria-label={h.todaysQuestsHeading} data-testid="daily-quests-section">
         <div className="row-between">
-          <h2 className="section-title" style={{ margin: 0 }}>
-            Today&apos;s Quests
+          <h2 className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {h.todaysQuestsHeading}
           </h2>
-          <span className="badge-pill card-soft-primary mono">
-            {dailyQuests.filter((q) => q.completed).length}/{dailyQuests.length} done
+          <span className={`badge-pill card-soft-primary ${isArabic ? 'arabic-text' : 'mono'}`}>
+            {h.questsDoneBadge(dailyQuests.filter((q) => q.completed).length, dailyQuests.length)}
           </span>
         </div>
         <div className="quest-grid">
           {dailyQuests.map((q) => {
             const pct = Math.min(100, Math.round((q.current / Math.max(1, q.target)) * 100));
+            const qCopy = h.questsCopy[q.id as keyof typeof h.questsCopy];
             return (
               <div
                 key={q.id}
@@ -316,13 +393,15 @@ export const HomeView: React.FC = () => {
                 data-testid={`quest-card-${q.id}`}
               >
                 <div className="row-between">
-                  <strong className="small">{q.title}</strong>
-                  <span className="badge-pill card-soft-amber mono">
-                    {q.completed ? '✓ Done' : `+${q.rewardXp} XP`}
+                  <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+                    {qCopy?.title || q.title}
+                  </strong>
+                  <span className={`badge-pill card-soft-amber ${isArabic ? 'arabic-text' : 'mono'}`}>
+                    {q.completed ? h.questDoneBadge : `+${q.rewardXp} XP`}
                   </span>
                 </div>
-                <p className="xs muted" style={{ margin: 0 }}>
-                  {q.description}
+                <p className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                  {qCopy?.description || q.description}
                 </p>
                 <div className="stack-xs" style={{ gap: 4 }}>
                   <div className="progress-track">
@@ -334,10 +413,10 @@ export const HomeView: React.FC = () => {
                     </span>
                     <button
                       type="button"
-                      className={`btn btn-sm ${q.completed ? 'btn-outline' : 'btn-primary'}`}
+                      className={`btn btn-sm ${q.completed ? 'btn-outline' : 'btn-primary'} ${isArabic ? 'arabic-text' : ''}`}
                       onClick={() => navigate(q.route)}
                     >
-                      {q.completed ? 'Play Again' : 'Go →'}
+                      {q.completed ? h.questPlayAgainBtn : h.questGoBtn}
                     </button>
                   </div>
                 </div>
@@ -351,44 +430,49 @@ export const HomeView: React.FC = () => {
       <GlobalTeamLeaderboard />
 
       {/* All 12 Club Studios & Games */}
-      <section className="stack-sm" aria-label="Club studios and games">
+      <section className="stack-sm" aria-label={h.exploreStudiosHeading}>
         <div className="row-between">
-          <h2 className="section-title" style={{ margin: 0 }}>
-            Explore All Studios
+          <h2 className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {h.exploreStudiosHeading}
           </h2>
-          <span className="xs muted">12 interactive modes</span>
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+            {h.modesCountLabel}
+          </span>
         </div>
 
         <div className="grid-modes">
-          {MODE_TILES.map((tile) => (
-            <button
-              key={tile.route}
-              type="button"
-              className="card tactile-card row"
-              style={{ textAlign: 'left', gap: 12, padding: 14, width: '100%' }}
-              onClick={() => navigate(tile.route)}
-            >
-              <div
-                style={{
-                  width: 46,
-                  height: 46,
-                  borderRadius: 14,
-                  background: tile.accentBg,
-                  display: 'grid',
-                  placeItems: 'center',
-                  fontSize: '1.45rem',
-                  flexShrink: 0,
-                }}
-                aria-hidden="true"
+          {MODE_TILE_CONFIGS.map((tile) => {
+            const tileCopy = h.modeTiles[tile.route];
+            return (
+              <button
+                key={tile.route}
+                type="button"
+                className={`card tactile-card row ${isArabic ? 'arabic-text' : ''}`}
+                style={{ textAlign: 'start', gap: 12, padding: 14, width: '100%' }}
+                onClick={() => navigate(tile.route as AppRoute)}
               >
-                {tile.icon}
-              </div>
-              <div className="stack-xs flex-1" style={{ gap: 2 }}>
-                <strong style={{ fontSize: '0.96rem' }}>{tile.title}</strong>
-                <span className="xs muted">{tile.subtitle}</span>
-              </div>
-            </button>
-          ))}
+                <div
+                  style={{
+                    width: 46,
+                    height: 46,
+                    borderRadius: 14,
+                    background: tile.accentBg,
+                    display: 'grid',
+                    placeItems: 'center',
+                    fontSize: '1.45rem',
+                    flexShrink: 0,
+                  }}
+                  aria-hidden="true"
+                >
+                  {tile.icon}
+                </div>
+                <div className="stack-xs flex-1" style={{ gap: 2 }}>
+                  <strong style={{ fontSize: '0.96rem' }}>{tileCopy.title}</strong>
+                  <span className="xs muted">{tileCopy.subtitle}</span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -398,29 +482,29 @@ export const HomeView: React.FC = () => {
           className="modal-root"
           role="dialog"
           aria-modal="true"
-          aria-label="Mistake review queue"
+          aria-label={h.mistakesModalAria}
           onClick={() => setMistakesOpen(false)}
           data-testid="mistakes-modal"
         >
           <div className="modal-card stack-md" onClick={(e) => e.stopPropagation()}>
             <div className="row-between row-wrap">
-              <h2 className="card-title" style={{ margin: 0 }}>
-                📝 Mistakes &amp; Review ({mistakes.length})
+              <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                {h.mistakesModalTitle(mistakes.length)}
               </h2>
               <div className="row" style={{ gap: 6 }}>
                 {mistakes.length > 0 ? (
                   <button
                     type="button"
-                    className="btn btn-outline btn-sm"
+                    className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                     onClick={() => clearMistakes()}
                   >
-                    Clear All
+                    {h.clearAllBtn}
                   </button>
                 ) : null}
                 <button
                   type="button"
                   className="btn-icon"
-                  aria-label="Close mistakes modal"
+                  aria-label={h.closeMistakesAria}
                   onClick={() => setMistakesOpen(false)}
                 >
                   ✕
@@ -429,8 +513,8 @@ export const HomeView: React.FC = () => {
             </div>
 
             {mistakes.length === 0 ? (
-              <p className="small muted" style={{ margin: 0 }}>
-                Zero mistakes queued right now — any missed prompt from Quiz Clash, Word Forge, or Arcade lands here for fast review!
+              <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                {h.mistakesEmptyText}
               </p>
             ) : (
               <div className="stack-sm" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
@@ -443,10 +527,10 @@ export const HomeView: React.FC = () => {
                       </div>
                       <button
                         type="button"
-                        className="btn btn-mint btn-sm"
+                        className={`btn btn-mint btn-sm ${isArabic ? 'arabic-text' : ''}`}
                         onClick={() => resolveMistake(m.id)}
                       >
-                        ✓ Mark Reviewed
+                        {h.markReviewedBtn}
                       </button>
                     </div>
                     <div
@@ -462,13 +546,15 @@ export const HomeView: React.FC = () => {
                           ✓ {m.correctAnswer}
                         </span>
                         {m.userAnswer ? (
-                          <span className="xs muted">(Picked: {m.userAnswer})</span>
+                          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                            {h.pickedLabel(m.userAnswer)}
+                          </span>
                         ) : null}
                       </div>
                       <button
                         type="button"
                         className="btn-icon"
-                        aria-label={`Speak correct answer ${m.correctAnswer}`}
+                        aria-label={h.speakAnswerAria(m.correctAnswer)}
                         onClick={() => ttsSpeaker.speak(m.correctAnswer)}
                       >
                         🔊

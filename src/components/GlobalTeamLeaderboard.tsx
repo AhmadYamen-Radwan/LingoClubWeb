@@ -6,57 +6,65 @@ export const GlobalTeamLeaderboard: React.FC<{
   compact?: boolean;
   onHostArcadeClick?: () => void;
 }> = ({ compact = false, onHostArcadeClick }) => {
-  const { globalTeamLeaderboard, activeArcadeRooms, activeHostArcadeRooms, openTeamBuzzer, navigate } = useApp();
+  const {
+    globalTeamLeaderboard,
+    activeArcadeRooms,
+    activeHostArcadeRooms,
+    openTeamBuzzer,
+    navigate,
+    isArabic,
+    uiStrings,
+  } = useApp();
+  const t = uiStrings.teams;
   const list = (compact ? globalTeamLeaderboard.slice(0, 4) : globalTeamLeaderboard).slice(0, 5);
-  const maxPoints = Math.max(100, ...list.map((t) => t.totalPoints));
+  const maxPoints = Math.max(100, ...list.map((team) => team.totalPoints));
   const liveRoomsTotal = activeArcadeRooms.length + activeHostArcadeRooms.length;
 
   return (
-    <section className="card stack-sm" aria-label="Global Team Standings">
+    <section className="card stack-sm" aria-label={t.ariaLabel}>
       <div className="row-between row-wrap">
         <div className="stack-xs">
-          <h3 className="card-title" style={{ margin: 0 }}>
-            Global Team Standings (Top 5)
+          <h3 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {t.heading}
           </h3>
-          <span className="xs muted">
-            {liveRoomsTotal > 0
-              ? `${liveRoomsTotal} live host multiplayer match(es) active right now`
-              : 'Live combined scores across host multiplayer rooms & team buzzers'}
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+            {liveRoomsTotal > 0 ? t.liveMatchesSub(liveRoomsTotal) : t.idleSub}
           </span>
         </div>
         <div className="row-wrap">
           <button
             type="button"
-            className="btn btn-soft btn-sm"
+            className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
             onClick={() =>
               openTeamBuzzer({
                 contextKey: 'club_global',
-                title: 'Club Team Buzzer',
-                prompt: 'First team to buzz gets 5 seconds to answer!',
+                title: t.buzzerTitle,
+                prompt: t.buzzerPrompt,
               })
             }
           >
-            🚨 Buzzer
+            {t.buzzerBtn}
           </button>
           <button
             type="button"
-            className="btn btn-outline btn-sm"
+            className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => (onHostArcadeClick ? onHostArcadeClick() : navigate('arcade'))}
           >
-            🎮 Host Match
+            {t.hostMatchBtn}
           </button>
         </div>
       </div>
 
       {list.length === 0 ? (
-        <p className="small muted" style={{ margin: 0 }}>
-          Host a multiplayer Arcade or Quiz match to start scoring team points!
+        <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+          {t.emptyPrompt}
         </p>
       ) : (
         <div className="stack-xs">
           {list.map((team, idx) => {
             const pct = Math.max(6, Math.round((team.totalPoints / maxPoints) * 100));
             const colorHex = avatarColorForTag(team.accentColor);
+            const localizedName = t.defaultTeamNames[team.id] || team.name;
             return (
               <div
                 key={team.id}
@@ -70,11 +78,11 @@ export const GlobalTeamLeaderboard: React.FC<{
                 </div>
                 <div className="flex-1 stack-xs" style={{ gap: 4 }}>
                   <div className="row-between">
-                    <span className="small" style={{ fontWeight: 800 }}>
-                      {team.name} {team.isMine ? '(Your Team)' : ''}
+                    <span className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
+                      {localizedName} {team.isMine ? t.yourTeamTag : ''}
                     </span>
-                    <span className="mono small tabular-nums" style={{ fontWeight: 800 }}>
-                      {team.totalPoints.toLocaleString()} pts
+                    <span className={`mono small tabular-nums ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
+                      <bdi dir="ltr">{team.totalPoints.toLocaleString()}</bdi> {t.ptsUnit}
                     </span>
                   </div>
                   <div className="gtl-bar">

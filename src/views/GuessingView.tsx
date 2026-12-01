@@ -6,7 +6,16 @@ import { CefrBadge } from '../components/CefrBadge';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const GuessingView: React.FC = () => {
-  const { awardActivity, openTeamBuzzer, sfx, toast, triggerConfetti, navigate } = useApp();
+  const {
+    awardActivity,
+    openTeamBuzzer,
+    sfx,
+    toast,
+    triggerConfetti,
+    navigate,
+    isArabic,
+    uiStrings,
+  } = useApp();
 
   const [selectedPackId, setSelectedPackId] = useState(GUESSING_PACKS[0].id);
   const [playing, setPlaying] = useState(false);
@@ -234,15 +243,19 @@ export const GuessingView: React.FC = () => {
     <div className="stack-lg" data-testid="guessing-view">
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
-          <h1 className="display-title" style={{ margin: 0 }}>
-            🎭 Taboo & Act Guessing
+          <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {uiStrings.views.guessingTitle}
           </h1>
-          <span className="small muted">
-            60-second party guessing rounds with forbidden words & Team Buzzer support
+          <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+            {uiStrings.views.guessingSubtitle}
           </span>
         </div>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-          ← Home
+        <button
+          type="button"
+          className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+          onClick={() => navigate('home')}
+        >
+          {uiStrings.nav.backHomeBtn}
         </button>
       </div>
 

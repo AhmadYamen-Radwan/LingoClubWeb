@@ -87,6 +87,8 @@ export const SpeakingView: React.FC = () => {
     setRoomBookmark,
     trackCloudSync,
     reportCloudMetadata,
+    isArabic,
+    uiStrings,
   } = useApp();
   const { playEvent } = useSoundEffects();
 
@@ -727,6 +729,15 @@ export const SpeakingView: React.FC = () => {
           });
           setSpeakingRoomMode('LOCAL');
           setSpeakingRoom(joined);
+          setRoomBookmark({
+            kind: 'SPEAKING',
+            mode: 'LOCAL',
+            roomCode: clean,
+            title:
+              SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === joined.challengeId)?.title ||
+              'Speaking Room',
+            updatedAtMs: Date.now(),
+          });
           playEvent('answer-reveal');
           return;
         }
@@ -926,23 +937,27 @@ export const SpeakingView: React.FC = () => {
       {/* Page Header */}
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
-          <h1 className="display-title" style={{ margin: 0 }}>
-            🗣️ Speaking Competitions
+          <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {uiStrings.views.speakingTitle}
           </h1>
-          <span className="small muted">
-            Real-time Web Speech pronunciation validation, dynamic twists &amp; head-to-head arena scoring
+          <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+            {uiStrings.views.speakingSubtitle}
           </span>
         </div>
         <div className="row-wrap">
           <button
             type="button"
-            className="btn btn-outline btn-sm"
+            className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => navigate('roleplay')}
           >
-            🎙️ Roleplay Stage
+            {uiStrings.views.roleplayTitle}
           </button>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-            ← Home
+          <button
+            type="button"
+            className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => navigate('home')}
+          >
+            {uiStrings.nav.backHomeBtn}
           </button>
         </div>
       </div>

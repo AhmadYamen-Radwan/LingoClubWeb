@@ -51,6 +51,18 @@
           root.style.colorScheme = initialTheme;
           syncThemeMeta(initialTheme);
 
+          function resolveLangFromQuery() {
+            try {
+              var params = new URLSearchParams(window.location.search);
+              var q = params.get('lang');
+              if (q) {
+                var clean = q.trim().toLowerCase();
+                if (clean === 'ar' || clean === 'en') return clean;
+              }
+            } catch (e) {}
+            return null;
+          }
+
           function resolveLangValue(raw) {
             if (typeof raw === 'string') {
               var s = raw.trim().toLowerCase();
@@ -67,8 +79,14 @@
             return 'en';
           }
 
+          var queryLang = resolveLangFromQuery();
           var storedLang = window.localStorage.getItem('lingoclub_v1_lang');
-          var initialLang = resolveLangValue(storedLang);
+          var normalizedStored =
+            typeof storedLang === 'string' &&
+            (storedLang.trim().toLowerCase() === 'ar' || storedLang.trim().toLowerCase() === 'en')
+              ? storedLang.trim().toLowerCase()
+              : null;
+          var initialLang = normalizedStored || queryLang || resolveLangValue(null);
           root.setAttribute('lang', initialLang);
           root.setAttribute('dir', initialLang === 'ar' ? 'rtl' : 'ltr');
           root.setAttribute('data-lang', initialLang);

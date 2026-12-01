@@ -11,7 +11,8 @@ import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 
 export const DictionaryView: React.FC = () => {
-  const { navigate, sfx } = useApp();
+  const { navigate, sfx, isArabic, uiStrings } = useApp();
+  const v = uiStrings.views;
   const [entries, setEntries] = useState<DictionaryEntry[]>(() => {
     const sync = getLoadedDictionarySync();
     return sync.length > 0 ? sync : CURATED_DICTIONARY;
@@ -49,15 +50,19 @@ export const DictionaryView: React.FC = () => {
     <div className="stack-lg" data-testid="dictionary-view">
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
-          <h1 className="display-title" style={{ margin: 0 }}>
-            📖 Bilingual Dictionary
+          <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {v.dictionaryTitle}
           </h1>
-          <span className="small muted">
-            {entries.length.toLocaleString()} English–Arabic entries searchable offline
+          <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+            {v.dictionarySubtitle(entries.length.toLocaleString())}
           </span>
         </div>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-          ← Home
+        <button
+          type="button"
+          className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+          onClick={() => navigate('home')}
+        >
+          {uiStrings.nav.backHomeBtn}
         </button>
       </div>
 
@@ -72,28 +77,28 @@ export const DictionaryView: React.FC = () => {
               setQuery(e.target.value);
               setLimit(40);
             }}
-            placeholder="Search English or Arabic (e.g. evidence, مقهى, resilient)..."
-            aria-label="Search dictionary"
+            placeholder={v.dictionaryPlaceholder}
+            aria-label={v.dictionaryAria}
           />
           <div className="row-wrap">
             {['ALL', ...CEFR_LEVELS].map((lvl) => (
               <button
                 key={lvl}
                 type="button"
-                className={`chip ${cefrFilter === lvl ? 'selected' : ''}`}
+                className={`chip ${cefrFilter === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => {
                   sfx.playClick();
                   setCefrFilter(lvl);
                   setLimit(40);
                 }}
               >
-                {lvl}
+                {lvl === 'ALL' ? v.allChip : lvl}
               </button>
             ))}
           </div>
         </div>
-        <span className="xs muted">
-          Showing {visible.length} of {filtered.length.toLocaleString()} matching words
+        <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+          {v.showingWords(visible.length, filtered.length.toLocaleString())}
         </span>
       </section>
 
@@ -135,10 +140,10 @@ export const DictionaryView: React.FC = () => {
         <div style={{ display: 'flex', justifyContent: 'center' }}>
           <button
             type="button"
-            className="btn btn-outline"
+            className={`btn btn-outline ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => setLimit((n) => n + 40)}
           >
-            Load 40 More Words ({filtered.length - visible.length} remaining)
+            {v.loadMoreWords(filtered.length - visible.length)}
           </button>
         </div>
       ) : null}

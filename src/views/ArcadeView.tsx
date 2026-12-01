@@ -474,6 +474,8 @@ export const ArcadeView: React.FC = () => {
     deleteHostArcadeChatMessage,
     leaveHostArcadeRoom,
     teamContributions,
+    isArabic,
+    uiStrings,
   } = useApp();
   const { play: playGameSound } = useSound();
   const { playEvent: playSoundEffect, muted: sfxMuted } = useSoundEffects();
@@ -2857,39 +2859,43 @@ export const ArcadeView: React.FC = () => {
     <div className="stack-lg" data-testid="arcade-hub">
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
-          <h1 className="display-title" style={{ margin: 0 }}>
-            🎮 Interactive Arcade
+          <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {uiStrings.views.arcadeTitle}
           </h1>
-          <span className="small muted">
-            {cards.length} games (English, Roblox Worlds & Arabic) · Solo or Host Multiplayer PIN Rooms
+          <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+            {uiStrings.views.arcadeSubtitle(cards.length)}
           </span>
         </div>
         <div className="row">
           <button
             type="button"
-            className="btn btn-soft btn-sm"
+            className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => {
               playSoundEffect('buzzer-press');
               openTeamBuzzer({
                 contextKey: 'arcade_hub',
-                title: 'Arcade Team Buzzer',
-                prompt: 'Fastest team to buzz wins the turn!',
+                title: uiStrings.nav.teamBuzzerTitle,
+                prompt: uiStrings.nav.teamBuzzerPrompt,
                 teams: buzzerTeamsFromRoom,
               });
             }}
           >
-            🚨 Team Buzzer
+            {uiStrings.views.arcadeTeamBuzzerBtn}
           </button>
           <button
             type="button"
             className="btn-icon"
-            aria-label="Open Club Lounge"
+            aria-label={uiStrings.nav.railLabels.chat}
             onClick={() => setChatOpen(true)}
           >
             💬
           </button>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-            ← Home
+          <button
+            type="button"
+            className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => navigate('home')}
+          >
+            {uiStrings.nav.backHomeBtn}
           </button>
         </div>
       </div>

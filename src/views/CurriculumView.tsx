@@ -17,6 +17,8 @@ export const CurriculumView: React.FC = () => {
     sfx,
     toast,
     navigate,
+    isArabic,
+    uiStrings,
   } = useApp();
 
   const [weekIdx, setWeekIdx] = useState(0);
@@ -84,15 +86,19 @@ export const CurriculumView: React.FC = () => {
     <div className="stack-lg" data-testid="curriculum-view">
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
-          <h1 className="display-title" style={{ margin: 0 }}>
-            📅 200-Word Weekly Quest
+          <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {uiStrings.views.curriculumTitle}
           </h1>
-          <span className="small muted">
-            2 themed weeks · 400 English & Arabic words across 3 story rounds each
+          <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+            {uiStrings.views.curriculumSubtitle}
           </span>
         </div>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-          ← Home
+        <button
+          type="button"
+          className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+          onClick={() => navigate('home')}
+        >
+          {uiStrings.nav.backHomeBtn}
         </button>
       </div>
 

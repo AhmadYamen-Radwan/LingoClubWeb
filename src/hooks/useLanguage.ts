@@ -32,9 +32,23 @@ function readNavigatorLanguages(): {
   };
 }
 
+function readQueryLanguage(): AppLanguage | null {
+  try {
+    if (typeof window === 'undefined' || !window.location?.search) return null;
+    const params = new URLSearchParams(window.location.search);
+    return normalizeStoredLanguage(params.get('lang'));
+  } catch {
+    return null;
+  }
+}
+
 export function resolveCurrentLanguage(): AppLanguage {
   const nav = readNavigatorLanguages();
-  return resolveLanguagePreference(readStoredLanguage(), nav.languages, nav.language);
+  const stored = readStoredLanguage();
+  if (stored) return stored;
+  const fromQuery = readQueryLanguage();
+  if (fromQuery) return fromQuery;
+  return resolveLanguagePreference(null, nav.languages, nav.language);
 }
 
 export function applyLanguageToDocument(lang: AppLanguage): void {

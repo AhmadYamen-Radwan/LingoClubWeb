@@ -19,6 +19,8 @@ export const CardsView: React.FC = () => {
     sfx,
     toast,
     navigate,
+    isArabic,
+    uiStrings,
   } = useApp();
 
   const allDecks = useMemo(() => [...customDecks, ...FLASHCARD_DECKS], [customDecks]);
@@ -88,11 +90,11 @@ export const CardsView: React.FC = () => {
     <div className="stack-lg" data-testid="cards-view">
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
-          <h1 className="display-title" style={{ margin: 0 }}>
-            🃏 Flashcard Studio
+          <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {uiStrings.views.cardsTitle}
           </h1>
-          <span className="small muted">
-            Tap any 3D card to flip between English, Arabic & usage tips
+          <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+            {uiStrings.views.cardsSubtitle}
           </span>
         </div>
         <div className="row">
@@ -104,10 +106,14 @@ export const CardsView: React.FC = () => {
               setCreating((v) => !v);
             }}
           >
-            {creating ? 'Cancel' : '+ New Deck'}
+            {creating ? uiStrings.views.cancelBtn : '+ New Deck'}
           </button>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-            ← Home
+          <button
+            type="button"
+            className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => navigate('home')}
+          >
+            {uiStrings.nav.backHomeBtn}
           </button>
         </div>
       </div>

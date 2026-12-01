@@ -98,6 +98,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const {
     route,
     navigate,
+    theme,
+    toggleTheme,
     sfx,
     toggleSfxMuted,
     profile,
@@ -141,7 +143,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <span className="nav-ic" aria-hidden="true">
                 {item.icon}
               </span>
-              <span className={isArabic ? 'arabic-text' : ''}>
+              <span className={`rail-label ${isArabic ? 'arabic-text' : ''}`}>
                 {navStrings.railLabels[item.id]}
               </span>
             </button>
@@ -207,7 +209,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   value={profile.learningLevel}
                   onChange={(e) => void setLearningLevel(e.target.value)}
                   aria-label={navStrings.cefrSelectAria}
-                  style={{ minWidth: 68, fontWeight: 800 }}
+                  style={{ fontWeight: 800 }}
                 >
                   {CEFR_LEVELS.map((lvl) => (
                     <option key={lvl} value={lvl}>
@@ -220,14 +222,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
                 <button
                   type="button"
-                  className="btn-icon"
+                  className="btn-icon topbar-buzzer-btn"
                   aria-label={navStrings.teamBuzzerAria}
                   title={navStrings.teamBuzzerTitle}
                   onClick={() =>
                     openTeamBuzzer({
                       contextKey: 'global_header',
-                      title: 'Club Team Buzzer',
-                      prompt: 'Buzz in first to claim the floor!',
+                      title: navStrings.teamBuzzerTitle,
+                      prompt: navStrings.teamBuzzerPrompt,
                     })
                   }
                 >
@@ -249,7 +251,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   </span>
                 </button>
 
-                <ThemeToggle />
+                <ThemeToggle theme={theme} onToggle={toggleTheme} />
               </div>
             </div>
           </header>
@@ -291,7 +293,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <div key={alert.id} className="host-alert-card" data-testid="host-alert-card">
               <div className="stack-xs" style={{ gap: 2 }}>
                 <span className="xs" style={{ color: '#FCD34D', fontWeight: 800 }}>
-                  HOST ALERT · ROOM {alert.roomCode}
+                  {navStrings.hostAlertHeader(alert.roomCode)}
                 </span>
                 <span className="small" style={{ fontWeight: 700 }}>
                   {alert.message}
@@ -301,7 +303,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 type="button"
                 className="btn-icon"
                 style={{ width: 34, height: 34, color: '#FFFFFF', background: 'rgba(255,255,255,0.12)' }}
-                aria-label={`Dismiss notification: ${alert.message}`}
+                aria-label={navStrings.hostAlertDismissAria(alert.message)}
                 onClick={() => dismissHostAlert(alert.id)}
               >
                 ✕

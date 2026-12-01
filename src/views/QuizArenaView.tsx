@@ -197,6 +197,8 @@ export const QuizArenaView: React.FC = () => {
     toast,
     sfx,
     triggerConfetti,
+    isArabic,
+    uiStrings,
   } = useApp();
   const { play } = useSound();
   const { playEvent: playEffect, muted: sfxMuted } = useSoundEffects();
@@ -1883,9 +1885,9 @@ export const QuizArenaView: React.FC = () => {
       <AppHeroBanner
         imageSrc="/assets/img_quiz_arena.jpg"
         alt="Live Quiz Clash stage"
-        eyebrow="KAHOOT-STYLE ARENA"
-        title="Host PIN Rooms, Slides & Solo Blitz"
-        subtitle="Teaching slides, True/False duels, Type-Answer rounds, Live Polls, and local-to-cloud rooms."
+        eyebrow={uiStrings.views.quizEyebrow}
+        title={uiStrings.views.quizHeroTitle}
+        subtitle={uiStrings.views.quizHeroSubtitle}
       />
 
       {cloudPromptAction ? (
@@ -1932,13 +1934,13 @@ export const QuizArenaView: React.FC = () => {
       {/* Join PIN + CSV + Studio Builder Bar */}
       <div className="grid-2">
         <form onSubmit={handleJoinForm} className="card stack-sm">
-          <h2 className="card-title" style={{ margin: 0 }}>
-            Join by Room PIN
+          <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {uiStrings.views.quizJoinByPinTitle}
           </h2>
           <div className="grid-2">
             <div className="stack-xs">
-              <label htmlFor="quiz-join-pin" className="field-label">
-                Room PIN
+              <label htmlFor="quiz-join-pin" className={`field-label ${isArabic ? 'arabic-text' : ''}`}>
+                {uiStrings.views.quizRoomPinLabel}
               </label>
               <input
                 id="quiz-join-pin"
@@ -1952,8 +1954,8 @@ export const QuizArenaView: React.FC = () => {
               />
             </div>
             <div className="stack-xs">
-              <label htmlFor="quiz-join-nick" className="field-label">
-                Nickname
+              <label htmlFor="quiz-join-nick" className={`field-label ${isArabic ? 'arabic-text' : ''}`}>
+                {uiStrings.views.quizNicknameLabel}
               </label>
               <input
                 id="quiz-join-nick"
@@ -1986,8 +1988,8 @@ export const QuizArenaView: React.FC = () => {
                 />
               ))}
             </div>
-            <button type="submit" className="btn btn-primary btn-sm" disabled={joining}>
-              {joining ? 'Joining...' : 'Join Room'}
+            <button type="submit" className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`} disabled={joining}>
+              {joining ? '...' : uiStrings.views.quizJoinRoomBtn}
             </button>
           </div>
         </form>
@@ -2014,7 +2016,7 @@ export const QuizArenaView: React.FC = () => {
           <div className="row-wrap">
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
               data-testid="open-quiz-builder-btn"
               onClick={() => {
                 sfx.playClick();
@@ -2022,7 +2024,7 @@ export const QuizArenaView: React.FC = () => {
                 setBuilderOpen(true);
               }}
             >
-              ✏️ Create Quiz &amp; Slides
+              {uiStrings.views.quizCreateSlidesBtn}
             </button>
             <input
               ref={csvInputRef}
@@ -2033,10 +2035,10 @@ export const QuizArenaView: React.FC = () => {
             />
             <button
               type="button"
-              className="btn btn-outline btn-sm"
+              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => csvInputRef.current?.click()}
             >
-              📥 Import Kahoot CSV
+              {uiStrings.views.quizImportCsvBtn}
             </button>
           </div>
         </div>

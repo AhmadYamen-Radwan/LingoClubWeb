@@ -7,9 +7,10 @@ import { CefrBadge } from '../components/CefrBadge';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const LeaderboardView: React.FC = () => {
-  const { globalScores, currentUid, navigate, sfx } = useApp();
+  const { globalScores, currentUid, navigate, sfx, isArabic, uiStrings } = useApp();
   const [cefrFilter, setCefrFilter] = useState('ALL');
   const [modeFilter, setModeFilter] = useState('ALL');
+  const v = uiStrings.views;
 
   const filtered = useMemo(() => {
     return globalScores.filter((s) => {
@@ -25,16 +26,20 @@ export const LeaderboardView: React.FC = () => {
         <div className="row">
           <TrophyCanvas size={72} />
           <div className="stack-xs" style={{ gap: 2 }}>
-            <h1 className="display-title" style={{ margin: 0 }}>
-              🏆 Global Hall of Fame
+            <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+              {v.leaderboardTitle}
             </h1>
-            <span className="small muted">
-              Live host team standings &amp; top individual quiz &amp; arcade champions
+            <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+              {v.leaderboardSubtitle}
             </span>
           </div>
         </div>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-          ← Home
+        <button
+          type="button"
+          className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+          onClick={() => navigate('home')}
+        >
+          {uiStrings.nav.backHomeBtn}
         </button>
       </div>
 
@@ -42,21 +47,21 @@ export const LeaderboardView: React.FC = () => {
 
       <section className="card stack-sm">
         <div className="row-between row-wrap">
-          <h2 className="card-title" style={{ margin: 0 }}>
-            Individual Champions
+          <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {v.individualChampions}
           </h2>
           <div className="row-wrap">
             {['ALL', 'LIVE_QUIZ', 'SOLO_BLITZ', 'ARCADE', 'ARCADE_TEAM'].map((m) => (
               <button
                 key={m}
                 type="button"
-                className={`chip ${modeFilter === m ? 'selected' : ''}`}
+                className={`chip ${modeFilter === m ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => {
                   sfx.playClick();
                   setModeFilter(m);
                 }}
               >
-                {m === 'ALL' ? 'All Modes' : m.replace('_', ' ')}
+                {v.modeLabels[m] || m.replace('_', ' ')}
               </button>
             ))}
           </div>
@@ -67,17 +72,17 @@ export const LeaderboardView: React.FC = () => {
             <button
               key={lvl}
               type="button"
-              className={`chip ${cefrFilter === lvl ? 'selected' : ''}`}
+              className={`chip ${cefrFilter === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => setCefrFilter(lvl)}
             >
-              {lvl}
+              {lvl === 'ALL' ? v.allChip : lvl}
             </button>
           ))}
         </div>
 
         {filtered.length === 0 ? (
-          <p className="small muted" style={{ margin: '12px 0' }}>
-            No scores recorded yet for this filter. Play Quiz Clash or Arcade to claim #1!
+          <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: '12px 0' }}>
+            {v.noScoresForFilter}
           </p>
         ) : (
           <div className="stack-xs">
@@ -106,13 +111,13 @@ export const LeaderboardView: React.FC = () => {
                       className={`small bidi-auto ${hasArabicChars(item.playerName) ? 'arabic-text' : ''}`}
                       style={{ fontWeight: 800 }}
                     >
-                      <bdi>{item.playerName}</bdi> {mine ? '(You)' : ''}
+                      <bdi>{item.playerName}</bdi> {mine ? v.youTag : ''}
                     </span>
                     <span
                       dir={resolveTextDirection(item.quizTitle)}
                       className={`xs muted bidi-auto ${hasArabicChars(item.quizTitle) ? 'arabic-text' : ''}`}
                     >
-                      {item.quizTitle} · {item.accuracyPct}% acc
+                      {item.quizTitle} · {v.accShort(item.accuracyPct)}
                     </span>
                   </div>
                   <CefrBadge level={item.cefrLevel} />

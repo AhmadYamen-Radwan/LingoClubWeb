@@ -16,7 +16,8 @@ function shuffleTokens(tokens: string[]): string[] {
 }
 
 export const PuzzlesView: React.FC = () => {
-  const { awardActivity, recordMistake, sfx, toast, triggerConfetti, navigate } = useApp();
+  const { awardActivity, recordMistake, sfx, toast, triggerConfetti, navigate, isArabic, uiStrings } =
+    useApp();
   const [tab, setTab] = useState<PuzzleTab>('SENTENCE');
 
   // Randomized Puzzle Queues
@@ -80,24 +81,28 @@ export const PuzzlesView: React.FC = () => {
     <div className="stack-lg" data-testid="puzzles-view">
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
-          <h1 className="display-title" style={{ margin: 0 }}>
-            🧩 Word Forge Puzzles
+          <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {uiStrings.views.puzzlesTitle}
           </h1>
-          <span className="small muted">
-            Freshly shuffled sentences, collocations &amp; blanks every session
+          <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+            {uiStrings.views.puzzlesSubtitle}
           </span>
         </div>
         <div className="row-wrap">
           <button
             type="button"
-            className="btn btn-soft btn-sm"
+            className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
             onClick={reshuffleAllPuzzles}
             data-testid="shuffle-puzzles-btn"
           >
-            🎲 Shuffle Puzzles
+            {uiStrings.views.shufflePuzzlesBtn}
           </button>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-            ← Home
+          <button
+            type="button"
+            className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => navigate('home')}
+          >
+            {uiStrings.nav.backHomeBtn}
           </button>
         </div>
       </div>
