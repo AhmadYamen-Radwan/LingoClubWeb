@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
 import { SpeakingMilestoneSummary } from '../utils/speakingCompetition';
-import { useUiLanguage } from '../hooks/useUiLanguage';
 
 interface SpeakingMilestoneModalProps {
   open: boolean;
@@ -11,28 +10,20 @@ interface SpeakingMilestoneModalProps {
   onSubmitTurn?: () => void;
 }
 
-const TIER_LABELS_EN = {
+const TIER_LABELS = {
   BRONZE: '🥉 Bronze Tier',
   SILVER: '🥈 Silver Tier',
   GOLD: '🥇 Gold Tier',
 } as const;
 
-const TIER_LABELS_AR = {
-  BRONZE: '🥉 المستوى البرونزي',
-  SILVER: '🥈 المستوى الفضّي',
-  GOLD: '🥇 المستوى الذهبي',
-} as const;
-
 export const SpeakingMilestoneModal: React.FC<SpeakingMilestoneModalProps> = ({
   open,
   summary,
-  submitLabel,
+  submitLabel = 'Submit & Score Turn →',
   pronunciationStreak,
   onClose,
   onSubmitTurn,
 }) => {
-  const { isArabic } = useUiLanguage();
-
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (ev: KeyboardEvent) => {
@@ -46,20 +37,6 @@ export const SpeakingMilestoneModal: React.FC<SpeakingMilestoneModalProps> = ({
   }, [open, onClose]);
 
   if (!open || !summary) return null;
-
-  const tierLabel = isArabic ? TIER_LABELS_AR[summary.tier] : TIER_LABELS_EN[summary.tier];
-  const resolvedSubmit =
-    submitLabel || (isArabic ? 'ارسل واحسب النقاط ←' : 'Submit & Score Turn →');
-  const headline = isArabic
-    ? summary.tier === 'GOLD'
-      ? 'نطق فخم! أبدعت بالحكي!'
-      : summary.tier === 'SILVER'
-      ? 'عاش! نطقك ممتاز ومتوازن!'
-      : 'برافو عليك! خلّصت هدف الـ 5 كلمات!'
-    : summary.headline;
-  const subline = isArabic
-    ? `لقطت ${summary.matchedWords.length} من أصل ${summary.targetGoal} كلمات مطلوبة بدقّة نطق ${summary.pronunciationAccuracyPct}%.`
-    : summary.subline;
 
   return (
     <div
@@ -77,21 +54,17 @@ export const SpeakingMilestoneModal: React.FC<SpeakingMilestoneModalProps> = ({
         <div className="row-between" style={{ alignItems: 'flex-start' }}>
           <div className="row-wrap" style={{ gap: 6 }}>
             <span className="xs muted" style={{ fontWeight: 700 }}>
-              {isArabic
-                ? `مختبر النطق · هدف ${summary.targetGoal} كلمات`
-                : `Pronunciation Lab · ${summary.targetGoal}-Word Milestone`}
+              Pronunciation Lab · {summary.targetGoal}-Word Milestone
             </span>
-            <span className={`tier-badge tier-${summary.tier}`}>{tierLabel}</span>
+            <span className={`tier-badge tier-${summary.tier}`}>{TIER_LABELS[summary.tier]}</span>
             {pronunciationStreak && pronunciationStreak > 0 ? (
-              <span className="badge-pill card-soft-amber mono">
-                🔥 {pronunciationStreak} {isArabic ? 'سلسلة' : 'Streak'}
-              </span>
+              <span className="badge-pill card-soft-amber mono">🔥 {pronunciationStreak} Streak</span>
             ) : null}
           </div>
           <button
             type="button"
             className="btn-icon"
-            aria-label={isArabic ? 'سكّر نافذة الإنجاز' : 'Close milestone celebration'}
+            aria-label="Close milestone celebration"
             onClick={onClose}
             data-testid="milestone-close-btn"
           >
@@ -141,29 +114,29 @@ export const SpeakingMilestoneModal: React.FC<SpeakingMilestoneModalProps> = ({
               className="display-title"
               style={{ margin: 0 }}
             >
-              {headline}
+              {summary.headline}
             </h2>
             <p className="small muted" style={{ margin: 0, maxWidth: '38ch' }}>
-              {subline}
+              {summary.subline}
             </p>
           </div>
         </div>
 
         <div className="milestone-kpi-grid">
           <div className="kpi-cell">
-            <span className="xs muted">{isArabic ? 'دقّة النطق' : 'Pronunciation'}</span>
+            <span className="xs muted">Pronunciation</span>
             <strong className="section-title mono tabular-nums">
               {summary.pronunciationAccuracyPct}%
             </strong>
           </div>
           <div className="kpi-cell">
-            <span className="xs muted">{isArabic ? 'سرعة الحكي' : 'Fluency Pace'}</span>
+            <span className="xs muted">Fluency Pace</span>
             <strong className="section-title mono tabular-nums">
               {summary.wpm} WPM
             </strong>
           </div>
           <div className="kpi-cell">
-            <span className="xs muted">{isArabic ? 'النتيجة المتوقّعة' : 'Projected Score'}</span>
+            <span className="xs muted">Projected Score</span>
             <strong className="section-title mono tabular-nums">
               {summary.projectedScore}/100
             </strong>
@@ -172,9 +145,7 @@ export const SpeakingMilestoneModal: React.FC<SpeakingMilestoneModalProps> = ({
 
         <div className="stack-xs">
           <span className="xs muted" style={{ fontWeight: 700 }}>
-            {isArabic
-              ? `الكلمات اللي لقطتها (${summary.matchedWords.length}/${summary.targetGoal})`
-              : `Matched Target Words (${summary.matchedWords.length}/${summary.targetGoal})`}
+            Matched Target Words ({summary.matchedWords.length}/{summary.targetGoal})
           </span>
           <div className="milestone-word-grid" data-testid="milestone-matched-words">
             {summary.matchedWords.map((item, idx) => (
@@ -182,7 +153,6 @@ export const SpeakingMilestoneModal: React.FC<SpeakingMilestoneModalProps> = ({
                 key={item.word}
                 className="milestone-word-card"
                 style={{ animationDelay: `${idx * 55}ms` }}
-                dir="ltr"
               >
                 <span className="small" style={{ fontWeight: 800 }}>
                   ✓ {item.word}
@@ -202,7 +172,7 @@ export const SpeakingMilestoneModal: React.FC<SpeakingMilestoneModalProps> = ({
             onClick={onClose}
             data-testid="milestone-keep-speaking-btn"
           >
-            {isArabic ? 'كمّل حكي' : 'Keep Speaking'}
+            Keep Speaking
           </button>
           {onSubmitTurn ? (
             <button
@@ -211,7 +181,7 @@ export const SpeakingMilestoneModal: React.FC<SpeakingMilestoneModalProps> = ({
               onClick={onSubmitTurn}
               data-testid="milestone-submit-turn-btn"
             >
-              {resolvedSubmit}
+              {submitLabel}
             </button>
           ) : null}
         </div>

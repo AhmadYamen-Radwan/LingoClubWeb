@@ -20,8 +20,6 @@ export const TeamBuzzerOverlay: React.FC = () => {
     triggerTeamBuzz,
     resolveTeamBuzz,
     resetTeamBuzzLock,
-    tr,
-    isArabic,
   } = useApp();
   const { play } = useSound();
   const { playEvent: playEffect } = useSoundEffects();
@@ -77,7 +75,7 @@ export const TeamBuzzerOverlay: React.FC = () => {
       className="buzzer-root"
       role="dialog"
       aria-modal="true"
-      aria-label={tr('Team Fast-Buzz Arena', 'ساحة جرس الفرق السريع')}
+      aria-label="Team Fast-Buzz Arena"
       onClick={closeTeamBuzzer}
       data-testid="team-buzzer-overlay"
     >
@@ -85,7 +83,7 @@ export const TeamBuzzerOverlay: React.FC = () => {
         <div className="row-between">
           <div className="stack-xs">
             <span className="xs muted" style={{ fontWeight: 700, textTransform: 'uppercase' }}>
-              {tr('Team Fast-Buzz Lockout', 'جرس قفل الفرق السريع')}
+              Team Fast-Buzz Lockout
             </span>
             <h2
               dir={resolveTextDirection(teamBuzzer.title)}
@@ -98,7 +96,7 @@ export const TeamBuzzerOverlay: React.FC = () => {
           <button
             type="button"
             className="btn-icon"
-            aria-label={tr('Close team buzzer', 'سكّر جرس الفرق')}
+            aria-label="Close team buzzer"
             onClick={closeTeamBuzzer}
           >
             ✕
@@ -110,8 +108,7 @@ export const TeamBuzzerOverlay: React.FC = () => {
           className={`small muted ${hasArabicChars(teamBuzzer.prompt) ? 'arabic-text' : 'bidi-auto'}`}
           style={{ margin: 0 }}
         >
-          {teamBuzzer.prompt}{' '}
-          {tr('(Shortcuts: keys 1–4 to buzz, Esc to close)', '(اختصارات: كبسات 1–4 للجرس، Esc للإغلاق)')}
+          {teamBuzzer.prompt} (Shortcuts: keys 1–4 to buzz, Esc to close)
         </p>
 
         {active ? (
@@ -128,9 +125,7 @@ export const TeamBuzzerOverlay: React.FC = () => {
                   }}
                 />
                 <strong className="bidi-auto">
-                  {isArabic
-                    ? `${active.teamName} حجز الدور! (${active.playerName})`
-                    : `${active.teamName} locked the floor! (${active.playerName})`}
+                  {active.teamName} locked the floor! ({active.playerName})
                 </strong>
               </div>
               <span className="mono tabular-nums" style={{ fontWeight: 800 }}>
@@ -152,7 +147,7 @@ export const TeamBuzzerOverlay: React.FC = () => {
                   resolveTeamBuzz('AWARDED', 100);
                 }}
               >
-                {tr('✓ Correct (+100 pts)', '✓ صح (+100 نقطة)')}
+                ✓ Correct (+100 pts)
               </button>
               <button
                 type="button"
@@ -162,24 +157,21 @@ export const TeamBuzzerOverlay: React.FC = () => {
                   resolveTeamBuzz('WRONG', 0);
                 }}
               >
-                {tr('✕ Missed & Unlock', '✕ غلط · افتح الجرس')}
+                ✕ Missed &amp; Unlock
               </button>
               <button
                 type="button"
                 className="btn btn-outline btn-sm"
                 onClick={resetTeamBuzzLock}
               >
-                {tr('Reset Lock', 'تصفير القفل')}
+                Reset Lock
               </button>
             </div>
           </div>
         ) : (
           <div className="card card-soft-mint" style={{ padding: '10px 14px' }}>
             <span className="small" style={{ fontWeight: 700 }}>
-              {tr(
-                '🟢 Floor open — tap your team pad first to lock for 5.0 seconds!',
-                '🟢 الدور مفتوح — اكبس زر فريقك أوّل شي لتحجز 5 ثواني!'
-              )}
+              🟢 Floor open — tap your team pad first to lock for 5.0 seconds!
             </span>
           </div>
         )}
@@ -203,12 +195,10 @@ export const TeamBuzzerOverlay: React.FC = () => {
                 style={{ borderColor: isWinner ? hex : undefined }}
                 data-testid={`buzzer-pad-${team.id}`}
               >
-                <span className="mono xs muted">
-                  {tr(`KEY ${idx + 1}`, `كبسة ${idx + 1}`)}
-                </span>
+                <span className="mono xs muted">KEY {idx + 1}</span>
                 <span style={{ fontSize: '1.1rem', fontWeight: 800 }}>{team.name}</span>
                 <span className="small muted tabular-nums" style={{ fontWeight: 700 }}>
-                  {score} {tr('pts', 'نقطة')}
+                  {score} pts
                 </span>
               </button>
             );
@@ -218,17 +208,12 @@ export const TeamBuzzerOverlay: React.FC = () => {
         {teamBuzzer.buzzHistory.length > 0 ? (
           <div className="stack-xs">
             <span className="xs muted" style={{ fontWeight: 700 }}>
-              {tr('Recent Buzz Log', 'آخر ضغطات الجرس')}
+              Recent Buzz Log
             </span>
             <div className="row-wrap">
               {teamBuzzer.buzzHistory.slice(0, 4).map((h) => (
                 <span key={h.id} className="badge-pill">
-                  {h.teamName}:{' '}
-                  {h.outcome === 'AWARDED'
-                    ? `+${h.pointsDelta}`
-                    : h.outcome === 'WRONG'
-                    ? tr('Missed', 'غلط')
-                    : tr('Pending', 'معلّق')}
+                  {h.teamName}: {h.outcome === 'AWARDED' ? `+${h.pointsDelta}` : h.outcome}
                 </span>
               ))}
             </div>

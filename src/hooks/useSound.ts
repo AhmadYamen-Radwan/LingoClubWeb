@@ -73,22 +73,10 @@ class PreloadedSoundManager {
   private decodedBuffers = new Map<SoundEventName, AudioBuffer>();
   private rawBytesCache = new Map<SoundEventName, ArrayBuffer>();
   private htmlElements = new Map<SoundEventName, HTMLAudioElement>();
-  private activeSources = new Set<AudioBufferSourceNode>();
-  private activeElements = new Set<HTMLAudioElement>();
   private preloadStarted = false;
   private preloadPromise: Promise<void> | null = null;
   private readyListeners = new Set<(ready: boolean) => void>();
   private ready = false;
-
-  constructor() {
-    soundEngine.subscribe((prefs) => {
-      if (prefs.muted || prefs.volume <= 0) {
-        this.stopAllActiveAudio();
-      } else if (this.audioCtx && this.audioCtx.state === 'suspended') {
-        this.audioCtx.resume().catch(() => {});
-      }
-    });
-  }
 
   private getAudioContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -106,32 +94,6 @@ class PreloadedSoundManager {
       return this.audioCtx;
     } catch {
       return null;
-    }
-  }
-
-  stopAllActiveAudio(): void {
-    this.activeSources.forEach((src) => {
-      try {
-        src.stop();
-        src.disconnect();
-      } catch {
-        // Ignore already-stopped source
-      }
-    });
-    this.activeSources.clear();
-
-    this.activeElements.forEach((el) => {
-      try {
-        el.pause();
-        el.currentTime = 0;
-      } catch {
-        // Ignore pause quirks
-      }
-    });
-    this.activeElements.clear();
-
-    if (this.audioCtx && this.audioCtx.state === 'running' && typeof this.audioCtx.suspend === 'function') {
-      this.audioCtx.suspend().catch(() => {});
     }
   }
 
@@ -237,10 +199,6 @@ class PreloadedSoundManager {
         gain.gain.setValueAtTime(volNorm * 0.9, ctx.currentTime);
         src.connect(gain);
         gain.connect(ctx.destination);
-        this.activeSources.add(src);
-        src.onended = () => {
-          this.activeSources.delete(src);
-        };
         src.start(0);
         return true;
       } catch {
@@ -262,10 +220,6 @@ class PreloadedSoundManager {
             );
             src.connect(gain);
             gain.connect(ctx.destination);
-            this.activeSources.add(src);
-            src.onended = () => {
-              this.activeSources.delete(src);
-            };
             src.start(0);
             return;
           }
@@ -282,18 +236,9 @@ class PreloadedSoundManager {
       try {
         const clone = el.cloneNode(true) as HTMLAudioElement;
         clone.volume = volNorm;
-        this.activeElements.add(clone);
-        clone.addEventListener(
-          'ended',
-          () => {
-            this.activeElements.delete(clone);
-          },
-          { once: true }
-        );
         const playRes = clone.play();
         if (playRes && typeof playRes.catch === 'function') {
           playRes.catch(() => {
-            this.activeElements.delete(clone);
             playSynthFallback(event);
           });
         }
@@ -309,7 +254,6 @@ class PreloadedSoundManager {
 
   /** Helper used in tests to inspect or inject state cleanly */
   resetCacheForTesting(): void {
-    this.stopAllActiveAudio();
     this.decodedBuffers.clear();
     this.rawBytesCache.clear();
     this.htmlElements.clear();

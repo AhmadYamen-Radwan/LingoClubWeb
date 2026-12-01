@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { WeeklyWord } from '../types';
 import { useApp } from '../context/AppContext';
 import { WEEKLY_CURRICULUM } from '../data/weeklyCurriculum';
-import { getVocabDomainLabel } from '../utils/i18n';
+import { VOCAB_DOMAIN_LABELS } from '../utils/constants';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { TranslatableText } from '../components/TranslatableText';
@@ -17,8 +17,6 @@ export const CurriculumView: React.FC = () => {
     sfx,
     toast,
     navigate,
-    uiLanguage,
-    tr,
   } = useApp();
 
   const [weekIdx, setWeekIdx] = useState(0);
@@ -87,17 +85,14 @@ export const CurriculumView: React.FC = () => {
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className="display-title" style={{ margin: 0 }}>
-            {tr('📅 200-Word Weekly Quest', '📅 تحدّي الـ 200 كلمة الأسبوعي')}
+            📅 200-Word Weekly Quest
           </h1>
           <span className="small muted">
-            {tr(
-              '2 themed weeks · 400 English & Arabic words across 3 story rounds each',
-              'أسبوعين بمواضيع منوّعة · 400 كلمة إنجليزي وعربي موزّعين على 3 جولات قصصية لكل أسبوع'
-            )}
+            2 themed weeks · 400 English & Arabic words across 3 story rounds each
           </span>
         </div>
         <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-          {tr('← Home', '← الرئيسية')}
+          ← Home
         </button>
       </div>
 
@@ -118,12 +113,12 @@ export const CurriculumView: React.FC = () => {
                   setQuickQuizIdx(null);
                 }}
               >
-                {tr(`Week ${wk.weekNumber}: ${wk.title}`, `الأسبوع ${wk.weekNumber}: ${wk.title}`)}
+                Week {wk.weekNumber}: {wk.title}
               </button>
             ))}
           </div>
           <span className="badge-pill card-soft-mint mono">
-            {weekMasteredCount}/{week.words.length} {tr('Mastered', 'متقنة')} ({weekPct}%)
+            {weekMasteredCount}/{week.words.length} Mastered ({weekPct}%)
           </span>
         </div>
         <div className="progress-track">
@@ -147,7 +142,7 @@ export const CurriculumView: React.FC = () => {
                 setQuickQuizIdx(null);
               }}
             >
-              {done ? '✅ ' : ''}{tr(`Session ${sess.sessionNumber}: ${sess.title}`, `الجلسة ${sess.sessionNumber}: ${sess.title}`)}
+              {done ? '✅ ' : ''}Session {sess.sessionNumber}: {sess.title}
             </button>
           );
         })}
@@ -158,9 +153,7 @@ export const CurriculumView: React.FC = () => {
         <section className="card card-soft-primary stack-sm">
           <div className="row-between row-wrap">
             <div>
-              <span className="xs muted">
-                {activeSessionInfo.dayLabel || tr(`Session ${sessionNum}`, `الجلسة ${sessionNum}`)}
-              </span>
+              <span className="xs muted">{activeSessionInfo.dayLabel || `Session ${sessionNum}`}</span>
               <h2 className="card-title" style={{ margin: 0 }}>
                 {activeSessionInfo.storyTitle || activeSessionInfo.title}
               </h2>
@@ -175,7 +168,7 @@ export const CurriculumView: React.FC = () => {
                   setQuickScore(0);
                 }}
               >
-                {tr('⚡ Quick 5-Word Check', '⚡ اختبار سريع لـ 5 كلمات')}
+                ⚡ Quick 5-Word Check
               </button>
               <button
                 type="button"
@@ -189,8 +182,8 @@ export const CurriculumView: React.FC = () => {
                 }
               >
                 {progress.completedSessions.includes(sessionNum)
-                  ? tr('✅ Session Completed', '✅ خلّصت الجلسة')
-                  : tr('Complete Session (+80 XP)', 'ختّم الجلسة (+80 XP)')}
+                  ? '✅ Session Completed'
+                  : 'Complete Session (+80 XP)'}
               </button>
             </div>
           </div>
@@ -203,7 +196,7 @@ export const CurriculumView: React.FC = () => {
           ))}
           {activeSessionInfo.teachingTip ? (
             <div className="card" style={{ padding: 10 }}>
-              <span className="xs muted">{tr('PRO TIP · ', 'نصيحة ذهبية · ')}</span>
+              <span className="xs muted">PRO TIP · </span>
               <span className="small">{activeSessionInfo.teachingTip}</span>
             </div>
           ) : null}
@@ -215,20 +208,14 @@ export const CurriculumView: React.FC = () => {
         <section className="card card-soft-amber stack-sm">
           <div className="row-between">
             <span className="badge-pill card-soft-primary">
-              {tr(
-                `Quick Check ${quickQuizIdx + 1}/${practiceQuestions.length}`,
-                `اختبار سريع ${quickQuizIdx + 1}/${practiceQuestions.length}`
-              )}
+              Quick Check {quickQuizIdx + 1}/{practiceQuestions.length}
             </span>
             <button type="button" className="chip" onClick={() => setQuickQuizIdx(null)}>
-              {tr('Close', 'سكّر')}
+              Close
             </button>
           </div>
-          <div className="display-title" dir={uiLanguage === 'ar' ? 'rtl' : 'ltr'} style={{ fontSize: '1.35rem' }}>
-            {tr(
-              `What does “${practiceQuestions[quickQuizIdx].word}” mean in Arabic?`,
-              `شو معنى كلمة «${practiceQuestions[quickQuizIdx].word}» بالعربي؟`
-            )}
+          <div className="display-title ltr-text" dir="ltr" style={{ fontSize: '1.35rem' }}>
+            What does &ldquo;{practiceQuestions[quickQuizIdx].word}&rdquo; mean in Arabic?
           </div>
           <div className="grid-2" dir="rtl" key={`quick-grid-${quickQuizIdx}`}>
             {practiceQuestions[quickQuizIdx].opts.map((opt, idx) => (
@@ -246,7 +233,7 @@ export const CurriculumView: React.FC = () => {
                     setQuickScore(nextScore);
                   } else {
                     sfx.playError();
-                    toast(tr(`Answer: ${practiceQuestions[quickQuizIdx].answer}`, `الجواب الصح: ${practiceQuestions[quickQuizIdx].answer}`), 'error');
+                    toast(`Answer: ${practiceQuestions[quickQuizIdx].answer}`, 'error');
                   }
                   if (quickQuizIdx + 1 >= practiceQuestions.length) {
                     setQuickQuizIdx(null);
@@ -260,7 +247,7 @@ export const CurriculumView: React.FC = () => {
                       wordsPracticed: practiceQuestions.length,
                     });
                     sfx.playFanfare();
-                    toast(tr(`Quick check done! ${nextScore} pts`, `خلص الاختبار السريع! ${nextScore} نقطة`), 'info');
+                    toast(`Quick check done! ${nextScore} pts`, 'info');
                   } else {
                     setQuickQuizIdx(quickQuizIdx + 1);
                   }
@@ -283,9 +270,7 @@ export const CurriculumView: React.FC = () => {
               className={`chip ${domainFilter === dom ? 'selected' : ''}`}
               onClick={() => setDomainFilter(dom)}
             >
-              {dom === 'ALL'
-                ? tr(`All (${sessionWords.length})`, `الكل (${sessionWords.length})`)
-                : getVocabDomainLabel(dom, uiLanguage)}
+              {dom === 'ALL' ? `All (${sessionWords.length})` : VOCAB_DOMAIN_LABELS[dom] || dom}
             </button>
           ))}
         </div>
@@ -296,8 +281,8 @@ export const CurriculumView: React.FC = () => {
           style={{ maxWidth: 260 }}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder={tr('Filter session words...', 'فلترة كلمات الجلسة...')}
-          aria-label={tr('Filter session words', 'فلترة كلمات الجلسة')}
+          placeholder="Filter session words..."
+          aria-label="Filter session words"
         />
       </div>
 
@@ -323,7 +308,7 @@ export const CurriculumView: React.FC = () => {
                   <button
                     type="button"
                     className="btn-icon"
-                    aria-label={tr(`Pronounce ${term}`, `انطق ${term}`)}
+                    aria-label={`Pronounce ${term}`}
                     onClick={() => ttsSpeaker.speak(term)}
                   >
                     🔊
@@ -333,7 +318,7 @@ export const CurriculumView: React.FC = () => {
                     className={`chip ${mastered ? 'selected' : ''}`}
                     onClick={() => void toggleWeeklyWordMastered(week.weekNumber, w.id)}
                   >
-                    {mastered ? tr('✓ Mastered', '✓ متقنة') : tr('Master', 'أتقنتها')}
+                    {mastered ? '✓ Mastered' : 'Master'}
                   </button>
                 </div>
               </div>

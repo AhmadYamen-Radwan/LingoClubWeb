@@ -12,16 +12,6 @@ import {
   Team,
 } from '../types';
 import { DEFAULT_BATTLE_TEAMS, generatePin6 } from '../utils/constants';
-import {
-  applyQuizAnswerScoreDelta,
-  sanitizeMasterLeaderboardEntries,
-} from '../utils/gameScoreTransactions';
-import {
-  computePausedQuizRoomFields,
-  computeResumedQuestionStartedAtMs,
-  resolveQuestionLimitSec,
-} from '../utils/quizLogic';
-import { DifficultyLevel } from '../types';
 
 const CHANNEL_NAME = 'lingoclub_nearby_channel_v2';
 const STATE_KEY = 'lingoclub_nearby_hub_state_v2';
@@ -90,8 +80,6 @@ export interface LocalSpeakingRoom {
   hostUid: string;
   hostName: string;
   status: 'LOBBY' | 'ACTIVE' | 'FINISHED';
-  paused?: boolean;
-  pausedAtMs?: number;
   roundNumber: number;
   totalRounds: number;
   turnDurationSec: number;
@@ -177,20 +165,22 @@ function writeHubState(state: HubStorageState): void {
   }
 }
 
-export function rebuildTeamMetrics(room: HostArcadeRoom): Record<string, ArcadeTeamMetric> {
+function rebuildTeamMetrics(room: HostArcadeRoom): Record<string, ArcadeTeamMetric> {
   const next: Record<string, ArcadeTeamMetric> = {};
   for (const team of room.teams) {
     const prev = room.teamMetrics?.[team.id];
     const members = Object.values(room.players || {}).filter((p) => p.teamId === team.id);
-    const hasMembers = members.length > 0;
-    const points = hasMembers ? members.reduce((s, p) => s + Number(p.points || 0), 0) : 0;
-    const completedTasks = hasMembers ? members.reduce((s, p) => s + Number(p.completedTasks || 0), 0) : 0;
-    const attemptedTasks = hasMembers ? members.reduce((s, p) => s + Number(p.attemptedTasks || 0), 0) : 0;
-    const correctTasks = hasMembers ? members.reduce((s, p) => s + Number(p.correctTasks || 0), 0) : 0;
+    const points = members.reduce((s, p) => s + Number(p.points || 0), 0) || prev?.points || 0;
+    const completedTasks =
+      members.reduce((s, p) => s + Number(p.completedTasks || 0), 0) || prev?.completedTasks || 0;
+    const attemptedTasks =
+      members.reduce((s, p) => s + Number(p.attemptedTasks || 0), 0) || prev?.attemptedTasks || 0;
+    const correctTasks =
+      members.reduce((s, p) => s + Number(p.correctTasks || 0), 0) || prev?.correctTasks || 0;
     const accuracyPct =
       attemptedTasks > 0
         ? Math.min(100, Math.round((correctTasks / attemptedTasks) * 100))
-        : 100;
+        : prev?.accuracyPct ?? 100;
 
     next[team.id] = {
       teamId: team.id,
@@ -202,15 +192,9 @@ export function rebuildTeamMetrics(room: HostArcadeRoom): Record<string, ArcadeT
       attemptedTasks,
       correctTasks,
       accuracyPct,
-      streak: hasMembers ? prev?.streak || 0 : 0,
-      memberNames: members.map((m) =>
-        m.playerUid === room.hostUid ? `${m.nickname} (Host)` : m.nickname
-      ),
-      lastEvent: hasMembers
-        ? prev?.lastEvent && prev.lastEvent !== 'Waiting for players'
-          ? prev.lastEvent
-          : `${members.length} ready`
-        : 'Waiting for players',
+      streak: prev?.streak || 0,
+      memberNames: members.map((m) => m.nickname),
+      lastEvent: prev?.lastEvent || (members.length > 0 ? `${members.length} ready` : 'Waiting for players'),
     };
   }
   return next;
@@ -312,9 +296,6 @@ class NearbySyncService {
       motto: t.motto,
     }));
 
-    const hostNick = (hostName || 'Host').trim().slice(0, 24) || 'Host';
-    const firstTeamId = teams[0]?.id || 'team_alpha';
-
     const room: HostArcadeRoom = {
       roomCode: code,
       hostUid,
@@ -322,24 +303,11 @@ class NearbySyncService {
       gameMode,
       gameTitle,
       status: 'LOBBY',
-      paused: false,
-      pausedAtMs: 0,
       teamCount: clampedCount,
       targetTasks: Math.max(3, targetTasks),
       teams,
       teamMetrics: {},
-      players: {
-        [hostUid]: {
-          playerUid: hostUid,
-          nickname: hostNick,
-          avatarColor: 'INDIGO',
-          teamId: firstTeamId,
-          points: 0,
-          completedTasks: 0,
-          correctTasks: 0,
-          attemptedTasks: 0,
-        },
-      },
+      players: {},
       messages: [],
       updatedAtMs: Date.now(),
     };
@@ -465,31 +433,7 @@ class NearbySyncService {
     if (gameTitle) room.gameTitle = gameTitle;
     if (typeof targetTasks === 'number' && targetTasks > 0) room.targetTasks = targetTasks;
     room.status = 'PLAYING';
-    room.paused = false;
-    room.pausedAtMs = 0;
     room.teamMetrics = rebuildTeamMetrics(room);
-    room.updatedAtMs = Date.now();
-    writeHubState(state);
-    this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: clean });
-    return room;
-  }
-
-  toggleHostArcadePause({
-    roomCode,
-    hostUid,
-    paused,
-  }: {
-    roomCode: string;
-    hostUid: string;
-    paused?: boolean;
-  }): HostArcadeRoom | null {
-    const clean = String(roomCode || '').trim().toUpperCase();
-    const state = readHubState();
-    const room = state.hostArcadeRooms[clean];
-    if (!room || room.hostUid !== hostUid || room.status === 'FINISHED') return room || null;
-    const nextPaused = typeof paused === 'boolean' ? paused : !room.paused;
-    room.paused = nextPaused;
-    room.pausedAtMs = nextPaused ? Date.now() : 0;
     room.updatedAtMs = Date.now();
     writeHubState(state);
     this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: clean });
@@ -517,7 +461,6 @@ class NearbySyncService {
     const state = readHubState();
     const room = state.hostArcadeRooms[clean];
     if (!room) return null;
-    if (room.paused || room.status === 'FINISHED') return room;
 
     const player = room.players[playerUid];
     const resolvedTeamId = player?.teamId || teamIdFallback || room.teams[0]?.id;
@@ -760,9 +703,6 @@ class NearbySyncService {
       status: RoomStatus.LOBBY,
       currentQuestionIndex: 0,
       questionStartedAtMs: 0,
-      paused: false,
-      pausedAtMs: 0,
-      pausedRemainingSec: 0,
       questions: questions.slice(0, 60),
       leaderboard: [],
       players: {},
@@ -898,6 +838,8 @@ class NearbySyncService {
     selectedIndex,
     correct,
     pointsEarned,
+    newScore,
+    newStreak,
   }: {
     roomCode: string;
     playerUid: string;
@@ -905,82 +847,23 @@ class NearbySyncService {
     selectedIndex: number;
     correct: boolean;
     pointsEarned: number;
-    newScore?: number;
-    newStreak?: number;
-  }): LocalQuizRoomState | null {
+    newScore: number;
+    newStreak: number;
+  }): void {
     const clean = String(roomCode || '').trim().toUpperCase();
     const state = readHubState();
     const room = state.rooms[clean];
-    if (!room || !room.players[playerUid]) return null;
-    if (room.paused || room.status === RoomStatus.PODIUM) return room;
+    if (!room || !room.players[playerUid]) return;
     const p = room.players[playerUid];
-    const result = applyQuizAnswerScoreDelta(p, {
-      questionIndex,
-      selectedIndex,
-      correct,
-      pointsEarned,
-    });
-    if (result.alreadyAnswered) {
-      return room;
-    }
-    p.score = result.score;
-    p.streak = result.streak;
-    p.lastAnswerIndex = result.lastAnswerIndex;
-    p.lastAnsweredQuestion = result.lastAnsweredQuestion;
-    p.lastAnswerCorrect = result.lastAnswerCorrect;
-    p.lastPointsEarned = result.lastPointsEarned;
-    room.leaderboard = sanitizeMasterLeaderboardEntries(Object.values(room.players || {}));
+    p.score = newScore;
+    p.streak = newStreak;
+    p.lastAnswerIndex = selectedIndex;
+    p.lastAnsweredQuestion = questionIndex;
+    p.lastAnswerCorrect = Boolean(correct);
+    p.lastPointsEarned = pointsEarned;
     room.updatedAtMs = Date.now();
     writeHubState(state);
     this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
-    return room;
-  }
-
-  toggleLocalQuizPause({
-    roomCode,
-    hostUid,
-    paused,
-  }: {
-    roomCode: string;
-    hostUid: string;
-    paused?: boolean;
-  }): LocalQuizRoomState | null {
-    const clean = String(roomCode || '').trim().toUpperCase();
-    const state = readHubState();
-    const room = state.rooms[clean];
-    if (!room || room.hostUid !== hostUid || room.status !== RoomStatus.QUESTION) {
-      return room || null;
-    }
-    const q = room.questions?.[room.currentQuestionIndex];
-    const limitSec = resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM);
-    const nowMs = Date.now();
-    const nextPaused = typeof paused === 'boolean' ? paused : !room.paused;
-
-    if (nextPaused) {
-      const snap = computePausedQuizRoomFields({
-        questionStartedAtMs: room.questionStartedAtMs || nowMs,
-        limitSec,
-        nowMs,
-      });
-      room.paused = snap.paused;
-      room.pausedAtMs = snap.pausedAtMs;
-      room.pausedRemainingSec = snap.pausedRemainingSec;
-    } else {
-      room.questionStartedAtMs = computeResumedQuestionStartedAtMs({
-        questionStartedAtMs: room.questionStartedAtMs || nowMs,
-        pausedAtMs: room.pausedAtMs,
-        pausedRemainingSec: room.pausedRemainingSec,
-        limitSec,
-        nowMs,
-      });
-      room.paused = false;
-      room.pausedAtMs = 0;
-      room.pausedRemainingSec = 0;
-    }
-    room.updatedAtMs = nowMs;
-    writeHubState(state);
-    this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
-    return room;
   }
 
   advanceLocalRoomPhase({
@@ -1000,16 +883,10 @@ class NearbySyncService {
     const state = readHubState();
     const room = state.rooms[clean];
     if (!room) return;
-    const playerValues = Object.values(room.players || {});
     room.status = newStatus;
     room.currentQuestionIndex = questionIndex;
     room.questionStartedAtMs = questionStartedAtMs;
-    room.paused = false;
-    room.pausedAtMs = 0;
-    room.pausedRemainingSec = 0;
-    room.leaderboard = sanitizeMasterLeaderboardEntries(
-      playerValues.length > 0 ? playerValues : leaderboard || []
-    );
+    room.leaderboard = leaderboard || [];
     room.updatedAtMs = Date.now();
     writeHubState(state);
     this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
@@ -1086,9 +963,6 @@ class NearbySyncService {
     room.status = RoomStatus.LOBBY;
     room.currentQuestionIndex = 0;
     room.questionStartedAtMs = 0;
-    room.paused = false;
-    room.pausedAtMs = 0;
-    room.pausedRemainingSec = 0;
     room.leaderboard = [];
     if (Array.isArray(questions) && questions.length > 0) {
       room.questions = questions.slice(0, 60);
@@ -1138,8 +1012,6 @@ class NearbySyncService {
       hostUid,
       hostName: hostName || 'Host',
       status: 'ACTIVE',
-      paused: false,
-      pausedAtMs: 0,
       roundNumber: 1,
       totalRounds: Math.min(3, Math.max(1, totalRounds)),
       turnDurationSec: Math.min(90, Math.max(20, turnDurationSec)),
@@ -1223,32 +1095,8 @@ class NearbySyncService {
     const room = state.speakingRooms[clean];
     if (!room) return null;
     room.challengeId = challengeId;
-    room.paused = false;
-    room.pausedAtMs = 0;
     if (typeof nextRound === 'number') room.roundNumber = nextRound;
     if (status) room.status = status;
-    room.updatedAtMs = Date.now();
-    writeHubState(state);
-    this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: clean });
-    return room;
-  }
-
-  toggleSpeakingRoomPause({
-    roomCode,
-    hostUid,
-    paused,
-  }: {
-    roomCode: string;
-    hostUid: string;
-    paused?: boolean;
-  }): LocalSpeakingRoom | null {
-    const clean = String(roomCode || '').trim().toUpperCase();
-    const state = readHubState();
-    const room = state.speakingRooms[clean];
-    if (!room || room.hostUid !== hostUid || room.status === 'FINISHED') return room || null;
-    const nextPaused = typeof paused === 'boolean' ? paused : !room.paused;
-    room.paused = nextPaused;
-    room.pausedAtMs = nextPaused ? Date.now() : 0;
     room.updatedAtMs = Date.now();
     writeHubState(state);
     this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: clean });
@@ -1266,7 +1114,6 @@ class NearbySyncService {
     const state = readHubState();
     const room = state.speakingRooms[clean];
     if (!room) return null;
-    if (room.paused || room.status === 'FINISHED') return room;
     if (!room.players[turn.playerUid]) {
       room.players[turn.playerUid] = {
         playerUid: turn.playerUid,

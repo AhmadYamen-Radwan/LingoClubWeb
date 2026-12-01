@@ -8,7 +8,7 @@ import { TranslatableText } from '../components/TranslatableText';
 import { CEFR_LEVELS } from '../utils/constants';
 
 export const AudiobooksView: React.FC = () => {
-  const { profile, awardActivity, markAudiobookChapterDone, sfx, toast, triggerConfetti, navigate, tr } = useApp();
+  const { profile, awardActivity, markAudiobookChapterDone, sfx, toast, triggerConfetti, navigate } = useApp();
 
   const [cefrFilter, setCefrFilter] = useState<string>('ALL');
   const [bookId, setBookId] = useState(CURATED_AUDIOBOOKS[0]?.id || '');
@@ -99,23 +99,11 @@ export const AudiobooksView: React.FC = () => {
     const chapKey = chapter?.id || `${book.id}_ch_${safeChapIdx}`;
     if (completedChapterIds.includes(chapKey)) {
       sfx.playClick();
-      toast(
-        tr(
-          'Chapter already completed — re-reading does not duplicate XP.',
-          'هاد الفصل مخلّص قبل هيك — إعادة القراءة ما بتعطيك XP مكرّر.'
-        ),
-        'info'
-      );
+      toast('Chapter already completed — re-reading does not duplicate XP.', 'info');
       return;
     }
     sfx.playFanfare();
-    triggerConfetti({
-      variant: 'lesson',
-      title: 'Chapter Lesson Complete!',
-      arTitle: 'خلصت فصل القصة!',
-      subtitle: `${book.title} · ${chapter?.title || 'Chapter'}`,
-      xp: 55,
-    });
+    triggerConfetti();
     await markAudiobookChapterDone(chapKey);
     await awardActivity({
       activityType: ActivityType.AUDIOBOOK,
@@ -126,7 +114,7 @@ export const AudiobooksView: React.FC = () => {
       audiobooksFinishedDelta: 1,
       wordsPracticed: paragraphs.length * 12,
     });
-    toast(tr('Chapter finished! +55 XP', 'خلّصت الفصل! +55 XP'), 'info');
+    toast('Chapter finished! +55 XP', 'info');
   };
 
   return (
@@ -134,22 +122,19 @@ export const AudiobooksView: React.FC = () => {
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className="display-title" style={{ margin: 0 }}>
-            {tr('🎧 Bilingual Stories & Chapters', '🎧 قصص وفصول ثنائية اللغة')}
+            🎧 Bilingual Stories &amp; Chapters
           </h1>
           <span className="small muted">
-            {tr(
-              `${CURATED_AUDIOBOOKS.length} stories · ${totalChaptersCount} chapters · Tap any word for instant Arabic`,
-              `${CURATED_AUDIOBOOKS.length} قصة · ${totalChaptersCount} فصل · اكبس على أي كلمة لترجمتها فوراً`
-            )}
+            {CURATED_AUDIOBOOKS.length} stories · {totalChaptersCount} chapters · Tap any word for instant Arabic
           </span>
         </div>
         <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-          {tr('← Home', '← الرئيسية')}
+          ← Home
         </button>
       </div>
 
       {/* Filter & Story Picker */}
-      <section className="card stack-sm" aria-label={tr('Story library controls', 'التحكم بمكتبة القصص')}>
+      <section className="card stack-sm" aria-label="Story library controls">
         <div className="row-between row-wrap">
           <div className="row-wrap">
             {(['ALL', ...CEFR_LEVELS] as string[]).map((lvl) => (
@@ -169,14 +154,14 @@ export const AudiobooksView: React.FC = () => {
                   }
                 }}
               >
-                {lvl === 'ALL' ? tr(`All (${CURATED_AUDIOBOOKS.length})`, `الكل (${CURATED_AUDIOBOOKS.length})`) : lvl}
+                {lvl === 'ALL' ? `All (${CURATED_AUDIOBOOKS.length})` : lvl}
               </button>
             ))}
           </div>
 
           <div className="select-row" style={{ width: 'auto', minWidth: 230 }}>
             <label htmlFor="audiobook-story-select" className="sr-only">
-              {tr('Choose story', 'اختر قصة')}
+              Choose story
             </label>
             <select
               id="audiobook-story-select"
@@ -187,7 +172,7 @@ export const AudiobooksView: React.FC = () => {
             >
               {filteredBooks.map((b) => (
                 <option key={b.id} value={b.id}>
-                  [{b.cefrLevel}] {b.title} ({b.chapters.length} {tr('ch', 'فصل')})
+                  [{b.cefrLevel}] {b.title} ({b.chapters.length} ch)
                 </option>
               ))}
             </select>
@@ -206,7 +191,7 @@ export const AudiobooksView: React.FC = () => {
                 type="button"
                 className={`card tactile-card stack-xs ${active ? 'card-soft-primary' : ''}`}
                 style={{
-                  textAlign: 'start',
+                  textAlign: 'left',
                   padding: 13,
                   borderColor: active ? 'var(--primary)' : 'var(--outline-soft)',
                 }}
@@ -217,8 +202,8 @@ export const AudiobooksView: React.FC = () => {
                   <CefrBadge level={b.cefrLevel} />
                 </div>
                 <span className="xs muted">
-                  {b.genre} · {b.chapters.length} {tr('chapters', 'فصول')}
-                  {doneCount > 0 ? ` · ${doneCount}/${b.chapters.length} ${tr('completed', 'مخلّص')}` : ''}
+                  {b.genre} · {b.chapters.length} chapters
+                  {doneCount > 0 ? ` · ${doneCount}/${b.chapters.length} completed` : ''}
                 </span>
               </button>
             );
@@ -234,7 +219,7 @@ export const AudiobooksView: React.FC = () => {
               {book.title}
             </h2>
             <span className="xs muted">
-              {book.subtitle || book.genre} · {tr('Narrated by', 'بصوت')} {book.narrator || 'Lingo Studio'}
+              {book.subtitle || book.genre} · Narrated by {book.narrator || 'Lingo Studio'}
             </span>
           </div>
           <div className="row">
@@ -260,7 +245,7 @@ export const AudiobooksView: React.FC = () => {
                 className={`chip ${idx === safeChapIdx ? 'selected' : ''}`}
                 onClick={() => selectChapter(idx)}
               >
-                {done ? '✓ ' : ''}{tr(`Ch ${idx + 1}:`, `فصل ${idx + 1}:`)} {ch.title}
+                {done ? '✓ ' : ''}Ch {idx + 1}: {ch.title}
               </button>
             );
           })}
@@ -270,14 +255,14 @@ export const AudiobooksView: React.FC = () => {
         <div className="row-between row-wrap">
           <div className="row-wrap">
             <button type="button" className="btn btn-primary" onClick={handleTogglePlay}>
-              {isPlaying ? tr('⏹ Stop Reading', '⏹ وقّف القراءة') : tr('▶ Listen Chapter', '▶ اسمع الفصل')}
+              {isPlaying ? '⏹ Stop Reading' : '▶ Listen Chapter'}
             </button>
             <button
               type="button"
               className={`chip ${showArabic ? 'selected' : ''}`}
               onClick={() => setShowArabic((v) => !v)}
             >
-              {showArabic ? tr('Arabic On', 'الترجمة شغّالة') : tr('Arabic Off', 'الترجمة مخفيّة')}
+              {showArabic ? 'Arabic On' : 'Arabic Off'}
             </button>
           </div>
           <div className="row">
@@ -300,16 +285,10 @@ export const AudiobooksView: React.FC = () => {
         <div className="stack-sm">
           <div className="row-between row-wrap">
             <span className="small" style={{ fontWeight: 800 }}>
-              {tr(
-                `Chapter ${safeChapIdx + 1} of ${book.chapters.length}: ${chapter.title}`,
-                `الفصل ${safeChapIdx + 1} من ${book.chapters.length}: ${chapter.title}`
-              )}
+              Chapter {safeChapIdx + 1} of {book.chapters.length}: {chapter.title}
             </span>
             <span className="xs muted tabular-nums">
-              {tr(
-                `~${chapter.durationMin || 3} min read · ${paragraphs.length} sections`,
-                `~${chapter.durationMin || 3} د قراءة · ${paragraphs.length} فقرات`
-              )}
+              ~{chapter.durationMin || 3} min read · {paragraphs.length} sections
             </span>
           </div>
 
@@ -320,15 +299,15 @@ export const AudiobooksView: React.FC = () => {
             >
               <div className="row-between">
                 <span className="xs muted mono">
-                  {tr(`Paragraph ${idx + 1}`, `فقرة ${idx + 1}`)}
+                  Paragraph {idx + 1}
                   {para.keyVocabulary && para.keyVocabulary.length > 0
-                    ? ` · ${tr('Key words:', 'كلمات مهمّة:')} ${para.keyVocabulary.join(', ')}`
+                    ? ` · Key words: ${para.keyVocabulary.join(', ')}`
                     : ''}
                 </span>
                 <button
                   type="button"
                   className="btn-icon"
-                  aria-label={tr(`Read paragraph ${idx + 1}`, `اقرأ الفقرة ${idx + 1}`)}
+                  aria-label={`Read paragraph ${idx + 1}`}
                   onClick={() => {
                     setActiveParaIdx(idx);
                     ttsSpeaker.speak(para.english, {
@@ -360,9 +339,9 @@ export const AudiobooksView: React.FC = () => {
           {chapter.reflectionPrompt ? (
             <div className="card card-soft-amber stack-xs">
               <span className="xs muted" style={{ fontWeight: 800 }}>
-                {tr('CLUB DISCUSSION PROMPT', 'سؤال نقاش للنادي')}
+                CLUB DISCUSSION PROMPT
               </span>
-              <p className="small ltr-text" dir="ltr" style={{ margin: 0 }}>
+              <p className="small" style={{ margin: 0 }}>
                 {chapter.reflectionPrompt}
               </p>
             </div>
@@ -376,7 +355,7 @@ export const AudiobooksView: React.FC = () => {
                 disabled={safeChapIdx === 0}
                 onClick={() => selectChapter(Math.max(0, safeChapIdx - 1))}
               >
-                {tr('← Previous Chapter', '← الفصل السابق')}
+                ← Previous Chapter
               </button>
               <button
                 type="button"
@@ -384,7 +363,7 @@ export const AudiobooksView: React.FC = () => {
                 disabled={safeChapIdx >= book.chapters.length - 1}
                 onClick={() => selectChapter(Math.min(book.chapters.length - 1, safeChapIdx + 1))}
               >
-                {tr('Next Chapter →', 'الفصل الجاي →')}
+                Next Chapter →
               </button>
             </div>
             {(() => {
@@ -396,9 +375,7 @@ export const AudiobooksView: React.FC = () => {
                   className={`btn ${alreadyDone ? 'btn-mint' : 'btn-primary'}`}
                   onClick={() => void handleFinishChapter()}
                 >
-                  {alreadyDone
-                    ? tr('✓ Chapter Completed', '✓ خلّصت الفصل')
-                    : tr('✓ Complete Chapter (+55 XP)', '✓ ختم الفصل (+55 XP)')}
+                  {alreadyDone ? '✓ Chapter Completed' : '✓ Complete Chapter (+55 XP)'}
                 </button>
               );
             })()}

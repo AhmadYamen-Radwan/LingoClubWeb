@@ -51,25 +51,6 @@
           root.style.colorScheme = initialTheme;
           syncThemeMeta(initialTheme);
 
-          var queryLang = '';
-          try {
-            var sp = new URLSearchParams(window.location.search || '');
-            queryLang = (sp.get('lang') || '').toLowerCase();
-          } catch (e) {}
-          var storedLang = window.localStorage.getItem('lingoclub_ui_lang_v1');
-          var resolvedLang =
-            queryLang === 'ar' || queryLang === 'ar-sy' || queryLang === 'sy'
-              ? 'ar'
-              : queryLang === 'en'
-              ? 'en'
-              : storedLang === 'ar'
-              ? 'ar'
-              : 'en';
-          root.setAttribute('lang', resolvedLang === 'ar' ? 'ar' : 'en');
-          root.setAttribute('dir', resolvedLang === 'ar' ? 'rtl' : 'ltr');
-          root.setAttribute('data-lang', resolvedLang);
-          root.classList.toggle('lang-ar', resolvedLang === 'ar');
-
           if (typeof MutationObserver === 'function') {
             var observer = new MutationObserver(function (mutations) {
               for (var i = 0; i < mutations.length; i++) {

@@ -24,7 +24,6 @@ import {
   onSnapshot,
   orderBy,
   query,
-  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -35,7 +34,6 @@ import {
   CardMasteryState,
   CefrLevel,
   ChatMessage,
-  DifficultyLevel,
   FlashcardDeck,
   HostArcadeRoom,
   HostArcadeTeamDef,
@@ -62,16 +60,7 @@ import {
   sanitizeId,
   updateStreakAndDailyXp,
 } from '../utils/constants';
-import {
-  applySpeakingTurnScoreUpdate,
-  sanitizeMasterLeaderboardEntries,
-} from '../utils/gameScoreTransactions';
-import {
-  computePausedQuizRoomFields,
-  computeResumedQuestionStartedAtMs,
-  resolveQuestionLimitSec,
-} from '../utils/quizLogic';
-import type { LocalSpeakingPlayer, LocalSpeakingRoom, LocalSpeakingTurn } from './nearbySync';
+import type { LocalSpeakingRoom } from './nearbySync';
 
 function toMillis(ts: unknown): number {
   if (!ts) return 0;
@@ -125,19 +114,19 @@ function mapGoogleAuthError(err: unknown): Error {
     return new AuthPopupBlockedError(
       inIframe
         ? 'Your browser blocked the Google Sign-In popup inside this embedded view. Allow popups for this site or open the app in a new tab to sign in.'
-        : 'Your browser blocked the Google Sign-In popup. Please allow popups for this site and click Continue with Google again.',
+        : 'Your browser blocked the Google Sign-In popup. Use Full-Page Sign-In or allow popups for this site.',
       inIframe
     );
   }
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return new Error(
-      'Google Sign-In popup was closed before completing. Click Continue with Google to try again or use Instant Offline Club below.'
+      'Google Sign-In popup was closed before completing. Please try again, use Full-Page Sign-In, or use Instant Offline Club below.'
     );
   }
   if (code === 'auth/unauthorized-domain') {
     const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
     return new Error(
-      `Domain "${host}" is not authorized for Google Sign-In. Open the app from your preview URL or add "${host}" in Firebase Auth Authorized Domains.`
+      `Domain "${host}" is not authorized for Google Sign-In. Open the app from your AI Studio preview URL or authorize "${host}" in Firebase Auth.`
     );
   }
   if (code === 'auth/network-request-failed') {
@@ -150,7 +139,6 @@ function mapGoogleAuthError(err: unknown): Error {
 
 class FirebaseClient {
   public currentUser: User | null = null;
-  private googleSignInInFlight: Promise<User> | null = null;
 
   init(onAuthStateChange: (user: User | null) => void): () => void {
     return onAuthStateChanged(auth, (user) => {
@@ -174,21 +162,21 @@ class FirebaseClient {
   }
 
   async signInWithGoogle(): Promise<User> {
-    if (this.googleSignInInFlight) {
-      return this.googleSignInInFlight;
-    }
-    this.googleSignInInFlight = (async () => {
-      try {
-        const cred = await signInWithPopup(auth, googleProvider);
-        this.currentUser = cred.user;
-        return cred.user;
-      } catch (err: unknown) {
-        throw mapGoogleAuthError(err);
-      } finally {
-        this.googleSignInInFlight = null;
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      this.currentUser = cred.user;
+      return cred.user;
+    } catch (err: unknown) {
+      const code = getFirebaseErrorCode(err);
+      if (
+        (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') &&
+        !isEmbeddedIframe()
+      ) {
+        await this.signInWithGoogleRedirect();
+        throw new Error('Redirecting to Google Sign-In...');
       }
-    })();
-    return this.googleSignInInFlight;
+      throw mapGoogleAuthError(err);
+    }
   }
 
   async signInWithGoogleRedirect(): Promise<void> {
@@ -207,8 +195,8 @@ class FirebaseClient {
         return result.user;
       }
       return null;
-    } catch {
-      return null;
+    } catch (err: unknown) {
+      throw mapGoogleAuthError(err);
     }
   }
 
@@ -752,16 +740,11 @@ class FirebaseClient {
   }): Promise<void> {
     const uid = this.requireUid();
     const path = `users/${uid}/custom_quizzes`;
-    const validCefr = ['A1', 'A2', 'B1', 'B2'].includes(String(cefrLevel)) ? cefrLevel : CefrLevel.B1;
-    const safeQuestions = (questions || []).slice(0, 60);
-    if (safeQuestions.length === 0) {
-      throw new Error('A quiz must include at least one question or slide.');
-    }
     const payload: Record<string, unknown> = {
-      title: String(title || '').trim().slice(0, 80) || 'Custom Quiz',
-      topic: String(topic || '').trim().slice(0, 40) || 'English',
-      cefrLevel: validCefr,
-      questions: safeQuestions,
+      title: String(title || 'Custom Quiz').trim().slice(0, 80),
+      topic: String(topic || 'English').trim().slice(0, 40) || 'English',
+      cefrLevel,
+      questions: (questions || []).slice(0, 60),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -775,52 +758,6 @@ class FirebaseClient {
       await addDoc(collection(db, 'users', uid, 'custom_quizzes'), payload);
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, path);
-    }
-  }
-
-  async updateCustomQuiz(
-    quizId: string,
-    {
-      title,
-      topic,
-      cefrLevel,
-      language,
-      customPrompt,
-      questions,
-    }: {
-      title: string;
-      topic: string;
-      cefrLevel: CefrLevel | string;
-      language?: 'EN' | 'AR';
-      customPrompt?: string;
-      questions: QuizQuestion[];
-    }
-  ): Promise<void> {
-    const uid = this.requireUid();
-    const clean = sanitizeId(quizId);
-    const path = `users/${uid}/custom_quizzes/${clean}`;
-    const validCefr = ['A1', 'A2', 'B1', 'B2'].includes(String(cefrLevel)) ? cefrLevel : CefrLevel.B1;
-    const safeQuestions = (questions || []).slice(0, 60);
-    if (safeQuestions.length === 0) {
-      throw new Error('A quiz must include at least one question or slide.');
-    }
-    const payload: Record<string, unknown> = {
-      title: String(title || '').trim().slice(0, 80) || 'Custom Quiz',
-      topic: String(topic || '').trim().slice(0, 40) || 'English',
-      cefrLevel: validCefr,
-      questions: safeQuestions,
-      updatedAt: serverTimestamp(),
-    };
-    if (language === 'EN' || language === 'AR') {
-      payload.language = language;
-    }
-    if (typeof customPrompt === 'string' && customPrompt.trim()) {
-      payload.customPrompt = customPrompt.trim().slice(0, 400);
-    }
-    try {
-      await updateDoc(doc(db, 'users', uid, 'custom_quizzes', clean), payload);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
     }
   }
 
@@ -973,54 +910,44 @@ class FirebaseClient {
     quizTitle,
     cefrLevel,
     questions,
-    preferredRoomCode,
   }: {
     hostName: string;
     quizTitle: string;
     cefrLevel: CefrLevel | string;
     questions: QuizQuestion[];
-    preferredRoomCode?: string;
   }): Promise<string> {
     const uid = this.requireUid();
-    const safeHost = String(hostName || 'Host').trim().slice(0, 50) || 'Host';
-    const safeTitle = String(quizTitle || 'Quiz Clash').trim().slice(0, 80);
-    const trimmedQuestions = questions.slice(0, 60);
-
-    const candidateCodes = [
-      ...(preferredRoomCode && /^[A-Z0-9]{6}$/.test(preferredRoomCode) ? [preferredRoomCode] : []),
-      generatePin6(),
-      generatePin6(),
-    ];
-
-    let lastErr: unknown = null;
-    for (const code of candidateCodes) {
-      const path = `quiz_rooms/${code}`;
-      try {
-        await setDoc(doc(db, 'quiz_rooms', code), {
-          hostUid: uid,
-          hostName: safeHost,
-          quizTitle: safeTitle,
-          cefrLevel,
-          status: RoomStatus.LOBBY,
-          currentQuestionIndex: 0,
-          questionStartedAtMs: 0,
-          questions: trimmedQuestions,
-          leaderboard: [],
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        return code;
-      } catch (err) {
-        lastErr = err;
-        const codeStr = getFirebaseErrorCode(err);
-        if (codeStr === 'permission-denied') {
-          continue;
-        }
-        handleFirestoreError(err, OperationType.CREATE, path);
+    let code = '';
+    for (let i = 0; i < 5; i++) {
+      const candidate = generatePin6();
+      const snap = await getDoc(doc(db, 'quiz_rooms', candidate));
+      if (!snap.exists()) {
+        code = candidate;
+        break;
       }
     }
-    handleFirestoreError(lastErr || new Error('Could not allocate room PIN.'), OperationType.CREATE, 'quiz_rooms');
-    return '';
+    if (!code) throw new Error('Busy quiz room codes right now. Please tap Host again.');
+
+    const path = `quiz_rooms/${code}`;
+    try {
+      await setDoc(doc(db, 'quiz_rooms', code), {
+        hostUid: uid,
+        hostName: String(hostName || 'Host').trim().slice(0, 50) || 'Host',
+        quizTitle: String(quizTitle || 'Quiz Clash').trim().slice(0, 80),
+        cefrLevel,
+        status: RoomStatus.LOBBY,
+        currentQuestionIndex: 0,
+        questionStartedAtMs: 0,
+        questions: questions.slice(0, 60),
+        leaderboard: [],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return code;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+      return code;
+    }
   }
 
   observeRoom(
@@ -1211,84 +1138,7 @@ class FirebaseClient {
         status: newStatus,
         currentQuestionIndex: questionIndex,
         questionStartedAtMs,
-        paused: false,
-        pausedAtMs: 0,
-        pausedRemainingSec: 0,
-        leaderboard: sanitizeMasterLeaderboardEntries(leaderboard || []),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
-    }
-  }
-
-  async toggleCloudQuizPause(
-    roomCode: string,
-    paused?: boolean
-  ): Promise<{ paused: boolean; pausedAtMs: number; pausedRemainingSec: number; questionStartedAtMs: number } | null> {
-    const uid = this.requireUid();
-    const clean = String(roomCode || '').trim().toUpperCase();
-    const path = `quiz_rooms/${clean}`;
-    const ref = doc(db, 'quiz_rooms', clean);
-    try {
-      return await runTransaction(db, async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists()) return null;
-        const data = snap.data() as QuizRoom;
-        if (data.hostUid !== uid || data.status !== RoomStatus.QUESTION) return null;
-        const q = data.questions?.[data.currentQuestionIndex || 0];
-        const limitSec = resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM);
-        const nowMs = Date.now();
-        const nextPaused = typeof paused === 'boolean' ? paused : !data.paused;
-        if (nextPaused) {
-          const snapFields = computePausedQuizRoomFields({
-            questionStartedAtMs: data.questionStartedAtMs || nowMs,
-            limitSec,
-            nowMs,
-          });
-          tx.update(ref, {
-            ...snapFields,
-            updatedAt: serverTimestamp(),
-          });
-          return {
-            ...snapFields,
-            questionStartedAtMs: data.questionStartedAtMs || nowMs,
-          };
-        }
-        const resumedStart = computeResumedQuestionStartedAtMs({
-          questionStartedAtMs: data.questionStartedAtMs || nowMs,
-          pausedAtMs: data.pausedAtMs || 0,
-          pausedRemainingSec: data.pausedRemainingSec,
-          limitSec,
-          nowMs,
-        });
-        tx.update(ref, {
-          paused: false,
-          pausedAtMs: 0,
-          pausedRemainingSec: 0,
-          questionStartedAtMs: resumedStart,
-          updatedAt: serverTimestamp(),
-        });
-        return {
-          paused: false,
-          pausedAtMs: 0,
-          pausedRemainingSec: 0,
-          questionStartedAtMs: resumedStart,
-        };
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
-      return null;
-    }
-  }
-
-  async syncCloudQuizLeaderboard(roomCode: string, players: RoomPlayer[]): Promise<void> {
-    this.requireUid();
-    const clean = String(roomCode || '').trim().toUpperCase();
-    const path = `quiz_rooms/${clean}`;
-    try {
-      await updateDoc(doc(db, 'quiz_rooms', clean), {
-        leaderboard: sanitizeMasterLeaderboardEntries(players || []),
+        leaderboard: (leaderboard || []).slice(0, 25),
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
@@ -2375,77 +2225,6 @@ class FirebaseClient {
       await updateDoc(doc(db, 'speaking_rooms', clean), payload);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `speaking_rooms/${clean}`);
-    }
-  }
-
-  async recordCloudSpeakingTurnTransaction({
-    roomCode,
-    nickname,
-    avatarColor = 'INDIGO',
-    turn,
-  }: {
-    roomCode: string;
-    nickname: string;
-    avatarColor?: string;
-    turn: LocalSpeakingTurn;
-  }): Promise<{ turns: LocalSpeakingTurn[]; players: Record<string, LocalSpeakingPlayer> } | null> {
-    const uid = this.requireUid();
-    const clean = String(roomCode || '').trim().toUpperCase();
-    if (!/^[A-Z0-9]{6}$/.test(clean)) return null;
-    const ref = doc(db, 'speaking_rooms', clean);
-    const path = `speaking_rooms/${clean}`;
-    try {
-      return await runTransaction(db, async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists()) return null;
-        const data = snap.data() as LocalSpeakingRoom;
-        if (data.paused || data.status === 'FINISHED') return null;
-        const res = applySpeakingTurnScoreUpdate(
-          { players: data.players || {}, turns: data.turns || [] },
-          {
-            playerUid: uid,
-            nickname,
-            avatarColor,
-            turn: { ...turn, playerUid: uid },
-          }
-        );
-        if (res.alreadyRecorded) {
-          return { turns: res.turns, players: res.players };
-        }
-        tx.update(ref, {
-          players: res.players,
-          turns: res.turns,
-          updatedAt: serverTimestamp(),
-        });
-        return { turns: res.turns, players: res.players };
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
-      return null;
-    }
-  }
-
-  async leaveCloudSpeakingPlayerTransaction(roomCode: string): Promise<void> {
-    const uid = this.requireUid();
-    const clean = String(roomCode || '').trim().toUpperCase();
-    if (!/^[A-Z0-9]{6}$/.test(clean)) return;
-    const ref = doc(db, 'speaking_rooms', clean);
-    try {
-      await runTransaction(db, async (tx) => {
-        const snap = await tx.get(ref);
-        if (!snap.exists()) return;
-        const data = snap.data() as LocalSpeakingRoom;
-        if (data.status === 'FINISHED') return;
-        const players = { ...(data.players || {}) };
-        if (!(uid in players)) return;
-        delete players[uid];
-        tx.update(ref, {
-          players,
-          updatedAt: serverTimestamp(),
-        });
-      });
-    } catch {
-      // Ignore cleanup errors if room already closed
     }
   }
 

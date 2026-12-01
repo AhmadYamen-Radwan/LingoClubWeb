@@ -26,7 +26,6 @@ export const InGameChatModal: React.FC<{
     currentUid,
     profile,
     toast,
-    tr,
   } = useApp();
   const { play } = useSound();
 
@@ -69,7 +68,7 @@ export const InGameChatModal: React.FC<{
       await sendTeamMessage(activeTeam.id, payload);
     } catch (err) {
       setText((prev) => prev || payload);
-      toast(err instanceof Error ? err.message : tr('Could not send message.', 'ما قدرنا نبعت الرسالة.'), 'error');
+      toast(err instanceof Error ? err.message : 'Could not send message.', 'error');
     } finally {
       setSending(false);
       inputRef.current?.focus();
@@ -80,13 +79,13 @@ export const InGameChatModal: React.FC<{
     e.preventDefault();
     const clean = newClubName.trim();
     if (clean.length < 2) {
-      toast(tr('Club name needs at least 2 characters.', 'اسم النادي لازم يكون حرفين عالأقل.'), 'error');
+      toast('Club name needs at least 2 characters.', 'error');
       return;
     }
     try {
       await createClub({
         name: clean,
-        motto: tr('Quick game club channel', 'قناة لعب سريعة للنادي'),
+        motto: 'Quick game club channel',
         cefrLevel: profile.learningLevel || CefrLevel.B1,
         accentColor: 'INDIGO',
       });
@@ -94,7 +93,7 @@ export const InGameChatModal: React.FC<{
       setNewClubName('');
       setShowQuickAdd(false);
     } catch (err) {
-      toast(err instanceof Error ? err.message : tr('Unable to add club.', 'ما قدرنا نضيف النادي.'), 'error');
+      toast(err instanceof Error ? err.message : 'Unable to add club.', 'error');
     }
   };
 
@@ -103,7 +102,7 @@ export const InGameChatModal: React.FC<{
       className="modal-root"
       role="dialog"
       aria-modal="true"
-      aria-label={tr('In-game Club Chat', 'دردشة النادي جوا اللعبة')}
+      aria-label="In-game Club Chat"
       onClick={onClose}
       data-testid="in-game-chat-modal"
     >
@@ -111,13 +110,13 @@ export const InGameChatModal: React.FC<{
         <div className="row-between">
           <div>
             <h3 className="card-title" style={{ margin: 0 }}>
-              {tr('Club Lounge & Stickers', 'صالة النادي والملصقات')}
+              Club Lounge &amp; Stickers
             </h3>
             <span
               dir={resolveTextDirection(activeTeam?.name)}
               className={`xs muted ${hasArabicChars(activeTeam?.name) ? 'arabic-text' : 'bidi-auto'}`}
             >
-              {activeTeam?.name || tr('Club Channel', 'قناة النادي')}
+              {activeTeam?.name || 'Club Channel'}
             </span>
           </div>
           <div className="row" style={{ gap: 6 }}>
@@ -130,12 +129,12 @@ export const InGameChatModal: React.FC<{
                 setShowQuickAdd((v) => !v);
               }}
             >
-              {showQuickAdd ? tr('Close', 'سكّر') : tr('+ Club', '+ نادي')}
+              {showQuickAdd ? 'Close' : '+ Club'}
             </button>
             <button
               type="button"
               className="btn-icon"
-              aria-label={tr('Close in-game chat', 'سكّر الدردشة')}
+              aria-label="Close in-game chat"
               onClick={onClose}
             >
               ✕
@@ -151,12 +150,12 @@ export const InGameChatModal: React.FC<{
               className="field flex-1"
               value={newClubName}
               onChange={(e) => setNewClubName(e.target.value)}
-              placeholder={tr('New club channel name...', 'اسم قناة النادي الجديدة...')}
+              placeholder="New club channel name..."
               maxLength={50}
-              aria-label={tr('New club channel name', 'اسم قناة النادي الجديدة')}
+              aria-label="New club channel name"
             />
             <button type="submit" className="btn btn-primary btn-sm" disabled={newClubName.trim().length < 2}>
-              {tr('Add', 'أضف')}
+              Add
             </button>
           </form>
         ) : null}
@@ -180,7 +179,7 @@ export const InGameChatModal: React.FC<{
                   type="button"
                   className="btn btn-ghost btn-sm"
                   style={{ minHeight: 32, padding: '0 6px', fontSize: '0.72rem' }}
-                  aria-label={tr(`Remove ${t.name}`, `حذف ${t.name}`)}
+                  aria-label={`Remove ${t.name}`}
                   onClick={() => void removeClub(t.id)}
                 >
                   ✕
@@ -193,7 +192,7 @@ export const InGameChatModal: React.FC<{
         <div ref={feedRef} className="chat-scroll card" style={{ padding: 10, minHeight: 180 }}>
           {msgs.length === 0 ? (
             <p className="small muted" style={{ textAlign: 'center', margin: '24px 0' }}>
-              {tr('No messages here yet. Send a clue or sticker!', 'ما في رسايل لهلق. ابعت تلميح أو ملصق!')}
+              No messages here yet. Send a clue or sticker!
             </p>
           ) : (
             msgs.map((m) => {
@@ -241,7 +240,7 @@ export const InGameChatModal: React.FC<{
           <button
             type="button"
             className="btn-icon"
-            aria-label={tr('Toggle WhatsApp sticker drawer', 'افتح/سكّر درج الملصقات')}
+            aria-label="Toggle WhatsApp sticker drawer"
             onClick={() => {
               play('button-click');
               setShowStickers((v) => !v);
@@ -261,11 +260,11 @@ export const InGameChatModal: React.FC<{
                 e.preventDefault();
               }
             }}
-            placeholder={tr('Message Club Lounge...', 'ابعت رسالة لصالة النادي...')}
-            aria-label={tr('Club chat message', 'رسالة صالة النادي')}
+            placeholder="Message Club Lounge..."
+            aria-label="Club chat message"
           />
           <button type="submit" className="btn btn-primary btn-sm" disabled={sending || !text.trim()}>
-            {tr('Send', 'ابعت')}
+            Send
           </button>
         </form>
       </div>

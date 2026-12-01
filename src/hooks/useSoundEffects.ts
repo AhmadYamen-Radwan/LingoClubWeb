@@ -27,14 +27,11 @@ class SoundEffectsEngine {
   private preloadedElements = new Map<SoundEffectEvent, HTMLAudioElement>();
   private preloadedBytes = new Map<SoundEffectEvent, ArrayBuffer>();
   private decodedBuffers = new Map<SoundEffectEvent, AudioBuffer>();
-  private activeSources = new Set<AudioBufferSourceNode>();
-  private activeElements = new Set<HTMLAudioElement>();
   private preloadPromise: Promise<void> | null = null;
   private preloaded = false;
   private preloadListeners = new Set<(ready: boolean) => void>();
 
   private unlockAttached = false;
-  private storageListenerAttached = false;
 
   constructor() {
     try {
@@ -47,9 +44,7 @@ class SoundEffectsEngine {
             this.volume = Math.max(0, Math.min(100, Math.round(parsed)));
           }
         }
-        this.syncDocumentAttribute();
         this.attachUnlockListeners();
-        this.attachStorageListener();
       }
     } catch {
       this.muted = false;
@@ -57,80 +52,8 @@ class SoundEffectsEngine {
     }
   }
 
-  private syncDocumentAttribute(): void {
-    try {
-      if (typeof document !== 'undefined' && document.documentElement) {
-        document.documentElement.setAttribute('data-sfx', this.muted ? 'muted' : 'active');
-      }
-    } catch {
-      // Ignore in non-DOM test environments
-    }
-  }
-
-  private attachStorageListener(): void {
-    if (this.storageListenerAttached || typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
-      return;
-    }
-    this.storageListenerAttached = true;
-    window.addEventListener('storage', (ev: StorageEvent) => {
-      if (ev.key !== MUTE_STORAGE_KEY && ev.key !== VOLUME_STORAGE_KEY && ev.key !== null) return;
-      this.syncFromStorage();
-    });
-  }
-
-  syncFromStorage(): void {
-    try {
-      if (typeof window === 'undefined' || !window.localStorage) return;
-      const nextMuted = window.localStorage.getItem(MUTE_STORAGE_KEY) === '1';
-      const rawVol = window.localStorage.getItem(VOLUME_STORAGE_KEY);
-      const nextVol =
-        rawVol !== null && Number.isFinite(Number(rawVol))
-          ? Math.max(0, Math.min(100, Math.round(Number(rawVol))))
-          : this.volume;
-      if (nextMuted !== this.muted || nextVol !== this.volume) {
-        this.muted = nextMuted;
-        this.volume = nextVol;
-        this.syncDocumentAttribute();
-        if (this.muted || this.volume <= 0) {
-          this.stopAllActiveAudio();
-        } else {
-          this.ensureContext();
-        }
-        this.notify();
-      }
-    } catch {
-      // Ignore storage access failures
-    }
-  }
-
-  stopAllActiveAudio(): void {
-    this.activeSources.forEach((src) => {
-      try {
-        src.stop();
-        src.disconnect();
-      } catch {
-        // Ignore already-stopped source
-      }
-    });
-    this.activeSources.clear();
-
-    this.activeElements.forEach((el) => {
-      try {
-        el.pause();
-        el.currentTime = 0;
-      } catch {
-        // Ignore media stop quirks
-      }
-    });
-    this.activeElements.clear();
-
-    if (this.ctx && this.ctx.state === 'running' && typeof this.ctx.suspend === 'function') {
-      this.ctx.suspend().catch(() => {});
-    }
-  }
-
   private attachUnlockListeners(): void {
-    if (this.unlockAttached || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    if (this.unlockAttached || typeof window === 'undefined') return;
     this.unlockAttached = true;
     const unlock = () => {
       if (this.muted || this.volume <= 0) return;
@@ -245,16 +168,13 @@ class SoundEffectsEngine {
   setMuted(nextMuted: boolean): void {
     this.muted = Boolean(nextMuted);
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
+      if (typeof window !== 'undefined') {
         window.localStorage.setItem(MUTE_STORAGE_KEY, this.muted ? '1' : '0');
       }
     } catch {
       // Ignore storage quota errors
     }
-    this.syncDocumentAttribute();
-    if (this.muted || this.volume <= 0) {
-      this.stopAllActiveAudio();
-    } else {
+    if (!this.muted) {
       this.ensureContext();
     }
     this.notify();
@@ -264,14 +184,11 @@ class SoundEffectsEngine {
     const clamped = Math.max(0, Math.min(100, Math.round(Number(nextVolume) || 0)));
     this.volume = clamped;
     try {
-      if (typeof window !== 'undefined' && window.localStorage) {
+      if (typeof window !== 'undefined') {
         window.localStorage.setItem(VOLUME_STORAGE_KEY, String(clamped));
       }
     } catch {
       // Ignore storage quota errors
-    }
-    if (this.muted || this.volume <= 0) {
-      this.stopAllActiveAudio();
     }
     this.notify();
   }
@@ -281,7 +198,7 @@ class SoundEffectsEngine {
     if (typeof prefs.muted === 'boolean' && prefs.muted !== this.muted) {
       this.muted = prefs.muted;
       try {
-        if (typeof window !== 'undefined' && window.localStorage) {
+        if (typeof window !== 'undefined') {
           window.localStorage.setItem(MUTE_STORAGE_KEY, this.muted ? '1' : '0');
         }
       } catch {
@@ -294,7 +211,7 @@ class SoundEffectsEngine {
       if (clamped !== this.volume) {
         this.volume = clamped;
         try {
-          if (typeof window !== 'undefined' && window.localStorage) {
+          if (typeof window !== 'undefined') {
             window.localStorage.setItem(VOLUME_STORAGE_KEY, String(clamped));
           }
         } catch {
@@ -303,15 +220,7 @@ class SoundEffectsEngine {
         changed = true;
       }
     }
-    if (changed) {
-      this.syncDocumentAttribute();
-      if (this.muted || this.volume <= 0) {
-        this.stopAllActiveAudio();
-      } else {
-        this.ensureContext();
-      }
-      this.notify();
-    }
+    if (changed) this.notify();
   }
 
   toggleMute(): boolean {
@@ -357,10 +266,6 @@ class SoundEffectsEngine {
         gain.gain.setValueAtTime(volNorm * 0.9, ctx.currentTime);
         src.connect(gain);
         gain.connect(ctx.destination);
-        this.activeSources.add(src);
-        src.onended = () => {
-          this.activeSources.delete(src);
-        };
         src.start(0);
         return true;
       } catch {
@@ -381,10 +286,6 @@ class SoundEffectsEngine {
           gain.gain.setValueAtTime(Math.max(0, Math.min(1, this.volume / 100)) * 0.9, ctx.currentTime);
           src.connect(gain);
           gain.connect(ctx.destination);
-          this.activeSources.add(src);
-          src.onended = () => {
-            this.activeSources.delete(src);
-          };
           src.start(0);
         })
         .catch(() => {
@@ -398,18 +299,9 @@ class SoundEffectsEngine {
       try {
         const clone = el.cloneNode(true) as HTMLAudioElement;
         clone.volume = volNorm;
-        this.activeElements.add(clone);
-        clone.addEventListener(
-          'ended',
-          () => {
-            this.activeElements.delete(clone);
-          },
-          { once: true }
-        );
         const playRes = clone.play();
         if (playRes && typeof playRes.catch === 'function') {
           playRes.catch(() => {
-            this.activeElements.delete(clone);
             this.playSynthForEvent(event);
           });
         }

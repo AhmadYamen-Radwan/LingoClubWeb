@@ -1,7 +1,6 @@
 import React from 'react';
 import { ArcadeTeamMetric, HostArcadeTeamDef } from '../types';
 import { avatarColorForTag } from '../utils/constants';
-import { useUiLanguage } from '../hooks/useUiLanguage';
 
 export interface ArcadeTeamProgressProps {
   title?: string;
@@ -20,7 +19,7 @@ export interface ArcadeTeamProgressProps {
  * Displays real-time Points, Tasks Completed, Accuracy %, Streak & Member roster inside the lobby and match stage.
  */
 export const ArcadeTeamProgress: React.FC<ArcadeTeamProgressProps> = ({
-  title,
+  title = 'Arcade Team Progress',
   subtitle,
   roomCode,
   hostName,
@@ -30,10 +29,6 @@ export const ArcadeTeamProgress: React.FC<ArcadeTeamProgressProps> = ({
   myTeamId,
   onSelectTeam,
 }) => {
-  const { isArabic } = useUiLanguage();
-  const t = (en: string, ar: string) => (isArabic ? ar : en);
-  const resolvedTitle = title || t('Arcade Team Progress', 'تقدّم الفرق بالأركيد');
-
   const orderedTeams = [...teams].sort((a, b) => {
     const ma = teamMetrics[a.id];
     const mb = teamMetrics[b.id];
@@ -41,18 +36,18 @@ export const ArcadeTeamProgress: React.FC<ArcadeTeamProgressProps> = ({
   });
 
   const leaderId = orderedTeams[0]?.id;
-  const maxPoints = Math.max(100, ...orderedTeams.map((teamItem) => teamMetrics[teamItem.id]?.points || 0));
+  const maxPoints = Math.max(100, ...orderedTeams.map((t) => teamMetrics[t.id]?.points || 0));
 
   return (
     <section
       className="arcade-team-progress stack-sm"
-      aria-label={t('Arcade Team Progress Live Dashboard', 'لوحة تقدّم الفرق المباشرة')}
+      aria-label="Arcade Team Progress Live Dashboard"
       data-testid="arcade-team-progress"
     >
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <div className="row-wrap">
-            <span className="badge-pill card-soft-primary">{t('📊 LIVE TEAM DASH', '📊 لوحة الفرق لايف')}</span>
+            <span className="badge-pill card-soft-primary">📊 LIVE TEAM DASH</span>
             {roomCode ? (
               <span className="badge-pill mono" style={{ background: 'var(--primary)', color: '#FFFFFF' }}>
                 PIN: {roomCode}
@@ -67,19 +62,15 @@ export const ArcadeTeamProgress: React.FC<ArcadeTeamProgressProps> = ({
                   : 'card-soft-secondary'
               }`}
             >
-              {status === 'PLAYING'
-                ? t('🟢 Match Live', '🟢 اللعب شغّال')
-                : status === 'FINISHED'
-                ? t('🏁 Complete', '🏁 خلصت الجولة')
-                : t('⏳ Host Lobby', '⏳ غرفة الانتظار')}
+              {status === 'PLAYING' ? '🟢 Match Live' : status === 'FINISHED' ? '🏁 Complete' : '⏳ Host Lobby'}
             </span>
           </div>
           <h3 className="card-title" style={{ margin: 0 }}>
-            {resolvedTitle}
+            {title}
           </h3>
           {subtitle || hostName ? (
             <span className="xs muted">
-              {subtitle || t(`Hosted by ${hostName} · Real-time CSS Grid team metrics`, `بضيافة ${hostName} · نتائج الفرق لحظة بلحظة`)}
+              {subtitle || `Hosted by ${hostName} · Real-time CSS Grid team metrics`}
             </span>
           ) : null}
         </div>
@@ -100,7 +91,7 @@ export const ArcadeTeamProgress: React.FC<ArcadeTeamProgressProps> = ({
             accuracyPct: 100,
             streak: 0,
             memberNames: [],
-            lastEvent: t('Ready in lobby', 'جاهز بالانتظار'),
+            lastEvent: 'Ready in lobby',
           };
 
           const hex = avatarColorForTag(team.accentColor);
@@ -131,8 +122,8 @@ export const ArcadeTeamProgress: React.FC<ArcadeTeamProgressProps> = ({
                     </strong>
                     <span className="xs muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {metric.memberNames.length > 0
-                        ? metric.memberNames.join('، ')
-                        : t('No players assigned', 'ما في حدا بالفريق لهلق')}
+                        ? metric.memberNames.join(', ')
+                        : 'No players assigned'}
                     </span>
                   </div>
                 </div>
@@ -143,35 +134,35 @@ export const ArcadeTeamProgress: React.FC<ArcadeTeamProgressProps> = ({
                     className={`btn btn-sm ${isMine ? 'btn-primary' : 'btn-outline'}`}
                     onClick={() => onSelectTeam(team.id)}
                   >
-                    {isMine ? t('✓ My Team', '✓ فريقي') : t('Join Team', 'فوت عالفريق')}
+                    {isMine ? '✓ My Team' : 'Join Team'}
                   </button>
                 ) : isMine ? (
-                  <span className="badge-pill card-soft-primary">{t('You', 'إنت')}</span>
+                  <span className="badge-pill card-soft-primary">You</span>
                 ) : null}
               </div>
 
               {/* Inner CSS Sub-Grid bound directly to real-time team performance metrics */}
               <div className="arcade-team-metrics-grid">
                 <div className="arcade-metric-cell">
-                  <span className="arcade-metric-label">{t('Points', 'النقاط')}</span>
+                  <span className="arcade-metric-label">Points</span>
                   <span className="arcade-metric-val mono tabular-nums" style={{ color: hex }}>
                     {metric.points.toLocaleString()}
                   </span>
                 </div>
                 <div className="arcade-metric-cell">
-                  <span className="arcade-metric-label">{t('Tasks', 'المهام')}</span>
+                  <span className="arcade-metric-label">Tasks</span>
                   <span className="arcade-metric-val mono tabular-nums">
                     {metric.completedTasks}/{metric.targetTasks}
                   </span>
                 </div>
                 <div className="arcade-metric-cell">
-                  <span className="arcade-metric-label">{t('Accuracy', 'الدقّة')}</span>
+                  <span className="arcade-metric-label">Accuracy</span>
                   <span className="arcade-metric-val mono tabular-nums">
                     {metric.attemptedTasks > 0 ? `${metric.accuracyPct}%` : '—'}
                   </span>
                 </div>
                 <div className="arcade-metric-cell">
-                  <span className="arcade-metric-label">{t('Streak', 'سلسلة')}</span>
+                  <span className="arcade-metric-label">Streak</span>
                   <span className="arcade-metric-val mono tabular-nums">
                     {metric.streak > 0 ? `🔥${metric.streak}x` : '0x'}
                   </span>
@@ -181,7 +172,7 @@ export const ArcadeTeamProgress: React.FC<ArcadeTeamProgressProps> = ({
               {/* Bound Progress Bars */}
               <div className="stack-xs" style={{ gap: 5 }}>
                 <div className="row-between">
-                  <span className="xs muted">{t('Mission Completion', 'نسبة الإنجاز')}</span>
+                  <span className="xs muted">Mission Completion</span>
                   <span className="xs mono tabular-nums" style={{ fontWeight: 700 }}>
                     {taskPct}%
                   </span>

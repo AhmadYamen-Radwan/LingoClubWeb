@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { CefrLevel } from '../types';
 import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
@@ -11,6 +11,7 @@ import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 export const AuthView: React.FC = () => {
   const {
     signInWithGoogle,
+    signInWithGoogleRedirect,
     enterOfflineMode,
     profile,
     setLearningLevel,
@@ -31,14 +32,7 @@ export const AuthView: React.FC = () => {
   const inIframe = isEmbeddedIframe();
   const standaloneHref = typeof window !== 'undefined' ? window.location.href : '#';
 
-  useEffect(() => {
-    if (user && !isOfflineMode) {
-      navigate('home');
-    }
-  }, [isOfflineMode, navigate, user]);
-
   const handleGoogle = async () => {
-    if (busy) return;
     setBusy(true);
     setErrorMsg('');
     setPopupBlocked(false);
@@ -56,6 +50,22 @@ export const AuthView: React.FC = () => {
           /popup|blocked|closed before completing/i.test(msg)
       );
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogleRedirect = async () => {
+    setBusy(true);
+    setErrorMsg('');
+    play('button-click');
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Could not start full-page Google Sign-In. You can use Instant Offline Club below.'
+      );
       setBusy(false);
     }
   };
@@ -125,7 +135,7 @@ export const AuthView: React.FC = () => {
             >
               Welcome back, {profile.displayName}!
             </strong>
-            <span className="xs muted">Redirecting to Studio ({user.email || 'Cloud Account'})...</span>
+            <span className="xs muted">Signed in via Google ({user.email || 'Cloud Account'})</span>
           </div>
           <button
             type="button"
@@ -165,14 +175,24 @@ export const AuthView: React.FC = () => {
                   >
                     Open in New Tab to Sign In ↗
                   </a>
-                ) : null}
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={busy}
+                    onClick={handleGoogleRedirect}
+                    data-testid="auth-redirect-btn"
+                  >
+                    Use Full-Page Sign-In (No Popup)
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
                   disabled={busy}
                   onClick={handleGoogle}
                 >
-                  Retry Google Sign-In
+                  Retry Popup
                 </button>
               </div>
             ) : null}
@@ -188,6 +208,33 @@ export const AuthView: React.FC = () => {
         >
           {busy ? 'Opening Google Sign-In...' : 'Continue with Google'}
         </button>
+
+        <div className="row-between row-wrap" style={{ gap: 8 }}>
+          <span className="xs muted">
+            {inIframe ? 'Popup blocked in preview?' : 'Browser blocking popups?'}
+          </span>
+          {inIframe ? (
+            <a
+              href={standaloneHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="xs"
+              style={{ fontWeight: 700, color: 'var(--primary)' }}
+            >
+              Open in New Tab to Sign In ↗
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={busy}
+              onClick={handleGoogleRedirect}
+              data-testid="auth-redirect-fallback-btn"
+            >
+              Sign in without popup →
+            </button>
+          )}
+        </div>
 
         <hr style={{ border: 0, borderTop: '1px solid var(--outline-soft)', margin: '4px 0' }} />
 

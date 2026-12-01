@@ -11,7 +11,7 @@ import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 
 export const DictionaryView: React.FC = () => {
-  const { navigate, sfx, tr } = useApp();
+  const { navigate, sfx } = useApp();
   const [entries, setEntries] = useState<DictionaryEntry[]>(() => {
     const sync = getLoadedDictionarySync();
     return sync.length > 0 ? sync : CURATED_DICTIONARY;
@@ -50,17 +50,14 @@ export const DictionaryView: React.FC = () => {
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className="display-title" style={{ margin: 0 }}>
-            {tr('📖 Bilingual Dictionary', '📖 القاموس ثنائي اللغة')}
+            📖 Bilingual Dictionary
           </h1>
           <span className="small muted">
-            {tr(
-              `${entries.length.toLocaleString()} English–Arabic entries searchable offline`,
-              `${entries.length.toLocaleString()} كلمة إنجليزي–عربي بتقدر تبحث فيها حتى أوفلاين`
-            )}
+            {entries.length.toLocaleString()} English–Arabic entries searchable offline
           </span>
         </div>
         <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-          {tr('← Home', '← الرئيسية')}
+          ← Home
         </button>
       </div>
 
@@ -75,11 +72,8 @@ export const DictionaryView: React.FC = () => {
               setQuery(e.target.value);
               setLimit(40);
             }}
-            placeholder={tr(
-              'Search English or Arabic (e.g. evidence, مقهى, resilient)...',
-              'ابحث بالإنجليزي أو بالعربي (متل: evidence، مقهى، resilient)...'
-            )}
-            aria-label={tr('Search dictionary', 'ابحث بالقاموس')}
+            placeholder="Search English or Arabic (e.g. evidence, مقهى, resilient)..."
+            aria-label="Search dictionary"
           />
           <div className="row-wrap">
             {['ALL', ...CEFR_LEVELS].map((lvl) => (
@@ -93,16 +87,13 @@ export const DictionaryView: React.FC = () => {
                   setLimit(40);
                 }}
               >
-                {lvl === 'ALL' ? tr('ALL', 'الكل') : lvl}
+                {lvl}
               </button>
             ))}
           </div>
         </div>
         <span className="xs muted">
-          {tr(
-            `Showing ${visible.length} of ${filtered.length.toLocaleString()} matching words`,
-            `عرض ${visible.length} من أصل ${filtered.length.toLocaleString()} كلمة مطابقة`
-          )}
+          Showing {visible.length} of {filtered.length.toLocaleString()} matching words
         </span>
       </section>
 
@@ -121,7 +112,7 @@ export const DictionaryView: React.FC = () => {
                 <button
                   type="button"
                   className="btn-icon"
-                  aria-label={tr(`Pronounce ${entry.english}`, `انطق ${entry.english}`)}
+                  aria-label={`Pronounce ${entry.english}`}
                   onClick={() => ttsSpeaker.speak(entry.english)}
                 >
                   🔊
@@ -147,10 +138,7 @@ export const DictionaryView: React.FC = () => {
             className="btn btn-outline"
             onClick={() => setLimit((n) => n + 40)}
           >
-            {tr(
-              `Load 40 More Words (${filtered.length - visible.length} remaining)`,
-              `حمّل 40 كلمة زيادة (باقي ${filtered.length - visible.length})`
-            )}
+            Load 40 More Words ({filtered.length - visible.length} remaining)
           </button>
         </div>
       ) : null}

@@ -23,6 +23,7 @@ export const ProfileView: React.FC = () => {
     updateDisplayName,
     setLearningLevel,
     signInWithGoogle,
+    signInWithGoogleRedirect,
     signOut,
     sfx,
     toggleSfxMuted,
@@ -69,6 +70,19 @@ export const ProfileView: React.FC = () => {
       );
       toast(msg, 'error');
     } finally {
+      setGoogleBusy(false);
+    }
+  };
+
+  const handleConnectGoogleRedirect = async () => {
+    setGoogleBusy(true);
+    setGoogleError('');
+    try {
+      await signInWithGoogleRedirect();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google Sign-In redirect failed.';
+      setGoogleError(msg);
+      toast(msg, 'error');
       setGoogleBusy(false);
     }
   };
@@ -242,14 +256,23 @@ export const ProfileView: React.FC = () => {
                       >
                         Open in New Tab to Sign In ↗
                       </a>
-                    ) : null}
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={googleBusy}
+                        onClick={() => void handleConnectGoogleRedirect()}
+                      >
+                        Use Full-Page Sign-In (No Popup)
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn btn-outline btn-sm"
                       disabled={googleBusy}
                       onClick={() => void handleConnectGoogle()}
                     >
-                      Retry Google Sign-In
+                      Retry Popup
                     </button>
                   </div>
                 ) : null}

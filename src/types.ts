@@ -55,7 +55,6 @@ export type AppRoute =
   | 'guessing'
   | 'roleplay'
   | 'speaking'
-  | 'voice'
   | 'dictionary';
 
 export interface DifficultyPreset {
@@ -68,30 +67,10 @@ export interface DifficultyPreset {
   description: string;
 }
 
-export type QuizQuestionType =
-  | 'MULTIPLE_CHOICE'
-  | 'TRUE_FALSE'
-  | 'TYPE_ANSWER'
-  | 'CLOZE'
-  | 'ORDER_WORDS'
-  | 'IMAGE_CHOICE'
-  | 'SLIDE';
-
 export interface QuizQuestion {
   prompt: string;
   options: string[];
   correctIndex: number;
-  questionType?: QuizQuestionType;
-  acceptedAnswers?: string[];
-  beforeBlank?: string;
-  afterBlank?: string;
-  tokens?: string[];
-  imageUrl?: string;
-  imageCaption?: string;
-  optionImages?: string[];
-  slideTitle?: string;
-  slideBody?: string;
-  slideBullets?: string[];
   timeLimitSec?: number;
   tip?: string;
 }
@@ -376,8 +355,6 @@ export interface UserProfile {
   lastActiveEpochDay: number;
 }
 
-export type SrsRating = 'AGAIN' | 'HARD' | 'GOOD' | 'EASY';
-
 export interface CardMasteryState {
   cardKey: string;
   mastered: boolean;
@@ -385,9 +362,6 @@ export interface CardMasteryState {
   nextReviewAtMs: number;
   lastReviewedAtMs: number;
   reviewCount: number;
-  easeFactor?: number;
-  intervalHours?: number;
-  lapses?: number;
 }
 
 export interface MistakeReviewItem {
@@ -495,9 +469,6 @@ export interface QuizRoom {
   status: RoomStatus | string;
   currentQuestionIndex: number;
   questionStartedAtMs: number;
-  paused?: boolean;
-  pausedAtMs?: number;
-  pausedRemainingSec?: number;
   questions: QuizQuestion[];
   leaderboard: RoomPlayer[];
 }
@@ -603,8 +574,6 @@ export interface HostArcadeRoom {
   gameMode: string;
   gameTitle: string;
   status: 'LOBBY' | 'PLAYING' | 'FINISHED';
-  paused?: boolean;
-  pausedAtMs?: number;
   teamCount: number;
   targetTasks: number;
   teams: HostArcadeTeamDef[];

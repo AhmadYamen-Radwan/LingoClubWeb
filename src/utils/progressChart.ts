@@ -5,7 +5,6 @@ import {
   UserProfile,
   WeeklyProgressRecord,
 } from '../types';
-import { getActivityLabel, SKILL_LABELS_AR, UiLanguage } from './i18n';
 
 export interface ActivityHistoryPoint {
   index: number;
@@ -53,11 +52,11 @@ const CEFR_THRESHOLDS: Array<{ level: CefrLevel; xpThreshold: number }> = [
   { level: CefrLevel.B2, xpThreshold: 1800 },
 ];
 
-function formatShortDate(ms: number, fallbackIdx: number, lang: UiLanguage = 'en'): string {
+function formatShortDate(ms: number, fallbackIdx: number): string {
   if (!ms || !Number.isFinite(ms)) return `#${fallbackIdx}`;
   try {
     const d = new Date(ms);
-    return d.toLocaleDateString(lang === 'ar' ? 'ar-SY' : 'en-US', { month: 'short', day: 'numeric' });
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   } catch {
     return `#${fallbackIdx}`;
   }
@@ -65,8 +64,7 @@ function formatShortDate(ms: number, fallbackIdx: number, lang: UiLanguage = 'en
 
 export function buildActivityHistorySeries(
   sessions: readonly SessionRecord[],
-  limit = 10,
-  lang: UiLanguage = 'en'
+  limit = 10
 ): ActivityHistoryPoint[] {
   const ordered = [...sessions]
     .sort((a, b) => Number(a.createdAtMs || 0) - Number(b.createdAtMs || 0))
@@ -74,14 +72,12 @@ export function buildActivityHistorySeries(
 
   return ordered.map((s, idx) => {
     const ts = Number(s.createdAtMs || 0);
-    const shortTitle = String(s.title || s.activityType || (lang === 'ar' ? 'جولة' : 'Session')).slice(0, 26);
+    const shortTitle = String(s.title || s.activityType || 'Session').slice(0, 26);
     return {
       index: idx + 1,
-      label: ts > 0
-        ? `${formatShortDate(ts, idx + 1, lang)} · #${idx + 1}`
-        : `${lang === 'ar' ? 'جولة' : 'Run'} #${idx + 1}`,
+      label: ts > 0 ? `${formatShortDate(ts, idx + 1)} · #${idx + 1}` : `Run #${idx + 1}`,
       title: shortTitle,
-      activityType: getActivityLabel(String(s.activityType || 'GAME'), lang),
+      activityType: String(s.activityType || 'GAME'),
       cefrLevel: String(s.cefrLevel || CefrLevel.A1),
       score: Math.max(0, Math.round(Number(s.score || 0))),
       accuracyPct: Math.min(100, Math.max(0, Math.round(Number(s.accuracyPct || 0)))),
@@ -94,10 +90,9 @@ export function buildActivityHistorySeries(
 export function buildProficiencyMilestones(
   profile: UserProfile,
   weeklyProgress: Record<string, WeeklyProgressRecord>,
-  sessions: readonly SessionRecord[],
-  lang: UiLanguage = 'en'
+  sessions: readonly SessionRecord[]
 ): UserProgressSnapshot {
-  const history = buildActivityHistorySeries(sessions, 10, lang);
+  const history = buildActivityHistorySeries(sessions, 10);
 
   const weeklyMasteredCount = Object.values(weeklyProgress || {}).reduce(
     (sum, rec) => sum + (rec.masteredWordIds?.length || 0),
@@ -119,24 +114,43 @@ export function buildProficiencyMilestones(
   const storiesCount = Math.max(profile.audiobooksFinished || 0, storySessions.length);
   const arcadeCount = arcadeSessions.length;
 
-  const rawSkills = [
-    { key: 'Vocabulary', shortEn: 'Vocab', pct: Math.min(100, Math.round((totalWordsMastered / 120) * 100)), count: totalWordsMastered, unitEn: 'words', sessionsCount: vocabSessions.length },
-    { key: 'Live Quizzes', shortEn: 'Quiz', pct: Math.min(100, quizzesCount * 14), count: quizzesCount, unitEn: 'quizzes', sessionsCount: quizzesCount },
-    { key: 'Speaking & Roleplay', shortEn: 'Speak', pct: Math.min(100, speakingCount * 18), count: speakingCount, unitEn: 'rounds', sessionsCount: speakingCount },
-    { key: 'Bilingual Stories', shortEn: 'Stories', pct: Math.min(100, storiesCount * 20), count: storiesCount, unitEn: 'chapters', sessionsCount: storiesCount },
-    { key: 'Arcade & Puzzles', shortEn: 'Arcade', pct: Math.min(100, arcadeCount * 12), count: arcadeCount, unitEn: 'runs', sessionsCount: arcadeCount },
+  const skills: SkillMilestoneEntry[] = [
+    {
+      skill: 'Vocabulary',
+      shortLabel: 'Vocab',
+      masteryPct: Math.min(100, Math.round((totalWordsMastered / 120) * 100)),
+      metricLabel: `${totalWordsMastered} words`,
+      sessionsCount: vocabSessions.length,
+    },
+    {
+      skill: 'Live Quizzes',
+      shortLabel: 'Quiz',
+      masteryPct: Math.min(100, quizzesCount * 14),
+      metricLabel: `${quizzesCount} quizzes`,
+      sessionsCount: quizzesCount,
+    },
+    {
+      skill: 'Speaking & Roleplay',
+      shortLabel: 'Speak',
+      masteryPct: Math.min(100, speakingCount * 18),
+      metricLabel: `${speakingCount} rounds`,
+      sessionsCount: speakingCount,
+    },
+    {
+      skill: 'Bilingual Stories',
+      shortLabel: 'Stories',
+      masteryPct: Math.min(100, storiesCount * 20),
+      metricLabel: `${storiesCount} chapters`,
+      sessionsCount: storiesCount,
+    },
+    {
+      skill: 'Arcade & Puzzles',
+      shortLabel: 'Arcade',
+      masteryPct: Math.min(100, arcadeCount * 12),
+      metricLabel: `${arcadeCount} runs`,
+      sessionsCount: arcadeCount,
+    },
   ];
-
-  const skills: SkillMilestoneEntry[] = rawSkills.map((sk) => {
-    const ar = SKILL_LABELS_AR[sk.key];
-    return {
-      skill: lang === 'ar' && ar ? ar.skill : sk.key,
-      shortLabel: lang === 'ar' && ar ? ar.shortLabel : sk.shortEn,
-      masteryPct: sk.pct,
-      metricLabel: `${sk.count} ${lang === 'ar' && ar ? ar.unit : sk.unitEn}`,
-      sessionsCount: sk.sessionsCount,
-    };
-  });
 
   const xp = Math.max(0, Number(profile.xp || 0));
   const cefrMilestones: CefrMilestoneNode[] = CEFR_THRESHOLDS.map((node, idx) => {

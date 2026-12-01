@@ -8,8 +8,7 @@ import {
   parseStickerMessage,
   resolveTextDirection,
 } from '../utils/gameLogic';
-import { AVATAR_COLOR_HEX, CEFR_LEVELS } from '../utils/constants';
-import { formatRelTimeLocalized } from '../utils/i18n';
+import { AVATAR_COLOR_HEX, CEFR_LEVELS, formatRelTime } from '../utils/constants';
 import { CefrBadge } from '../components/CefrBadge';
 import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
 import { TranslatableText } from '../components/TranslatableText';
@@ -32,8 +31,6 @@ export const TeamChatView: React.FC = () => {
     profile,
     navigate,
     toast,
-    uiLanguage,
-    tr,
   } = useApp();
   const { play } = useSound();
 
@@ -74,7 +71,7 @@ export const TeamChatView: React.FC = () => {
       await sendTeamMessage(activeChannel.id, payload);
     } catch (err) {
       setText((prev) => prev || payload);
-      toast(err instanceof Error ? err.message : tr('Unable to send message.', 'ما قدرنا نبعت الرسالة.'), 'error');
+      toast(err instanceof Error ? err.message : 'Unable to send message.', 'error');
     } finally {
       setSendingMsg(false);
       inputRef.current?.focus();
@@ -85,9 +82,9 @@ export const TeamChatView: React.FC = () => {
     e.preventDefault();
     if (creatingClub) return;
     const cleanName = clubName.trim();
-    const cleanMotto = clubMotto.trim() || tr('Party games, quizzes & sticker chat!', 'ألعاب جماعية ومسابقات ودردشة ملصقات!');
+    const cleanMotto = clubMotto.trim() || 'Party games, quizzes & sticker chat!';
     if (cleanName.length < 2) {
-      toast(tr('Club name needs at least 2 characters.', 'اسم النادي لازم يكون حرفين عالأقل.'), 'error');
+      toast('Club name needs at least 2 characters.', 'error');
       return;
     }
     setCreatingClub(true);
@@ -103,7 +100,7 @@ export const TeamChatView: React.FC = () => {
       setClubMotto('');
       setShowAddClub(false);
     } catch (err) {
-      toast(err instanceof Error ? err.message : tr('Unable to add club.', 'ما قدرنا نضيف النادي.'), 'error');
+      toast(err instanceof Error ? err.message : 'Unable to add club.', 'error');
     } finally {
       setCreatingClub(false);
     }
@@ -112,10 +109,10 @@ export const TeamChatView: React.FC = () => {
   return (
     <div className="split-pane chat-split-pane" data-testid="club-chat-view">
       {/* Channels Sidebar */}
-      <aside className="card stack-sm chat-sidebar-pane" aria-label={tr('Club chat channels', 'قنوات صالة النادي')}>
+      <aside className="card stack-sm chat-sidebar-pane" aria-label="Club chat channels">
         <div className="row-between row-wrap">
           <h2 className="card-title" style={{ margin: 0 }}>
-            {tr(`Club Channels (${channelList.length})`, `قنوات النادي (${channelList.length})`)}
+            Club Channels ({channelList.length})
           </h2>
           <div className="row" style={{ gap: 6 }}>
             <button
@@ -127,7 +124,7 @@ export const TeamChatView: React.FC = () => {
                 setShowAddClub((v) => !v);
               }}
             >
-              {showAddClub ? tr('Cancel', 'إلغاء') : tr('+ Add Club', '+ نادي جديد')}
+              {showAddClub ? 'Cancel' : '+ Add Club'}
             </button>
           </div>
         </div>
@@ -140,7 +137,7 @@ export const TeamChatView: React.FC = () => {
             data-testid="add-club-form"
           >
             <label htmlFor="new-club-name" className="field-label" style={{ marginBottom: 2 }}>
-              {tr('New Club Name', 'اسم النادي الجديد')}
+              New Club Name
             </label>
             <input
               id="new-club-name"
@@ -149,12 +146,12 @@ export const TeamChatView: React.FC = () => {
               className="field"
               value={clubName}
               onChange={(e) => setClubName(e.target.value)}
-              placeholder={tr('e.g. Detective Riddles Club or نادي الألغاز', 'متل: نادي الألغاز أو Detective Club')}
+              placeholder="e.g. Detective Riddles Club or نادي الألغاز"
               maxLength={50}
               required
             />
             <label htmlFor="new-club-motto" className="field-label" style={{ marginBottom: 2 }}>
-              {tr('Topic / Motto', 'الموضوع / الشعار')}
+              Topic / Motto
             </label>
             <input
               id="new-club-motto"
@@ -163,7 +160,7 @@ export const TeamChatView: React.FC = () => {
               className="field"
               value={clubMotto}
               onChange={(e) => setClubMotto(e.target.value)}
-              placeholder={tr('Crime facts, Roblox Obby & Arabic quizzes', 'ألغاز، ألعاب أركيد ومسابقات عربية')}
+              placeholder="Crime facts, Roblox Obby & Arabic quizzes"
               maxLength={120}
             />
             <div className="row-between row-wrap" style={{ gap: 8 }}>
@@ -171,7 +168,7 @@ export const TeamChatView: React.FC = () => {
                 className="field field-compact"
                 value={clubLevel}
                 onChange={(e) => setClubLevel(e.target.value)}
-                aria-label={tr('Club CEFR level', 'مستوى النادي')}
+                aria-label="Club CEFR level"
               >
                 {CEFR_LEVELS.map((lvl) => (
                   <option key={lvl} value={lvl}>
@@ -184,7 +181,7 @@ export const TeamChatView: React.FC = () => {
                   <button
                     key={c}
                     type="button"
-                    aria-label={tr(`Select ${c} color`, `اختر لون ${c}`)}
+                    aria-label={`Select ${c} color`}
                     onClick={() => setClubColor(c)}
                     style={{
                       width: 26,
@@ -204,7 +201,7 @@ export const TeamChatView: React.FC = () => {
               disabled={creatingClub || clubName.trim().length < 2}
               data-testid="create-club-submit"
             >
-              {creatingClub ? tr('Creating...', 'عم ينعمل...') : tr('Create Club Channel', 'أنشئ قناة النادي')}
+              {creatingClub ? 'Creating...' : 'Create Club Channel'}
             </button>
           </form>
         ) : null}
@@ -213,10 +210,10 @@ export const TeamChatView: React.FC = () => {
           {channelList.length === 0 ? (
             <div className="card card-soft-amber stack-xs" style={{ padding: 12 }} data-testid="empty-clubs-box">
               <span className="small" style={{ fontWeight: 700 }}>
-                {tr('No clubs in your Lounge right now.', 'ما في أندية بصالتك هلق.')}
+                No clubs in your Lounge right now.
               </span>
               <span className="xs muted">
-                {tr('Create a custom club above or restore the starter clubs.', 'أنشئ نادي جديد فوق أو رجّع الأندية الأساسية.')}
+                Create a custom club above or restore the starter clubs.
               </span>
               <button
                 type="button"
@@ -224,7 +221,7 @@ export const TeamChatView: React.FC = () => {
                 data-testid="restore-default-clubs"
                 onClick={restoreDefaultClubs}
               >
-                {tr('↺ Restore Default Clubs', '↺ رجّع الأندية الأساسية')}
+                ↺ Restore Default Clubs
               </button>
             </div>
           ) : (
@@ -270,8 +267,8 @@ export const TeamChatView: React.FC = () => {
                   type="button"
                   className="club-remove-btn"
                   data-testid={`remove-club-${ch.id}`}
-                  aria-label={tr(`Remove ${ch.name} from Lounge`, `شيل ${ch.name} من الصالة`)}
-                  title={tr(`Remove ${ch.name}`, `إزالة ${ch.name}`)}
+                  aria-label={`Remove ${ch.name} from Lounge`}
+                  title={`Remove ${ch.name}`}
                   onClick={() => {
                     play('button-click');
                     void removeClub(ch.id);
@@ -286,27 +283,24 @@ export const TeamChatView: React.FC = () => {
 
         <div className="card card-soft-primary stack-xs" style={{ padding: 12 }}>
           <span className="xs" style={{ fontWeight: 800 }}>
-            {tr('Host Multiplayer & Party Rooms', 'استضف غرف لعب جماعي')}
+            Host Multiplayer &amp; Party Rooms
           </span>
           <span className="xs muted">
-            {tr(
-              'Looking to play teams? A Host sets up team matches in Quiz Clash or Interactive Arcade!',
-              'حابب تلعب فرق؟ المضيف بيفتح مباريات فرق بساحة الأسئلة أو الأركيد!'
-            )}
+            Looking to play teams? A Host sets up team matches in Quiz Clash or Interactive Arcade!
           </span>
           <div className="row-wrap">
             <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('quiz')}>
-              {tr('⚡ Quiz Host', '⚡ مضيف المسابقة')}
+              ⚡ Quiz Host
             </button>
             <button type="button" className="btn btn-mint btn-sm" onClick={() => navigate('arcade')}>
-              {tr('🎮 Arcade Host', '🎮 مضيف الأركيد')}
+              🎮 Arcade Host
             </button>
           </div>
         </div>
       </aside>
 
       {/* Main Message Feed & WhatsApp Stickers Drawer */}
-      <section className="card stack-sm chat-main-pane" aria-label={tr('Active club messages', 'رسائل القناة المفتوحة')}>
+      <section className="card stack-sm chat-main-pane" aria-label="Active club messages">
         {activeChannel ? (
           <>
             <div className="row-between row-wrap">
@@ -336,10 +330,7 @@ export const TeamChatView: React.FC = () => {
             >
               {msgs.length === 0 ? (
                 <p className="small muted" style={{ textAlign: 'center', margin: '36px 0' }}>
-                  {tr(
-                    'Start the conversation or open the WhatsApp Sticker drawer below!',
-                    'بلّش الحكي أو افتح درج ستيكرات الواتساب تحت!'
-                  )}
+                  Start the conversation or open the WhatsApp Sticker drawer below!
                 </p>
               ) : (
                 msgs.map((m) => {
@@ -353,7 +344,7 @@ export const TeamChatView: React.FC = () => {
                       <div className="row-between" style={{ gap: 10, marginBottom: 4 }}>
                         <span className="xs muted bidi-auto" style={{ fontWeight: 700 }}>
                           <bdi dir={resolveTextDirection(m.senderName)}>{m.senderName}</bdi>{' '}
-                          {m.senderRole === 'LEADER' ? tr('· Host ', '· المضيف ') : ''}· {formatRelTimeLocalized(m.createdAtMs, uiLanguage)}
+                          {m.senderRole === 'LEADER' ? '· Host ' : ''}· {formatRelTime(m.createdAtMs)}
                         </span>
                         <div className="row" style={{ gap: 4 }}>
                           {(mine || activeChannel.leaderUid === currentUid) ? (
@@ -362,7 +353,7 @@ export const TeamChatView: React.FC = () => {
                                 type="button"
                                 className="btn btn-ghost btn-sm"
                                 style={{ minHeight: 28, padding: '0 6px', fontSize: '0.72rem' }}
-                                aria-label={m.pinned ? tr('Unpin message', 'فكّ تثبيت الرسالة') : tr('Pin message', 'ثبّت الرسالة')}
+                                aria-label={m.pinned ? 'Unpin message' : 'Pin message'}
                                 onClick={() => void toggleTeamMessagePin(activeChannel.id, m.id, !m.pinned)}
                               >
                                 {m.pinned ? '📌' : '📍'}
@@ -371,7 +362,7 @@ export const TeamChatView: React.FC = () => {
                                 type="button"
                                 className="btn btn-ghost btn-sm"
                                 style={{ minHeight: 28, padding: '0 6px', fontSize: '0.72rem' }}
-                                aria-label={tr(`Delete message from ${m.senderName}`, `احذف رسالة ${m.senderName}`)}
+                                aria-label={`Delete message from ${m.senderName}`}
                                 onClick={() => void deleteTeamMessage(activeChannel.id, m.id)}
                               >
                                 ✕
@@ -411,7 +402,7 @@ export const TeamChatView: React.FC = () => {
                 type="button"
                 className="btn-icon"
                 data-testid="chat-sticker-toggle"
-                aria-label={tr('Open WhatsApp stickers', 'افتح ستيكرات الواتساب')}
+                aria-label="Open WhatsApp stickers"
                 aria-expanded={showStickers}
                 onClick={() => {
                   play('button-click');
@@ -433,21 +424,16 @@ export const TeamChatView: React.FC = () => {
                     e.preventDefault();
                   }
                 }}
-                placeholder={tr(
-                  `Write to ${activeChannel.name}... (English or العربية)`,
-                  `اكتب لـ ${activeChannel.name}... (عربي أو إنجليزي)`
-                )}
-                aria-label={tr('Club chat input', 'كتابة رسالة بالدردشة')}
+                placeholder={`Write to ${activeChannel.name}... (English or العربية)`}
+                aria-label="Club chat input"
               />
               <button type="submit" className="btn btn-primary btn-sm" disabled={sendingMsg || !text.trim()}>
-                {tr('Send', 'إرسال')}
+                Send
               </button>
             </form>
           </>
         ) : (
-          <p className="muted">
-            {tr('Select or add a club channel to start chatting.', 'اختر أو ضيف قناة نادي لتبلّش الدردشة.')}
-          </p>
+          <p className="muted">Select or add a club channel to start chatting.</p>
         )}
       </section>
     </div>

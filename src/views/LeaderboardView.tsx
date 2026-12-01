@@ -7,19 +7,9 @@ import { CefrBadge } from '../components/CefrBadge';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const LeaderboardView: React.FC = () => {
-  const { globalScores, currentUid, navigate, sfx, isArabic, tr } = useApp();
+  const { globalScores, currentUid, navigate, sfx } = useApp();
   const [cefrFilter, setCefrFilter] = useState('ALL');
   const [modeFilter, setModeFilter] = useState('ALL');
-
-  const modeLabel = (m: string) => {
-    if (!isArabic) return m === 'ALL' ? 'All Modes' : m.replace('_', ' ');
-    if (m === 'ALL') return 'كل الأوضاع';
-    if (m === 'LIVE_QUIZ') return 'مسابقة مباشرة';
-    if (m === 'SOLO_BLITZ') return 'تحدّي سريع';
-    if (m === 'ARCADE') return 'أركيد فردي';
-    if (m === 'ARCADE_TEAM') return 'أركيد فرق';
-    return m.replace('_', ' ');
-  };
 
   const filtered = useMemo(() => {
     return globalScores.filter((s) => {
@@ -36,18 +26,15 @@ export const LeaderboardView: React.FC = () => {
           <TrophyCanvas size={72} />
           <div className="stack-xs" style={{ gap: 2 }}>
             <h1 className="display-title" style={{ margin: 0 }}>
-              {tr('🏆 Global Hall of Fame', '🏆 لوحة الصدارة العالمية')}
+              🏆 Global Hall of Fame
             </h1>
             <span className="small muted">
-              {tr(
-                'Live host team standings & top individual quiz & arcade champions',
-                'ترتيب فرق المضيفين المباشر وأبطال المسابقات والأركيد'
-              )}
+              Live host team standings &amp; top individual quiz &amp; arcade champions
             </span>
           </div>
         </div>
         <button type="button" className="btn btn-outline btn-sm" onClick={() => navigate('home')}>
-          {tr('← Home', '← الرئيسية')}
+          ← Home
         </button>
       </div>
 
@@ -56,7 +43,7 @@ export const LeaderboardView: React.FC = () => {
       <section className="card stack-sm">
         <div className="row-between row-wrap">
           <h2 className="card-title" style={{ margin: 0 }}>
-            {tr('Individual Champions', 'الأبطال الفرديّين')}
+            Individual Champions
           </h2>
           <div className="row-wrap">
             {['ALL', 'LIVE_QUIZ', 'SOLO_BLITZ', 'ARCADE', 'ARCADE_TEAM'].map((m) => (
@@ -69,7 +56,7 @@ export const LeaderboardView: React.FC = () => {
                   setModeFilter(m);
                 }}
               >
-                {modeLabel(m)}
+                {m === 'ALL' ? 'All Modes' : m.replace('_', ' ')}
               </button>
             ))}
           </div>
@@ -83,17 +70,14 @@ export const LeaderboardView: React.FC = () => {
               className={`chip ${cefrFilter === lvl ? 'selected' : ''}`}
               onClick={() => setCefrFilter(lvl)}
             >
-              {lvl === 'ALL' ? tr('ALL', 'الكل') : lvl}
+              {lvl}
             </button>
           ))}
         </div>
 
         {filtered.length === 0 ? (
           <p className="small muted" style={{ margin: '12px 0' }}>
-            {tr(
-              'No scores recorded yet for this filter. Play Quiz Clash or Arcade to claim #1!',
-              'لسّا ما في نتائج بهاد الفلتر. العب مسابقة أو أركيد وتصدّر المركز الأوّل!'
-            )}
+            No scores recorded yet for this filter. Play Quiz Clash or Arcade to claim #1!
           </p>
         ) : (
           <div className="stack-xs">
@@ -122,13 +106,13 @@ export const LeaderboardView: React.FC = () => {
                       className={`small bidi-auto ${hasArabicChars(item.playerName) ? 'arabic-text' : ''}`}
                       style={{ fontWeight: 800 }}
                     >
-                      <bdi>{item.playerName}</bdi> {mine ? tr('(You)', '(إنت)') : ''}
+                      <bdi>{item.playerName}</bdi> {mine ? '(You)' : ''}
                     </span>
                     <span
                       dir={resolveTextDirection(item.quizTitle)}
                       className={`xs muted bidi-auto ${hasArabicChars(item.quizTitle) ? 'arabic-text' : ''}`}
                     >
-                      {item.quizTitle} · {item.accuracyPct}% {tr('acc', 'دقّة')}
+                      {item.quizTitle} · {item.accuracyPct}% acc
                     </span>
                   </div>
                   <CefrBadge level={item.cefrLevel} />

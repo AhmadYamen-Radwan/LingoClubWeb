@@ -281,10 +281,10 @@ export function avatarColorForTag(tag?: string): string {
 export const DEFAULT_CLUB_LOUNGE_ID = 'club_general_lounge';
 
 export const DEFAULT_BATTLE_TEAMS = [
-  { id: 'team_falcon', name: 'Team Falcon', arName: 'فريق الصقر', motto: 'Fast clues & sharp banter', accentColor: 'INDIGO' as const },
-  { id: 'team_aurora', name: 'Team Aurora', arName: 'فريق الفجر', motto: 'Party trivia & quick vocabulary', accentColor: 'MINT' as const },
-  { id: 'team_nova', name: 'Team Nova', arName: 'فريق النجمة', motto: 'Crack every mystery first', accentColor: 'CORAL' as const },
-  { id: 'team_cedar', name: 'Team Cedar', arName: 'فريق الأرز', motto: 'Daily streaks & arcade wins', accentColor: 'AMBER' as const },
+  { id: 'team_falcon', name: 'Team Falcon', motto: 'Fast clues & sharp banter', accentColor: 'INDIGO' as const },
+  { id: 'team_aurora', name: 'Team Aurora', motto: 'Party trivia & quick vocabulary', accentColor: 'MINT' as const },
+  { id: 'team_nova', name: 'Team Nova', motto: 'Crack every mystery first', accentColor: 'CORAL' as const },
+  { id: 'team_cedar', name: 'Team Cedar', motto: 'Daily streaks & arcade wins', accentColor: 'AMBER' as const },
 ];
 
 export function isArabicText(text?: string | null): boolean {
@@ -539,57 +539,3 @@ export function formatRelTime(ts?: number): string {
   if (diffHr < 24) return `${diffHr}h ago`;
   return `${Math.floor(diffHr / 24)}d ago`;
 }
-
-export interface StudioMediaPreset {
-  id: string;
-  label: string;
-  url: string;
-  sceneHint: string;
-  arHint: string;
-}
-
-export const STUDIO_MEDIA_PRESETS: StudioMediaPreset[] = [
-  {
-    id: 'quiz_arena',
-    label: 'Quiz Arena Stage',
-    url: '/assets/img_quiz_arena.jpg',
-    sceneHint: 'Bright live trivia buzzer arena with spotlights and scoreboard',
-    arHint: 'ساحة المسابقات والأضواء الساطعة مع منصة التحدي المباشر',
-  },
-  {
-    id: 'roleplay_stage',
-    label: 'Roleplay Spotlight Stage',
-    url: '/assets/img_roleplay_stage.jpg',
-    sceneHint: 'Two-speaker dialogue stage with scripts, microphones, and spotlight',
-    arHint: 'مسرح الحوار والتمثيل التفاعلي مع الميكروفونات والجمهور',
-  },
-  {
-    id: 'party_cards',
-    label: 'Party Vocabulary Cards',
-    url: '/assets/img_party_cards.jpg',
-    sceneHint: 'Colorful tabletop game cards for fast team clues and acting',
-    arHint: 'بطاقات اللعب الجماعي لتحديات التخمين السريع',
-  },
-  {
-    id: 'hero_studio',
-    label: 'Language Studio Lounge',
-    url: '/assets/img_hero_studio.jpg',
-    sceneHint: 'Collaborative creative studio with notebooks, headphones, and warm light',
-    arHint: 'استوديو التعلم الإبداعي مع الدفاتر وسماعات الصوت',
-  },
-  {
-    id: 'lingo_mascot',
-    label: 'LingoClub 3D Mascot',
-    url: '/assets/img_3d_lingo_mascot.jpg',
-    sceneHint: 'Friendly 3D club mascot cheering players on a winning streak',
-    arHint: 'تميمة النادي ثلاثية الأبعاد تشجع اللاعبين على الفوز',
-  },
-  {
-    id: 'club_emblem',
-    label: 'LingoClub Emblem',
-    url: '/assets/app_icon_lingoclub.jpg',
-    sceneHint: 'Official bilingual LingoClub crest badge',
-    arHint: 'شعار نادي لينجو كلوب الرسمي ثنائي اللغة',
-  },
-];
-

@@ -444,30 +444,21 @@ export const WordStageCanvas: React.FC<{
         ctx.fill();
       }
 
-      ctx.font = '800 11px JetBrains Mono, monospace';
-      const badgePadW = Math.min(w - 32, Math.max(74, Math.ceil(ctx.measureText(badgeText).width) + 20));
       ctx.fillStyle = 'rgba(255,255,255,0.14)';
-      ctx.beginPath();
-      ctx.roundRect(16, 14, badgePadW, 24, 6);
-      ctx.fill();
+      ctx.fillRect(16, 16, 74, 22);
       ctx.fillStyle = '#FCD34D';
+      ctx.font = '800 11px JetBrains Mono, monospace';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(badgeText, 24, 26, Math.max(40, badgePadW - 14));
+      ctx.fillText(badgeText, 24, 27);
 
-      const maxTextW = Math.max(120, w - 32);
-      let titleSize = w < 380 ? 18 : 22;
-      ctx.font = `800 ${titleSize}px Outfit, sans-serif`;
-      while (titleSize > 14 && ctx.measureText(title).width > maxTextW) {
-        titleSize -= 1;
-        ctx.font = `800 ${titleSize}px Outfit, sans-serif`;
-      }
       ctx.fillStyle = '#FFFFFF';
-      ctx.fillText(title, 16, 66, maxTextW);
+      ctx.font = `800 ${w < 380 ? 18 : 22}px Outfit, sans-serif`;
+      ctx.fillText(title.slice(0, 38), 16, 66);
 
       ctx.fillStyle = 'rgba(255,255,255,0.78)';
       ctx.font = '600 13px Plus Jakarta Sans, sans-serif';
-      ctx.fillText(subtitle, 16, 98, maxTextW);
+      ctx.fillText(subtitle.slice(0, 62), 16, 98);
 
       ctx.restore();
     };

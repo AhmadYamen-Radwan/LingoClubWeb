@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../hooks/useTheme';
-import { useUiLanguage } from '../hooks/useUiLanguage';
 import { soundEngine } from '../hooks/useSoundEffects';
 import { ThemeMode } from '../utils/theme';
 
@@ -60,7 +59,6 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
   announceChanges = true,
 }) => {
   const { theme: activeTheme, hasManualOverride, toggleTheme } = useTheme();
-  const { isArabic } = useUiLanguage();
   const theme = themeProp ?? activeTheme;
   const isDark = theme === 'dark';
   const [announcement, setAnnouncement] = useState('');
@@ -76,27 +74,17 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
     if (announceChanges && prevThemeRef.current !== theme) {
       prevThemeRef.current = theme;
       setAnnouncement(
-        theme === 'dark'
-          ? isArabic
-            ? 'تفعّل الوضع الداكن.'
-            : 'Dark mode enabled.'
-          : isArabic
-          ? 'تفعّل الوضع الفاتح.'
-          : 'Light mode enabled.'
+        theme === 'dark' ? 'Dark mode enabled.' : 'Light mode enabled.'
       );
     } else {
       prevThemeRef.current = theme;
     }
-  }, [announceChanges, isArabic, theme]);
+  }, [announceChanges, theme]);
 
   const targetMode = isDark ? 'light' : 'dark';
   const sourceDesc = hasManualOverride ? 'saved preference' : 'following system';
-  const descriptiveLabel = isArabic
-    ? `تبديل مظهر التطبيق: هلق ${isDark ? 'داكن' : 'فاتح'}. كبوس لتتحوّل للوضع ${isDark ? 'الفاتح' : 'الداكن'}.`
-    : `Toggle color theme: currently ${theme} mode (${sourceDesc}). Switch to ${targetMode} mode.`;
-  const tooltipLabel = isArabic
-    ? `تحويل للوضع ${isDark ? 'الفاتح' : 'الداكن'} (Alt+Shift+T)`
-    : `Switch to ${targetMode} mode (Alt+Shift+T)`;
+  const descriptiveLabel = `Toggle color theme: currently ${theme} mode (${sourceDesc}). Switch to ${targetMode} mode.`;
+  const tooltipLabel = `Switch to ${targetMode} mode (Alt+Shift+T)`;
 
   const handleToggle = () => {
     if (onToggle) {
@@ -124,15 +112,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
               {isDark ? <MoonIcon /> : <SunIcon />}
             </span>
           </span>
-          <span>
-            {isArabic
-              ? isDark
-                ? 'الوضع الداكن: شغّال'
-                : 'الوضع الفاتح: شغّال'
-              : isDark
-              ? 'Dark Mode: ON'
-              : 'Light Mode: ON'}
-          </span>
+          <span>{isDark ? 'Dark Mode: ON' : 'Light Mode: ON'}</span>
         </button>
         {announceChanges ? (
           <span className="sr-only" aria-live="polite" aria-atomic="true">
@@ -165,9 +145,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
             {isDark ? <MoonIcon /> : <SunIcon />}
           </span>
         </span>
-        <span className="theme-toggle-label">
-          {isArabic ? (isDark ? 'داكن' : 'فاتح') : isDark ? 'Dark' : 'Light'}
-        </span>
+        <span className="theme-toggle-label">{isDark ? 'Dark' : 'Light'}</span>
       </button>
       {announceChanges ? (
         <span className="sr-only" aria-live="polite" aria-atomic="true">
