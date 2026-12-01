@@ -224,6 +224,7 @@ export interface AppContextValue {
     gameTitle?: string;
     targetTasks?: number;
     teamCount?: number;
+    nextStatus?: 'LOBBY' | 'PLAYING';
   }) => void;
   recordHostArcadeTask: (params: {
     correct: boolean;
@@ -1760,8 +1761,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const startHostArcadeRoom = useCallback(
-    (params?: { gameMode?: string; gameTitle?: string; targetTasks?: number; teamCount?: number }) => {
+    (params?: {
+      gameMode?: string;
+      gameTitle?: string;
+      targetTasks?: number;
+      teamCount?: number;
+      nextStatus?: 'LOBBY' | 'PLAYING';
+    }) => {
       if (!hostArcadeRoom || hostArcadeRoom.hostUid !== currentUid) return;
+      const resolvedStatus = params?.nextStatus ?? 'PLAYING';
       if (hostArcadeMode === 'CLOUD') {
         const teamCount = params?.teamCount ?? hostArcadeRoom.teamCount;
         const clampedCount = Math.max(2, Math.min(4, teamCount));
@@ -1800,7 +1808,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
         }
         void firebaseClient.updateCloudArcadeRoom(hostArcadeRoom.roomCode, {
-          status: 'PLAYING',
+          status: resolvedStatus,
           gameMode: params?.gameMode || hostArcadeRoom.gameMode,
           gameTitle: params?.gameTitle || hostArcadeRoom.gameTitle,
           teamCount: clampedCount,
@@ -1809,17 +1817,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           players,
           teamMetrics: nextMetrics,
         });
-        sfx.playFanfare();
+        if (resolvedStatus === 'PLAYING') sfx.playFanfare();
         return;
       }
 
       const updated = nearbySync.startHostArcadeRoom({
         roomCode: hostArcadeRoom.roomCode,
         ...params,
+        nextStatus: resolvedStatus,
       });
       if (updated) {
         setHostArcadeRoom(updated);
-        sfx.playFanfare();
+        if (resolvedStatus === 'PLAYING') sfx.playFanfare();
       }
     },
     [currentUid, hostArcadeMode, hostArcadeRoom, sfx]

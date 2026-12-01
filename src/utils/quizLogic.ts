@@ -16,7 +16,7 @@ const VALID_QUESTION_TYPES = new Set<QuizQuestionType>([
   'SLIDE',
 ]);
 
-export function getQuestionType(question?: Pick<QuizQuestion, 'type' | 'options'> | null): QuizQuestionType {
+export function getQuestionType(question?: Partial<Pick<QuizQuestion, 'type' | 'options' | 'prompt'>> | null): QuizQuestionType {
   const raw = String(question?.type || '').trim().toUpperCase() as QuizQuestionType;
   if (VALID_QUESTION_TYPES.has(raw)) return raw;
   return 'MULTIPLE_CHOICE';
@@ -152,6 +152,14 @@ export function shuffleArray<T>(arr: readonly T[]): T[] {
   return copy;
 }
 
+function stripUndefinedFields<T extends Record<string, unknown>>(obj: T): T {
+  const cleaned: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) cleaned[k] = v;
+  }
+  return cleaned as T;
+}
+
 export function prepareDynamicQuizQuestions(questions: QuizQuestion[] = []): QuizQuestion[] {
   const hasSlides = questions.some((q) => isSlideQuestion(q));
   const ordered = hasSlides ? [...questions] : shuffleArray(questions);
@@ -160,19 +168,19 @@ export function prepareDynamicQuizQuestions(questions: QuizQuestion[] = []): Qui
     const qType = getQuestionType(q);
     const opts = Array.isArray(q.options) ? [...q.options] : [];
     if (qType !== 'MULTIPLE_CHOICE' || opts.length <= 1) {
-      return { ...q, type: qType, options: opts };
+      return stripUndefinedFields({ ...q, type: qType, options: opts });
     }
     const indexed = shuffleArray(opts.map((opt, idx) => ({ idx, opt })));
     const newCorrect = Math.max(
       0,
       indexed.findIndex((item) => item.idx === Number(q.correctIndex))
     );
-    return {
+    return stripUndefinedFields({
       ...q,
       type: qType,
       options: indexed.map((item) => item.opt),
       correctIndex: newCorrect,
-    };
+    });
   });
 }
 

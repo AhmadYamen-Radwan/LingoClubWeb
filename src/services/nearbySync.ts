@@ -403,12 +403,14 @@ class NearbySyncService {
     gameTitle,
     targetTasks,
     teamCount,
+    nextStatus = 'PLAYING',
   }: {
     roomCode: string;
     gameMode?: string;
     gameTitle?: string;
     targetTasks?: number;
     teamCount?: number;
+    nextStatus?: 'LOBBY' | 'PLAYING';
   }): HostArcadeRoom | null {
     const clean = String(roomCode || '').trim().toUpperCase();
     const state = readHubState();
@@ -433,7 +435,7 @@ class NearbySyncService {
     if (gameMode) room.gameMode = gameMode;
     if (gameTitle) room.gameTitle = gameTitle;
     if (typeof targetTasks === 'number' && targetTasks > 0) room.targetTasks = targetTasks;
-    room.status = 'PLAYING';
+    room.status = nextStatus;
     room.teamMetrics = rebuildTeamMetrics(room);
     room.updatedAtMs = Date.now();
     writeHubState(state);

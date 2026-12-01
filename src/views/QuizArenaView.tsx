@@ -994,8 +994,11 @@ export const QuizArenaView: React.FC = () => {
                     </div>
                   ) : null}
                   {q.tip ? (
-                    <span dir={resolveTextDirection(q.tip)} className="xs muted bidi-auto">
-                      💡 {q.tip}
+                    <span
+                      dir={resolveTextDirection(q.tip)}
+                      className={`xs muted bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
+                    >
+                      💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
                     </span>
                   ) : null}
                   {isHost ? (
@@ -1186,15 +1189,18 @@ export const QuizArenaView: React.FC = () => {
                       >
                         ✓ {q.acceptedAnswers?.[0] || q.options?.[0]}
                       </span>
-                    ) : (
-                      <span
-                        dir={resolveTextDirection(q.options[q.correctIndex])}
-                        className={`badge-pill ${hasArabicChars(q.options[q.correctIndex]) ? 'arabic-text' : ''}`}
-                        style={{ background: 'var(--tertiary-soft)', color: 'var(--on-tertiary-soft)' }}
-                      >
-                        ✓ <bdi dir={resolveTextDirection(q.options[q.correctIndex])}>{q.options[q.correctIndex]}</bdi>
-                      </span>
-                    )}
+                    ) : (() => {
+                      const correctOpt = q.options[Number(q.correctIndex)] ?? q.options[0] ?? '';
+                      return (
+                        <span
+                          dir={resolveTextDirection(correctOpt)}
+                          className={`badge-pill ${hasArabicChars(correctOpt) ? 'arabic-text' : ''}`}
+                          style={{ background: 'var(--tertiary-soft)', color: 'var(--on-tertiary-soft)' }}
+                        >
+                          ✓ <bdi dir={resolveTextDirection(correctOpt)}>{correctOpt}</bdi>
+                        </span>
+                      );
+                    })()}
                   </div>
 
                   <h2
@@ -1212,8 +1218,12 @@ export const QuizArenaView: React.FC = () => {
                       </span>
                       <div className="row-wrap">
                         {(q.acceptedAnswers || q.options || []).map((ans, ai) => (
-                          <span key={ai} dir={resolveTextDirection(ans)} className="type-answer-chip is-hit">
-                            ✓ {ans}
+                          <span
+                            key={ai}
+                            dir={resolveTextDirection(ans)}
+                            className={`type-answer-chip is-hit ${hasArabicChars(ans) ? 'arabic-text' : ''}`}
+                          >
+                            ✓ <bdi dir={resolveTextDirection(ans)}>{ans}</bdi>
                           </span>
                         ))}
                       </div>
@@ -1223,9 +1233,9 @@ export const QuizArenaView: React.FC = () => {
                             <span
                               key={ri}
                               dir={resolveTextDirection(resp.text)}
-                              className={`type-answer-chip ${resp.isCorrect ? 'is-hit' : ''}`}
+                              className={`type-answer-chip ${resp.correct ? 'is-hit' : ''} ${hasArabicChars(resp.text) ? 'arabic-text' : ''}`}
                             >
-                              {resp.isCorrect ? '✓' : '·'} {resp.text} ({resp.count})
+                              {resp.correct ? '✓' : '·'} <bdi dir={resolveTextDirection(resp.text)}>{resp.text}</bdi> ({resp.count})
                             </span>
                           ))}
                         </div>
@@ -1233,33 +1243,36 @@ export const QuizArenaView: React.FC = () => {
                         <span className="xs muted">No typed responses submitted this round.</span>
                       )}
                     </div>
-                  ) : isPoll ? (
-                    <div className="stack-xs" data-testid="poll-distribution-bars">
-                      <span className="xs muted" style={{ fontWeight: 800 }}>
-                        LIVE POLL RESULTS ({dist.totalResponses} votes)
-                      </span>
-                      {q.options.map((opt, idx) => {
-                        const votes = optionVotes[idx] || 0;
-                        const pct = dist.percentages[idx] || 0;
-                        const colors = ['#E21B3C', '#1368CE', '#D89E00', '#26890C'];
-                        return (
-                          <div key={idx} className="poll-bar-row">
-                            <div className="row-between">
-                              <span dir={resolveTextDirection(opt)} className={`small ${hasArabicChars(opt) ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
-                                {KAHOOT_SHAPES[idx % 4]} {opt}
-                              </span>
-                              <span className="mono xs tabular-nums" style={{ fontWeight: 800 }}>
-                                {votes} ({pct}%)
-                              </span>
+                  ) : isPoll ? (() => {
+                    const pollTotalVotes = optionVotes.reduce((sum, n) => sum + n, 0);
+                    return (
+                      <div className="stack-xs" data-testid="poll-distribution-bars">
+                        <span className="xs muted" style={{ fontWeight: 800 }}>
+                          LIVE POLL RESULTS ({pollTotalVotes} {pollTotalVotes === 1 ? 'vote' : 'votes'})
+                        </span>
+                        {q.options.map((opt, idx) => {
+                          const votes = optionVotes[idx] || 0;
+                          const pct = pollTotalVotes > 0 ? Math.round((votes / pollTotalVotes) * 100) : 0;
+                          const colors = ['#E21B3C', '#1368CE', '#D89E00', '#26890C'];
+                          return (
+                            <div key={idx} className="poll-bar-row">
+                              <div className="row-between">
+                                <span dir={resolveTextDirection(opt)} className={`small ${hasArabicChars(opt) ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+                                  {KAHOOT_SHAPES[idx % 4]} {opt}
+                                </span>
+                                <span className="mono xs tabular-nums" style={{ fontWeight: 800 }}>
+                                  {votes} ({pct}%)
+                                </span>
+                              </div>
+                              <div className="poll-bar-track">
+                                <div className="poll-bar-fill" style={{ width: `${Math.max(4, pct)}%`, background: colors[idx % 4] }} />
+                              </div>
                             </div>
-                            <div className="poll-bar-track">
-                              <div className="poll-bar-fill" style={{ width: `${Math.max(4, pct)}%`, background: colors[idx % 4] }} />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
+                          );
+                        })}
+                      </div>
+                    );
+                  })() : (
                     <div className="stack-xs">
                       <span className="xs muted" style={{ fontWeight: 800 }}>
                         LIVE ANSWER DISTRIBUTION
@@ -1559,7 +1572,10 @@ export const QuizArenaView: React.FC = () => {
               Blitz Complete!
             </h1>
             <p className="small muted" style={{ margin: 0 }}>
-              {soloRun.quiz.title} · {soloRun.correctCount}/{nonSlideTotal} scored ({accuracy}%)
+              <bdi dir={resolveTextDirection(soloRun.quiz.title)} className={hasArabicChars(soloRun.quiz.title) ? 'arabic-text' : ''}>
+                {soloRun.quiz.title}
+              </bdi>{' '}
+              · {soloRun.correctCount}/{nonSlideTotal} scored ({accuracy}%)
               {compSummary.slides > 0 ? ` · ${compSummary.slides} teaching slide(s) reviewed` : ''}
             </p>
             <div className="badge-pill" style={{ fontSize: '1.1rem', padding: '10px 18px' }}>
@@ -1677,8 +1693,11 @@ export const QuizArenaView: React.FC = () => {
               </div>
             ) : null}
             {q.tip ? (
-              <span dir={resolveTextDirection(q.tip)} className="xs muted bidi-auto">
-                💡 {q.tip}
+              <span
+                dir={resolveTextDirection(q.tip)}
+                className={`xs muted bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
+              >
+                💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
               </span>
             ) : null}
             <button type="button" className="btn btn-primary btn-full" onClick={handleSoloNext}>
@@ -1724,8 +1743,12 @@ export const QuizArenaView: React.FC = () => {
                 {soloRun.revealed ? (
                   <div className="row-wrap">
                     {(q.acceptedAnswers || q.options || []).map((ans, ai) => (
-                      <span key={ai} dir={resolveTextDirection(ans)} className="type-answer-chip is-hit">
-                        ✓ Accepted: {ans}
+                      <span
+                        key={ai}
+                        dir={resolveTextDirection(ans)}
+                        className={`type-answer-chip is-hit ${hasArabicChars(ans) ? 'arabic-text' : ''}`}
+                      >
+                        ✓ Accepted: <bdi dir={resolveTextDirection(ans)}>{ans}</bdi>
                       </span>
                     ))}
                   </div>
@@ -1795,8 +1818,12 @@ export const QuizArenaView: React.FC = () => {
                   <div className="card card-soft-mint stack-xs" style={{ padding: 14 }}>
                     <strong>📊 Vote recorded! +{soloRun.lastPointsEarned} pts participation bonus</strong>
                     {q.tip ? (
-                      <p dir={resolveTextDirection(q.tip)} className="small bidi-auto" style={{ margin: 0 }}>
-                        💡 {q.tip}
+                      <p
+                        dir={resolveTextDirection(q.tip)}
+                        className={`small bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
+                        style={{ margin: 0 }}
+                      >
+                        💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
                       </p>
                     ) : null}
                   </div>

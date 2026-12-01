@@ -622,7 +622,11 @@ export const QuizBuilderModal: React.FC<{
                       {activeItem.prompt || 'Slide Title'}
                     </h4>
                     {activeItem.slideSubtitle ? (
-                      <p className="small muted" dir={resolveTextDirection(activeItem.slideSubtitle)} style={{ margin: 0 }}>
+                      <p
+                        className={`small muted bidi-auto ${hasArabicChars(activeItem.slideSubtitle) ? 'arabic-text' : ''}`}
+                        dir={resolveTextDirection(activeItem.slideSubtitle)}
+                        style={{ margin: 0 }}
+                      >
                         {activeItem.slideSubtitle}
                       </p>
                     ) : null}

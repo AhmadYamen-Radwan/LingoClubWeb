@@ -268,3 +268,88 @@ test('detectDepartedPlayers notifies host ONLY and ignores non-host viewers', ()
   assert.equal(departed.length, 1);
   assert.equal(departed[0].nickname, 'Sam');
 });
+
+test('prepareDynamicQuizQuestions strips undefined fields and preserves POLL / SLIDE order', () => {
+  const dirty: QuizQuestion[] = [
+    {
+      type: 'SLIDE',
+      prompt: 'شريحة تمهيدية',
+      options: [],
+      bullets: undefined,
+      acceptedAnswers: undefined,
+      correctIndex: 0,
+      timeLimitSec: 0,
+    },
+    {
+      type: 'POLL',
+      prompt: 'ما رأيك؟',
+      options: ['ممتاز', 'جيد'],
+      acceptedAnswers: undefined,
+      correctIndex: 0,
+      timeLimitSec: 20,
+    },
+  ];
+  const prepared = prepareDynamicQuizQuestions(dirty);
+  assert.equal(prepared.length, 2);
+  assert.equal(prepared[0].type, 'SLIDE');
+  assert.equal(prepared[1].type, 'POLL');
+  for (const item of prepared) {
+    for (const val of Object.values(item)) {
+      assert.notEqual(val, undefined);
+    }
+  }
+});
+
+test('summarizeTypeAnswerResponses groups Arabic/English variants and exposes correct boolean', () => {
+  const players: RoomPlayer[] = [
+    {
+      uid: 'p1',
+      playerUid: 'p1',
+      nickname: 'Noor',
+      avatarColor: 'MINT',
+      score: 900,
+      streak: 1,
+      lastAnswerIndex: 0,
+      lastAnsweredQuestion: 2,
+      lastAnswerCorrect: true,
+      lastAnswerText: 'دمشق',
+      lastPointsEarned: 900,
+    },
+    {
+      uid: 'p2',
+      playerUid: 'p2',
+      nickname: 'Omar',
+      avatarColor: 'BLUE',
+      score: 900,
+      streak: 1,
+      lastAnswerIndex: 0,
+      lastAnsweredQuestion: 2,
+      lastAnswerCorrect: true,
+      lastAnswerText: 'دِمَشْق',
+      lastPointsEarned: 850,
+    },
+    {
+      uid: 'p3',
+      playerUid: 'p3',
+      nickname: 'Lama',
+      avatarColor: 'CORAL',
+      score: 0,
+      streak: 0,
+      lastAnswerIndex: -1,
+      lastAnsweredQuestion: 2,
+      lastAnswerCorrect: false,
+      lastAnswerText: 'حمص',
+      lastPointsEarned: 0,
+    },
+  ];
+  const summary = summarizeTypeAnswerResponses(players, 2);
+  assert.equal(summary.length, 2);
+  assert.equal(summary[0].count, 2);
+  assert.equal(summary[0].correct, true);
+  assert.equal(summary[1].text, 'حمص');
+  assert.equal(summary[1].correct, false);
+
+  const pollCounts = computeAnswerDistribution(players, 2, 2);
+  assert.deepEqual(pollCounts, [2, 0]);
+});
+

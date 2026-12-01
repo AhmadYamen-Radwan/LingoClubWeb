@@ -3045,9 +3045,11 @@ export const ArcadeView: React.FC = () => {
                 onChange={(e) => {
                   const found = cards.find((c) => c.id === e.target.value);
                   if (found) {
+                    sfx.playClick();
                     startHostArcadeRoom({
                       gameMode: found.id,
                       gameTitle: found.title,
+                      nextStatus: hostArcadeRoom.status === 'LOBBY' ? 'LOBBY' : 'PLAYING',
                     });
                   }
                 }}
