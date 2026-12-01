@@ -67,12 +67,30 @@ export interface DifficultyPreset {
   description: string;
 }
 
+export type QuizQuestionType =
+  | 'MULTIPLE_CHOICE'
+  | 'TRUE_FALSE'
+  | 'TYPE_ANSWER'
+  | 'POLL'
+  | 'SLIDE';
+
+export type SlideLayout = 'SPOTLIGHT' | 'KEY_TAKEAWAY' | 'VOCAB_CARD' | 'QUOTE';
+export type SlideAccent = 'INDIGO' | 'MINT' | 'AMBER' | 'CORAL';
+
 export interface QuizQuestion {
   prompt: string;
+  type?: QuizQuestionType;
   options: string[];
   correctIndex: number;
+  acceptedAnswers?: string[];
   timeLimitSec?: number;
   tip?: string;
+  slideSubtitle?: string;
+  slideLayout?: SlideLayout;
+  bullets?: string[];
+  slideEmoji?: string;
+  slideAccent?: SlideAccent;
+  slideArabicNote?: string;
 }
 
 export interface QuizPack {
@@ -443,6 +461,7 @@ export interface RoomPlayer {
   score: number;
   streak: number;
   lastAnswerIndex: number;
+  lastAnswerText?: string;
   lastAnsweredQuestion: number;
   lastAnswerCorrect: boolean;
   lastPointsEarned: number;
@@ -471,6 +490,7 @@ export interface QuizRoom {
   questionStartedAtMs: number;
   questions: QuizQuestion[];
   leaderboard: RoomPlayer[];
+  bridgedCloudPin?: string;
 }
 
 export interface RoomSession {
@@ -581,6 +601,7 @@ export interface HostArcadeRoom {
   players: Record<string, HostArcadePlayer>;
   messages?: RoomChatMessage[];
   updatedAtMs: number;
+  bridgedCloudPin?: string;
 }
 
 export interface GlobalTeamEntry {

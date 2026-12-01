@@ -5,6 +5,7 @@ import {
   StickerItem,
   Team,
 } from '../types';
+import { SyriaLiberationFlag } from '../components/SyriaLiberationFlag';
 import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
 import { useSoundEffects } from '../hooks/useSoundEffects';
@@ -460,9 +461,11 @@ export const ArcadeView: React.FC = () => {
     recordMistake,
     togglePinEvidence,
     openTeamBuzzer,
+    signInWithGoogle,
     hostArcadeRoom,
     hostArcadeMode,
     createHostArcadeRoom,
+    connectLocalArcadeToCloud,
     joinHostArcadeRoom,
     switchHostArcadeTeam,
     startHostArcadeRoom,
@@ -485,6 +488,9 @@ export const ArcadeView: React.FC = () => {
   const [hostSetupTeams, setHostSetupTeams] = useState<number>(2);
   const [hostSetupTasks, setHostSetupTasks] = useState<number>(8);
   const [hostActionBusy, setHostActionBusy] = useState<boolean>(false);
+  const [cloudPromptAction, setCloudPromptAction] = useState<'HOST' | 'JOIN' | 'BRIDGE' | null>(null);
+  const [signingInCloud, setSigningInCloud] = useState<boolean>(false);
+  const [bridgingCloud, setBridgingCloud] = useState<boolean>(false);
   const [joinPinInput, setJoinPinInput] = useState('');
   const [joinNickInput, setJoinNickInput] = useState(profile.displayName || 'Explorer');
   const [showLiveDashInGame, setShowLiveDashInGame] = useState(false);
@@ -1312,6 +1318,33 @@ export const ArcadeView: React.FC = () => {
             <span className="xs muted">{Object.keys(hostArcadeRoom.players).length} online</span>
           </div>
           <div className="row-wrap">
+            {hostArcadeMode === 'LOCAL' && isHostOfRoom ? (
+              <button
+                type="button"
+                className="btn btn-mint btn-sm"
+                disabled={bridgingCloud}
+                onClick={async () => {
+                  if (isOfflineMode) {
+                    setCloudPromptAction('BRIDGE');
+                    return;
+                  }
+                  setBridgingCloud(true);
+                  try {
+                    await connectLocalArcadeToCloud();
+                  } catch (err) {
+                    if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
+                      setCloudPromptAction('BRIDGE');
+                    } else {
+                      toast(err instanceof Error ? err.message : 'Unable to connect to Cloud.', 'error');
+                    }
+                  } finally {
+                    setBridgingCloud(false);
+                  }
+                }}
+              >
+                {bridgingCloud ? 'Connecting...' : '☁️ Connect to Cloud'}
+              </button>
+            ) : null}
             <button
               type="button"
               className="btn btn-outline btn-sm"
@@ -1349,6 +1382,32 @@ export const ArcadeView: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {hostArcadeMode === 'LOCAL' && !isHostOfRoom && hostArcadeRoom.bridgedCloudPin ? (
+          <div className="cloud-bridge-banner">
+            <span className="small" style={{ fontWeight: 700 }}>
+              ☁️ Host connected this room to Cloud (<span className="mono">{hostArcadeRoom.bridgedCloudPin}</span>).
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={async () => {
+                if (isOfflineMode) {
+                  setJoinPinInput(hostArcadeRoom.bridgedCloudPin || hostArcadeRoom.roomCode);
+                  setCloudPromptAction('JOIN');
+                  return;
+                }
+                await joinHostArcadeRoom({
+                  roomCode: hostArcadeRoom.bridgedCloudPin || hostArcadeRoom.roomCode,
+                  nickname: joinNickInput || profile.displayName,
+                  preferredMode: 'CLOUD',
+                });
+              }}
+            >
+              Switch to Cloud Room →
+            </button>
+          </div>
+        ) : null}
 
         {totalPts > 0 ? (
           <div className="tug-bar-track">
@@ -2658,7 +2717,10 @@ export const ArcadeView: React.FC = () => {
                 <span className="small" style={{ fontWeight: 800 }}>
                   ✅ طريق مفتوح! اختر اتجاه التحرك في المتاهة:
                 </span>
-                <div className="row row-wrap" style={{ justifyContent: 'center' }}>
+                <div className="row row-wrap" dir="ltr" style={{ justifyContent: 'center' }}>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => tryMove(0, -1)}>
+                    ⬅️ غرب
+                  </button>
                   <button type="button" className="btn btn-primary btn-sm" onClick={() => tryMove(-1, 0)}>
                     ⬆️ شمال
                   </button>
@@ -2666,10 +2728,7 @@ export const ArcadeView: React.FC = () => {
                     ⬇️ جنوب
                   </button>
                   <button type="button" className="btn btn-primary btn-sm" onClick={() => tryMove(0, 1)}>
-                    ➡️ يمين
-                  </button>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => tryMove(0, -1)}>
-                    ⬅️ يسار
+                    ➡️ شرق
                   </button>
                 </div>
               </div>
@@ -2873,6 +2932,34 @@ export const ArcadeView: React.FC = () => {
               <div className="row-wrap">
                 {isHostOfRoom ? (
                   <>
+                    {hostArcadeMode === 'LOCAL' ? (
+                      <button
+                        type="button"
+                        className="btn btn-mint btn-sm"
+                        disabled={bridgingCloud}
+                        onClick={async () => {
+                          if (isOfflineMode) {
+                            setCloudPromptAction('BRIDGE');
+                            return;
+                          }
+                          setBridgingCloud(true);
+                          try {
+                            await connectLocalArcadeToCloud();
+                          } catch (err) {
+                            if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
+                              setCloudPromptAction('BRIDGE');
+                            } else {
+                              toast(err instanceof Error ? err.message : 'Unable to connect to Cloud.', 'error');
+                            }
+                          } finally {
+                            setBridgingCloud(false);
+                          }
+                        }}
+                        data-testid="arcade-connect-cloud-btn"
+                      >
+                        {bridgingCloud ? 'Connecting...' : '☁️ Connect to Cloud'}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
@@ -2918,6 +3005,32 @@ export const ArcadeView: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {hostArcadeMode === 'LOCAL' && !isHostOfRoom && hostArcadeRoom.bridgedCloudPin ? (
+            <div className="cloud-bridge-banner">
+              <span className="small" style={{ fontWeight: 700 }}>
+                ☁️ Host upgraded this lobby to Cloud (<span className="mono">{hostArcadeRoom.bridgedCloudPin}</span>)!
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={async () => {
+                  if (isOfflineMode) {
+                    setJoinPinInput(hostArcadeRoom.bridgedCloudPin || hostArcadeRoom.roomCode);
+                    setCloudPromptAction('JOIN');
+                    return;
+                  }
+                  await joinHostArcadeRoom({
+                    roomCode: hostArcadeRoom.bridgedCloudPin || hostArcadeRoom.roomCode,
+                    nickname: joinNickInput || profile.displayName,
+                    preferredMode: 'CLOUD',
+                  });
+                }}
+              >
+                Switch to Cloud Room →
+              </button>
+            </div>
+          ) : null}
 
           {isHostOfRoom ? (
             <div className="select-row">
@@ -3014,17 +3127,15 @@ export const ArcadeView: React.FC = () => {
               <div className="row-wrap" style={{ gap: 6 }}>
                 <button
                   type="button"
-                  className={`chip ${hostSetupRoomMode === 'LOCAL' || isOfflineMode ? 'selected' : ''}`}
+                  className={`chip ${hostSetupRoomMode === 'LOCAL' ? 'selected' : ''}`}
                   onClick={() => setHostSetupRoomMode('LOCAL')}
                 >
                   📡 Local Cross-Tab
                 </button>
                 <button
                   type="button"
-                  disabled={isOfflineMode}
-                  className={`chip ${hostSetupRoomMode === 'CLOUD' && !isOfflineMode ? 'selected' : ''}`}
+                  className={`chip ${hostSetupRoomMode === 'CLOUD' ? 'selected' : ''}`}
                   onClick={() => setHostSetupRoomMode('CLOUD')}
-                  title={isOfflineMode ? 'Sign in with Google to host Cloud Cross-Device rooms' : undefined}
                 >
                   ☁️ Cloud Cross-Device
                 </button>
@@ -3080,7 +3191,6 @@ export const ArcadeView: React.FC = () => {
               disabled={hostActionBusy}
               onClick={async () => {
                 const chosen = cards.find((c) => c.id === hostSetupMode) || cards[0];
-                const mode = hostSetupRoomMode === 'CLOUD' && !isOfflineMode ? 'CLOUD' : 'LOCAL';
                 setHostActionBusy(true);
                 try {
                   await createHostArcadeRoom({
@@ -3088,17 +3198,26 @@ export const ArcadeView: React.FC = () => {
                     gameTitle: chosen.title,
                     teamCount: hostSetupTeams,
                     targetTasks: hostSetupTasks,
-                    mode,
+                    mode: hostSetupRoomMode,
                   });
                   setMultiplayerPanel('NONE');
+                  setCloudPromptAction(null);
                 } catch (err) {
-                  toast(err instanceof Error ? err.message : 'Could not open host lobby.', 'error');
+                  if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
+                    setCloudPromptAction('HOST');
+                  } else {
+                    toast(err instanceof Error ? err.message : 'Could not open host lobby.', 'error');
+                  }
                 } finally {
                   setHostActionBusy(false);
                 }
               }}
             >
-              {hostActionBusy ? 'Opening Lobby...' : '📡 Open Host PIN Lobby'}
+              {hostActionBusy
+                ? 'Opening Lobby...'
+                : hostSetupRoomMode === 'CLOUD'
+                ? '☁️ Open Cloud PIN Lobby'
+                : '📡 Open Local PIN Lobby'}
             </button>
           </div>
         ) : null}
@@ -3116,8 +3235,13 @@ export const ArcadeView: React.FC = () => {
                 });
                 setMultiplayerPanel('NONE');
                 setJoinPinInput('');
+                setCloudPromptAction(null);
               } catch (err) {
-                toast(err instanceof Error ? err.message : 'Unable to join room PIN.', 'error');
+                if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
+                  setCloudPromptAction('JOIN');
+                } else {
+                  toast(err instanceof Error ? err.message : 'Unable to join room PIN.', 'error');
+                }
               } finally {
                 setHostActionBusy(false);
               }
@@ -3154,6 +3278,62 @@ export const ArcadeView: React.FC = () => {
           </form>
         ) : null}
 
+        {cloudPromptAction ? (
+          <div className="cloud-bridge-banner" data-testid="arcade-cloud-signin-banner">
+            <span className="small" style={{ fontWeight: 700 }}>
+              ☁️ Google Sign-In enables Cloud cross-device hosting, PIN joining, and bridging local rooms.
+            </span>
+            <div className="row-wrap">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={signingInCloud}
+                onClick={async () => {
+                  setSigningInCloud(true);
+                  try {
+                    await signInWithGoogle(true);
+                    if (cloudPromptAction === 'BRIDGE' && hostArcadeRoom) {
+                      await connectLocalArcadeToCloud();
+                    } else if (cloudPromptAction === 'HOST') {
+                      const chosen = cards.find((c) => c.id === hostSetupMode) || cards[0];
+                      await createHostArcadeRoom({
+                        gameMode: chosen.id,
+                        gameTitle: chosen.title,
+                        teamCount: hostSetupTeams,
+                        targetTasks: hostSetupTasks,
+                        mode: 'CLOUD',
+                      });
+                      setMultiplayerPanel('NONE');
+                    } else if (cloudPromptAction === 'JOIN' && joinPinInput.trim().length === 6) {
+                      await joinHostArcadeRoom({
+                        roomCode: joinPinInput,
+                        nickname: joinNickInput,
+                        preferredMode: 'CLOUD',
+                      });
+                      setMultiplayerPanel('NONE');
+                      setJoinPinInput('');
+                    }
+                    setCloudPromptAction(null);
+                  } catch (err) {
+                    toast(err instanceof Error ? err.message : 'Google Sign-In did not complete.', 'error');
+                  } finally {
+                    setSigningInCloud(false);
+                  }
+                }}
+              >
+                {signingInCloud ? 'Signing in...' : 'Sign in with Google & Continue'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setCloudPromptAction(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <div className="row-between row-wrap">
           <div className="row-wrap">
             <button
@@ -3182,7 +3362,7 @@ export const ArcadeView: React.FC = () => {
               className={`chip ${hubLang === 'AR' ? 'selected' : ''}`}
               onClick={() => setHubLang('AR')}
             >
-              🇸🇦 ألعاب عربية (7)
+              <SyriaLiberationFlag size="xs" /> ألعاب عربية (7)
             </button>
           </div>
 
@@ -3251,7 +3431,15 @@ export const ArcadeView: React.FC = () => {
                   </span>
                 ) : null}
                 <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.75)', color: '#171625' }}>
-                  {g.lang === 'AR' ? '🇸🇦 عربي' : g.lang === 'ROBLOX' ? '🧱 ROBLOX' : '🇬🇧 EN'}
+                  {g.lang === 'AR' ? (
+                    <>
+                      <SyriaLiberationFlag size="xs" /> عربي
+                    </>
+                  ) : g.lang === 'ROBLOX' ? (
+                    '🧱 ROBLOX'
+                  ) : (
+                    '🇬🇧 EN'
+                  )}
                 </span>
               </div>
             </div>

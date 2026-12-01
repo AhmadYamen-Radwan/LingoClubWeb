@@ -54,6 +54,89 @@ export interface ArabicVaultWordItem {
 
 export const QUIZ_PACKS: QuizPack[] = [
   {
+    "id": "quiz_b1_slides_studio",
+    "title": "B1 Smart Conversation Lab (Slides + Mixed Quiz)",
+    "topic": "Slides & Idioms",
+    "cefrLevel": "B1",
+    "description": "Interactive lesson deck combining visual Teaching Slides with True/False, Type Answer, Live Poll, and Multiple Choice.",
+    "questions": [
+      {
+        "prompt": "Quick Phrase Guide: Sounding Natural in Group Chats",
+        "type": "SLIDE",
+        "options": [],
+        "correctIndex": 0,
+        "timeLimitSec": 0,
+        "slideLayout": "VOCAB_CARD",
+        "slideAccent": "INDIGO",
+        "slideEmoji": "💬",
+        "slideSubtitle": "2-minute warm-up before the live questions start",
+        "bullets": [
+          "\"On the same page\" -> Everyone agrees on the main plan",
+          "\"Call it a day\" -> Stop working for today after finishing enough",
+          "\"Figure out\" -> Solve a problem or understand something step by step"
+        ],
+        "slideArabicNote": "عبارات طبيعية يستخدمها المتحدثون يومياً في الاجتماعات والمحادثات الودية.",
+        "tip": "Read each phrase aloud once before hitting Continue!"
+      },
+      {
+        "prompt": "True or False: Saying 'Let's call it a day' means cancelling an event forever.",
+        "type": "TRUE_FALSE",
+        "options": ["True", "False"],
+        "correctIndex": 1,
+        "timeLimitSec": 18,
+        "tip": "False! 'Call it a day' simply means stopping work or study for the rest of today."
+      },
+      {
+        "prompt": "Type the missing 2-word phrasal verb: 'Don't worry, we will ____ out the schedule together.'",
+        "type": "TYPE_ANSWER",
+        "options": ["figure"],
+        "acceptedAnswers": ["figure", "figure out", "work"],
+        "correctIndex": 0,
+        "timeLimitSec": 25,
+        "tip": "'Figure out' means solve or organize clearly step by step."
+      },
+      {
+        "prompt": "Quick Club Poll: Which English skill do you want to level up fastest this week?",
+        "type": "POLL",
+        "options": ["Natural Idioms", "Fast Listening", "Speaking Confidence", "Everyday Vocabulary"],
+        "correctIndex": 0,
+        "timeLimitSec": 18,
+        "tip": "Live Poll round — every vote counts and keeps your streak safe!"
+      },
+      {
+        "prompt": "Recap Slide: Polite Disagreements Without Sounding Rude",
+        "type": "SLIDE",
+        "options": [],
+        "correctIndex": 0,
+        "timeLimitSec": 0,
+        "slideLayout": "KEY_TAKEAWAY",
+        "slideAccent": "MINT",
+        "slideEmoji": "🤝",
+        "slideSubtitle": "Softening your opinion keeps conversations friendly",
+        "bullets": [
+          "\"I see your point, however...\" -> Acknowledge first, then contrast",
+          "\"By any chance...\" -> Polite opener when making a request",
+          "\"Hang tight\" -> Friendly way to say 'wait just a moment'"
+        ],
+        "slideArabicNote": "ابدأ دائماً بتقدير رأي الطرف الآخر قبل طرح وجهة نظرك المخالفة.",
+        "tip": "Next question tests your instinct on polite contrast!"
+      },
+      {
+        "prompt": "Your teammate suggests a bold plan, and you politely share another angle. Which sounds best?",
+        "type": "MULTIPLE_CHOICE",
+        "options": [
+          "I see your point, however we could also try a faster route.",
+          "Your plan makes zero sense right now.",
+          "Stop talking and write notes.",
+          "Yesterday coffee table rain."
+        ],
+        "correctIndex": 0,
+        "timeLimitSec": 20,
+        "tip": "'I see your point, however...' shows respect while proposing a fresh option."
+      }
+    ]
+  },
+  {
     "id": "quiz_a1_starters",
     "title": "A1 Everyday Starters",
     "topic": "Basics",
@@ -2631,6 +2714,85 @@ export const CURATED_ODD_CLUE_ROUNDS: OddClueRoundItem[] = [
 ];
 export const ARABIC_QUIZ_PACKS: QuizPack[] = [
   {
+    "id": "ar_pack_interactive_lab",
+    "title": "رحلة الفضاء والعلوم التفاعلية (شرائح + أنماط متنوعة)",
+    "topic": "علوم وفضاء تفاعلي",
+    "cefrLevel": "B1",
+    "language": "AR",
+    "description": "جولة عربية تجمع بين الشرائح المعرفية وأسئلة الصح والخطأ والكتابة المباشرة والتصويت.",
+    "questions": [
+      {
+        "prompt": "شريحة تمهيدية: أسرار الكواكب في مجموعتنا الشمسية",
+        "type": "SLIDE",
+        "options": [],
+        "correctIndex": 0,
+        "timeLimitSec": 0,
+        "slideLayout": "SPOTLIGHT",
+        "slideAccent": "INDIGO",
+        "slideEmoji": "🪐",
+        "slideSubtitle": "معلومات سريعة قبل بدء تحدي الفضاء",
+        "bullets": [
+          "المشتري هو أكبر كوكب في المجموعة الشمسية ويُعرف ببقعته الحمراء العظيمة",
+          "الزهرة أشد الكواكب حرارة بسبب غلافه الكثيف من ثاني أكسيد الكربون",
+          "يستغرق ضوء الشمس قرابة 8 دقائق و20 ثانية للوصول إلى الأرض"
+        ],
+        "slideArabicNote": "تذكّر الفرق بين أقرب كوكب للشمس (عطارد) وأشد الكواكب حرارة (الزهرة).",
+        "tip": "اقرأ الحقائق الثلاث ثم اضغط متابعة لبدء الأسئلة!"
+      },
+      {
+        "prompt": "صح أم خطأ: كوكب عطارد هو أشد كواكب المجموعة الشمسية حرارة لأنه الأقرب إلى الشمس.",
+        "type": "TRUE_FALSE",
+        "options": ["صحيح", "خطأ"],
+        "correctIndex": 1,
+        "timeLimitSec": 18,
+        "tip": "خطأ! كوكب الزهرة هو الأشد حرارة بسبب الاحتباس الحراري الكثيف في غلافه الجوي."
+      },
+      {
+        "prompt": "اكتب اسم أكبر كوكب في مجموعتنا الشمسية (كلمة واحدة):",
+        "type": "TYPE_ANSWER",
+        "options": ["المشتري"],
+        "acceptedAnswers": ["المشتري", "مشتري", "كوكب المشتري"],
+        "correctIndex": 0,
+        "timeLimitSec": 25,
+        "tip": "المشتري عملاق غازي تفوق كتلته مجموع كتل بقية الكواكب مجتمعة."
+      },
+      {
+        "prompt": "تصويت الفريق: أي موضوع علمي تفضل أن تكون عليه جولتنا القادمة؟",
+        "type": "POLL",
+        "options": ["استكشاف الفضاء", "عجائب البحار", "ألغاز التحقيق", "اختراعات التاريخ"],
+        "correctIndex": 0,
+        "timeLimitSec": 18,
+        "tip": "جولة تصويت مفتوحة — كل اختيار يمنحك نقاط مشاركة!"
+      },
+      {
+        "prompt": "شريحة معرفة: كائنات مدهشة في أعماق المحيطات",
+        "type": "SLIDE",
+        "options": [],
+        "correctIndex": 0,
+        "timeLimitSec": 0,
+        "slideLayout": "KEY_TAKEAWAY",
+        "slideAccent": "MINT",
+        "slideEmoji": "🐙",
+        "slideSubtitle": "حقائق الأحياء البحرية والضوء",
+        "bullets": [
+          "الأخطبوط يمتلك ثلاثة قلوب ودماً أزرق غنياً بالنحاس",
+          "تصل سرعة الضوء في الفراغ إلى نحو 300 ألف كيلومتر في الثانية",
+          "النيتروجين يشكل نحو 78% من الغلاف الجوي لكوكب الأرض"
+        ],
+        "slideArabicNote": "ركّز على الأرقام الرئيسة لأن السؤال التالي يختبر دقة الملاحظة.",
+        "tip": "تابع نحو السؤال الختامي!"
+      },
+      {
+        "prompt": "ما الغاز الأكثر وفرة في الغلاف الجوي لكوكب الأرض بنسبة تقارب 78%؟",
+        "type": "MULTIPLE_CHOICE",
+        "options": ["النيتروجين", "الأكسجين", "ثاني أكسيد الكربون", "الهيليوم"],
+        "correctIndex": 0,
+        "timeLimitSec": 20,
+        "tip": "يشكل النيتروجين نحو 78% من الهواء بينما يشكل الأكسجين قرابة 21%."
+      }
+    ]
+  },
+  {
     "id": "ar_pack_crime",
     "title": "ألغاز الجرائم والتحقيق الجنائي",
     "topic": "ألغاز الجرائم والأدلة الجنائية",
@@ -2686,7 +2848,7 @@ export const ARABIC_QUIZ_PACKS: QuizPack[] = [
         "tip": "يتفاعل اللومينول مع الحديد الموجود في الهيموغلوبين ليصدر توهجاً أزرق في الظلام."
       },
       {
-        "prompt": "تلقى التحري رسالة تهديد مكتوبة على ورق مبلل، وقال المشتبه به إنه كتبها قبل شهر في صحراء جافة. ما الدليل الذي يدحض كلامه؟",
+        "prompt": "تلقى المحقق رسالة تهديد مكتوبة على ورق مبلل، وقال المشتبه به إنه كتبها قبل شهر في صحراء جافة. ما الدليل الذي يدحض كلامه؟",
         "options": [
           "انتشار الحبر الطازج في الورق الرطب",
           "نوع الخط المستخدم في الورقة",
@@ -2743,7 +2905,7 @@ export const ARABIC_QUIZ_PACKS: QuizPack[] = [
     "language": "AR",
     "questions": [
       {
-        "prompt": "ما هو الكوكب الأكبر حجماً في مجموعتنا الشمسية والذي يشتهر ببقعته الحمراء العظيمة؟",
+        "prompt": "ما أكبر كوكب في مجموعتنا الشمسية والذي يشتهر ببقعته الحمراء العظيمة؟",
         "options": [
           "المشتري",
           "زحل",
@@ -2771,7 +2933,7 @@ export const ARABIC_QUIZ_PACKS: QuizPack[] = [
         "options": [
           "ثلاثة قلوب",
           "قلب واحد",
-          "قلبان اثنان",
+          "قلبان",
           "خمسة قلوب"
         ],
         "correctIndex": 0,
@@ -2779,7 +2941,7 @@ export const ARABIC_QUIZ_PACKS: QuizPack[] = [
         "tip": "يمتلك الأخطبوط قلبين لضخ الدم إلى الخياشيم وقلباً ثالثاً لبقية الجسم."
       },
       {
-        "prompt": "ما هو الغاز الأكثر وفرة في الغلاف الجوي لكوكب الأرض بنسبة تقارب 78%؟",
+        "prompt": "ما الغاز الأكثر وفرة في الغلاف الجوي لكوكب الأرض بنسبة تقارب 78%؟",
         "options": [
           "النيتروجين",
           "الأكسجين",
@@ -2827,7 +2989,7 @@ export const ARABIC_QUIZ_PACKS: QuizPack[] = [
         "tip": "الدماغ يعمل بلا توقف لتنظيم الوظائف الحيوية والتفكير والذاكرة."
       },
       {
-        "prompt": "ما هي المجرة الكبرى الأقرب إلى مجرة درب التبانة؟",
+        "prompt": "ما المجرة الكبرى الأقرب إلى مجرة درب التبانة؟",
         "options": [
           "مجرة المرأة المسلسلة (أندروميدا)",
           "مجرة المثلث",
@@ -2860,7 +3022,7 @@ export const ARABIC_QUIZ_PACKS: QuizPack[] = [
         "tip": "بنى الأنباط مدينة البتراء في جنوب الأردن، وهي من عجائب الدنيا السبع الجديدة."
       },
       {
-        "prompt": "ما هي أقدم جامعة ما زالت تعمل وتمنح شهادات علمية في العالم حسب اليونسكو وموسوعة غينيس؟",
+        "prompt": "ما أقدم جامعة ما زالت تعمل وتمنح شهادات علمية في العالم حسب اليونسكو وموسوعة غينيس؟",
         "options": [
           "جامعة القرويين في فاس",
           "جامعة أكسفورد",
@@ -2893,7 +3055,7 @@ export const ARABIC_QUIZ_PACKS: QuizPack[] = [
         ],
         "correctIndex": 0,
         "timeLimitSec": 20,
-        "tip": "ألف الحسن بن الهيثم كتاب المناظر وأثبت أن الرؤية تحدث بانعكاس الضوء إلى العين."
+        "tip": "ألف الحسن بن الهيثم كتاب المناظر وأثبت أن الرؤية تحدث بوصول الضوء المنعكس من الأجسام إلى العين."
       },
       {
         "prompt": "في أي عام هبط أول إنسان على سطح القمر ضمن رحلة أبولو 11؟",
@@ -2929,7 +3091,7 @@ export const ARABIC_QUIZ_PACKS: QuizPack[] = [
     "language": "AR",
     "questions": [
       {
-        "prompt": "ما هو أسرع حيوان بري على وجه الأرض ويمكنه بلوغ سرعة تتجاوز 110 كيلومترات في الساعة؟",
+        "prompt": "ما أسرع حيوان بري على وجه الأرض ويمكنه بلوغ سرعة تتجاوز 110 كيلومترات في الساعة؟",
         "options": [
           "الفهد الصياد",
           "الأسد",
@@ -2941,7 +3103,7 @@ export const ARABIC_QUIZ_PACKS: QuizPack[] = [
         "tip": "يتميز الفهد بجسم رشيق وعمود فقري مرن يمنحه تسارعاً هائلاً."
       },
       {
-        "prompt": "ما هو أعمق محيط على سطح الكرة الأرضية ويضم خندق ماريانا الشهير؟",
+        "prompt": "ما أعمق محيط على سطح الكرة الأرضية ويضم خندق ماريانا الشهير؟",
         "options": [
           "المحيط الهادئ",
           "المحيط الأطلسي",
@@ -3201,7 +3363,7 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "caseLocation": "مرصد المدار الشمسي",
     "caseTime": "رحلة الاستكشاف",
     "missionObjective": "اختر الكوكب صاحب أعلى حرارة سطحية في المجموعة الشمسية.",
-    "scenarioPrompt": "ما هو الكوكب الأكثر سخونة في المجموعة الشمسية بسبب غلافه الجوي الكثيف المكون من ثاني أكسيد الكربون؟",
+    "scenarioPrompt": "ما الكوكب الأكثر سخونة في المجموعة الشمسية بسبب غلافه الجوي الكثيف المكون من ثاني أكسيد الكربون؟",
     "options": [
       "الزهرة",
       "عطارد",
@@ -3249,7 +3411,7 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "caseLocation": "مختبر البصريات",
     "caseTime": "تجربة الليزر",
     "missionObjective": "حدد سرعة الضوء التقريبية في الفراغ.",
-    "scenarioPrompt": "ما هي سرعة الضوء التقريبية في الفراغ والتي تُعد أقصى سرعة في الكون؟",
+    "scenarioPrompt": "ما سرعة الضوء التقريبية في الفراغ والتي تُعد أقصى سرعة في الكون؟",
     "options": [
       "300 ألف كيلومتر في الثانية",
       "3 آلاف كيلومتر في الثانية",
@@ -3297,7 +3459,7 @@ export const ARABIC_CRIME_SCIENCE_HISTORY_ROUNDS: OddClueRoundItem[] = [
     "caseLocation": "تلسكوب الفضاء العميق",
     "caseTime": "رصد ليلي",
     "missionObjective": "حدد المجرة الحلزونية الكبرى الأقرب لدرب التبانة.",
-    "scenarioPrompt": "ما هي المجرة الكبرى الأقرب لمجرتنا درب التبانة؟",
+    "scenarioPrompt": "ما المجرة الكبرى الأقرب لمجرتنا درب التبانة؟",
     "options": [
       "أندروميدا (المرأة المسلسلة)",
       "سحابة ماجلان الصغرى",

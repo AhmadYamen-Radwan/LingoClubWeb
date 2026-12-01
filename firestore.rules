@@ -267,6 +267,7 @@ service cloud.firestore {
              data.score is int && data.score >= 0 && data.score <= 500000 &&
              data.streak is int && data.streak >= 0 && data.streak <= 50 &&
              data.lastAnswerIndex is int && data.lastAnswerIndex >= -1 && data.lastAnswerIndex <= 3 &&
+             (!('lastAnswerText' in data) || (data.lastAnswerText is string && data.lastAnswerText.size() <= 120)) &&
              data.lastAnsweredQuestion is int && data.lastAnsweredQuestion >= -1 && data.lastAnsweredQuestion <= 60 &&
              data.lastAnswerCorrect is bool &&
              data.lastPointsEarned is int && data.lastPointsEarned >= 0 && data.lastPointsEarned <= 2000 &&
@@ -671,7 +672,7 @@ service cloud.firestore {
                          incoming().lastAnswerIndex == -1 &&
                          incoming().lastAnsweredQuestion == -1 &&
                          incoming().keys().hasAll(['playerUid', 'roomCode', 'hostUid', 'nickname', 'avatarColor', 'score', 'streak', 'lastAnswerIndex', 'lastAnsweredQuestion', 'lastAnswerCorrect', 'lastPointsEarned', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['playerUid', 'roomCode', 'hostUid', 'nickname', 'avatarColor', 'teamId', 'teamName', 'score', 'streak', 'lastAnswerIndex', 'lastAnsweredQuestion', 'lastAnswerCorrect', 'lastPointsEarned', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['playerUid', 'roomCode', 'hostUid', 'nickname', 'avatarColor', 'teamId', 'teamName', 'score', 'streak', 'lastAnswerIndex', 'lastAnswerText', 'lastAnsweredQuestion', 'lastAnswerCorrect', 'lastPointsEarned', 'createdAt', 'updatedAt']) &&
                          isValidRoomPlayer(incoming()) &&
                          exists(/databases/$(database)/documents/quiz_rooms/$(roomCode)) &&
                          get(/databases/$(database)/documents/quiz_rooms/$(roomCode)).data.hostUid == incoming().hostUid &&
@@ -686,7 +687,7 @@ service cloud.firestore {
                          incoming().roomCode == existing().roomCode &&
                          incoming().hostUid == existing().hostUid &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'avatarColor', 'teamId', 'teamName', 'score', 'streak', 'lastAnswerIndex', 'lastAnsweredQuestion', 'lastAnswerCorrect', 'lastPointsEarned', 'updatedAt']) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'avatarColor', 'teamId', 'teamName', 'score', 'streak', 'lastAnswerIndex', 'lastAnswerText', 'lastAnsweredQuestion', 'lastAnswerCorrect', 'lastPointsEarned', 'updatedAt']) &&
                          get(/databases/$(database)/documents/quiz_rooms/$(roomCode)).data.status != 'PODIUM';
 
         allow delete: if isValidRoomCode(roomCode) &&

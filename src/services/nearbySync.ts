@@ -89,6 +89,7 @@ export interface LocalSpeakingRoom {
   players: Record<string, LocalSpeakingPlayer>;
   turns: LocalSpeakingTurn[];
   updatedAtMs: number;
+  bridgedCloudPin?: string;
 }
 
 interface HubStorageState {
@@ -535,6 +536,19 @@ class NearbySyncService {
     this.broadcast({ type: 'HOST_ARCADE_CLOSED', roomCode: clean });
   }
 
+  markLocalArcadeBridged(roomCode: string, cloudPin: string): HostArcadeRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const cleanCloud = String(cloudPin || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.hostArcadeRooms[clean];
+    if (!room || !cleanCloud) return null;
+    room.bridgedCloudPin = cleanCloud;
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: clean });
+    return room;
+  }
+
   sendHostArcadeMessage({
     roomCode,
     senderUid,
@@ -831,6 +845,19 @@ class NearbySyncService {
     return room;
   }
 
+  markLocalQuizBridged(roomCode: string, cloudPin: string): LocalQuizRoomState | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const cleanCloud = String(cloudPin || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.rooms[clean];
+    if (!room || !cleanCloud) return null;
+    room.bridgedCloudPin = cleanCloud;
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
+    return room;
+  }
+
   submitLocalRoomAnswer({
     roomCode,
     playerUid,
@@ -840,6 +867,7 @@ class NearbySyncService {
     pointsEarned,
     newScore,
     newStreak,
+    answerText,
   }: {
     roomCode: string;
     playerUid: string;
@@ -849,6 +877,7 @@ class NearbySyncService {
     pointsEarned: number;
     newScore: number;
     newStreak: number;
+    answerText?: string;
   }): void {
     const clean = String(roomCode || '').trim().toUpperCase();
     const state = readHubState();
@@ -861,6 +890,9 @@ class NearbySyncService {
     p.lastAnsweredQuestion = questionIndex;
     p.lastAnswerCorrect = Boolean(correct);
     p.lastPointsEarned = pointsEarned;
+    if (typeof answerText === 'string' && answerText.trim()) {
+      p.lastAnswerText = answerText.trim().slice(0, 120);
+    }
     room.updatedAtMs = Date.now();
     writeHubState(state);
     this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
@@ -1160,6 +1192,19 @@ class NearbySyncService {
     }
     writeHubState(state);
     this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: clean });
+  }
+
+  markLocalSpeakingBridged(roomCode: string, cloudPin: string): LocalSpeakingRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const cleanCloud = String(cloudPin || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.speakingRooms[clean];
+    if (!room || !cleanCloud) return null;
+    room.bridgedCloudPin = cleanCloud;
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: clean });
+    return room;
   }
 }
 

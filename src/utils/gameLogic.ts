@@ -228,7 +228,7 @@ export const WHATSAPP_STICKERS: StickerItem[] = [
     id: 'arabic_marhaba',
     category: 'ARABIC',
     emoji: '🌙',
-    label: 'يا هلا بالجميع!',
+    label: 'أهلاً بالجميع!',
     keywords: ['arabic', 'marhaba', 'hala', 'hello', 'اهلا', 'هلا'],
     bg: 'linear-gradient(135deg, #E0F2FE, #BAE6FD)',
     accent: '#0369A1',
@@ -252,8 +252,8 @@ export const WHATSAPP_STICKERS: StickerItem[] = [
     id: 'arabic_yalla',
     category: 'ARABIC',
     emoji: '⚡',
-    label: 'يلا بينا!',
-    keywords: ['arabic', 'yalla', 'go', 'start', 'يلا'],
+    label: 'هيّا بنا!',
+    keywords: ['arabic', 'yalla', 'go', 'start', 'يلا', 'هيا'],
     bg: 'linear-gradient(135deg, #EDE9FE, #DDD6FE)',
     accent: '#6D28D9',
     ink: '#4C1D95',
@@ -376,15 +376,45 @@ function csvEscapeCell(value: unknown): string {
 
 export function quizToKahootCsv(quiz: Partial<QuizPack> | { questions?: QuizQuestion[] }): string {
   const questions = Array.isArray(quiz?.questions) ? quiz.questions : [];
-  const rows: string[][] = [
-    ['Question', 'Answer 1', 'Answer 2', 'Answer 3', 'Answer 4', 'Time limit (sec)', 'Correct answer(s)', 'Tip'],
-  ];
+  const hasExtended = questions.some(
+    (q) =>
+      (q?.type && q.type !== 'MULTIPLE_CHOICE') ||
+      (q?.acceptedAnswers && q.acceptedAnswers.length > 0) ||
+      q?.slideSubtitle ||
+      (q?.bullets && q.bullets.length > 0) ||
+      q?.slideArabicNote ||
+      q?.slideEmoji ||
+      q?.slideAccent ||
+      q?.slideLayout
+  );
+  const header = hasExtended
+    ? [
+        'Question',
+        'Answer 1',
+        'Answer 2',
+        'Answer 3',
+        'Answer 4',
+        'Time limit (sec)',
+        'Correct answer(s)',
+        'Tip',
+        'Type',
+        'Accepted Answers',
+        'Slide Subtitle',
+        'Bullets',
+        'Arabic Note',
+        'Emoji',
+        'Accent',
+        'Layout',
+      ]
+    : ['Question', 'Answer 1', 'Answer 2', 'Answer 3', 'Answer 4', 'Time limit (sec)', 'Correct answer(s)', 'Tip'];
+  const rows: string[][] = [header];
 
   for (const q of questions) {
+    const qType = q?.type || 'MULTIPLE_CHOICE';
     const opts = Array.isArray(q?.options) ? q.options : [];
-    const timeLimit = Math.max(5, Math.min(240, Number(q?.timeLimitSec) || 20));
+    const timeLimit = qType === 'SLIDE' ? 0 : Math.max(5, Math.min(240, Number(q?.timeLimitSec) || 20));
     const correct1Based = Math.min(Math.max((Number(q?.correctIndex) || 0) + 1, 1), 4);
-    rows.push([
+    const baseRow = [
       String(q?.prompt || '').trim(),
       String(opts[0] ?? '').trim(),
       String(opts[1] ?? '').trim(),
@@ -393,7 +423,20 @@ export function quizToKahootCsv(quiz: Partial<QuizPack> | { questions?: QuizQues
       String(timeLimit),
       String(correct1Based),
       String(q?.tip ?? '').trim(),
-    ]);
+    ];
+    if (hasExtended) {
+      baseRow.push(
+        qType,
+        (q?.acceptedAnswers || []).join(' | '),
+        String(q?.slideSubtitle ?? '').trim(),
+        (q?.bullets || []).join(' | '),
+        String(q?.slideArabicNote ?? '').trim(),
+        String(q?.slideEmoji ?? '').trim(),
+        String(q?.slideAccent ?? '').trim(),
+        String(q?.slideLayout ?? '').trim()
+      );
+    }
+    rows.push(baseRow);
   }
 
   return '\uFEFF' + rows.map((r) => r.map(csvEscapeCell).join(',')).join('\r\n');
@@ -471,20 +514,86 @@ export function parseKahootCsv(
     const prompt = String(r[0] || '').trim();
     const rawOpts = [r[1], r[2], r[3], r[4]].map((v) => String(v || '').trim());
     const validOpts = rawOpts.filter(Boolean);
-    if (!prompt || validOpts.length < 2) continue;
-    while (validOpts.length < 4) validOpts.push('None of the above');
+    const rawType = String(r[8] || '').trim().toUpperCase();
+    const qType =
+      rawType === 'SLIDE' || rawType === 'TRUE_FALSE' || rawType === 'TYPE_ANSWER' || rawType === 'POLL'
+        ? rawType
+        : 'MULTIPLE_CHOICE';
+
+    if (!prompt) continue;
+
+    if (qType === 'SLIDE') {
+      const bullets = String(r[11] || '')
+        .split('|')
+        .map((b) => b.trim())
+        .filter(Boolean);
+      const slideSubtitle = String(r[10] || '').trim();
+      const slideArabicNote = String(r[12] || '').trim();
+      const slideEmoji = String(r[13] || '').trim() || '📖';
+      const rawAccent = String(r[14] || '').trim().toUpperCase();
+      const slideAccent =
+        rawAccent === 'MINT' || rawAccent === 'AMBER' || rawAccent === 'CORAL' ? rawAccent : 'INDIGO';
+      const rawLayout = String(r[15] || '').trim().toUpperCase();
+      const slideLayout =
+        rawLayout === 'KEY_TAKEAWAY' || rawLayout === 'VOCAB_CARD' || rawLayout === 'QUOTE'
+          ? rawLayout
+          : 'SPOTLIGHT';
+      questions.push({
+        prompt,
+        type: 'SLIDE',
+        options: [],
+        correctIndex: 0,
+        timeLimitSec: 0,
+        tip: String(r[7] || '').trim(),
+        slideSubtitle,
+        bullets,
+        slideArabicNote,
+        slideEmoji,
+        slideAccent,
+        slideLayout,
+      });
+      continue;
+    }
+
+    if (qType === 'TYPE_ANSWER') {
+      const accepted = String(r[9] || '')
+        .split('|')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const primary = validOpts[0] || accepted[0] || '';
+      if (!primary) continue;
+      if (!accepted.includes(primary)) accepted.unshift(primary);
+      questions.push({
+        prompt,
+        type: 'TYPE_ANSWER',
+        options: [primary],
+        acceptedAnswers: accepted,
+        correctIndex: 0,
+        timeLimitSec: Math.max(5, Math.min(120, Number(r[5]) || 25)),
+        tip: String(r[7] || '').trim(),
+      });
+      continue;
+    }
+
+    if (validOpts.length < 2) continue;
+    const normalizedOpts = qType === 'TRUE_FALSE' ? validOpts.slice(0, 2) : [...validOpts];
+    if (qType !== 'TRUE_FALSE' && qType !== 'POLL') {
+      while (normalizedOpts.length < 4) normalizedOpts.push('None of the above');
+    }
 
     const timeLimit = Math.max(5, Math.min(120, Number(r[5]) || 20));
     const rawCorrect = String(r[6] || '1').split(/[,;|/\s]+/)[0];
     const parsedNum = Number(rawCorrect);
     let correctIndex = 0;
+    const maxIdx = normalizedOpts.length - 1;
     if (Number.isFinite(parsedNum)) {
-      correctIndex = parsedNum === 0 ? 0 : Math.min(Math.max(parsedNum - 1, 0), 3);
+      correctIndex = parsedNum === 0 ? 0 : Math.min(Math.max(parsedNum - 1, 0), maxIdx);
     }
     const tip = String(r[7] || '').trim();
     questions.push({
       prompt,
-      options: validOpts.slice(0, 4),
+      type: qType,
+      options: normalizedOpts.slice(0, 4),
       correctIndex,
       timeLimitSec: timeLimit,
       tip,
@@ -498,7 +607,7 @@ export function parseKahootCsv(
   }
 
   const hasArabic = questions.some((q) =>
-    /[\u0600-\u06FF]/.test(`${q.prompt} ${q.options.join(' ')}`)
+    /[\u0600-\u06FF]/.test(`${q.prompt} ${q.options.join(' ')} ${q.slideArabicNote || ''}`)
   );
   return {
     title: String(title || 'Imported Quiz').trim().slice(0, 80),

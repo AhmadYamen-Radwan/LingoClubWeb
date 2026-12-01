@@ -404,6 +404,7 @@
         "score": { "type": "integer" },
         "streak": { "type": "integer" },
         "lastAnswerIndex": { "type": "integer" },
+        "lastAnswerText": { "type": "string", "maxLength": 120 },
         "lastAnsweredQuestion": { "type": "integer" },
         "lastAnswerCorrect": { "type": "boolean" },
         "lastPointsEarned": { "type": "integer" },

@@ -910,20 +910,31 @@ class FirebaseClient {
     quizTitle,
     cefrLevel,
     questions,
+    preferredRoomCode,
   }: {
     hostName: string;
     quizTitle: string;
     cefrLevel: CefrLevel | string;
     questions: QuizQuestion[];
+    preferredRoomCode?: string;
   }): Promise<string> {
     const uid = this.requireUid();
     let code = '';
-    for (let i = 0; i < 5; i++) {
-      const candidate = generatePin6();
-      const snap = await getDoc(doc(db, 'quiz_rooms', candidate));
-      if (!snap.exists()) {
-        code = candidate;
-        break;
+    const cleanPref = String(preferredRoomCode || '').trim().toUpperCase();
+    if (/^[A-Z0-9]{6}$/.test(cleanPref)) {
+      const prefSnap = await getDoc(doc(db, 'quiz_rooms', cleanPref));
+      if (!prefSnap.exists()) {
+        code = cleanPref;
+      }
+    }
+    if (!code) {
+      for (let i = 0; i < 5; i++) {
+        const candidate = generatePin6();
+        const snap = await getDoc(doc(db, 'quiz_rooms', candidate));
+        if (!snap.exists()) {
+          code = candidate;
+          break;
+        }
       }
     }
     if (!code) throw new Error('Busy quiz room codes right now. Please tap Host again.');
@@ -1082,6 +1093,21 @@ class FirebaseClient {
     return room;
   }
 
+  async updateRoomPlayerTeam(roomCode: string, teamId: string, teamName: string): Promise<void> {
+    const uid = this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const path = `quiz_rooms/${clean}/players/${uid}`;
+    try {
+      await updateDoc(doc(db, 'quiz_rooms', clean, 'players', uid), {
+        teamId: String(teamId || '').trim().slice(0, 60),
+        teamName: String(teamName || '').trim().slice(0, 50),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }
+
   async submitRoomAnswer({
     roomCode,
     questionIndex,
@@ -1090,6 +1116,7 @@ class FirebaseClient {
     pointsEarned,
     newScore,
     newStreak,
+    answerText,
   }: {
     roomCode: string;
     questionIndex: number;
@@ -1098,20 +1125,25 @@ class FirebaseClient {
     pointsEarned: number;
     newScore: number;
     newStreak: number;
+    answerText?: string;
   }): Promise<void> {
     const uid = this.requireUid();
     const clean = String(roomCode || '').trim().toUpperCase();
     const path = `quiz_rooms/${clean}/players/${uid}`;
+    const payload: Record<string, unknown> = {
+      score: Math.min(Math.max(0, newScore), 500000),
+      streak: Math.min(Math.max(0, newStreak), 50),
+      lastAnswerIndex: selectedIndex,
+      lastAnsweredQuestion: questionIndex,
+      lastAnswerCorrect: Boolean(correct),
+      lastPointsEarned: Math.min(Math.max(0, pointsEarned), 2000),
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof answerText === 'string' && answerText.trim()) {
+      payload.lastAnswerText = answerText.trim().slice(0, 120);
+    }
     try {
-      await updateDoc(doc(db, 'quiz_rooms', clean, 'players', uid), {
-        score: Math.min(Math.max(0, newScore), 500000),
-        streak: Math.min(Math.max(0, newStreak), 50),
-        lastAnswerIndex: selectedIndex,
-        lastAnsweredQuestion: questionIndex,
-        lastAnswerCorrect: Boolean(correct),
-        lastPointsEarned: Math.min(Math.max(0, pointsEarned), 2000),
-        updatedAt: serverTimestamp(),
-      });
+      await updateDoc(doc(db, 'quiz_rooms', clean, 'players', uid), payload);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
@@ -1820,21 +1852,32 @@ class FirebaseClient {
     gameTitle,
     teamCount = 2,
     targetTasks = 8,
+    preferredRoomCode,
   }: {
     hostName: string;
     gameMode: string;
     gameTitle: string;
     teamCount?: number;
     targetTasks?: number;
+    preferredRoomCode?: string;
   }): Promise<HostArcadeRoom> {
     const uid = this.requireUid();
     let code = '';
-    for (let i = 0; i < 5; i++) {
-      const candidate = generatePin6();
-      const snap = await getDoc(doc(db, 'arcade_rooms', candidate));
-      if (!snap.exists()) {
-        code = candidate;
-        break;
+    const cleanPref = String(preferredRoomCode || '').trim().toUpperCase();
+    if (/^[A-Z0-9]{6}$/.test(cleanPref)) {
+      const prefSnap = await getDoc(doc(db, 'arcade_rooms', cleanPref));
+      if (!prefSnap.exists()) {
+        code = cleanPref;
+      }
+    }
+    if (!code) {
+      for (let i = 0; i < 5; i++) {
+        const candidate = generatePin6();
+        const snap = await getDoc(doc(db, 'arcade_rooms', candidate));
+        if (!snap.exists()) {
+          code = candidate;
+          break;
+        }
       }
     }
     if (!code) throw new Error('Busy room codes right now. Please tap Host again.');
@@ -2092,6 +2135,7 @@ class FirebaseClient {
     categoryFilter = 'ALL',
     totalRounds = 2,
     turnDurationSec = 45,
+    preferredRoomCode,
   }: {
     hostName: string;
     avatarColor: string;
@@ -2100,15 +2144,25 @@ class FirebaseClient {
     categoryFilter?: string;
     totalRounds?: number;
     turnDurationSec?: number;
+    preferredRoomCode?: string;
   }): Promise<LocalSpeakingRoom> {
     const uid = this.requireUid();
     let code = '';
-    for (let i = 0; i < 5; i++) {
-      const candidate = generatePin6();
-      const snap = await getDoc(doc(db, 'speaking_rooms', candidate));
-      if (!snap.exists()) {
-        code = candidate;
-        break;
+    const cleanPref = String(preferredRoomCode || '').trim().toUpperCase();
+    if (/^[A-Z0-9]{6}$/.test(cleanPref)) {
+      const prefSnap = await getDoc(doc(db, 'speaking_rooms', cleanPref));
+      if (!prefSnap.exists()) {
+        code = cleanPref;
+      }
+    }
+    if (!code) {
+      for (let i = 0; i < 5; i++) {
+        const candidate = generatePin6();
+        const snap = await getDoc(doc(db, 'speaking_rooms', candidate));
+        if (!snap.exists()) {
+          code = candidate;
+          break;
+        }
       }
     }
     if (!code) throw new Error('Busy room codes right now. Please tap Host again.');

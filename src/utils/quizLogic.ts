@@ -1,11 +1,106 @@
 import {
   DifficultyLevel,
   QuizQuestion,
+  QuizQuestionType,
   RevealStandingEntry,
   RoomPlayer,
   ScoreRecord,
 } from '../types';
 import { DIFFICULTY_CONFIG } from './constants';
+
+const VALID_QUESTION_TYPES = new Set<QuizQuestionType>([
+  'MULTIPLE_CHOICE',
+  'TRUE_FALSE',
+  'TYPE_ANSWER',
+  'POLL',
+  'SLIDE',
+]);
+
+export function getQuestionType(question?: Pick<QuizQuestion, 'type' | 'options'> | null): QuizQuestionType {
+  const raw = String(question?.type || '').trim().toUpperCase() as QuizQuestionType;
+  if (VALID_QUESTION_TYPES.has(raw)) return raw;
+  return 'MULTIPLE_CHOICE';
+}
+
+export function isSlideQuestion(question?: Pick<QuizQuestion, 'type'> | null): boolean {
+  return getQuestionType(question) === 'SLIDE';
+}
+
+export function isPollQuestion(question?: Pick<QuizQuestion, 'type'> | null): boolean {
+  return getQuestionType(question) === 'POLL';
+}
+
+export function isTypeAnswerQuestion(question?: Pick<QuizQuestion, 'type'> | null): boolean {
+  return getQuestionType(question) === 'TYPE_ANSWER';
+}
+
+export function isTrueFalseQuestion(question?: Pick<QuizQuestion, 'type'> | null): boolean {
+  return getQuestionType(question) === 'TRUE_FALSE';
+}
+
+export function normalizeQuizTextAnswer(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/[.,/#!$%^&*;:{}=\-_`~()?"'«»؟،؛]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function evaluateTypeAnswer(question: QuizQuestion, typedAnswer: string): boolean {
+  const normUser = normalizeQuizTextAnswer(typedAnswer);
+  if (!normUser) return false;
+  const candidates: string[] = [];
+  if (Array.isArray(question.acceptedAnswers)) {
+    candidates.push(...question.acceptedAnswers);
+  }
+  if (Array.isArray(question.options)) {
+    const primary = question.options[Number(question.correctIndex || 0)] ?? question.options[0];
+    if (primary) candidates.push(primary);
+  }
+  return candidates.some((c) => {
+    const normCand = normalizeQuizTextAnswer(c);
+    return Boolean(normCand) && normCand === normUser;
+  });
+}
+
+export function summarizeQuizComposition(questions: readonly QuizQuestion[] = []): {
+  total: number;
+  playableQuestions: number;
+  slides: number;
+  mcq: number;
+  trueFalse: number;
+  typeAnswer: number;
+  poll: number;
+} {
+  let slides = 0;
+  let mcq = 0;
+  let trueFalse = 0;
+  let typeAnswer = 0;
+  let poll = 0;
+  for (const q of questions) {
+    const t = getQuestionType(q);
+    if (t === 'SLIDE') slides += 1;
+    else if (t === 'TRUE_FALSE') trueFalse += 1;
+    else if (t === 'TYPE_ANSWER') typeAnswer += 1;
+    else if (t === 'POLL') poll += 1;
+    else mcq += 1;
+  }
+  const total = questions.length;
+  return {
+    total,
+    playableQuestions: Math.max(0, total - slides),
+    slides,
+    mcq,
+    trueFalse,
+    typeAnswer,
+    poll,
+  };
+}
 
 export function computeQuizPointsEarned(
   isCorrect: boolean,
@@ -19,6 +114,27 @@ export function computeQuizPointsEarned(
   const speedBonus = Math.round(500 * ratio);
   const streakBonus = Math.min(Math.max(currentStreak, 0), 5) * 50;
   return 500 + speedBonus + streakBonus;
+}
+
+export function computeQuizPointsForQuestion(
+  question: QuizQuestion,
+  isCorrect: boolean,
+  timeRemainingSec: number,
+  totalLimitSec: number,
+  currentStreak: number
+): { points: number; nextStreak: number } {
+  const qType = getQuestionType(question);
+  if (qType === 'SLIDE') {
+    return { points: 0, nextStreak: currentStreak };
+  }
+  if (qType === 'POLL') {
+    return { points: 250, nextStreak: Math.max(1, currentStreak) };
+  }
+  const points = computeQuizPointsEarned(isCorrect, timeRemainingSec, totalLimitSec, currentStreak);
+  return {
+    points,
+    nextStreak: isCorrect ? currentStreak + 1 : 0,
+  };
 }
 
 export function computeAdaptiveDifficulty(streak: number, accuracyPct: number): DifficultyLevel {
@@ -37,9 +153,15 @@ export function shuffleArray<T>(arr: readonly T[]): T[] {
 }
 
 export function prepareDynamicQuizQuestions(questions: QuizQuestion[] = []): QuizQuestion[] {
-  return shuffleArray(questions).map((q) => {
-    const opts = q.options || [];
-    if (opts.length <= 1) return { ...q };
+  const hasSlides = questions.some((q) => isSlideQuestion(q));
+  const ordered = hasSlides ? [...questions] : shuffleArray(questions);
+
+  return ordered.map((q) => {
+    const qType = getQuestionType(q);
+    const opts = Array.isArray(q.options) ? [...q.options] : [];
+    if (qType !== 'MULTIPLE_CHOICE' || opts.length <= 1) {
+      return { ...q, type: qType, options: opts };
+    }
     const indexed = shuffleArray(opts.map((opt, idx) => ({ idx, opt })));
     const newCorrect = Math.max(
       0,
@@ -47,6 +169,7 @@ export function prepareDynamicQuizQuestions(questions: QuizQuestion[] = []): Qui
     );
     return {
       ...q,
+      type: qType,
       options: indexed.map((item) => item.opt),
       correctIndex: newCorrect,
     };
@@ -57,6 +180,9 @@ export function resolveQuestionLimitSec(
   question?: QuizQuestion | null,
   difficulty: DifficultyLevel = DifficultyLevel.MEDIUM
 ): number {
+  if (question && isSlideQuestion(question)) {
+    return 0;
+  }
   const raw = Number(question?.timeLimitSec || 0);
   if (raw >= 5 && raw <= 120) {
     if (difficulty === DifficultyLevel.EASY) return Math.max(raw, 25);
@@ -243,6 +369,33 @@ export function computeAnswerDistribution(
     }
   }
   return counts;
+}
+
+export function summarizeTypeAnswerResponses(
+  players: RoomPlayer[] = [],
+  questionIndex: number
+): Array<{ text: string; count: number; correct: boolean }> {
+  const map = new Map<string, { text: string; count: number; correct: boolean }>();
+  for (const p of players) {
+    if (Number(p.lastAnsweredQuestion ?? -1) !== Number(questionIndex)) continue;
+    const raw = String(p.lastAnswerText || '').trim();
+    if (!raw) continue;
+    const key = normalizeQuizTextAnswer(raw) || raw.toLowerCase();
+    const existing = map.get(key);
+    if (existing) {
+      existing.count += 1;
+      existing.correct = existing.correct || Boolean(p.lastAnswerCorrect);
+    } else {
+      map.set(key, {
+        text: raw,
+        count: 1,
+        correct: Boolean(p.lastAnswerCorrect),
+      });
+    }
+  }
+  return Array.from(map.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8);
 }
 
 /**

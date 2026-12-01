@@ -81,6 +81,9 @@ async function startServer() {
     const customPrompt = clampString(body.customPrompt || '', 400);
     const cefrLevel = normalizeCefr(body.cefrLevel);
     const language = body.language;
+    const rawMode = String(body.questionMode || 'MIXED').toUpperCase();
+    const questionMode =
+      rawMode === 'MCQ' || rawMode === 'SLIDES_AND_QUIZ' ? rawMode : 'MIXED';
     if (!resolvedTopic && !customPrompt) {
       res.status(400).json({ error: 'Please provide a quiz topic or prompt.' });
       return;
@@ -105,21 +108,35 @@ async function startServer() {
 
       for (let b = 0; b < batches; b++) {
         const needed = Math.min(batchSize, count - allQuestions.length);
+        const typeGuideEn =
+          questionMode === 'MCQ'
+            ? `Use MULTIPLE_CHOICE items only (type = "MULTIPLE_CHOICE", 4 options, correctIndex 0-3).`
+            : questionMode === 'SLIDES_AND_QUIZ'
+            ? `Mix teaching SLIDE items (type = "SLIDE", options = [], slideSubtitle, 2-3 crisp bullets, slideEmoji, slideAccent INDIGO|MINT|AMBER|CORAL, optional slideArabicNote) before related quiz items, plus MULTIPLE_CHOICE, TRUE_FALSE (2 options: ["True","False"]), TYPE_ANSWER (acceptedAnswers array + 1 primary answer in options), and POLL (no wrong answer).`
+            : `Mix engaging question types: MULTIPLE_CHOICE (4 options), TRUE_FALSE (2 options ["True","False"]), TYPE_ANSWER (acceptedAnswers + primary answer in options[0]), and 1 fun POLL.`;
+        const typeGuideAr =
+          questionMode === 'MCQ'
+            ? `استخدم أسئلة الاختيار من متعدد فقط (type = "MULTIPLE_CHOICE"، 4 خيارات، correctIndex من 0 إلى 3).`
+            : questionMode === 'SLIDES_AND_QUIZ'
+            ? `ادمج شرائح تعليمية (type = "SLIDE"، options = []، مع slideSubtitle و2-3 bullets مختصرة وslideEmoji وslideAccent) تسبق الأسئلة، مع مزيج من MULTIPLE_CHOICE وTRUE_FALSE (خياران: ["صحيح","خطأ"]) وTYPE_ANSWER (مصفوفة acceptedAnswers وإجابة أولى في options) وPOLL.`
+            : `نوّع أنماط الأسئلة بين MULTIPLE_CHOICE (4 خيارات) وTRUE_FALSE (["صحيح","خطأ"]) وTYPE_ANSWER (إجابة مكتوبة قصيرة في options[0] وacceptedAnswers) وPOLL.`;
+
         const promptText = isArabic
           ? [
-              `أنشئ اختباراً تفاعلياً ممتعاً باللغة العربية الفصحى المبسطة من ${needed} سؤال متعدد الخيارات.`,
+              `أنشئ اختباراً تفاعلياً ممتعاً باللغة العربية الفصحى السليمة من ${needed} عنصر.`,
               `المجال: ${resolvedTopic || 'ألغاز الجرائم والعلوم والفضاء'}`,
+              typeGuideAr,
               customPrompt ? `تعليمات إضافية: ${customPrompt}` : '',
               `تجنب أسئلة الإعراب والنحو المعقد تماماً. ركّز على المعلومات المشوقة والمنطق والاكتشافات.`,
-              `لكل سؤال: prompt واضح، 4 خيارات (options)، فهرس الإجابة الصحيحة (correctIndex من 0 إلى 3)، وقت (timeLimitSec = 20)، وتلميح قصير (tip).`
             ]
               .filter(Boolean)
               .join('\n')
           : [
-              `Create an engaging CEFR ${cefrLevel} English learning quiz with exactly ${needed} multiple-choice questions.`,
+              `Create an engaging CEFR ${cefrLevel} English learning quiz deck with exactly ${needed} items.`,
               `Topic: ${resolvedTopic || 'Everyday English & Idioms'}`,
+              typeGuideEn,
               customPrompt ? `Extra instructions: ${customPrompt}` : '',
-              `Each question must have a clear prompt, 4 distinct options, correctIndex (0-3), timeLimitSec (15-25), and a friendly teaching tip.`
+              `Every quiz item must include a clear prompt, appropriate type, valid options, correctIndex, timeLimitSec (0 for SLIDE, 15-25 for questions), and a friendly teaching tip.`,
             ]
               .filter(Boolean)
               .join('\n');
@@ -139,12 +156,19 @@ async function startServer() {
                     type: Type.OBJECT,
                     properties: {
                       prompt: { type: Type.STRING },
+                      type: { type: Type.STRING },
                       options: { type: Type.ARRAY, items: { type: Type.STRING } },
                       correctIndex: { type: Type.INTEGER },
+                      acceptedAnswers: { type: Type.ARRAY, items: { type: Type.STRING } },
                       timeLimitSec: { type: Type.INTEGER },
-                      tip: { type: Type.STRING }
+                      tip: { type: Type.STRING },
+                      slideSubtitle: { type: Type.STRING },
+                      bullets: { type: Type.ARRAY, items: { type: Type.STRING } },
+                      slideEmoji: { type: Type.STRING },
+                      slideAccent: { type: Type.STRING },
+                      slideArabicNote: { type: Type.STRING },
                     },
-                    required: ['prompt', 'options', 'correctIndex']
+                    required: ['prompt']
                   }
                 }
               },
@@ -159,12 +183,91 @@ async function startServer() {
         }
         if (Array.isArray(parsed.questions)) {
           for (const q of parsed.questions) {
-            if (q?.prompt && Array.isArray(q?.options) && q.options.length >= 2) {
-              const opts = q.options.slice(0, 4).map((o: unknown) => clampString(o, 140));
-              while (opts.length < 4) opts.push(`Option ${opts.length + 1}`);
-              const correctIndex = Math.max(0, Math.min(3, Number(q.correctIndex || 0)));
+            if (!q?.prompt) continue;
+            const rawType = String(q.type || 'MULTIPLE_CHOICE').trim().toUpperCase();
+            const qType =
+              rawType === 'SLIDE' ||
+              rawType === 'TRUE_FALSE' ||
+              rawType === 'TYPE_ANSWER' ||
+              rawType === 'POLL'
+                ? rawType
+                : 'MULTIPLE_CHOICE';
+
+            if (qType === 'SLIDE') {
+              const bullets = Array.isArray(q.bullets)
+                ? q.bullets.map((line: unknown) => clampString(line, 160)).filter(Boolean).slice(0, 4)
+                : [];
+              const rawAccent = String(q.slideAccent || 'INDIGO').toUpperCase();
+              const slideAccent =
+                rawAccent === 'MINT' || rawAccent === 'AMBER' || rawAccent === 'CORAL'
+                  ? rawAccent
+                  : 'INDIGO';
               allQuestions.push({
                 prompt: clampString(q.prompt, 240),
+                type: 'SLIDE',
+                options: [],
+                correctIndex: 0,
+                timeLimitSec: 0,
+                tip: clampString(q.tip || '', 220),
+                slideSubtitle: clampString(q.slideSubtitle || '', 160),
+                bullets,
+                slideEmoji: clampString(q.slideEmoji || '📖', 8) || '📖',
+                slideAccent,
+                slideLayout: 'KEY_TAKEAWAY',
+                slideArabicNote: clampString(q.slideArabicNote || '', 200),
+              });
+              continue;
+            }
+
+            if (qType === 'TYPE_ANSWER') {
+              const accepted = Array.isArray(q.acceptedAnswers)
+                ? q.acceptedAnswers.map((a: unknown) => clampString(a, 80)).filter(Boolean)
+                : [];
+              const firstOpt = Array.isArray(q.options) ? clampString(q.options[0], 80) : '';
+              const primary = firstOpt || accepted[0] || '';
+              if (!primary) continue;
+              if (!accepted.includes(primary)) accepted.unshift(primary);
+              allQuestions.push({
+                prompt: clampString(q.prompt, 240),
+                type: 'TYPE_ANSWER',
+                options: [primary],
+                acceptedAnswers: accepted.slice(0, 6),
+                correctIndex: 0,
+                timeLimitSec: Math.max(12, Math.min(60, Number(q.timeLimitSec || 25))),
+                tip: clampString(q.tip || '', 220),
+              });
+              continue;
+            }
+
+            if (qType === 'TRUE_FALSE') {
+              const opts =
+                Array.isArray(q.options) && q.options.length >= 2
+                  ? [clampString(q.options[0], 60), clampString(q.options[1], 60)]
+                  : isArabic
+                  ? ['صحيح', 'خطأ']
+                  : ['True', 'False'];
+              const correctIndex = Number(q.correctIndex) === 1 ? 1 : 0;
+              allQuestions.push({
+                prompt: clampString(q.prompt, 240),
+                type: 'TRUE_FALSE',
+                options: opts,
+                correctIndex,
+                timeLimitSec: Math.max(10, Math.min(60, Number(q.timeLimitSec || 18))),
+                tip: clampString(q.tip || '', 220),
+              });
+              continue;
+            }
+
+            if (Array.isArray(q?.options) && q.options.length >= 2) {
+              const opts = q.options.slice(0, 4).map((o: unknown) => clampString(o, 140));
+              if (qType === 'MULTIPLE_CHOICE') {
+                while (opts.length < 4) opts.push(`Option ${opts.length + 1}`);
+              }
+              const maxIdx = Math.max(0, opts.length - 1);
+              const correctIndex = Math.max(0, Math.min(maxIdx, Number(q.correctIndex || 0)));
+              allQuestions.push({
+                prompt: clampString(q.prompt, 240),
+                type: qType,
                 options: opts,
                 correctIndex,
                 timeLimitSec: Math.max(10, Math.min(60, Number(q.timeLimitSec || 20))),

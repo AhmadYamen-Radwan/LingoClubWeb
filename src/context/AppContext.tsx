@@ -132,7 +132,7 @@ export interface AppContextValue {
   toast: (message: string, kind?: ToastItem['kind']) => void;
   confettiVersion: number;
   triggerConfetti: () => void;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: (stayOnCurrentRoute?: boolean) => Promise<void>;
   signInWithGoogleRedirect: () => Promise<void>;
   enterOfflineMode: (name?: string) => void;
   signOut: () => Promise<void>;
@@ -183,6 +183,7 @@ export interface AppContextValue {
     cefrLevel: CefrLevel | string;
     questions: QuizQuestion[];
   }) => Promise<string>;
+  connectLocalQuizRoomToCloud: () => Promise<string>;
   joinRoomByPin: (params: {
     roomCode: string;
     nickname: string;
@@ -192,7 +193,13 @@ export interface AppContextValue {
   setRoomPlayerTeam: (playerUid: string, teamId: string, teamName: string) => void;
   leaveRoom: () => Promise<void>;
   advanceRoomPhase: (newStatus: RoomStatus | string, nextQuestionIndex?: number) => Promise<void>;
-  submitRoomAnswer: (selectedIndex: number, isCorrect: boolean, pointsEarned: number, newStreak: number) => Promise<void>;
+  submitRoomAnswer: (
+    selectedIndex: number,
+    isCorrect: boolean,
+    pointsEarned: number,
+    newStreak: number,
+    answerText?: string
+  ) => Promise<void>;
   sendRoomChatMessage: (text: string, messageType?: 'TEXT' | 'REACTION') => Promise<void>;
   deleteRoomChatMessage: (messageId: string) => Promise<void>;
   // Host Multiplayer Arcade Rooms
@@ -203,6 +210,7 @@ export interface AppContextValue {
     targetTasks?: number;
     mode?: 'LOCAL' | 'CLOUD';
   }) => Promise<HostArcadeRoom>;
+  connectLocalArcadeToCloud: () => Promise<HostArcadeRoom>;
   joinHostArcadeRoom: (params: {
     roomCode: string;
     nickname?: string;
@@ -800,11 +808,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRecentStickers(updated);
   }, []);
 
-  const signInWithGoogle = useCallback(async () => {
-    await firebaseClient.signInWithGoogle();
-    toast('Signed in with Google!', 'info');
-    navigate('home');
-  }, [navigate, toast]);
+  const signInWithGoogle = useCallback(
+    async (stayOnCurrentRoute = false) => {
+      await firebaseClient.signInWithGoogle();
+      toast('Signed in with Google! Cloud Sync is now active.', 'info');
+      if (!stayOnCurrentRoute) {
+        navigate('home');
+      }
+    },
+    [navigate, toast]
+  );
 
   const signInWithGoogleRedirect = useCallback(async () => {
     await firebaseClient.signInWithGoogleRedirect();
@@ -1529,8 +1542,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Host Multiplayer Arcade Room actions (supports LOCAL + cross-device CLOUD mode)
   const createHostArcadeRoom = useCallback<AppContextValue['createHostArcadeRoom']>(
     async ({ gameMode, gameTitle, teamCount = 2, targetTasks = 8, mode = 'LOCAL' }) => {
-      const effectiveMode = mode === 'CLOUD' && !isOfflineMode ? 'CLOUD' : 'LOCAL';
-      if (effectiveMode === 'CLOUD') {
+      if (mode === 'CLOUD') {
+        if (isOfflineMode) {
+          throw new Error('CLOUD_SIGN_IN_REQUIRED');
+        }
         const created = await firebaseClient.createCloudArcadeRoom({
           hostName: profileRef.current.displayName,
           gameMode,
@@ -1572,11 +1587,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatedAtMs: Date.now(),
       });
       sfx.playSuccess();
-      toast(`Hosted Arcade Room ${created.roomCode}! Share the PIN to invite players.`, 'info');
+      toast(`Hosted Arcade Room ${created.roomCode}! Share the PIN or tap Connect to Cloud anytime.`, 'info');
       return created;
     },
     [currentUid, isOfflineMode, setRoomBookmark, sfx, toast]
   );
+
+  const connectLocalArcadeToCloud = useCallback(async () => {
+    if (!hostArcadeRoom || hostArcadeMode !== 'LOCAL') {
+      throw new Error('Open a Local Host Arcade room first.');
+    }
+    if (isOfflineMode) {
+      throw new Error('CLOUD_SIGN_IN_REQUIRED');
+    }
+    const created = await firebaseClient.createCloudArcadeRoom({
+      hostName: hostArcadeRoom.hostName || profileRef.current.displayName,
+      gameMode: hostArcadeRoom.gameMode,
+      gameTitle: hostArcadeRoom.gameTitle,
+      teamCount: hostArcadeRoom.teamCount,
+      targetTasks: hostArcadeRoom.targetTasks,
+      preferredRoomCode: hostArcadeRoom.roomCode,
+    });
+    if (hostArcadeRoom.status !== 'LOBBY') {
+      await firebaseClient.updateCloudArcadeRoom(created.roomCode, {
+        status: hostArcadeRoom.status,
+        teams: hostArcadeRoom.teams,
+        teamMetrics: hostArcadeRoom.teamMetrics,
+      });
+    }
+    nearbySync.markLocalArcadeBridged(hostArcadeRoom.roomCode, created.roomCode);
+    const synced: HostArcadeRoom = {
+      ...created,
+      status: hostArcadeRoom.status,
+      teams: hostArcadeRoom.teams,
+      teamMetrics: hostArcadeRoom.teamMetrics,
+    };
+    prevArcadePlayersRef.current[created.roomCode] = [];
+    setHostArcadeMode('CLOUD');
+    setHostArcadeRoom(synced);
+    setRoomBookmark({
+      kind: 'ARCADE',
+      mode: 'CLOUD',
+      roomCode: created.roomCode,
+      title: created.gameTitle,
+      updatedAtMs: Date.now(),
+    });
+    sfx.playSuccess();
+    toast(`Connected Local Arcade room to Cloud! Live PIN: ${created.roomCode}`, 'info');
+    return synced;
+  }, [hostArcadeMode, hostArcadeRoom, isOfflineMode, setRoomBookmark, sfx, toast]);
 
   const joinHostArcadeRoom = useCallback<AppContextValue['joinHostArcadeRoom']>(
     async ({ roomCode, nickname, avatarColor = 'INDIGO', preferredTeamId = '', preferredMode = 'AUTO' }) => {
@@ -1584,7 +1643,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nick = nickname || profileRef.current.displayName;
       const localCheck = nearbySync.getHostArcadeRoom(clean);
 
-      if (preferredMode === 'LOCAL' || isOfflineMode || (preferredMode === 'AUTO' && localCheck)) {
+      const joinLocal = () => {
         const joined = nearbySync.joinHostArcadeRoom({
           roomCode: clean,
           playerUid: currentUid,
@@ -1608,10 +1667,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sfx.playSuccess();
         toast(`Joined Host Arcade Room ${joined.roomCode}!`, 'info');
         return joined;
+      };
+
+      if (preferredMode === 'LOCAL') {
+        return joinLocal();
+      }
+      if (preferredMode === 'AUTO' && localCheck && !localCheck.bridgedCloudPin) {
+        return joinLocal();
+      }
+
+      const targetCloudPin =
+        preferredMode === 'AUTO' && localCheck?.bridgedCloudPin ? localCheck.bridgedCloudPin : clean;
+
+      if (isOfflineMode) {
+        if (preferredMode === 'AUTO' && localCheck) {
+          return joinLocal();
+        }
+        throw new Error('CLOUD_SIGN_IN_REQUIRED');
       }
 
       const joinedCloud = await firebaseClient.joinCloudArcadeRoom({
-        roomCode: clean,
+        roomCode: targetCloudPin,
         nickname: nick,
         avatarColor,
         preferredTeamId,
@@ -1900,22 +1976,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const setRoomPlayerTeam = useCallback(
     (playerUid: string, teamId: string, teamName: string) => {
-      if (!roomSession || roomSession.mode !== 'LOCAL') return;
-      nearbySync.setLocalQuizPlayerTeam({
-        roomCode: roomSession.roomCode,
-        playerUid,
-        teamId,
-        teamName,
-      });
+      if (!roomSession) return;
+      if (roomSession.mode === 'LOCAL') {
+        nearbySync.setLocalQuizPlayerTeam({
+          roomCode: roomSession.roomCode,
+          playerUid,
+          teamId,
+          teamName,
+        });
+      } else if (playerUid === currentUid) {
+        void firebaseClient.updateRoomPlayerTeam(roomSession.roomCode, teamId, teamName).catch(() => {});
+      }
     },
-    [roomSession]
+    [currentUid, roomSession]
   );
 
   // Live Quiz Rooms
   const hostRoom = useCallback<AppContextValue['hostRoom']>(
     async ({ mode, quizTitle, cefrLevel, questions }) => {
-      const effectiveMode = mode === 'CLOUD' && !isOfflineMode ? 'CLOUD' : 'LOCAL';
-      if (effectiveMode === 'CLOUD') {
+      if (mode === 'CLOUD') {
+        if (isOfflineMode) {
+          throw new Error('CLOUD_SIGN_IN_REQUIRED');
+        }
         const code = await firebaseClient.createQuizRoom({
           hostName: profileRef.current.displayName,
           quizTitle,
@@ -2002,6 +2084,60 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [awardActivity, currentUid, isOfflineMode, setRoomBookmark]
   );
 
+  const connectLocalQuizRoomToCloud = useCallback(async () => {
+    if (!roomSession || roomSession.mode !== 'LOCAL' || !roomSession.room || !roomSession.isHost) {
+      throw new Error('Only the host of an active Local Quiz room can connect it to Cloud.');
+    }
+    if (isOfflineMode) {
+      throw new Error('CLOUD_SIGN_IN_REQUIRED');
+    }
+    const localRoom = roomSession.room;
+    const cloudCode = await firebaseClient.createQuizRoom({
+      hostName: localRoom.hostName || profileRef.current.displayName,
+      quizTitle: localRoom.quizTitle,
+      cefrLevel: localRoom.cefrLevel,
+      questions: localRoom.questions,
+      preferredRoomCode: localRoom.roomCode,
+    });
+    if (localRoom.status !== RoomStatus.LOBBY || localRoom.currentQuestionIndex > 0) {
+      await firebaseClient.advanceRoomPhase({
+        roomCode: cloudCode,
+        newStatus: localRoom.status,
+        questionIndex: localRoom.currentQuestionIndex,
+        questionStartedAtMs: localRoom.questionStartedAtMs || Date.now(),
+        leaderboard: buildRoomLeaderboardEntries(roomSession.players),
+      });
+    }
+    nearbySync.markLocalQuizBridged(localRoom.roomCode, cloudCode);
+    prevPlayersByRoomRef.current[cloudCode] = [];
+    setRoomSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            mode: 'CLOUD',
+            roomCode: cloudCode,
+            room: {
+              ...localRoom,
+              roomCode: cloudCode,
+              hostUid: currentUid,
+              bridgedCloudPin: cloudCode,
+            },
+            players: [],
+          }
+        : prev
+    );
+    setRoomBookmark({
+      kind: 'QUIZ',
+      mode: 'CLOUD',
+      roomCode: cloudCode,
+      title: localRoom.quizTitle,
+      updatedAtMs: Date.now(),
+    });
+    sfx.playSuccess();
+    toast(`Local room connected to Cloud! Cross-device PIN: ${cloudCode}`, 'info');
+    return cloudCode;
+  }, [currentUid, isOfflineMode, roomSession, setRoomBookmark, sfx, toast]);
+
   const joinRoomByPin = useCallback<AppContextValue['joinRoomByPin']>(
     async ({ roomCode, nickname, avatarColor, preferredMode = 'AUTO' }) => {
       const clean = roomCode.trim().toUpperCase();
@@ -2039,28 +2175,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       };
 
-      if (preferredMode === 'LOCAL' || isOfflineMode) {
+      if (preferredMode === 'LOCAL') {
         tryLocal();
         return;
       }
 
       const localCheck = nearbySync.getLocalQuizRoom(clean);
-      if (preferredMode === 'AUTO' && localCheck) {
+      if (preferredMode === 'AUTO' && localCheck && !localCheck.bridgedCloudPin) {
         tryLocal();
         return;
       }
 
+      const targetCloudPin =
+        preferredMode === 'AUTO' && localCheck?.bridgedCloudPin ? localCheck.bridgedCloudPin : clean;
+
+      if (isOfflineMode) {
+        if (preferredMode === 'AUTO' && localCheck) {
+          tryLocal();
+          return;
+        }
+        throw new Error('CLOUD_SIGN_IN_REQUIRED');
+      }
+
       const room = await firebaseClient.joinRoom({
-        roomCode: clean,
+        roomCode: targetCloudPin,
         nickname: nick,
         avatarColor,
         teamId: profileRef.current.teamId,
         teamName: profileRef.current.teamName,
       });
-      prevPlayersByRoomRef.current[clean] = [];
+      prevPlayersByRoomRef.current[targetCloudPin] = [];
       setRoomSession({
         mode: 'CLOUD',
-        roomCode: clean,
+        roomCode: targetCloudPin,
         isHost: room.hostUid === currentUid,
         nickname: nick,
         avatarColor,
@@ -2073,7 +2220,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setRoomBookmark({
         kind: 'QUIZ',
         mode: 'CLOUD',
-        roomCode: clean,
+        roomCode: targetCloudPin,
         title: room.quizTitle,
         updatedAtMs: Date.now(),
       });
@@ -2185,7 +2332,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const submitRoomAnswer = useCallback(
-    async (selectedIndex: number, isCorrect: boolean, pointsEarned: number, newStreak: number) => {
+    async (
+      selectedIndex: number,
+      isCorrect: boolean,
+      pointsEarned: number,
+      newStreak: number,
+      answerText?: string
+    ) => {
       if (!roomSession?.room) return;
       const qIdx = roomSession.room.currentQuestionIndex;
       if (roomSession.answeredQuestionIndex === qIdx) return;
@@ -2216,6 +2369,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           pointsEarned,
           newScore: nextScore,
           newStreak,
+          answerText,
         });
       } else {
         await firebaseClient.submitRoomAnswer({
@@ -2226,6 +2380,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           pointsEarned,
           newScore: nextScore,
           newStreak,
+          answerText,
         });
       }
     },
@@ -2623,6 +2778,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toggleTeamMessagePin,
     deleteTeamMessage,
     hostRoom,
+    connectLocalQuizRoomToCloud,
     joinRoomByPin,
     setRoomPlayerTeam,
     leaveRoom,
@@ -2631,6 +2787,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     sendRoomChatMessage,
     deleteRoomChatMessage,
     createHostArcadeRoom,
+    connectLocalArcadeToCloud,
     joinHostArcadeRoom,
     switchHostArcadeTeam,
     startHostArcadeRoom,

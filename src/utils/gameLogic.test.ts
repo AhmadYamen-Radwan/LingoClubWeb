@@ -130,3 +130,99 @@ test('BiDi helpers detect Arabic, Latin, and mixed string base directions accura
   assert.equal(resolveTextDirection('12345 — ???'), 'ltr');
 });
 
+test('Kahoot CSV export/import preserves 8-col pure MCQ and 16-col mixed Slide/TF/Type/Poll decks', () => {
+  const pureMcqCsv = quizToKahootCsv({
+    title: 'Pure MCQ',
+    questions: [
+      {
+        prompt: 'Pick one',
+        options: ['A', 'B', 'C', 'D'],
+        correctIndex: 1,
+        timeLimitSec: 20,
+        tip: 'Tip A',
+      },
+    ],
+  });
+  const pureHeader = pureMcqCsv.split('\n')[0];
+  assert.equal(pureHeader.split(',').length, 8);
+
+  const mixedDeck = {
+    title: 'Syrian Culture & Idioms',
+    topic: 'Mixed Deck',
+    cefrLevel: CefrLevel.B2,
+    questions: [
+      {
+        type: 'SLIDE' as const,
+        prompt: 'Welcome to Damascus',
+        slideSubtitle: 'Historic Pearl of the Levant',
+        tip: 'Let us explore key cultural phrases before the quiz begins.',
+        bullets: ['Jasmine courtyards', 'Umayyad architecture', 'Traditional hospitality'],
+        slideArabicNote: 'أهلاً بكم في دمشق — مدينة الياسمين',
+        slideLayout: 'SPOTLIGHT' as const,
+        slideAccent: 'MINT' as const,
+        slideEmoji: '🌿',
+        options: [],
+        correctIndex: 0,
+        timeLimitSec: 0,
+      },
+      {
+        type: 'TRUE_FALSE' as const,
+        prompt: 'Damascus is among the oldest continuously inhabited cities.',
+        options: ['True', 'False'],
+        correctIndex: 0,
+        timeLimitSec: 15,
+        tip: 'Thousands of years of history.',
+      },
+      {
+        type: 'TYPE_ANSWER' as const,
+        prompt: 'Type the famous flower symbol of Damascus:',
+        options: ['Jasmine'],
+        acceptedAnswers: ['Jasmine', 'Yasmin'],
+        correctIndex: 0,
+        timeLimitSec: 25,
+      },
+      {
+        type: 'POLL' as const,
+        prompt: 'Which snack sounds best right now?',
+        options: ['Pistachio Baklava', 'Fresh Mint Tea', 'Falafel Wrap'],
+        correctIndex: 0,
+        timeLimitSec: 20,
+      },
+      {
+        type: 'MULTIPLE_CHOICE' as const,
+        prompt: 'What does "break the ice" mean?',
+        options: ['Melt ice', 'Start a friendly conversation', 'Leave quickly', 'Stay silent'],
+        correctIndex: 1,
+        timeLimitSec: 20,
+      },
+    ],
+  };
+
+  const extendedCsv = quizToKahootCsv(mixedDeck);
+  const extHeader = extendedCsv.split('\n')[0];
+  assert.equal(extHeader.split(',').length, 16);
+
+  const parsed = parseKahootCsv(extendedCsv, { title: mixedDeck.title, cefrLevel: CefrLevel.B2 });
+  assert.equal(parsed.questions.length, 5);
+  assert.equal(parsed.questions[0].type, 'SLIDE');
+  assert.equal(parsed.questions[0].prompt, 'Welcome to Damascus');
+  assert.equal(parsed.questions[0].slideSubtitle, 'Historic Pearl of the Levant');
+  assert.equal(parsed.questions[0].tip, 'Let us explore key cultural phrases before the quiz begins.');
+  assert.deepEqual(parsed.questions[0].bullets, ['Jasmine courtyards', 'Umayyad architecture', 'Traditional hospitality']);
+  assert.equal(parsed.questions[0].slideArabicNote, 'أهلاً بكم في دمشق — مدينة الياسمين');
+  assert.equal(parsed.questions[0].slideLayout, 'SPOTLIGHT');
+  assert.equal(parsed.questions[0].slideAccent, 'MINT');
+  assert.equal(parsed.questions[0].slideEmoji, '🌿');
+
+  assert.equal(parsed.questions[1].type, 'TRUE_FALSE');
+  assert.equal(parsed.questions[1].correctIndex, 0);
+
+  assert.equal(parsed.questions[2].type, 'TYPE_ANSWER');
+  assert.deepEqual(parsed.questions[2].acceptedAnswers, ['Jasmine', 'Yasmin']);
+
+  assert.equal(parsed.questions[3].type, 'POLL');
+  assert.equal(parsed.questions[3].options.length, 3);
+
+  assert.equal(parsed.questions[4].type, 'MULTIPLE_CHOICE');
+  assert.equal(parsed.questions[4].correctIndex, 1);
+});

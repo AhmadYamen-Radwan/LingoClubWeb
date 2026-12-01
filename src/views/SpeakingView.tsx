@@ -82,6 +82,7 @@ export const SpeakingView: React.FC = () => {
     toast,
     triggerConfetti,
     navigate,
+    signInWithGoogle,
     activeRoomBookmark,
     setRoomBookmark,
   } = useApp();
@@ -137,6 +138,9 @@ export const SpeakingView: React.FC = () => {
   const [roomTranscript, setRoomTranscript] = useState<string>('');
   const [roomLastEval, setRoomLastEval] = useState<SpeakingTurnEvaluation | null>(null);
   const [roomSelectedWords, setRoomSelectedWords] = useState<string[]>([]);
+  const [cloudPromptAction, setCloudPromptAction] = useState<'HOST' | 'JOIN' | 'BRIDGE' | null>(null);
+  const [signingInCloud, setSigningInCloud] = useState<boolean>(false);
+  const [bridgingCloud, setBridgingCloud] = useState<boolean>(false);
 
   // Configurable Pronunciation Lab milestone celebration state
   const [milestoneGoal, setMilestoneGoal] = useState<number>(SPEAKING_MILESTONE_TARGET);
@@ -600,18 +604,16 @@ export const SpeakingView: React.FC = () => {
     triggerConfetti,
   ]);
 
-  const handleCreateSpeakingRoom = async () => {
+  const createRoomInMode = async (targetMode: 'LOCAL' | 'CLOUD') => {
     setCreatingRoom(true);
     const firstChallenge = pickRandomSpeakingChallenge({
       cefrFilter,
       categoryFilter,
       excludeIds: usedChallengeIds,
     });
-    const usedMode: 'LOCAL' | 'CLOUD' =
-      roomModeChoice === 'CLOUD' && !isOfflineMode ? 'CLOUD' : 'LOCAL';
     try {
       const created =
-        usedMode === 'CLOUD'
+        targetMode === 'CLOUD'
           ? await firebaseClient.createCloudSpeakingRoom({
               hostName: profile.displayName || 'Host',
               avatarColor: 'INDIGO',
@@ -632,7 +634,7 @@ export const SpeakingView: React.FC = () => {
               turnDurationSec: turnSec,
             });
       celebratedMilestoneKeysRef.current.clear();
-      setSpeakingRoomMode(usedMode);
+      setSpeakingRoomMode(targetMode);
       setSpeakingRoom(created);
       setRoomTranscript('');
       setRoomLastEval(null);
@@ -643,20 +645,115 @@ export const SpeakingView: React.FC = () => {
       });
       setRoomBookmark({
         kind: 'SPEAKING',
-        mode: usedMode,
+        mode: targetMode,
         roomCode: created.roomCode,
         title: firstChallenge.title,
         updatedAtMs: Date.now(),
       });
+      setCloudPromptAction(null);
       playEvent('buzzer-press');
       toast(
-        `Speaking Room ${created.roomCode} created (${usedMode === 'CLOUD' ? 'Cloud Live' : 'Local Cross-Tab'})!`,
+        `Speaking Room ${created.roomCode} created (${targetMode === 'CLOUD' ? 'Cloud Live' : 'Local Cross-Tab'})!`,
         'info'
       );
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Unable to create speaking room.', 'error');
     } finally {
       setCreatingRoom(false);
+    }
+  };
+
+  const handleCreateSpeakingRoom = async () => {
+    if (roomModeChoice === 'CLOUD' && isOfflineMode) {
+      setCloudPromptAction('HOST');
+      return;
+    }
+    await createRoomInMode(roomModeChoice);
+  };
+
+  const joinRoomByCode = async (clean: string, preferredMode: 'AUTO' | 'CLOUD' = 'AUTO') => {
+    setJoiningRoom(true);
+    try {
+      const localCheck = nearbySync.getSpeakingRoom(clean);
+      if (preferredMode === 'AUTO' && localCheck && !localCheck.bridgedCloudPin) {
+        const joined = nearbySync.joinSpeakingRoom({
+          roomCode: clean,
+          playerUid: currentUid,
+          nickname: profile.displayName || 'Speaker',
+          avatarColor: 'CORAL',
+        });
+        celebratedMilestoneKeysRef.current.clear();
+        setSpeakingRoomMode('LOCAL');
+        setSpeakingRoom(joined);
+        setRoomTranscript('');
+        setRoomLastEval(null);
+        setSpeechSnapshot({
+          ...EMPTY_SPEECH_SNAPSHOT,
+          speechApiSupported: isSpeechRecognitionAvailable(),
+        });
+        setRoomBookmark({
+          kind: 'SPEAKING',
+          mode: 'LOCAL',
+          roomCode: clean,
+          title:
+            SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === joined.challengeId)?.title ||
+            'Speaking Room',
+          updatedAtMs: Date.now(),
+        });
+        setCloudPromptAction(null);
+        playEvent('answer-reveal');
+        return;
+      }
+
+      const targetCloudPin =
+        preferredMode === 'AUTO' && localCheck?.bridgedCloudPin ? localCheck.bridgedCloudPin : clean;
+
+      if (isOfflineMode) {
+        if (preferredMode === 'AUTO' && localCheck) {
+          const joined = nearbySync.joinSpeakingRoom({
+            roomCode: clean,
+            playerUid: currentUid,
+            nickname: profile.displayName || 'Speaker',
+            avatarColor: 'CORAL',
+          });
+          setSpeakingRoomMode('LOCAL');
+          setSpeakingRoom(joined);
+          playEvent('answer-reveal');
+          return;
+        }
+        setCloudPromptAction('JOIN');
+        return;
+      }
+
+      const joined = await firebaseClient.joinCloudSpeakingRoom({
+        roomCode: targetCloudPin,
+        nickname: profile.displayName || 'Speaker',
+        avatarColor: 'CORAL',
+      });
+      celebratedMilestoneKeysRef.current.clear();
+      setSpeakingRoomMode('CLOUD');
+      setSpeakingRoom(joined);
+      setRoomTranscript('');
+      setRoomLastEval(null);
+      setSpeechSnapshot({
+        ...EMPTY_SPEECH_SNAPSHOT,
+        speechApiSupported: isSpeechRecognitionAvailable(),
+      });
+      setRoomBookmark({
+        kind: 'SPEAKING',
+        mode: 'CLOUD',
+        roomCode: joined.roomCode,
+        title:
+          SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === joined.challengeId)?.title ||
+          'Speaking Room',
+        updatedAtMs: Date.now(),
+      });
+      setCloudPromptAction(null);
+      playEvent('answer-reveal');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Room not found.', 'error');
+    } finally {
+      setJoiningRoom(false);
     }
   };
 
@@ -667,49 +764,54 @@ export const SpeakingView: React.FC = () => {
       toast('Enter a 6-character Speaking Room PIN.', 'error');
       return;
     }
-    setJoiningRoom(true);
+    await joinRoomByCode(clean, 'AUTO');
+  };
+
+  const handleConnectSpeakingRoomToCloud = async () => {
+    if (!speakingRoom || speakingRoomMode !== 'LOCAL') return;
+    if (isOfflineMode) {
+      setCloudPromptAction('BRIDGE');
+      return;
+    }
+    setBridgingCloud(true);
     try {
-      const hasLocal = Boolean(nearbySync.getSpeakingRoom(clean));
-      let joined: LocalSpeakingRoom;
-      let joinedMode: 'LOCAL' | 'CLOUD' = 'LOCAL';
-      if (hasLocal || isOfflineMode) {
-        joined = nearbySync.joinSpeakingRoom({
-          roomCode: clean,
-          playerUid: currentUid,
-          nickname: profile.displayName || 'Speaker',
-          avatarColor: 'CORAL',
+      const created = await firebaseClient.createCloudSpeakingRoom({
+        hostName: speakingRoom.hostName || profile.displayName || 'Host',
+        avatarColor: 'INDIGO',
+        challengeId: speakingRoom.challengeId,
+        cefrFilter: speakingRoom.cefrFilter,
+        categoryFilter: speakingRoom.categoryFilter,
+        totalRounds: speakingRoom.totalRounds,
+        turnDurationSec: speakingRoom.turnDurationSec,
+        preferredRoomCode: speakingRoom.roomCode,
+      });
+      if (speakingRoom.roundNumber > 1 || (speakingRoom.turns || []).length > 0) {
+        await firebaseClient.updateCloudSpeakingRoom(created.roomCode, {
+          roundNumber: speakingRoom.roundNumber,
+          turns: speakingRoom.turns || [],
         });
-      } else {
-        joined = await firebaseClient.joinCloudSpeakingRoom({
-          roomCode: clean,
-          nickname: profile.displayName || 'Speaker',
-          avatarColor: 'CORAL',
-        });
-        joinedMode = 'CLOUD';
       }
-      celebratedMilestoneKeysRef.current.clear();
-      setSpeakingRoomMode(joinedMode);
-      setSpeakingRoom(joined);
-      setRoomTranscript('');
-      setRoomLastEval(null);
-      setSpeechSnapshot({
-        ...EMPTY_SPEECH_SNAPSHOT,
-        speechApiSupported: isSpeechRecognitionAvailable(),
+      nearbySync.markLocalSpeakingBridged(speakingRoom.roomCode, created.roomCode);
+      setSpeakingRoomMode('CLOUD');
+      setSpeakingRoom({
+        ...created,
+        roundNumber: speakingRoom.roundNumber,
+        turns: speakingRoom.turns || [],
       });
       setRoomBookmark({
         kind: 'SPEAKING',
-        mode: joinedMode,
-        roomCode: clean,
-        title:
-          SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === joined.challengeId)?.title ||
-          'Speaking Room',
+        mode: 'CLOUD',
+        roomCode: created.roomCode,
+        title: roomChallenge.title,
         updatedAtMs: Date.now(),
       });
-      playEvent('answer-reveal');
+      setCloudPromptAction(null);
+      sfx.playSuccess();
+      toast(`Connected Speaking Room to Cloud! Live PIN: ${created.roomCode}`, 'info');
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Room not found.', 'error');
+      toast(err instanceof Error ? err.message : 'Could not connect speaking room to Cloud.', 'error');
     } finally {
-      setJoiningRoom(false);
+      setBridgingCloud(false);
     }
   };
 
@@ -1665,17 +1767,15 @@ export const SpeakingView: React.FC = () => {
                 <div className="row-wrap" style={{ gap: 6 }}>
                   <button
                     type="button"
-                    className={`chip ${roomModeChoice === 'LOCAL' || isOfflineMode ? 'selected' : ''}`}
+                    className={`chip ${roomModeChoice === 'LOCAL' ? 'selected' : ''}`}
                     onClick={() => setRoomModeChoice('LOCAL')}
                   >
                     📡 Local Cross-Tab
                   </button>
                   <button
                     type="button"
-                    disabled={isOfflineMode}
-                    className={`chip ${roomModeChoice === 'CLOUD' && !isOfflineMode ? 'selected' : ''}`}
+                    className={`chip ${roomModeChoice === 'CLOUD' ? 'selected' : ''}`}
                     onClick={() => setRoomModeChoice('CLOUD')}
-                    title={isOfflineMode ? 'Sign in with Google on Profile/Auth to host Cloud rooms' : undefined}
                   >
                     ☁️ Cloud Cross-Device
                   </button>
@@ -1716,7 +1816,11 @@ export const SpeakingView: React.FC = () => {
                   onClick={() => void handleCreateSpeakingRoom()}
                   data-testid="create-speaking-room-btn"
                 >
-                  {creatingRoom ? 'Creating Room...' : '🎙️ Create Live Room PIN'}
+                  {creatingRoom
+                    ? 'Creating Room...'
+                    : roomModeChoice === 'CLOUD'
+                    ? '☁️ Create Cloud Room PIN'
+                    : '🎙️ Create Local Room PIN'}
                 </button>
               </section>
 
@@ -1756,6 +1860,17 @@ export const SpeakingView: React.FC = () => {
                 </div>
                 <div className="row-wrap">
                   <div className="host-pin-code">{speakingRoom.roomCode}</div>
+                  {speakingRoomMode === 'LOCAL' && speakingRoom.hostUid === currentUid ? (
+                    <button
+                      type="button"
+                      className="btn btn-mint btn-sm"
+                      disabled={bridgingCloud}
+                      onClick={() => void handleConnectSpeakingRoomToCloud()}
+                      data-testid="speaking-connect-cloud-btn"
+                    >
+                      {bridgingCloud ? 'Connecting...' : '☁️ Connect to Cloud'}
+                    </button>
+                  ) : null}
                   {speakingRoom.hostUid === currentUid ? (
                     <button
                       type="button"
@@ -1839,6 +1954,23 @@ export const SpeakingView: React.FC = () => {
                   </button>
                 </div>
               </div>
+
+              {speakingRoomMode === 'LOCAL' &&
+              speakingRoom.hostUid !== currentUid &&
+              speakingRoom.bridgedCloudPin ? (
+                <div className="cloud-bridge-banner">
+                  <span className="small" style={{ fontWeight: 700 }}>
+                    ☁️ Host upgraded this Speaking Room to Cloud (<span className="mono">{speakingRoom.bridgedCloudPin}</span>)!
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => void joinRoomByCode(speakingRoom.bridgedCloudPin || speakingRoom.roomCode, 'CLOUD')}
+                  >
+                    Switch to Cloud Room →
+                  </button>
+                </div>
+              ) : null}
 
               <div className="host-stage-grid">
                 <div className="stack-md">
@@ -2061,6 +2193,60 @@ export const SpeakingView: React.FC = () => {
               </div>
             </div>
           )}
+
+          {cloudPromptAction ? (
+            <div className="cloud-bridge-banner" data-testid="speaking-cloud-signin-banner">
+              <span className="small" style={{ fontWeight: 700 }}>
+                ☁️ Sign in with Google to host, join, or connect Speaking Rooms across Cloud devices.
+              </span>
+              <div className="row-wrap">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={signingInCloud}
+                  onClick={async () => {
+                    setSigningInCloud(true);
+                    try {
+                      await signInWithGoogle(true);
+                      if (cloudPromptAction === 'HOST') {
+                        await createRoomInMode('CLOUD');
+                      } else if (cloudPromptAction === 'BRIDGE' && speakingRoom) {
+                        const created = await firebaseClient.createCloudSpeakingRoom({
+                          hostName: speakingRoom.hostName || profile.displayName || 'Host',
+                          avatarColor: 'INDIGO',
+                          challengeId: speakingRoom.challengeId,
+                          cefrFilter: speakingRoom.cefrFilter,
+                          categoryFilter: speakingRoom.categoryFilter,
+                          totalRounds: speakingRoom.totalRounds,
+                          turnDurationSec: speakingRoom.turnDurationSec,
+                          preferredRoomCode: speakingRoom.roomCode,
+                        });
+                        nearbySync.markLocalSpeakingBridged(speakingRoom.roomCode, created.roomCode);
+                        setSpeakingRoomMode('CLOUD');
+                        setSpeakingRoom(created);
+                      } else if (cloudPromptAction === 'JOIN' && pinInput.trim().length === 6) {
+                        await joinRoomByCode(pinInput.trim().toUpperCase(), 'CLOUD');
+                      }
+                      setCloudPromptAction(null);
+                    } catch (err) {
+                      toast(err instanceof Error ? err.message : 'Google Sign-In did not complete.', 'error');
+                    } finally {
+                      setSigningInCloud(false);
+                    }
+                  }}
+                >
+                  {signingInCloud ? 'Signing in...' : 'Sign in with Google & Continue'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => setCloudPromptAction(null)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
