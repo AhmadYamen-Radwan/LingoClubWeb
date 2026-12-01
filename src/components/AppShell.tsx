@@ -4,48 +4,36 @@ import { useApp } from '../context/AppContext';
 import { CEFR_LEVELS } from '../utils/constants';
 import { TeamBuzzerOverlay } from './TeamBuzzerOverlay';
 import { ThemeToggle } from './ThemeToggle';
+import { LanguageToggle } from './LanguageToggle';
+import { CloudSyncIndicator } from './CloudSyncIndicator';
 
-interface NavItem {
-  id: AppRoute;
-  label: string;
+interface RailItem {
+  id: 'home' | 'quiz' | 'arcade' | 'curriculum' | 'leaderboard' | 'chat' | 'profile';
   icon: string;
 }
 
-const RAIL_ITEMS: NavItem[] = [
-  { id: 'home', label: 'Home', icon: '🏠' },
-  { id: 'quiz', label: 'Quiz', icon: '⚡' },
-  { id: 'arcade', label: 'Arcade', icon: '🎮' },
-  { id: 'curriculum', label: '200 Words', icon: '📅' },
-  { id: 'leaderboard', label: 'Ranks', icon: '🏆' },
-  { id: 'chat', label: 'Lounge', icon: '💬' },
-  { id: 'profile', label: 'Profile', icon: '👤' },
+interface MobileTabItem {
+  id: 'home' | 'quiz' | 'arcade' | 'chat' | 'profile';
+  icon: string;
+}
+
+const RAIL_ITEMS: RailItem[] = [
+  { id: 'home', icon: '🏠' },
+  { id: 'quiz', icon: '⚡' },
+  { id: 'arcade', icon: '🎮' },
+  { id: 'curriculum', icon: '📅' },
+  { id: 'leaderboard', icon: '🏆' },
+  { id: 'chat', icon: '💬' },
+  { id: 'profile', icon: '👤' },
 ];
 
-const MOBILE_TABS: NavItem[] = [
-  { id: 'home', label: 'Home', icon: '🏠' },
-  { id: 'quiz', label: 'Quiz', icon: '⚡' },
-  { id: 'arcade', label: 'Arcade', icon: '🎮' },
-  { id: 'chat', label: 'Lounge', icon: '💬' },
-  { id: 'profile', label: 'Profile', icon: '👤' },
+const MOBILE_TABS: MobileTabItem[] = [
+  { id: 'home', icon: '🏠' },
+  { id: 'quiz', icon: '⚡' },
+  { id: 'arcade', icon: '🎮' },
+  { id: 'chat', icon: '💬' },
+  { id: 'profile', icon: '👤' },
 ];
-
-const ROUTE_TITLES: Record<AppRoute, string> = {
-  auth: 'Welcome to LingoClub',
-  home: 'LingoClub Party & Word Studio',
-  quiz: 'Live Quiz Clash',
-  arcade: 'Interactive Arcade',
-  leaderboard: 'Global Hall of Fame',
-  curriculum: 'Weekly 200-Word Quest',
-  audiobooks: 'Bilingual Stories',
-  chat: 'Club Lounge & Stickers',
-  profile: 'Player Profile & Badges',
-  puzzles: 'Word Forge Puzzles',
-  cards: 'Flashcard Studio',
-  guessing: 'Taboo & Charades',
-  roleplay: 'Roleplay Stage',
-  speaking: 'Speaking Clash Arena',
-  dictionary: '18.6K Bilingual Dictionary',
-};
 
 const ConfettiOverlay: React.FC<{ trigger: number }> = ({ trigger }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -123,18 +111,21 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     toasts,
     confettiVersion,
     openTeamBuzzer,
+    isArabic,
+    uiStrings,
   } = useApp();
 
   const showNav = route !== 'auth';
+  const navStrings = uiStrings.nav;
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" dir={isArabic ? 'rtl' : 'ltr'}>
       {showNav ? (
-        <aside className="nav-rail" aria-label="Primary navigation rail">
+        <aside className="nav-rail" aria-label={navStrings.railAria}>
           <button
             type="button"
             className="rail-brand"
-            aria-label="LingoClub Home"
+            aria-label={navStrings.homeAria}
             onClick={() => navigate('home')}
           >
             LC
@@ -145,12 +136,14 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               type="button"
               className={`rail-btn ${route === item.id ? 'active' : ''}`}
               aria-current={route === item.id ? 'page' : undefined}
-              onClick={() => navigate(item.id)}
+              onClick={() => navigate(item.id as AppRoute)}
             >
               <span className="nav-ic" aria-hidden="true">
                 {item.icon}
               </span>
-              <span>{item.label}</span>
+              <span className={isArabic ? 'arabic-text' : ''}>
+                {navStrings.railLabels[item.id]}
+              </span>
             </button>
           ))}
         </aside>
@@ -163,20 +156,20 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               className="row-between app-topbar-inner"
               style={{ maxWidth: 1080, margin: '0 auto', width: '100%' }}
             >
-              <div className="row" style={{ minWidth: 0 }}>
+              <div className="row app-topbar-title-group">
                 {route !== 'home' ? (
                   <button
                     type="button"
                     className="btn-icon"
-                    aria-label="Back to Home"
+                    aria-label={navStrings.backToHomeAria}
                     onClick={() => navigate('home')}
                   >
-                    ←
+                    {navStrings.backArrow}
                   </button>
                 ) : null}
                 <div className="stack-xs" style={{ gap: 1, minWidth: 0 }}>
                   <span
-                    className="card-title"
+                    className={`card-title ${isArabic ? 'arabic-text' : ''}`}
                     style={{
                       margin: 0,
                       whiteSpace: 'nowrap',
@@ -184,10 +177,10 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {ROUTE_TITLES[route]}
+                    {navStrings.routeTitles[route]}
                   </span>
                   <span
-                    className="xs muted"
+                    className={`xs muted ${isArabic ? 'arabic-text' : ''}`}
                     style={{
                       fontWeight: 600,
                       whiteSpace: 'nowrap',
@@ -195,22 +188,26 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       textOverflow: 'ellipsis',
                     }}
                   >
-                    {isOfflineMode ? 'Offline Explorer' : 'Cloud Synced'} · {profile.xp.toLocaleString()} XP
+                    {isOfflineMode ? navStrings.offlineExplorerStatus : navStrings.cloudSyncedStatus}{' '}
+                    · <bdi dir="ltr" className="mono tabular-nums">{profile.xp.toLocaleString()}</bdi>{' '}
+                    {navStrings.xpSuffix}
                   </span>
                 </div>
               </div>
 
-              <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+              <div className="app-topbar-controls">
+                <CloudSyncIndicator />
+
                 <label htmlFor="header-cefr-select" className="sr-only">
-                  Active CEFR level
+                  {navStrings.cefrSelectAria}
                 </label>
                 <select
                   id="header-cefr-select"
                   className="field field-compact"
                   value={profile.learningLevel}
                   onChange={(e) => void setLearningLevel(e.target.value)}
-                  aria-label="Active CEFR level"
-                  style={{ minWidth: 74, fontWeight: 800 }}
+                  aria-label={navStrings.cefrSelectAria}
+                  style={{ minWidth: 68, fontWeight: 800 }}
                 >
                   {CEFR_LEVELS.map((lvl) => (
                     <option key={lvl} value={lvl}>
@@ -219,11 +216,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   ))}
                 </select>
 
+                <LanguageToggle testId="topbar-language-toggle" />
+
                 <button
                   type="button"
                   className="btn-icon"
-                  aria-label="Open Team Fast-Buzz Arena"
-                  title="Team Buzzer"
+                  aria-label={navStrings.teamBuzzerAria}
+                  title={navStrings.teamBuzzerTitle}
                   onClick={() =>
                     openTeamBuzzer({
                       contextKey: 'global_header',
@@ -239,13 +238,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   type="button"
                   className={`sfx-toggle-btn ${sfx.muted ? 'is-muted' : 'is-active'}`}
                   data-testid="sfx-mute-toggle"
-                  aria-label={sfx.muted ? 'Enable game sound effects' : 'Mute game sound effects'}
+                  aria-label={sfx.muted ? navStrings.sfxEnableAria : navStrings.sfxMuteAria}
                   aria-pressed={!sfx.muted}
-                  title={sfx.muted ? 'Sound effects OFF (click to enable)' : 'Sound effects ON (click to mute)'}
+                  title={sfx.muted ? navStrings.sfxEnableTitle : navStrings.sfxMuteTitle}
                   onClick={toggleSfxMuted}
                 >
                   <span aria-hidden="true">{sfx.muted ? '🔇' : '🔊'}</span>
-                  <span className="sfx-toggle-label">{sfx.muted ? 'Muted' : 'SFX On'}</span>
+                  <span className={`sfx-toggle-label ${isArabic ? 'arabic-text' : ''}`}>
+                    {sfx.muted ? navStrings.sfxMuted : navStrings.sfxOn}
+                  </span>
                 </button>
 
                 <ThemeToggle />
@@ -258,19 +259,21 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       </div>
 
       {showNav ? (
-        <nav className="bottom-nav" aria-label="Mobile navigation">
+        <nav className="bottom-nav" aria-label={navStrings.mobileAria}>
           {MOBILE_TABS.map((item) => (
             <button
               key={item.id}
               type="button"
               className={`bnav-btn ${route === item.id ? 'active' : ''}`}
               aria-current={route === item.id ? 'page' : undefined}
-              onClick={() => navigate(item.id)}
+              onClick={() => navigate(item.id as AppRoute)}
             >
               <span className="nav-pill" aria-hidden="true">
                 {item.icon}
               </span>
-              <span>{item.label}</span>
+              <span className={isArabic ? 'arabic-text' : ''}>
+                {navStrings.mobileLabels[item.id]}
+              </span>
             </button>
           ))}
         </nav>

@@ -294,12 +294,20 @@ class FirebaseClient {
   observeUserProfile(
     uid: string,
     onData: (profile: UserProfile | null) => void,
-    onError?: (err: unknown) => void
+    onError?: (err: unknown) => void,
+    onMetadata?: (meta: { hasPendingWrites: boolean; fromCache: boolean }) => void
   ): () => void {
     const path = `users/${uid}`;
     return onSnapshot(
       doc(db, 'users', uid),
-      (snap) => onData(snap.exists() ? mapSnapshotDoc<UserProfile & Record<string, unknown>>(snap) : null),
+      { includeMetadataChanges: true },
+      (snap) => {
+        onMetadata?.({
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+          fromCache: snap.metadata.fromCache,
+        });
+        onData(snap.exists() ? mapSnapshotDoc<UserProfile & Record<string, unknown>>(snap) : null);
+      },
       (err) => {
         if (onError) onError(err);
         else handleFirestoreError(err, OperationType.GET, path);
@@ -964,13 +972,25 @@ class FirebaseClient {
   observeRoom(
     roomCode: string,
     onData: (room: QuizRoom | null) => void,
-    onError?: (err: unknown) => void
+    onError?: (err: unknown) => void,
+    onMetadata?: (meta: { hasPendingWrites: boolean; fromCache: boolean }) => void
   ): () => void {
     const clean = String(roomCode || '').trim().toUpperCase();
     const path = `quiz_rooms/${clean}`;
     return onSnapshot(
       doc(db, 'quiz_rooms', clean),
-      (snap) => onData(snap.exists() ? ({ ...mapSnapshotDoc<QuizRoom & Record<string, unknown>>(snap), roomCode: clean }) : null),
+      { includeMetadataChanges: true },
+      (snap) => {
+        onMetadata?.({
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+          fromCache: snap.metadata.fromCache,
+        });
+        onData(
+          snap.exists()
+            ? { ...mapSnapshotDoc<QuizRoom & Record<string, unknown>>(snap), roomCode: clean }
+            : null
+        );
+      },
       (err) => {
         if (onError) onError(err);
         else handleFirestoreError(err, OperationType.GET, path);
@@ -1942,12 +1962,18 @@ class FirebaseClient {
   subscribeCloudArcadeRoom(
     roomCode: string,
     onData: (room: HostArcadeRoom | null) => void,
-    onError?: (err: unknown) => void
+    onError?: (err: unknown) => void,
+    onMetadata?: (meta: { hasPendingWrites: boolean; fromCache: boolean }) => void
   ): () => void {
     const clean = String(roomCode || '').trim().toUpperCase();
     return onSnapshot(
       doc(db, 'arcade_rooms', clean),
+      { includeMetadataChanges: true },
       (snap) => {
+        onMetadata?.({
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+          fromCache: snap.metadata.fromCache,
+        });
         if (!snap.exists()) {
           onData(null);
           return;
@@ -2245,12 +2271,18 @@ class FirebaseClient {
   subscribeCloudSpeakingRoom(
     roomCode: string,
     onData: (room: LocalSpeakingRoom | null) => void,
-    onError?: (err: unknown) => void
+    onError?: (err: unknown) => void,
+    onMetadata?: (meta: { hasPendingWrites: boolean; fromCache: boolean }) => void
   ): () => void {
     const clean = String(roomCode || '').trim().toUpperCase();
     return onSnapshot(
       doc(db, 'speaking_rooms', clean),
+      { includeMetadataChanges: true },
       (snap) => {
+        onMetadata?.({
+          hasPendingWrites: snap.metadata.hasPendingWrites,
+          fromCache: snap.metadata.fromCache,
+        });
         if (!snap.exists()) {
           onData(null);
           return;

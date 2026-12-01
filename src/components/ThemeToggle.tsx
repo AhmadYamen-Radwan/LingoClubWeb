@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTheme } from '../hooks/useTheme';
+import { useLanguage } from '../hooks/useLanguage';
 import { soundEngine } from '../hooks/useSoundEffects';
 import { ThemeMode } from '../utils/theme';
 
@@ -59,6 +60,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
   announceChanges = true,
 }) => {
   const { theme: activeTheme, hasManualOverride, toggleTheme } = useTheme();
+  const { isArabic, strings } = useLanguage();
   const theme = themeProp ?? activeTheme;
   const isDark = theme === 'dark';
   const [announcement, setAnnouncement] = useState('');
@@ -74,17 +76,18 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
     if (announceChanges && prevThemeRef.current !== theme) {
       prevThemeRef.current = theme;
       setAnnouncement(
-        theme === 'dark' ? 'Dark mode enabled.' : 'Light mode enabled.'
+        theme === 'dark'
+          ? strings.theme.darkEnabledAnnouncement
+          : strings.theme.lightEnabledAnnouncement
       );
     } else {
       prevThemeRef.current = theme;
     }
-  }, [announceChanges, theme]);
+  }, [announceChanges, strings.theme, theme]);
 
-  const targetMode = isDark ? 'light' : 'dark';
-  const sourceDesc = hasManualOverride ? 'saved preference' : 'following system';
-  const descriptiveLabel = `Toggle color theme: currently ${theme} mode (${sourceDesc}). Switch to ${targetMode} mode.`;
-  const tooltipLabel = `Switch to ${targetMode} mode (Alt+Shift+T)`;
+  const targetMode: ThemeMode = isDark ? 'light' : 'dark';
+  const descriptiveLabel = strings.theme.buildAriaLabel(theme, targetMode, hasManualOverride);
+  const tooltipLabel = strings.theme.buildTooltip(targetMode);
 
   const handleToggle = () => {
     if (onToggle) {
@@ -104,7 +107,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           aria-label={descriptiveLabel}
           title={tooltipLabel}
           data-testid={testId}
-          className={`switch-btn theme-pill-switch ${isDark ? 'is-on' : ''}`}
+          className={`switch-btn theme-pill-switch ${isDark ? 'is-on' : ''} ${isArabic ? 'arabic-text' : ''}`}
           onClick={handleToggle}
         >
           <span className="theme-switch-track" aria-hidden="true">
@@ -112,7 +115,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
               {isDark ? <MoonIcon /> : <SunIcon />}
             </span>
           </span>
-          <span>{isDark ? 'Dark Mode: ON' : 'Light Mode: ON'}</span>
+          <span>{isDark ? strings.theme.darkPill : strings.theme.lightPill}</span>
         </button>
         {announceChanges ? (
           <span className="sr-only" aria-live="polite" aria-atomic="true">
@@ -131,7 +134,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
         aria-label={descriptiveLabel}
         title={tooltipLabel}
         data-testid={testId}
-        className={`theme-toggle-switch ${isDark ? 'is-dark' : 'is-light'}`}
+        className={`theme-toggle-switch ${isDark ? 'is-dark' : 'is-light'} ${isArabic ? 'arabic-text' : ''}`}
         onClick={handleToggle}
       >
         <span className="theme-switch-track" aria-hidden="true">
@@ -145,7 +148,9 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
             {isDark ? <MoonIcon /> : <SunIcon />}
           </span>
         </span>
-        <span className="theme-toggle-label">{isDark ? 'Dark' : 'Light'}</span>
+        <span className="theme-toggle-label">
+          {isDark ? strings.theme.darkShort : strings.theme.lightShort}
+        </span>
       </button>
       {announceChanges ? (
         <span className="sr-only" aria-live="polite" aria-atomic="true">

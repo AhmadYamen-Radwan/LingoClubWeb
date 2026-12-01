@@ -6,6 +6,7 @@ import { CEFR_LEVELS, CEFR_LABELS } from '../utils/constants';
 import { AuthPopupBlockedError, isEmbeddedIframe } from '../services/firebaseClient';
 import { LanguageCubeCanvas } from '../components/Canvas3D';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { LanguageToggle } from '../components/LanguageToggle';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 export const AuthView: React.FC = () => {
@@ -19,8 +20,11 @@ export const AuthView: React.FC = () => {
     isOfflineMode,
     navigate,
     toggleSfxMuted,
+    isArabic,
+    uiStrings,
   } = useApp();
   const { play, muted } = useSound();
+  const a = uiStrings.auth;
 
   const [nickname, setNickname] = useState(
     profile.displayName && profile.displayName !== 'Offline Explorer' ? profile.displayName : ''
@@ -78,7 +82,12 @@ export const AuthView: React.FC = () => {
   };
 
   return (
-    <div className="stack-lg" style={{ maxWidth: 700, margin: '16px auto' }} data-testid="auth-view">
+    <div
+      className="stack-lg"
+      style={{ maxWidth: 700, margin: '16px auto' }}
+      data-testid="auth-view"
+      dir={isArabic ? 'rtl' : 'ltr'}
+    >
       {/* Compact Login Utility Strip */}
       <div className="row-between row-wrap">
         <div className="row" style={{ gap: 10 }}>
@@ -86,21 +95,24 @@ export const AuthView: React.FC = () => {
             LC
           </div>
           <div className="stack-xs" style={{ gap: 1 }}>
-            <strong className="small">LingoClub Studio</strong>
-            <span className="xs muted">Bilingual English &amp; Arabic Party Learning</span>
+            <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>{a.studioName}</strong>
+            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>{a.utilitySubtitle}</span>
           </div>
         </div>
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row row-wrap" style={{ gap: 8 }}>
+          <LanguageToggle testId="auth-language-toggle" />
           <button
             type="button"
             className={`sfx-toggle-btn ${muted ? 'is-muted' : 'is-active'}`}
             data-testid="sfx-mute-toggle"
-            aria-label={muted ? 'Enable game sound effects' : 'Mute game sound effects'}
+            aria-label={muted ? a.sfxEnableAria : a.sfxMuteAria}
             aria-pressed={!muted}
             onClick={toggleSfxMuted}
           >
             <span aria-hidden="true">{muted ? '🔇' : '🔊'}</span>
-            <span className="sfx-toggle-label">{muted ? 'Muted' : 'SFX On'}</span>
+            <span className={`sfx-toggle-label ${isArabic ? 'arabic-text' : ''}`}>
+              {muted ? a.sfxMuted : a.sfxOn}
+            </span>
           </button>
           <ThemeToggle />
         </div>
@@ -112,13 +124,13 @@ export const AuthView: React.FC = () => {
           <div className="hero-banner-overlay row-between row-wrap">
             <div className="stack-xs" style={{ flex: 1, minWidth: 210 }}>
               <span className="xs" style={{ fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-                LINGOCLUB STUDIO
+                {a.heroEyebrow}
               </span>
-              <h1 className="display-title" style={{ color: '#FFFFFF', margin: 0 }}>
-                Play, Party &amp; Level Up Your English
+              <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ color: '#FFFFFF', margin: 0 }}>
+                {a.heroTitle}
               </h1>
-              <p className="small" style={{ color: 'rgba(255,255,255,0.92)', margin: 0 }}>
-                Live trivia rooms, detective mysteries, Roblox &amp; Arabic arcade games, bilingual stories, and Club Lounge stickers.
+              <p className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ color: 'rgba(255,255,255,0.92)', margin: 0 }}>
+                {a.heroSubtitle}
               </p>
             </div>
             <LanguageCubeCanvas size={98} />
@@ -130,33 +142,35 @@ export const AuthView: React.FC = () => {
         <div className="card card-soft-mint row-between row-wrap">
           <div className="stack-xs" style={{ gap: 2 }}>
             <strong
-              dir={resolveTextDirection(profile.displayName)}
-              className={hasArabicChars(profile.displayName) ? 'arabic-text' : 'bidi-auto'}
+              dir={isArabic ? 'rtl' : resolveTextDirection(profile.displayName)}
+              className={isArabic || hasArabicChars(profile.displayName) ? 'arabic-text' : 'bidi-auto'}
             >
-              Welcome back, {profile.displayName}!
+              {a.welcomeBack(profile.displayName)}
             </strong>
-            <span className="xs muted">Signed in via Google ({user.email || 'Cloud Account'})</span>
+            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+              {a.signedInViaGoogle(user.email || 'Cloud Account')}
+            </span>
           </div>
           <button
             type="button"
-            className="btn btn-mint btn-sm"
+            className={`btn btn-mint btn-sm ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => {
               play('answer-correct');
               navigate('home');
             }}
           >
-            Continue to Studio →
+            {a.continueToStudio}
           </button>
         </div>
       ) : null}
 
       <div className="card stack-md">
         <div className="stack-xs">
-          <h2 className="section-title" style={{ margin: 0 }}>
-            Cloud Account (Firebase Sync)
+          <h2 className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {a.cloudTitle}
           </h2>
-          <p className="small muted" style={{ margin: 0 }}>
-            Save your XP, badges, 200-word quest progress, and live multiplayer rooms across devices.
+          <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {a.cloudDesc}
           </p>
         </div>
 
@@ -170,29 +184,29 @@ export const AuthView: React.FC = () => {
                     href={standaloneHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="btn btn-primary btn-sm"
+                    className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
                     data-testid="auth-open-tab-link"
                   >
-                    Open in New Tab to Sign In ↗
+                    {a.openInNewTab}
                   </a>
                 ) : (
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
                     disabled={busy}
                     onClick={handleGoogleRedirect}
                     data-testid="auth-redirect-btn"
                   >
-                    Use Full-Page Sign-In (No Popup)
+                    {a.fullPageSignIn}
                   </button>
                 )}
                 <button
                   type="button"
-                  className="btn btn-outline btn-sm"
+                  className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                   disabled={busy}
                   onClick={handleGoogle}
                 >
-                  Retry Popup
+                  {a.retryPopup}
                 </button>
               </div>
             ) : null}
@@ -201,37 +215,37 @@ export const AuthView: React.FC = () => {
 
         <button
           type="button"
-          className="btn btn-primary btn-full"
+          className={`btn btn-primary btn-full ${isArabic ? 'arabic-text' : ''}`}
           data-testid="auth-google-btn"
           disabled={busy}
           onClick={handleGoogle}
         >
-          {busy ? 'Opening Google Sign-In...' : 'Continue with Google'}
+          {busy ? a.openingGoogle : a.continueWithGoogle}
         </button>
 
         <div className="row-between row-wrap" style={{ gap: 8 }}>
-          <span className="xs muted">
-            {inIframe ? 'Popup blocked in preview?' : 'Browser blocking popups?'}
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+            {inIframe ? a.popupBlockedPreview : a.popupBlockedBrowser}
           </span>
           {inIframe ? (
             <a
               href={standaloneHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="xs"
+              className={`xs ${isArabic ? 'arabic-text' : ''}`}
               style={{ fontWeight: 700, color: 'var(--primary)' }}
             >
-              Open in New Tab to Sign In ↗
+              {a.openInNewTab}
             </a>
           ) : (
             <button
               type="button"
-              className="btn btn-outline btn-sm"
+              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
               disabled={busy}
               onClick={handleGoogleRedirect}
               data-testid="auth-redirect-fallback-btn"
             >
-              Sign in without popup →
+              {a.signInWithoutPopup}
             </button>
           )}
         </div>
@@ -240,17 +254,17 @@ export const AuthView: React.FC = () => {
 
         <form onSubmit={handleOffline} className="stack-sm" data-testid="auth-offline-form">
           <div className="stack-xs">
-            <h2 className="section-title" style={{ margin: 0 }}>
-              Instant Offline &amp; Cross-Tab Club
+            <h2 className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+              {a.offlineClubTitle}
             </h2>
-            <p className="small muted" style={{ margin: 0 }}>
-              Play solo or host cross-tab local PIN quiz rooms, arcade teams &amp; buzzers without an account.
+            <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+              {a.offlineClubDesc}
             </p>
           </div>
 
           <div className="stack-xs">
-            <label htmlFor="auth-nickname" className="field-label">
-              Your Display Name
+            <label htmlFor="auth-nickname" className={`field-label ${isArabic ? 'arabic-text' : ''}`}>
+              {a.displayNameLabel}
             </label>
             <input
               id="auth-nickname"
@@ -260,13 +274,13 @@ export const AuthView: React.FC = () => {
               data-testid="auth-nickname-input"
               value={nickname}
               onChange={(e) => setNickname(e.target.value)}
-              placeholder="e.g., Maya, Omar, ليلى..."
+              placeholder={a.displayNamePlaceholder}
               maxLength={40}
             />
           </div>
 
           <div className="stack-xs">
-            <span className="field-label">Pick Your Starting CEFR Level</span>
+            <span className={`field-label ${isArabic ? 'arabic-text' : ''}`}>{a.cefrLabel}</span>
             <div className="row-wrap">
               {CEFR_LEVELS.map((lvl) => (
                 <button
@@ -284,8 +298,12 @@ export const AuthView: React.FC = () => {
             </div>
           </div>
 
-          <button type="submit" className="btn btn-mint btn-full" data-testid="auth-enter-btn">
-            Enter Studio Now →
+          <button
+            type="submit"
+            className={`btn btn-mint btn-full ${isArabic ? 'arabic-text' : ''}`}
+            data-testid="auth-enter-btn"
+          >
+            {a.enterStudioBtn}
           </button>
         </form>
       </div>

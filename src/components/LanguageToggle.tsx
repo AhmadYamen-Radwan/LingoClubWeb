@@ -1,69 +1,76 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { useApp } from '../context/AppContext';
-import { UiLanguage } from '../utils/i18n';
+import React from 'react';
+import { useLanguage } from '../hooks/useLanguage';
+import { soundEngine } from '../hooks/useSoundEffects';
 
 interface LanguageToggleProps {
+  variant?: 'compact' | 'pill';
   testId?: string;
-  announceChanges?: boolean;
 }
 
+const GlobeIcon: React.FC = () => (
+  <svg
+    width="15"
+    height="15"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2.2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <circle cx="12" cy="12" r="10" />
+    <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+    <path d="M2 12h20" />
+  </svg>
+);
+
 export const LanguageToggle: React.FC<LanguageToggleProps> = ({
+  variant = 'compact',
   testId = 'language-toggle',
-  announceChanges = true,
 }) => {
-  const { uiLanguage, toggleUiLanguage } = useApp();
-  const isArabic = uiLanguage === 'ar';
-  const [announcement, setAnnouncement] = useState('');
-  const prevLangRef = useRef<UiLanguage>(uiLanguage);
-  const mountedRef = useRef(false);
+  const { language, isArabic, hasManualOverride, strings, toggleLanguage } = useLanguage();
 
-  useEffect(() => {
-    if (!mountedRef.current) {
-      mountedRef.current = true;
-      prevLangRef.current = uiLanguage;
-      return;
-    }
-    if (announceChanges && prevLangRef.current !== uiLanguage) {
-      prevLangRef.current = uiLanguage;
-      setAnnouncement(
-        uiLanguage === 'ar'
-          ? 'تم تحويل الواجهة للعربي السوري.'
-          : 'Interface language switched to English.'
-      );
-    } else {
-      prevLangRef.current = uiLanguage;
-    }
-  }, [announceChanges, uiLanguage]);
+  const handleToggle = () => {
+    soundEngine.playClick();
+    toggleLanguage();
+  };
 
-  const descriptiveLabel = isArabic
-    ? 'لغة الواجهة: عربي سوري. كبوس لتتحوّل للإنجليزي'
-    : 'Interface language: English. Click to switch to Syrian Arabic';
-
-  const tooltipLabel = isArabic
-    ? 'التبديل للإنجليزي (English)'
-    : 'التبديل للعربي السوري (Syrian Arabic)';
-
-  return (
-    <>
+  if (variant === 'pill') {
+    return (
       <button
         type="button"
-        className={`lang-toggle-btn ${isArabic ? 'is-arabic' : 'is-english'}`}
-        data-testid={testId}
-        aria-label={descriptiveLabel}
         aria-pressed={isArabic}
-        title={tooltipLabel}
-        onClick={toggleUiLanguage}
+        aria-label={strings.language.buildAriaLabel(language, hasManualOverride)}
+        title={strings.language.buildTooltip(language)}
+        data-testid={testId}
+        data-lang-current={language}
+        className={`switch-btn lang-pill-switch ${isArabic ? 'is-on arabic-text' : ''}`}
+        onClick={handleToggle}
       >
-        <span aria-hidden="true">{isArabic ? '🇸🇾' : '🌐'}</span>
-        <span className="lang-toggle-label">
-          {isArabic ? 'سوري' : 'عربي'}
+        <GlobeIcon />
+        <span>
+          {isArabic ? strings.language.pillArabicActive : strings.language.pillEnglishActive}
         </span>
       </button>
-      {announceChanges ? (
-        <span className="sr-only" aria-live="polite" aria-atomic="true">
-          {announcement}
-        </span>
-      ) : null}
-    </>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      aria-pressed={isArabic}
+      aria-label={strings.language.buildAriaLabel(language, hasManualOverride)}
+      title={strings.language.buildTooltip(language)}
+      data-testid={testId}
+      data-lang-current={language}
+      className={`lang-toggle-btn ${isArabic ? 'is-arabic' : 'is-english'}`}
+      onClick={handleToggle}
+    >
+      <GlobeIcon />
+      <span className={`lang-toggle-code ${!isArabic ? 'arabic-text' : 'mono'}`}>
+        {strings.language.shortToggleLabel}
+      </span>
+    </button>
   );
 };

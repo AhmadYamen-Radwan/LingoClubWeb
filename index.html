@@ -51,6 +51,30 @@
           root.style.colorScheme = initialTheme;
           syncThemeMeta(initialTheme);
 
+          function resolveLangValue(raw) {
+            if (typeof raw === 'string') {
+              var s = raw.trim().toLowerCase();
+              if (s === 'ar' || s === 'en') return s;
+            }
+            var langs = Array.isArray(navigator.languages) ? navigator.languages : [];
+            for (var j = 0; j < langs.length; j++) {
+              var tag = String(langs[j] || '').trim().toLowerCase().split(/[-_]/)[0];
+              if (tag === 'ar') return 'ar';
+              if (tag === 'en') return 'en';
+            }
+            var navLang = String(navigator.language || '').trim().toLowerCase().split(/[-_]/)[0];
+            if (navLang === 'ar') return 'ar';
+            return 'en';
+          }
+
+          var storedLang = window.localStorage.getItem('lingoclub_v1_lang');
+          var initialLang = resolveLangValue(storedLang);
+          root.setAttribute('lang', initialLang);
+          root.setAttribute('dir', initialLang === 'ar' ? 'rtl' : 'ltr');
+          root.setAttribute('data-lang', initialLang);
+          root.lang = initialLang;
+          root.dir = initialLang === 'ar' ? 'rtl' : 'ltr';
+
           if (typeof MutationObserver === 'function') {
             var observer = new MutationObserver(function (mutations) {
               for (var i = 0; i < mutations.length; i++) {

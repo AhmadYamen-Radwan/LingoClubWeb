@@ -9,6 +9,7 @@ import {
 } from '../utils/constants';
 import { CefrBadge } from '../components/CefrBadge';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { LanguageToggle } from '../components/LanguageToggle';
 import { UserProgressCard } from '../components/UserProgressCard';
 import { useTheme } from '../hooks/useTheme';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
@@ -33,6 +34,10 @@ export const ProfileView: React.FC = () => {
     toggleHaptics,
     toast,
     navigate,
+    isArabic,
+    uiStrings,
+    hasManualLanguageOverride,
+    resetLanguageToSystem,
   } = useApp();
   const { hasManualOverride, resetToSystem } = useTheme();
 
@@ -169,7 +174,9 @@ export const ProfileView: React.FC = () => {
           </form>
 
           <div className="stack-xs">
-            <span className="field-label">Appearance, Audio, Motion &amp; Sync</span>
+            <span className={`field-label ${isArabic ? 'arabic-text' : ''}`}>
+              {uiStrings.profile.settingsLabel}
+            </span>
             <div className="row-wrap">
               <ThemeToggle variant="pill" testId="profile-theme-toggle" announceChanges={false} />
               <button
@@ -180,7 +187,7 @@ export const ProfileView: React.FC = () => {
                     ? 'Reset theme preference to match your device system setting'
                     : 'Theme is currently following your device system setting automatically'
                 }
-                className={`chip ${!hasManualOverride ? 'selected' : ''}`}
+                className={`chip ${!hasManualOverride ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 data-testid="profile-theme-auto"
                 onClick={() => {
                   sfx.playClick();
@@ -188,7 +195,25 @@ export const ProfileView: React.FC = () => {
                   toast(`Theme set to follow device setting (${next} mode)`, 'info');
                 }}
               >
-                {hasManualOverride ? '🖥️ Use System Theme' : '🖥️ System Theme: Auto'}
+                {hasManualOverride
+                  ? uiStrings.profile.themeResetManual
+                  : uiStrings.profile.themeResetAuto}
+              </button>
+              <LanguageToggle variant="pill" testId="profile-lang-toggle" />
+              <button
+                type="button"
+                aria-pressed={!hasManualLanguageOverride}
+                className={`chip ${!hasManualLanguageOverride ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                data-testid="profile-lang-auto"
+                onClick={() => {
+                  sfx.playClick();
+                  const nextLang = resetLanguageToSystem();
+                  toast(uiStrings.language.systemToast(nextLang), 'info');
+                }}
+              >
+                {hasManualLanguageOverride
+                  ? uiStrings.language.manualResetLabel
+                  : uiStrings.language.autoSystemLabel}
               </button>
               <button
                 type="button"
@@ -239,8 +264,8 @@ export const ProfileView: React.FC = () => {
                 </button>
               )}
             </div>
-            <span className="xs muted">
-              Tip: Press Alt+Shift+T anytime to switch between light and dark mode.
+            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+              {uiStrings.profile.shortcutTip} · {uiStrings.profile.langTip}
             </span>
             {googleError ? (
               <div className="card card-soft-secondary stack-xs" role="alert" style={{ padding: 10 }}>

@@ -1,328 +1,526 @@
-import { AppRoute, DifficultyLevel } from '../types';
-import {
-  ACTIVITY_LABELS,
-  CEFR_LABELS,
-  DIFFICULTY_CONFIG,
-  LINGO_BADGES,
-  LingoBadge,
-  VOCAB_DOMAIN_LABELS,
-} from './constants';
+import { AppRoute } from '../types';
 
-export type UiLanguage = 'en' | 'ar';
+export type AppLanguage = 'en' | 'ar';
+export type TextDirection = 'ltr' | 'rtl';
 
-export const UI_LANGUAGE_STORAGE_KEY = 'lingoclub_ui_lang_v1';
+export const LANGUAGE_STORAGE_KEY = 'lingoclub_v1_lang';
 
-export function normalizeStoredUiLanguage(raw: string | null | undefined): UiLanguage | null {
-  if (!raw) return null;
-  const clean = String(raw).trim().toLowerCase();
-  if (clean === 'ar' || clean === 'ar-sy' || clean === 'sy') return 'ar';
-  if (clean === 'en' || clean === 'en-us' || clean === 'en-gb') return 'en';
+export function normalizeStoredLanguage(raw: string | null | undefined): AppLanguage | null {
+  if (typeof raw !== 'string') return null;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === 'en' || normalized === 'ar') return normalized;
   return null;
 }
 
-export function resolveInitialUiLanguage(
-  searchString: string | null | undefined,
-  storedRaw: string | null | undefined
-): UiLanguage {
-  if (searchString) {
-    try {
-      const params = new URLSearchParams(searchString);
-      const fromQuery = normalizeStoredUiLanguage(params.get('lang'));
-      if (fromQuery) return fromQuery;
-    } catch {
-      // Ignore malformed query string
-    }
-  }
-  return normalizeStoredUiLanguage(storedRaw) ?? 'en';
+export function normalizeSystemLanguageTag(tag: string | null | undefined): AppLanguage | null {
+  if (typeof tag !== 'string') return null;
+  const cleaned = tag.trim().toLowerCase();
+  if (!cleaned) return null;
+  const primary = cleaned.split(/[-_]/)[0];
+  if (primary === 'ar') return 'ar';
+  if (primary === 'en') return 'en';
+  return null;
 }
 
-export function getNextUiLanguage(current: UiLanguage): UiLanguage {
+export function detectSystemLanguage(
+  navigatorLanguages?: readonly string[] | null,
+  navigatorLanguage?: string | null
+): AppLanguage {
+  if (Array.isArray(navigatorLanguages)) {
+    for (const tag of navigatorLanguages) {
+      const matched = normalizeSystemLanguageTag(tag);
+      if (matched) return matched;
+    }
+  }
+  const singleMatch = normalizeSystemLanguageTag(navigatorLanguage);
+  if (singleMatch) return singleMatch;
+  return 'en';
+}
+
+export function resolveLanguagePreference(
+  storedRaw: string | null | undefined,
+  navigatorLanguages?: readonly string[] | null,
+  navigatorLanguage?: string | null
+): AppLanguage {
+  const manual = normalizeStoredLanguage(storedRaw);
+  if (manual) return manual;
+  return detectSystemLanguage(navigatorLanguages, navigatorLanguage);
+}
+
+export function getNextLanguage(current: AppLanguage): AppLanguage {
   return current === 'ar' ? 'en' : 'ar';
 }
 
-export function bi(lang: UiLanguage, en: string, arSy: string): string {
-  return lang === 'ar' ? arSy : en;
+export function getLanguageDirection(lang: AppLanguage): TextDirection {
+  return lang === 'ar' ? 'rtl' : 'ltr';
 }
 
-export const ROUTE_TITLES_AR: Record<AppRoute, string> = {
-  auth: 'أهلاً وسهلاً فيك بـ LingoClub',
-  home: 'استوديو LingoClub للّعب والحكي',
-  quiz: 'تحدّي الأسئلة المباشر',
-  arcade: 'الأركيد التفاعلي',
-  leaderboard: 'لوحة الصدارة العالمية',
-  curriculum: 'تحدّي الـ 200 كلمة الأسبوعي',
-  audiobooks: 'قصص ثنائية اللغة',
-  chat: 'صالة النادي والملصقات',
-  profile: 'ملف اللاعب والأوسمة',
-  puzzles: 'ألغاز تركيب الكلمات',
-  cards: 'استوديو البطاقات',
-  guessing: 'تحدّي التمثيل والتلميح',
-  roleplay: 'مسرح الحوار والتمثيل',
-  speaking: 'ساحة تحدّي الحكي',
-  voice: 'استوديو تدريب النطق والصوت',
-  dictionary: 'قاموس 18.6 ألف كلمة',
+export interface UiStrings {
+  theme: {
+    lightShort: string;
+    darkShort: string;
+    lightPill: string;
+    darkPill: string;
+    darkEnabledAnnouncement: string;
+    lightEnabledAnnouncement: string;
+    buildAriaLabel: (current: 'light' | 'dark', target: 'light' | 'dark', manual: boolean) => string;
+    buildTooltip: (target: 'light' | 'dark') => string;
+  };
+  language: {
+    shortToggleLabel: string;
+    englishName: string;
+    arabicName: string;
+    pillEnglishActive: string;
+    pillArabicActive: string;
+    autoSystemLabel: string;
+    manualResetLabel: string;
+    systemToast: (lang: AppLanguage) => string;
+    buildAriaLabel: (current: AppLanguage, manual: boolean) => string;
+    buildTooltip: (current: AppLanguage) => string;
+  };
+  auth: {
+    studioName: string;
+    utilitySubtitle: string;
+    heroEyebrow: string;
+    heroTitle: string;
+    heroSubtitle: string;
+    welcomeBack: (name: string) => string;
+    signedInViaGoogle: (email: string) => string;
+    continueToStudio: string;
+    cloudTitle: string;
+    cloudDesc: string;
+    continueWithGoogle: string;
+    openingGoogle: string;
+    popupBlockedPreview: string;
+    popupBlockedBrowser: string;
+    openInNewTab: string;
+    fullPageSignIn: string;
+    retryPopup: string;
+    signInWithoutPopup: string;
+    offlineClubTitle: string;
+    offlineClubDesc: string;
+    displayNameLabel: string;
+    displayNamePlaceholder: string;
+    cefrLabel: string;
+    enterStudioBtn: string;
+    sfxMuted: string;
+    sfxOn: string;
+    sfxMuteAria: string;
+    sfxEnableAria: string;
+  };
+  nav: {
+    railAria: string;
+    mobileAria: string;
+    homeAria: string;
+    backToHomeAria: string;
+    backArrow: string;
+    cefrSelectAria: string;
+    teamBuzzerAria: string;
+    teamBuzzerTitle: string;
+    sfxMuted: string;
+    sfxOn: string;
+    sfxMuteAria: string;
+    sfxEnableAria: string;
+    sfxMuteTitle: string;
+    sfxEnableTitle: string;
+    offlineExplorerStatus: string;
+    cloudSyncedStatus: string;
+    xpSuffix: string;
+    railLabels: Record<'home' | 'quiz' | 'arcade' | 'curriculum' | 'leaderboard' | 'chat' | 'profile', string>;
+    mobileLabels: Record<'home' | 'quiz' | 'arcade' | 'chat' | 'profile', string>;
+    routeTitles: Record<AppRoute, string>;
+  };
+  sync: {
+    onlineLabel: string;
+    syncingLabel: string;
+    offlineLabel: string;
+    popoverTitle: string;
+    roomStatusHeading: string;
+    cloudHealthHeading: string;
+    networkOnline: string;
+    networkOffline: string;
+    firestoreReachable: string;
+    firestoreUnreachable: string;
+    accountSignedIn: string;
+    accountGuest: string;
+    noActiveRoom: string;
+    activeRoomSummary: (kindLabel: string, pin: string, modeLabel: string) => string;
+    roomKindLabels: Record<'QUIZ' | 'ARCADE' | 'SPEAKING', string>;
+    roomModeLocal: string;
+    roomModeCloud: string;
+    bridgedBadge: (pin: string) => string;
+    reasonDescriptions: Record<
+      | 'BROWSER_OFFLINE'
+      | 'ACTIVE_WRITE'
+      | 'PENDING_WRITES'
+      | 'LOCAL_ROOM_ONLY'
+      | 'LOCAL_BRIDGED_CLOUD'
+      | 'CLOUD_ROOM_LIVE'
+      | 'CLOUD_DISCONNECTED'
+      | 'AUTH_INITIALIZING'
+      | 'ACCOUNT_OFFLINE'
+      | 'CLOUD_READY',
+      string
+    >;
+    connectQuizToCloudBtn: string;
+    connectArcadeToCloudBtn: string;
+    openSpeakingBridgeHint: string;
+    signInForCloudBtn: string;
+    recheckConnectionBtn: string;
+    closeBtnAria: string;
+    buildPillAria: (statusLabel: string) => string;
+  };
+  profile: {
+    settingsLabel: string;
+    themeResetAuto: string;
+    themeResetManual: string;
+    langTip: string;
+    shortcutTip: string;
+  };
+}
+
+const EN_STRINGS: UiStrings = {
+  theme: {
+    lightShort: 'Light',
+    darkShort: 'Dark',
+    lightPill: 'Light Mode: ON',
+    darkPill: 'Dark Mode: ON',
+    darkEnabledAnnouncement: 'Dark mode enabled.',
+    lightEnabledAnnouncement: 'Light mode enabled.',
+    buildAriaLabel: (current, target, manual) => {
+      const source = manual ? 'saved preference' : 'following system';
+      return `Toggle color theme: currently ${current} mode (${source}). Switch to ${target} mode.`;
+    },
+    buildTooltip: (target) => `Switch to ${target} mode (Alt+Shift+T)`,
+  },
+  language: {
+    shortToggleLabel: 'عربي',
+    englishName: 'English',
+    arabicName: 'العربية',
+    pillEnglishActive: 'Language: English',
+    pillArabicActive: 'اللغة: العربية',
+    autoSystemLabel: '🌐 System Lang: Auto',
+    manualResetLabel: '🌐 Use System Lang',
+    systemToast: (lang) =>
+      `Language set to follow your system setting (${lang === 'ar' ? 'Arabic' : 'English'})`,
+    buildAriaLabel: (current, manual) => {
+      const nextName = current === 'ar' ? 'English' : 'Arabic';
+      const source = manual ? 'saved preference' : 'following system';
+      return `Switch interface language: currently ${current === 'ar' ? 'Arabic' : 'English'} (${source}). Switch to ${nextName}.`;
+    },
+    buildTooltip: (current) =>
+      current === 'ar' ? 'Switch interface language to English' : 'التبديل إلى اللغة العربية',
+  },
+  auth: {
+    studioName: 'LingoClub Studio',
+    utilitySubtitle: 'Bilingual English & Arabic Party Learning',
+    heroEyebrow: 'LINGOCLUB STUDIO',
+    heroTitle: 'Play, Party & Level Up Your English',
+    heroSubtitle:
+      'Live trivia rooms, detective mysteries, Roblox & Arabic arcade games, bilingual stories, and Club Lounge stickers.',
+    welcomeBack: (name) => `Welcome back, ${name}!`,
+    signedInViaGoogle: (email) => `Signed in via Google (${email})`,
+    continueToStudio: 'Continue to Studio →',
+    cloudTitle: 'Cloud Account (Firebase Sync)',
+    cloudDesc:
+      'Save your XP, badges, 200-word quest progress, and live multiplayer rooms across devices.',
+    continueWithGoogle: 'Continue with Google',
+    openingGoogle: 'Opening Google Sign-In...',
+    popupBlockedPreview: 'Popup blocked in preview?',
+    popupBlockedBrowser: 'Browser blocking popups?',
+    openInNewTab: 'Open in New Tab to Sign In ↗',
+    fullPageSignIn: 'Use Full-Page Sign-In (No Popup)',
+    retryPopup: 'Retry Popup',
+    signInWithoutPopup: 'Sign in without popup →',
+    offlineClubTitle: 'Instant Offline & Cross-Tab Club',
+    offlineClubDesc:
+      'Play solo or host cross-tab local PIN quiz rooms, arcade teams & buzzers without an account.',
+    displayNameLabel: 'Your Display Name',
+    displayNamePlaceholder: 'e.g., Maya, Omar, ليلى...',
+    cefrLabel: 'Pick Your Starting CEFR Level',
+    enterStudioBtn: 'Enter Studio Now →',
+    sfxMuted: 'Muted',
+    sfxOn: 'SFX On',
+    sfxMuteAria: 'Mute game sound effects',
+    sfxEnableAria: 'Enable game sound effects',
+  },
+  nav: {
+    railAria: 'Primary navigation rail',
+    mobileAria: 'Mobile navigation',
+    homeAria: 'LingoClub Home',
+    backToHomeAria: 'Back to Home',
+    backArrow: '←',
+    cefrSelectAria: 'Active CEFR level',
+    teamBuzzerAria: 'Open Team Fast-Buzz Arena',
+    teamBuzzerTitle: 'Team Buzzer',
+    sfxMuted: 'Muted',
+    sfxOn: 'SFX On',
+    sfxMuteAria: 'Mute game sound effects',
+    sfxEnableAria: 'Enable game sound effects',
+    sfxMuteTitle: 'Sound effects ON (click to mute)',
+    sfxEnableTitle: 'Sound effects OFF (click to enable)',
+    offlineExplorerStatus: 'Offline Explorer',
+    cloudSyncedStatus: 'Cloud Synced',
+    xpSuffix: 'XP',
+    railLabels: {
+      home: 'Home',
+      quiz: 'Quiz',
+      arcade: 'Arcade',
+      curriculum: '200 Words',
+      leaderboard: 'Ranks',
+      chat: 'Lounge',
+      profile: 'Profile',
+    },
+    mobileLabels: {
+      home: 'Home',
+      quiz: 'Quiz',
+      arcade: 'Arcade',
+      chat: 'Lounge',
+      profile: 'Profile',
+    },
+    routeTitles: {
+      auth: 'Welcome to LingoClub',
+      home: 'LingoClub Party & Word Studio',
+      quiz: 'Live Quiz Clash',
+      arcade: 'Interactive Arcade',
+      leaderboard: 'Global Hall of Fame',
+      curriculum: 'Weekly 200-Word Quest',
+      audiobooks: 'Bilingual Stories',
+      chat: 'Club Lounge & Stickers',
+      profile: 'Player Profile & Badges',
+      puzzles: 'Word Forge Puzzles',
+      cards: 'Flashcard Studio',
+      guessing: 'Taboo & Charades',
+      roleplay: 'Roleplay Stage',
+      speaking: 'Speaking Clash Arena',
+      dictionary: '18.6K Bilingual Dictionary',
+    },
+  },
+  sync: {
+    onlineLabel: 'Online',
+    syncingLabel: 'Syncing',
+    offlineLabel: 'Offline',
+    popoverTitle: 'Room ↔ Firebase Cloud Sync',
+    roomStatusHeading: 'Active Room State',
+    cloudHealthHeading: 'Firebase Cloud Health',
+    networkOnline: 'Browser Online',
+    networkOffline: 'No Internet',
+    firestoreReachable: 'Firebase Cloud Ready',
+    firestoreUnreachable: 'Cloud Unreachable',
+    accountSignedIn: 'Google Sync Signed In',
+    accountGuest: 'Local Explorer Mode',
+    noActiveRoom: 'No multiplayer room open right now.',
+    activeRoomSummary: (kindLabel, pin, modeLabel) => `${kindLabel} · PIN ${pin} (${modeLabel})`,
+    roomKindLabels: {
+      QUIZ: 'Quiz Room',
+      ARCADE: 'Arcade Room',
+      SPEAKING: 'Speaking Room',
+    },
+    roomModeLocal: 'Local Room',
+    roomModeCloud: 'Firebase Cloud',
+    bridgedBadge: (pin) => `Bridged to Cloud PIN ${pin}`,
+    reasonDescriptions: {
+      BROWSER_OFFLINE: 'Your device is offline. Local rooms continue working across tabs until connection returns.',
+      ACTIVE_WRITE: 'Syncing room state with Firebase Cloud right now...',
+      PENDING_WRITES: 'Uploading local updates to Firebase Cloud...',
+      LOCAL_ROOM_ONLY: 'Running as a Local cross-tab room only. Connect this room to Firebase Cloud for cross-device play.',
+      LOCAL_BRIDGED_CLOUD: 'Local room is bridged and synced live with Firebase Cloud.',
+      CLOUD_ROOM_LIVE: 'Connected live to Firebase Cloud with real-time updates.',
+      CLOUD_DISCONNECTED: 'Unable to reach Firebase Cloud servers. Reconnecting automatically...',
+      AUTH_INITIALIZING: 'Connecting to Firebase authentication and cloud session...',
+      ACCOUNT_OFFLINE: 'Signed in as Local Explorer. Sign in with Google to sync rooms to Firebase Cloud.',
+      CLOUD_READY: 'Connected to Firebase Cloud. Profile, scores, and rooms are synced.',
+    },
+    connectQuizToCloudBtn: 'Connect Quiz Room to Cloud',
+    connectArcadeToCloudBtn: 'Connect Arcade Room to Cloud',
+    openSpeakingBridgeHint: 'Use "Connect Room to Cloud" inside the Speaking Room banner to bridge it.',
+    signInForCloudBtn: 'Sign In with Google for Cloud Sync',
+    recheckConnectionBtn: 'Recheck Cloud Connection',
+    closeBtnAria: 'Close sync details',
+    buildPillAria: (statusLabel) => `Firebase Cloud sync status: ${statusLabel}. Open connection details.`,
+  },
+  profile: {
+    settingsLabel: 'Appearance, Language, Audio & Sync',
+    themeResetAuto: '🖥️ System Theme: Auto',
+    themeResetManual: '🖥️ Use System Theme',
+    langTip: 'Auto-detects Arabic or English from your device language (defaults to English).',
+    shortcutTip: 'Tip: Press Alt+Shift+T anytime to switch between light and dark mode.',
+  },
 };
 
-export const ROUTE_TITLES_EN: Record<AppRoute, string> = {
-  auth: 'Welcome to LingoClub',
-  home: 'LingoClub Party & Word Studio',
-  quiz: 'Live Quiz Clash',
-  arcade: 'Interactive Arcade',
-  leaderboard: 'Global Hall of Fame',
-  curriculum: 'Weekly 200-Word Quest',
-  audiobooks: 'Bilingual Stories',
-  chat: 'Club Lounge & Stickers',
-  profile: 'Player Profile & Badges',
-  puzzles: 'Word Forge Puzzles',
-  cards: 'Flashcard Studio',
-  guessing: 'Taboo & Charades',
-  roleplay: 'Roleplay Stage',
-  speaking: 'Speaking Clash Arena',
-  voice: 'Voice Training Studio',
-  dictionary: '18.6K Bilingual Dictionary',
-};
-
-export function getRouteTitle(route: AppRoute, lang: UiLanguage): string {
-  return lang === 'ar' ? ROUTE_TITLES_AR[route] : ROUTE_TITLES_EN[route];
-}
-
-export const RAIL_LABELS_AR: Partial<Record<AppRoute, string>> = {
-  home: 'الرئيسية',
-  quiz: 'مسابقة',
-  arcade: 'أركيد',
-  curriculum: '200 كلمة',
-  leaderboard: 'الصدارة',
-  chat: 'الصالة',
-  profile: 'ملفي',
-};
-
-export const CEFR_LABELS_AR: Record<string, string> = {
-  A1: 'A1 · مبتدئ',
-  A2: 'A2 · أساسي',
-  B1: 'B1 · متوسّط',
-  B2: 'B2 · فوق المتوسّط',
-};
-
-export function getCefrLabel(level: string, lang: UiLanguage): string {
-  const key = String(level || 'B1').toUpperCase();
-  if (lang === 'ar') return CEFR_LABELS_AR[key] || key;
-  return CEFR_LABELS[key] || key;
-}
-
-export const ACTIVITY_LABELS_AR: Record<string, string> = {
-  QUIZ: 'تحدّي الأسئلة',
-  PUZZLE: 'ألغاز الكلمات',
-  CARDS: 'استوديو البطاقات',
-  GUESSING: 'تمثيل وتلميح',
-  ROLEPLAY: 'مسرح الحوار',
-  SPEAKING: 'مختبر الحكي',
-  AUDIOBOOK: 'قصة مسموعة',
-  WEEKLY_SESSION: 'مهمّة الأسبوع',
-  GAME: 'لعبة أركيد',
-};
-
-export function getActivityLabel(type: string, lang: UiLanguage): string {
-  const key = String(type || '').toUpperCase();
-  if (lang === 'ar') return ACTIVITY_LABELS_AR[key] || type;
-  return ACTIVITY_LABELS[key] || type;
-}
-
-export const VOCAB_DOMAIN_LABELS_AR: Record<string, string> = {
-  EVERYDAY: 'اليومي والبيت',
-  WORK_TECH: 'الشغل والتقنية',
-  TRAVEL_FOOD: 'السفر والكافيه',
-  STORY_EMOTION: 'القصص والمشاعر',
-  IDIOMS_ACTION: 'أمثال وتعابير',
-  MEDICAL: 'طبّي',
-  ENGINEERING: 'هندسي',
-  SOFTWARE: 'برمجيات',
-  BUSINESS: 'أعمال',
-  ACADEMIC: 'أكاديمي',
-  LEGAL: 'قانوني',
-};
-
-export function getVocabDomainLabel(domain: string, lang: UiLanguage): string {
-  const key = String(domain || '').toUpperCase();
-  if (lang === 'ar') return VOCAB_DOMAIN_LABELS_AR[key] || domain;
-  return VOCAB_DOMAIN_LABELS[key] || domain;
-}
-
-export const DIFFICULTY_AR: Record<
-  DifficultyLevel,
-  { label: string; short: string; description: string }
-> = {
-  [DifficultyLevel.EASY]: {
-    label: 'سهل',
-    short: 'سهل',
-    description: 'وقت مريح مع محاولات وتلميحات زيادة.',
+const AR_STRINGS: UiStrings = {
+  theme: {
+    lightShort: 'فاتح',
+    darkShort: 'داكن',
+    lightPill: 'الوضع الفاتح: مفعل',
+    darkPill: 'الوضع الداكن: مفعل',
+    darkEnabledAnnouncement: 'تم تفعيل الوضع الداكن.',
+    lightEnabledAnnouncement: 'تم تفعيل الوضع الفاتح.',
+    buildAriaLabel: (current, target, manual) => {
+      const curLabel = current === 'dark' ? 'الوضع الداكن' : 'الوضع الفاتح';
+      const targetLabel = target === 'dark' ? 'الوضع الداكن' : 'الوضع الفاتح';
+      const source = manual ? 'تفضيل محفوظ' : 'يتبع النظام';
+      return `تبديل مظهر الألوان: الحالي ${curLabel} (${source}). التبديل إلى ${targetLabel}.`;
+    },
+    buildTooltip: (target) =>
+      target === 'dark' ? 'التبديل إلى الوضع الداكن (Alt+Shift+T)' : 'التبديل إلى الوضع الفاتح (Alt+Shift+T)',
   },
-  [DifficultyLevel.MEDIUM]: {
-    label: 'وسط',
-    short: 'وسط',
-    description: 'سرعة متوازنة مع +25% نقاط خبرة إضافية.',
+  language: {
+    shortToggleLabel: 'EN',
+    englishName: 'English',
+    arabicName: 'العربية',
+    pillEnglishActive: 'Language: English',
+    pillArabicActive: 'اللغة: العربية',
+    autoSystemLabel: '🌐 لغة النظام: تلقائي',
+    manualResetLabel: '🌐 استخدام لغة النظام',
+    systemToast: (lang) =>
+      `تم ضبط اللغة لتتبع إعدادات جهازك (${lang === 'ar' ? 'العربية' : 'الإنجليزية'})`,
+    buildAriaLabel: (current, manual) => {
+      const curName = current === 'ar' ? 'العربية' : 'الإنجليزية';
+      const nextName = current === 'ar' ? 'الإنجليزية' : 'العربية';
+      const source = manual ? 'تفضيل محفوظ' : 'تتبع لغة النظام';
+      return `تبديل لغة الواجهة: الحالية ${curName} (${source}). التبديل إلى ${nextName}.`;
+    },
+    buildTooltip: (current) =>
+      current === 'ar' ? 'Switch interface language to English' : 'التبديل إلى اللغة العربية',
   },
-  [DifficultyLevel.HARD]: {
-    label: 'صعب',
-    short: 'صعب',
-    description: 'سرعة خاطفة وتحدّي قوي مع +50% نقاط خبرة.',
+  auth: {
+    studioName: 'ستوديو LingoClub',
+    utilitySubtitle: 'تعلّم الإنجليزية والعربية بأسلوب تفاعلي جماعي',
+    heroEyebrow: 'LINGOCLUB STUDIO',
+    heroTitle: 'العب ونافس وطوّر لغتك الإنجليزية',
+    heroSubtitle:
+      'غرف مسابقات مباشرة، ألغاز تحرٍّ، ألعاب أركيد وروبلكس بالعربية والإنجليزية، قصص ثنائية اللغة وملصقات النادي.',
+    welcomeBack: (name) => `أهلاً بعودتك، ${name}!`,
+    signedInViaGoogle: (email) => `تم تسجيل الدخول عبر Google (${email})`,
+    continueToStudio: 'المتابعة إلى الستوديو ←',
+    cloudTitle: 'الحساب السحابي (مزامنة Firebase)',
+    cloudDesc:
+      'احفظ نقاط XP والشارات وتقدّم مسار 200 كلمة وغرف اللعب الجماعي المباشر عبر أجهزتك.',
+    continueWithGoogle: 'المتابعة باستخدام Google',
+    openingGoogle: 'جارٍ فتح تسجيل دخول Google...',
+    popupBlockedPreview: 'هل حُظرت النافذة المنبثقة في المعاينة؟',
+    popupBlockedBrowser: 'هل يمنع المتصفح النوافذ المنبثقة؟',
+    openInNewTab: 'افتح في تبويب جديد لتسجيل الدخول ↗',
+    fullPageSignIn: 'استخدم تسجيل الدخول بصفحة كاملة',
+    retryPopup: 'إعادة المحاولة',
+    signInWithoutPopup: 'تسجيل الدخول بدون نافذة منبثقة ←',
+    offlineClubTitle: 'نادي اللعب المحلي الفوري',
+    offlineClubDesc:
+      'العب بمفردك أو استضف غرف مسابقات برمز PIN وألعاب فرق وأزرار سرعة محلية بدون حساب.',
+    displayNameLabel: 'اسم العرض الخاص بك',
+    displayNamePlaceholder: 'مثال: ليث، مريم، Maya...',
+    cefrLabel: 'اختر مستوى CEFR الابتدائي',
+    enterStudioBtn: 'ادخل الستوديو الآن ←',
+    sfxMuted: 'صامت',
+    sfxOn: 'الصوت مفعل',
+    sfxMuteAria: 'كتم المؤثرات الصوتية',
+    sfxEnableAria: 'تفعيل المؤثرات الصوتية',
   },
-};
-
-export function getDifficultyCopy(diff: DifficultyLevel, lang: UiLanguage) {
-  const base = DIFFICULTY_CONFIG[diff];
-  if (lang === 'ar') {
-    const ar = DIFFICULTY_AR[diff];
-    return { ...base, ...ar };
-  }
-  return base;
-}
-
-export const BADGE_AR: Record<string, { title: string; subtitle: string; criteria: string }> = {
-  FIRST_WEEKLY_SESSION: {
-    title: 'فاتحة خير',
-    subtitle: 'خلّصت أوّل جولة من تحدّي الـ 200 كلمة الأسبوعي',
-    criteria: 'خلّص جولة أسبوعية وحدة',
+  nav: {
+    railAria: 'شريط التنقل الرئيسي',
+    mobileAria: 'شريط التنقل السفلي',
+    homeAria: 'الصفحة الرئيسية لـ LingoClub',
+    backToHomeAria: 'العودة إلى الرئيسية',
+    backArrow: '→',
+    cefrSelectAria: 'مستوى CEFR النشط',
+    teamBuzzerAria: 'فتح ساحة الجرس السريع للفرق',
+    teamBuzzerTitle: 'جرس الفرق',
+    sfxMuted: 'صامت',
+    sfxOn: 'الصوت مفعل',
+    sfxMuteAria: 'كتم المؤثرات الصوتية',
+    sfxEnableAria: 'تفعيل المؤثرات الصوتية',
+    sfxMuteTitle: 'المؤثرات الصوتية مفعّلة (انقر للكتم)',
+    sfxEnableTitle: 'المؤثرات الصوتية مكتومة (انقر للتفعيل)',
+    offlineExplorerStatus: 'متصفح محلي',
+    cloudSyncedStatus: 'متصل بالسحابة',
+    xpSuffix: 'نقطة',
+    railLabels: {
+      home: 'الرئيسية',
+      quiz: 'المسابقة',
+      arcade: 'الأركيد',
+      curriculum: '200 كلمة',
+      leaderboard: 'الترتيب',
+      chat: 'الاستراحة',
+      profile: 'الملف',
+    },
+    mobileLabels: {
+      home: 'الرئيسية',
+      quiz: 'المسابقة',
+      arcade: 'الأركيد',
+      chat: 'الاستراحة',
+      profile: 'الملف',
+    },
+    routeTitles: {
+      auth: 'مرحباً بك في LingoClub',
+      home: 'ستوديو LingoClub للتحديات واللغات',
+      quiz: 'ساحة المسابقات المباشرة',
+      arcade: 'صالة الأركيد التفاعلية',
+      leaderboard: 'قائمة الشرف العالمية',
+      curriculum: 'تحدي الـ 200 كلمة الأسبوعي',
+      audiobooks: 'القصص الثنائية اللغة',
+      chat: 'استراحة النادي والملصقات',
+      profile: 'ملف اللاعب والشارات',
+      puzzles: 'ألغاز صياغة الكلمات',
+      cards: 'ستوديو البطاقات التعليمية',
+      guessing: 'لعبة التابو والتمثيل',
+      roleplay: 'مسرح المحادثة والتمثيل',
+      speaking: 'حلبة منافسات التحدّث',
+      dictionary: 'القاموس الثنائي 18.6 ألف كلمة',
+    },
   },
-  THREE_WEEKLY_SESSIONS: {
-    title: 'هاتريك الأسبوع',
-    subtitle: 'خلّصت كل الجولات الـ 3 بمهمّة الـ 200 كلمة',
-    criteria: 'خلّص 3 جولات أسبوعية',
+  sync: {
+    onlineLabel: 'متصل',
+    syncingLabel: 'جارٍ المزامنة',
+    offlineLabel: 'غير متصل',
+    popoverTitle: 'مزامنة الغرفة مع سحابة Firebase',
+    roomStatusHeading: 'حالة الغرفة النشطة',
+    cloudHealthHeading: 'حالة سحابة Firebase',
+    networkOnline: 'الإنترنت متصل',
+    networkOffline: 'لا يوجد إنترنت',
+    firestoreReachable: 'سحابة Firebase جاهزة',
+    firestoreUnreachable: 'تعذّر الوصول للسحابة',
+    accountSignedIn: 'مسجّل عبر Google',
+    accountGuest: 'وضع اللعب المحلي',
+    noActiveRoom: 'لا توجد غرفة جماعية مفتوحة حالياً.',
+    activeRoomSummary: (kindLabel, pin, modeLabel) => `${kindLabel} · رمز ${pin} (${modeLabel})`,
+    roomKindLabels: {
+      QUIZ: 'غرفة المسابقة',
+      ARCADE: 'غرفة الأركيد',
+      SPEAKING: 'غرفة التحدّث',
+    },
+    roomModeLocal: 'غرفة محلية',
+    roomModeCloud: 'سحابة Firebase',
+    bridgedBadge: (pin) => `مربوطة بسحابة PIN ${pin}`,
+    reasonDescriptions: {
+      BROWSER_OFFLINE: 'جهازك غير متصل بالإنترنت. تستمر الغرف المحلية بالعمل بين التبويبات حتى عودة الاتصال.',
+      ACTIVE_WRITE: 'جارٍ مزامنة بيانات الغرفة مع سحابة Firebase الآن...',
+      PENDING_WRITES: 'جارٍ رفع التحديثات المحلية إلى سحابة Firebase...',
+      LOCAL_ROOM_ONLY: 'تعمل كغرفة محلية بين التبويبات فقط. اربط الغرفة بسحابة Firebase للعب عبر الأجهزة.',
+      LOCAL_BRIDGED_CLOUD: 'الغرفة المحلية مربوطة ومزامنة مباشرة مع سحابة Firebase.',
+      CLOUD_ROOM_LIVE: 'متصلة مباشرة بسحابة Firebase مع تحديثات فورية.',
+      CLOUD_DISCONNECTED: 'يتعذر الوصول إلى خوادم Firebase Cloud. جارٍ إعادة الاتصال تلقائياً...',
+      AUTH_INITIALIZING: 'جارٍ الاتصال بجلسة Firebase السحابية...',
+      ACCOUNT_OFFLINE: 'أنت في وضع المتصفح المحلي. سجّل الدخول بحساب Google لمزامنة الغرف مع السحابة.',
+      CLOUD_READY: 'متصل بسحابة Firebase. يتم حفظ الملف الشخصي والنتائج والغرف سحابياً.',
+    },
+    connectQuizToCloudBtn: 'ربط غرفة المسابقة بالسحابة',
+    connectArcadeToCloudBtn: 'ربط غرفة الأركيد بالسحابة',
+    openSpeakingBridgeHint: 'استخدم زر "ربط الغرفة بالسحابة" داخل شريط غرفة التحدّث للترقية.',
+    signInForCloudBtn: 'سجّل الدخول بـ Google للمزامنة السحابية',
+    recheckConnectionBtn: 'إعادة فحص الاتصال السحابي',
+    closeBtnAria: 'إغلاق تفاصيل المزامنة',
+    buildPillAria: (statusLabel) => `حالة المزامنة مع سحابة Firebase: ${statusLabel}. افتح تفاصيل الاتصال.`,
   },
-  WEEKLY_WORDS_50: {
-    title: 'جامع الكلمات',
-    subtitle: 'أتقنت 50 كلمة وأكتر بمجالات متنوعة',
-    criteria: 'أتقن 50 كلمة أسبوعية',
-  },
-  WEEKLY_WORDS_200: {
-    title: 'بطل الـ 200 كلمة',
-    subtitle: 'أتقنت 200 كلمة من المنهج الأسبوعي',
-    criteria: 'أتقن 200 كلمة أسبوعية',
-  },
-  QUIZ_FIRST_CLASH: {
-    title: 'بطل المسابقة',
-    subtitle: 'خلّصت أوّل تحدّي أسئلة تفاعلي',
-    criteria: 'خلّص مسابقة وحدة',
-  },
-  LIVE_QUIZ_HIGH_SCORE: {
-    title: 'نجم اللايف',
-    subtitle: 'جبت 1,000+ نقطة بتحدّي الأسئلة المباشر أو السريع',
-    criteria: 'جيب 1,000+ نقطة بالمسابقة',
-  },
-  QUIZ_PERFECT_ROUND: {
-    title: 'قنّاص الدقّة',
-    subtitle: 'حقّقت دقّة 90%+ بجولة مسابقة',
-    criteria: 'اوصل لدقّة 90%+ بالمسابقة',
-  },
-  CLUB_HOST_PRO: {
-    title: 'مضيف النادي',
-    subtitle: 'استضفت غرفة مسابقات مباشرة لرفقاتك',
-    criteria: 'استضف غرفة مسابقة وحدة',
-  },
-  AUDIOBOOK_LISTENER: {
-    title: 'سمّيع القصص',
-    subtitle: 'خلّصت فصل كامل من القصص المسموعة',
-    criteria: 'خلّص فصل من قصة مسموعة',
-  },
-  STAGE_SPEAKER: {
-    title: 'نجم المسرح',
-    subtitle: 'شاركت بمسرح الحوار أو تمرين النطق',
-    criteria: 'خلّص حوار تمثيلي أو تقييم نطق',
-  },
-  ARCADE_CHALLENGER: {
-    title: 'لعّيب الأركيد',
-    subtitle: 'خلّصت جولة لعبة بالأركيد التفاعلي',
-    criteria: 'خلّص جولة وحدة بالأركيد',
-  },
-  COMBO_STREAKER: {
-    title: 'سلسلة نار 5x',
-    subtitle: 'جبت سلسلة 5 إجابات صح ورا بعض بالأركيد',
-    criteria: 'اوصل لسلسلة 5x بالأركيد',
+  profile: {
+    settingsLabel: 'المظهر، اللغة، الصوت والمزامنة',
+    themeResetAuto: '🖥️ مظهر النظام: تلقائي',
+    themeResetManual: '🖥️ استخدام مظهر النظام',
+    langTip: 'يتعرف تلقائياً على العربية أو الإنجليزية من لغة جهازك (والافتراضي الإنجليزية).',
+    shortcutTip: 'تلميح: اضغط Alt+Shift+T في أي وقت للتبديل بين الوضع الفاتح والداكن.',
   },
 };
 
-export function localizeBadge(badge: LingoBadge, lang: UiLanguage): LingoBadge {
-  if (lang !== 'ar') return badge;
-  const ar = BADGE_AR[badge.id];
-  if (!ar) return badge;
-  return { ...badge, ...ar };
+export function getUiStrings(lang: AppLanguage): UiStrings {
+  return lang === 'ar' ? AR_STRINGS : EN_STRINGS;
 }
-
-export function getLocalizedBadges(lang: UiLanguage): LingoBadge[] {
-  return LINGO_BADGES.map((b) => localizeBadge(b, lang));
-}
-
-export const RANK_TITLES_AR: Record<number, string> = {
-  1: 'مستكشف جديد',
-  2: 'كشّاف كلمات',
-  3: 'متحدّي المسابقات',
-  4: 'نجم النادي',
-  5: 'بطل النادي',
-  6: 'الأستاذ الكبير',
-};
-
-export function getPlayerRankTitle(level: number, fallbackTitle: string, lang: UiLanguage): string {
-  if (lang === 'ar') return RANK_TITLES_AR[level] || fallbackTitle;
-  return fallbackTitle;
-}
-
-export function getDailyQuestLocalized(
-  id: string,
-  target: number,
-  lang: UiLanguage,
-  fallbackTitle: string,
-  fallbackDescription: string
-): { title: string; description: string } {
-  if (lang !== 'ar') return { title: fallbackTitle, description: fallbackDescription };
-  if (id === 'quest_daily_xp') {
-    return {
-      title: 'سباق نقاط اليوم',
-      description: `اجمع ${target} XP اليوم من أي استوديو`,
-    };
-  }
-  if (id === 'quest_speaking_turn') {
-    return {
-      title: 'نجم المايك',
-      description: 'خلّص جولة حكي أو مسرح حوار وحدة اليوم',
-    };
-  }
-  if (id === 'quest_brain_mix') {
-    return {
-      title: 'تحدّي النادي المزدوج',
-      description: 'العب جولتين مسابقة أو ألغاز أو أركيد اليوم',
-    };
-  }
-  return { title: fallbackTitle, description: fallbackDescription };
-}
-
-export function formatRelTimeLocalized(ts: number | undefined, lang: UiLanguage): string {
-  const value = Number(ts || 0);
-  if (!value) return lang === 'ar' ? 'هلق' : 'just now';
-  const diffSec = Math.max(0, Math.floor((Date.now() - value) / 1000));
-  if (diffSec < 60) return lang === 'ar' ? `من ${diffSec} ث` : `${diffSec}s ago`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return lang === 'ar' ? `من ${diffMin} د` : `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return lang === 'ar' ? `من ${diffHr} س` : `${diffHr}h ago`;
-  const diffDay = Math.floor(diffHr / 24);
-  return lang === 'ar' ? `من ${diffDay} يوم` : `${diffDay}d ago`;
-}
-
-export function getPhaseLabel(status: string, lang: UiLanguage): string {
-  if (lang !== 'ar') return status;
-  const s = String(status || '').toUpperCase();
-  if (s === 'LOBBY') return 'الانتظار';
-  if (s === 'QUESTION') return 'السؤال شغّال';
-  if (s === 'REVEAL') return 'كشف الجواب';
-  if (s === 'PODIUM') return 'منصّة التتويج';
-  if (s === 'PLAYING') return 'اللعب شغّال';
-  if (s === 'FINISHED') return 'خلصت الجولة';
-  return status;
-}
-
-export const SKILL_LABELS_AR: Record<string, { skill: string; shortLabel: string; unit: string }> = {
-  Vocabulary: { skill: 'المفردات', shortLabel: 'كلمات', unit: 'كلمة' },
-  'Live Quizzes': { skill: 'المسابقات المباشرة', shortLabel: 'مسابقة', unit: 'مسابقة' },
-  'Speaking & Roleplay': { skill: 'الحكي والتمثيل', shortLabel: 'حكي', unit: 'جولة' },
-  'Bilingual Stories': { skill: 'القصص ثنائية اللغة', shortLabel: 'قصص', unit: 'فصل' },
-  'Arcade & Puzzles': { skill: 'الأركيد والألغاز', shortLabel: 'أركيد', unit: 'جولة' },
-};
