@@ -769,6 +769,49 @@ class FirebaseClient {
     }
   }
 
+  async updateCustomQuiz(
+    quizId: string,
+    {
+      title,
+      topic,
+      cefrLevel,
+      language,
+      customPrompt,
+      questions,
+    }: {
+      title: string;
+      topic: string;
+      cefrLevel: CefrLevel | string;
+      language?: 'EN' | 'AR';
+      customPrompt?: string;
+      questions: QuizQuestion[];
+    }
+  ): Promise<void> {
+    const uid = this.requireUid();
+    const clean = sanitizeId(quizId);
+    const path = `users/${uid}/custom_quizzes/${clean}`;
+    const upperCefr = String(cefrLevel || 'B1').toUpperCase();
+    const safeCefr = upperCefr === 'A1' || upperCefr === 'A2' || upperCefr === 'B1' || upperCefr === 'B2' ? upperCefr : 'B1';
+    const payload: Record<string, unknown> = {
+      title: String(title || 'Custom Quiz').trim().slice(0, 80) || 'Custom Quiz',
+      topic: String(topic || 'English').trim().slice(0, 40) || 'English',
+      cefrLevel: safeCefr,
+      questions: (questions || []).slice(0, 60),
+      updatedAt: serverTimestamp(),
+    };
+    if (language === 'EN' || language === 'AR') {
+      payload.language = language;
+    }
+    if (typeof customPrompt === 'string' && customPrompt.trim()) {
+      payload.customPrompt = customPrompt.trim().slice(0, 400);
+    }
+    try {
+      await updateDoc(doc(db, 'users', uid, 'custom_quizzes', clean), payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }
+
   async deleteCustomQuiz(quizId: string): Promise<void> {
     const uid = this.requireUid();
     const clean = sanitizeId(quizId);
@@ -1193,6 +1236,37 @@ class FirebaseClient {
         leaderboard: (leaderboard || []).slice(0, 25),
         updatedAt: serverTimestamp(),
       });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }
+
+  async setRoomPauseState({
+    roomCode,
+    paused,
+    pausedRemainingSec,
+    questionStartedAtMs,
+  }: {
+    roomCode: string;
+    paused: boolean;
+    pausedRemainingSec?: number;
+    questionStartedAtMs?: number;
+  }): Promise<void> {
+    this.requireUid();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const path = `quiz_rooms/${clean}`;
+    const payload: Record<string, unknown> = {
+      paused: Boolean(paused),
+      pausedRemainingSec: paused
+        ? Math.max(0, Math.min(120, Math.round(Number(pausedRemainingSec ?? 0))))
+        : 0,
+      updatedAt: serverTimestamp(),
+    };
+    if (typeof questionStartedAtMs === 'number' && questionStartedAtMs >= 0) {
+      payload.questionStartedAtMs = Math.round(questionStartedAtMs);
+    }
+    try {
+      await updateDoc(doc(db, 'quiz_rooms', clean), payload);
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
     }

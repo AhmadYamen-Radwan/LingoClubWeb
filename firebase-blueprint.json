@@ -384,6 +384,8 @@
         "questionStartedAtMs": { "type": "integer" },
         "questions": { "type": "array" },
         "leaderboard": { "type": "array" },
+        "paused": { "type": "boolean" },
+        "pausedRemainingSec": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

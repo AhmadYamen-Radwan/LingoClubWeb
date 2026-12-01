@@ -91,12 +91,15 @@ export interface QuizQuestion {
   slideEmoji?: string;
   slideAccent?: SlideAccent;
   slideArabicNote?: string;
+  imageUrl?: string;
+  imageCaption?: string;
 }
 
 export interface QuizPack {
   id: string;
   title: string;
   topic: string;
+  subjectDomain?: string;
   cefrLevel: CefrLevel | string;
   language?: 'EN' | 'AR';
   difficulty?: DifficultyLevel | string;
@@ -491,6 +494,8 @@ export interface QuizRoom {
   questions: QuizQuestion[];
   leaderboard: RoomPlayer[];
   bridgedCloudPin?: string;
+  paused?: boolean;
+  pausedRemainingSec?: number;
 }
 
 export interface RoomSession {

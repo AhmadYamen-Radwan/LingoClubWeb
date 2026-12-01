@@ -1549,7 +1549,8 @@ textarea.field {
 
 .toast-root {
   position: fixed;
-  top: calc(14px + var(--safe-top));
+  top: auto;
+  bottom: calc(var(--bottom-nav-h) + 12px + var(--safe-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 110;
@@ -1558,6 +1559,16 @@ textarea.field {
   gap: 8px;
   width: min(92vw, 440px);
   pointer-events: none;
+}
+
+@media (min-width: 600px) {
+  .toast-root {
+    top: auto;
+    bottom: 20px;
+    right: 20px;
+    left: auto;
+    transform: none;
+  }
 }
 
 .toast-item {
@@ -1588,7 +1599,7 @@ textarea.field {
 
 .host-alert-stack {
   position: fixed;
-  top: calc(16px + var(--safe-top));
+  top: calc(74px + var(--safe-top));
   right: calc(14px + var(--safe-right));
   z-index: 115;
   display: flex;
@@ -2312,6 +2323,13 @@ textarea.field {
   padding: 6px 14px;
   border-radius: var(--r-md);
   border: 1.5px solid rgba(255, 255, 255, 0.35);
+}
+
+@media (max-width: 600px) {
+  .host-pin-hero {
+    flex-direction: column;
+    align-items: stretch;
+  }
 }
 
 .dist-chart {
@@ -4055,5 +4073,45 @@ textarea.field {
   background: var(--surface);
   padding: 0 12px;
   font-weight: 700;
+}
+
+/* Visual Artwork / Image Frames on Quiz Slides & Questions */
+.quiz-media-frame {
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  border: 1px solid var(--outline-soft);
+  background: var(--surface-variant);
+  box-shadow: var(--shadow-sm);
+}
+
+.quiz-media-frame img {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+}
+
+.quiz-media-caption {
+  padding: 8px 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface);
+  border-top: 1px solid var(--outline-soft);
+}
+
+/* Live Timer Paused Indicator */
+.quiz-pause-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: var(--r-pill);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: var(--accent-soft);
+  color: var(--on-accent-soft);
+  border: 1px solid var(--accent);
 }
 

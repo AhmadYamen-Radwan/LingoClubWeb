@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -77,74 +77,137 @@ async function startServer() {
 
   app.post('/api/ai/quiz', async (req, res) => {
     const body = req.body || {};
-    const resolvedTopic = clampString(body.topic || body.prompt || '', 120);
-    const customPrompt = clampString(body.customPrompt || '', 400);
+    const resolvedTopic = clampString(body.topic || body.prompt || '', 140);
+    const customPrompt = clampString(body.customPrompt || '', 500);
+    const sourceText = clampString(body.sourceText || '', 6000);
     const cefrLevel = normalizeCefr(body.cefrLevel);
-    const language = body.language;
-    const rawMode = String(body.questionMode || 'MIXED').toUpperCase();
+
+    const VALID_DOMAINS = new Set([
+      'GENERAL_KNOWLEDGE',
+      'SCIENCE_TECH',
+      'HISTORY_GEO',
+      'POP_CULTURE',
+      'CODING_MATH',
+      'LOGIC_RIDDLES',
+      'LANGUAGE_EN',
+      'LANGUAGE_AR',
+      'CUSTOM_NOTES',
+    ]);
+    const rawDomain = String(body.subjectDomain || 'GENERAL_KNOWLEDGE').trim().toUpperCase();
+    const subjectDomain = VALID_DOMAINS.has(rawDomain) ? rawDomain : 'GENERAL_KNOWLEDGE';
+
+    const VALID_DIFFICULTIES = new Set(['EASY', 'MEDIUM', 'HARD', 'EXPERT']);
+    const rawDiff = String(body.difficultyLevel || 'MEDIUM').trim().toUpperCase();
+    const difficultyLevel = VALID_DIFFICULTIES.has(rawDiff) ? rawDiff : 'MEDIUM';
+
+    const rawLang = String(body.language || 'AUTO').trim().toUpperCase();
+    const requestedLang =
+      rawLang === 'EN' || rawLang === 'AR' || rawLang === 'BILINGUAL' ? rawLang : 'AUTO';
+
+    const rawMode = String(body.questionMode || 'MIXED').trim().toUpperCase();
     const questionMode =
-      rawMode === 'MCQ' || rawMode === 'SLIDES_AND_QUIZ' ? rawMode : 'MIXED';
-    if (!resolvedTopic && !customPrompt) {
-      res.status(400).json({ error: 'Please provide a quiz topic or prompt.' });
+      rawMode === 'MCQ' ||
+      rawMode === 'SLIDES_AND_QUIZ' ||
+      rawMode === 'TRUE_FALSE' ||
+      rawMode === 'TYPE_ANSWER'
+        ? rawMode
+        : 'MIXED';
+
+    if (!resolvedTopic && !customPrompt && !sourceText) {
+      res.status(400).json({
+        code: 'INVALID_INPUT',
+        error: 'Please provide a topic, scenario prompt, or pasted study notes.',
+      });
       return;
     }
 
     const ai = getAiClient();
     if (!ai) {
-      res.status(503).json({ error: 'Server AI key not configured' });
+      res.status(503).json({
+        code: 'AI_NOT_CONFIGURED',
+        error: 'Server AI key (GEMINI_API_KEY) is not configured yet.',
+      });
       return;
     }
 
     const count = clampQuestionCount(body.questionCount);
-    const isArabic =
-      language === 'AR' ||
-      (language !== 'EN' && /[\u0600-\u06FF]/.test(`${resolvedTopic} ${customPrompt}`));
+    const combinedInput = `${resolvedTopic} ${customPrompt} ${sourceText}`;
+    const detectedArabic = /[\u0600-\u06FF]/.test(combinedInput);
+    const isArabicPrimary =
+      requestedLang === 'AR' || (requestedLang === 'AUTO' && detectedArabic);
+    const isBilingual = requestedLang === 'BILINGUAL';
+
+    const domainLabels: Record<string, string> = {
+      GENERAL_KNOWLEDGE: 'General Trivia & World Facts',
+      SCIENCE_TECH: 'Science, Space & Emerging Technology',
+      HISTORY_GEO: 'World History, Civilizations & Geography',
+      POP_CULTURE: 'Movies, Music, Sports & Pop Culture',
+      CODING_MATH: 'Software Engineering, Coding & Logic Math',
+      LOGIC_RIDDLES: 'Mystery Riddles, Critical Thinking & Deduction',
+      LANGUAGE_EN: `English Vocabulary & Fluency (CEFR ${cefrLevel})`,
+      LANGUAGE_AR: 'Arabic Expression, Literature & Culture',
+      CUSTOM_NOTES: 'Direct Study Notes & Reading Comprehension',
+    };
 
     try {
       const batchSize = 20;
       const batches = Math.ceil(count / batchSize);
       const allQuestions: any[] = [];
-      let detectedTitle = `${resolvedTopic || (isArabic ? 'اختبار تفاعلي' : 'LingoClub Quiz')} (${cefrLevel})`;
+      let detectedTitle =
+        resolvedTopic || (sourceText ? 'Study Notes Challenge' : domainLabels[subjectDomain] || 'Interactive Quiz');
 
       for (let b = 0; b < batches; b++) {
         const needed = Math.min(batchSize, count - allQuestions.length);
-        const typeGuideEn =
-          questionMode === 'MCQ'
-            ? `Use MULTIPLE_CHOICE items only (type = "MULTIPLE_CHOICE", 4 options, correctIndex 0-3).`
-            : questionMode === 'SLIDES_AND_QUIZ'
-            ? `Mix teaching SLIDE items (type = "SLIDE", options = [], slideSubtitle, 2-3 crisp bullets, slideEmoji, slideAccent INDIGO|MINT|AMBER|CORAL, optional slideArabicNote) before related quiz items, plus MULTIPLE_CHOICE, TRUE_FALSE (2 options: ["True","False"]), TYPE_ANSWER (acceptedAnswers array + 1 primary answer in options), and POLL (no wrong answer).`
-            : `Mix engaging question types: MULTIPLE_CHOICE (4 options), TRUE_FALSE (2 options ["True","False"]), TYPE_ANSWER (acceptedAnswers + primary answer in options[0]), and 1 fun POLL.`;
-        const typeGuideAr =
-          questionMode === 'MCQ'
-            ? `استخدم أسئلة الاختيار من متعدد فقط (type = "MULTIPLE_CHOICE"، 4 خيارات، correctIndex من 0 إلى 3).`
-            : questionMode === 'SLIDES_AND_QUIZ'
-            ? `ادمج شرائح تعليمية (type = "SLIDE"، options = []، مع slideSubtitle و2-3 bullets مختصرة وslideEmoji وslideAccent) تسبق الأسئلة، مع مزيج من MULTIPLE_CHOICE وTRUE_FALSE (خياران: ["صحيح","خطأ"]) وTYPE_ANSWER (مصفوفة acceptedAnswers وإجابة أولى في options) وPOLL.`
-            : `نوّع أنماط الأسئلة بين MULTIPLE_CHOICE (4 خيارات) وTRUE_FALSE (["صحيح","خطأ"]) وTYPE_ANSWER (إجابة مكتوبة قصيرة في options[0] وacceptedAnswers) وPOLL.`;
 
-        const promptText = isArabic
-          ? [
-              `أنشئ اختباراً تفاعلياً ممتعاً باللغة العربية الفصحى السليمة من ${needed} عنصر.`,
-              `المجال: ${resolvedTopic || 'ألغاز الجرائم والعلوم والفضاء'}`,
-              typeGuideAr,
-              customPrompt ? `تعليمات إضافية: ${customPrompt}` : '',
-              `تجنب أسئلة الإعراب والنحو المعقد تماماً. ركّز على المعلومات المشوقة والمنطق والاكتشافات.`,
-            ]
-              .filter(Boolean)
-              .join('\n')
-          : [
-              `Create an engaging CEFR ${cefrLevel} English learning quiz deck with exactly ${needed} items.`,
-              `Topic: ${resolvedTopic || 'Everyday English & Idioms'}`,
-              typeGuideEn,
-              customPrompt ? `Extra instructions: ${customPrompt}` : '',
-              `Every quiz item must include a clear prompt, appropriate type, valid options, correctIndex, timeLimitSec (0 for SLIDE, 15-25 for questions), and a friendly teaching tip.`,
-            ]
-              .filter(Boolean)
-              .join('\n');
+        const formatDirective =
+          questionMode === 'MCQ'
+            ? `Every item MUST be MULTIPLE_CHOICE with 4 plausible options and correctIndex (0..3).`
+            : questionMode === 'TRUE_FALSE'
+            ? `Every item MUST be TRUE_FALSE with 2 options (${isArabicPrimary ? '["صحيح","خطأ"]' : '["True","False"]'}) and correctIndex 0 or 1.`
+            : questionMode === 'TYPE_ANSWER'
+            ? `Every item MUST be TYPE_ANSWER where options has 1 crisp primary answer and acceptedAnswers lists 2-4 valid short variants (exact terms, abbreviations, or Arabic/English equivalents).`
+            : questionMode === 'SLIDES_AND_QUIZ'
+            ? `Blend interactive Teaching SLIDE items (type="SLIDE", options=[], slideSubtitle, 2-3 bullets, slideEmoji, slideAccent INDIGO|MINT|AMBER|CORAL, optional slideArabicNote) introducing key ideas BEFORE quiz items across MULTIPLE_CHOICE, TRUE_FALSE, TYPE_ANSWER, and 1 fun POLL.`
+            : `Mix engaging question formats across MULTIPLE_CHOICE (4 options), TRUE_FALSE (2 options), TYPE_ANSWER (short typed answer with acceptedAnswers), and 1 open POLL.`;
+
+        const languageDirective = isBilingual
+          ? `Write prompts and slide explanations primarily in clear English accompanied by concise Arabic helper meanings (in slideArabicNote or parentheses) so bilingual players enjoy both languages.`
+          : isArabicPrimary
+          ? `Write all prompts, options, slides, and tips in clear, engaging Modern Standard Arabic.`
+          : `Write all prompts, options, slides, and tips in clear, natural English.`;
+
+        const domainDirective =
+          subjectDomain === 'LANGUAGE_EN'
+            ? `Target English proficiency CEFR ${cefrLevel}.`
+            : subjectDomain === 'CODING_MATH'
+            ? `Focus on accurate code logic, algorithms, web/CS concepts, and mental math at ${difficultyLevel} difficulty.`
+            : `Domain: ${domainLabels[subjectDomain] || 'General Knowledge'}. Difficulty: ${difficultyLevel}. Keep facts accurate, surprising, and lively.`;
+
+        const systemInstruction = [
+          `You create accurate, high-energy interactive trivia & learning decks for Kahoot-style live play and solo study.`,
+          domainDirective,
+          languageDirective,
+          formatDirective,
+          `Return strictly valid JSON matching the schema with ${needed} items. Never invent fake citations.`,
+        ].join('\n');
+
+        const userContents = [
+          `Build ${needed} distinct items for batch ${b + 1}.`,
+          resolvedTopic ? `Focus Topic: ${resolvedTopic}` : '',
+          customPrompt ? `Additional Instructions: ${customPrompt}` : '',
+          sourceText
+            ? `Base your questions and teaching slides directly on these study notes:\n---\n${sourceText}\n---`
+            : '',
+        ]
+          .filter(Boolean)
+          .join('\n\n');
 
         const response = await ai.models.generateContent({
           model: MODEL_NAME,
-          contents: promptText,
+          contents: userContents,
           config: {
+            systemInstruction,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
@@ -185,12 +248,20 @@ async function startServer() {
           for (const q of parsed.questions) {
             if (!q?.prompt) continue;
             const rawType = String(q.type || 'MULTIPLE_CHOICE').trim().toUpperCase();
+            const enforcedType =
+              questionMode === 'MCQ'
+                ? 'MULTIPLE_CHOICE'
+                : questionMode === 'TRUE_FALSE'
+                ? 'TRUE_FALSE'
+                : questionMode === 'TYPE_ANSWER'
+                ? 'TYPE_ANSWER'
+                : rawType;
             const qType =
-              rawType === 'SLIDE' ||
-              rawType === 'TRUE_FALSE' ||
-              rawType === 'TYPE_ANSWER' ||
-              rawType === 'POLL'
-                ? rawType
+              enforcedType === 'SLIDE' ||
+              enforcedType === 'TRUE_FALSE' ||
+              enforcedType === 'TYPE_ANSWER' ||
+              enforcedType === 'POLL'
+                ? enforcedType
                 : 'MULTIPLE_CHOICE';
 
             if (qType === 'SLIDE') {
@@ -243,7 +314,7 @@ async function startServer() {
               const opts =
                 Array.isArray(q.options) && q.options.length >= 2
                   ? [clampString(q.options[0], 60), clampString(q.options[1], 60)]
-                  : isArabic
+                  : isArabicPrimary
                   ? ['صحيح', 'خطأ']
                   : ['True', 'False'];
               const correctIndex = Number(q.correctIndex) === 1 ? 1 : 0;
@@ -279,21 +350,31 @@ async function startServer() {
       }
 
       if (allQuestions.length === 0) {
-        res.status(502).json({ error: 'AI returned no valid questions' });
+        res.status(502).json({
+          code: 'EMPTY_AI_RESPONSE',
+          error: 'AI returned no valid questions for this prompt. Please try broadening your topic.',
+        });
         return;
       }
 
       res.json({
         title: detectedTitle,
-        topic: String(resolvedTopic || (isArabic ? 'ثقافة وعلوم' : 'English')).slice(0, 60),
+        topic: String(resolvedTopic || domainLabels[subjectDomain] || 'General Trivia').slice(0, 40),
+        subjectDomain,
         cefrLevel,
-        language: isArabic ? 'AR' : 'EN',
+        difficulty: difficultyLevel,
+        language: isArabicPrimary ? 'AR' : 'EN',
         customPrompt,
         questions: allQuestions.slice(0, count),
         source: 'AI'
       });
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'AI quiz generation failed' });
+      const status = Number(err?.status || err?.statusCode || 500);
+      const httpStatus = status >= 400 && status < 600 ? status : 500;
+      res.status(httpStatus).json({
+        code: httpStatus === 429 ? 'RATE_LIMITED' : 'AI_REQUEST_FAILED',
+        error: err?.message || 'AI quiz generation failed',
+      });
     }
   });
 
@@ -411,6 +492,80 @@ async function startServer() {
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false, allowedHosts: true },
       appType: 'spa'
+    });
+    // HMR and WS are intentionally disabled in this preview runtime; serve Vite's
+    // client helper exports cleanly without opening a failing WebSocket connection.
+    app.get('/@vite/client', (_req, res) => {
+      res.type('application/javascript').send(`
+const sheetsMap = new Map();
+if (typeof document !== 'undefined') {
+  document.querySelectorAll('style[data-vite-dev-id]').forEach((el) => {
+    sheetsMap.set(el.getAttribute('data-vite-dev-id'), el);
+  });
+}
+const cspNonce =
+  typeof document !== 'undefined'
+    ? document.querySelector('meta[property=csp-nonce]')?.nonce
+    : undefined;
+let lastInsertedStyle;
+
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    if (cspNonce) style.setAttribute('nonce', cspNonce);
+    if (!lastInsertedStyle) {
+      document.head.appendChild(style);
+      setTimeout(() => {
+        lastInsertedStyle = undefined;
+      }, 0);
+    } else {
+      lastInsertedStyle.insertAdjacentElement('afterend', style);
+    }
+    lastInsertedStyle = style;
+  } else {
+    style.textContent = content;
+  }
+  sheetsMap.set(id, style);
+}
+
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptDeps() {},
+    acceptExports() {},
+    decline() {},
+    dispose() {},
+    prune() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== '.' && url[0] !== '/') return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const { search, hash } = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
+}
+
+const BaseOverlay = typeof HTMLElement !== 'undefined' ? HTMLElement : class {};
+export class ErrorOverlay extends BaseOverlay {}
+`);
     });
     app.use(vite.middlewares);
   } else {

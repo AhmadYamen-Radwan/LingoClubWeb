@@ -252,6 +252,8 @@ service cloud.firestore {
              data.questions[0] is map &&
              data.leaderboard is list && data.leaderboard.size() <= 25 &&
              (data.leaderboard.size() == 0 || data.leaderboard[0] is map) &&
+             (!('paused' in data) || data.paused is bool) &&
+             (!('pausedRemainingSec' in data) || (data.pausedRemainingSec is int && data.pausedRemainingSec >= 0 && data.pausedRemainingSec <= 120)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -635,7 +637,7 @@ service cloud.firestore {
                        incoming().status == 'LOBBY' &&
                        incoming().currentQuestionIndex == 0 &&
                        incoming().keys().hasAll(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'paused', 'pausedRemainingSec', 'createdAt', 'updatedAt']) &&
                        isValidQuizRoom(incoming());
 
       allow update: if isValidRoomCode(roomCode) &&
@@ -645,7 +647,7 @@ service cloud.firestore {
                        existing().status != 'PODIUM' &&
                        incoming().hostUid == existing().hostUid &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentQuestionIndex', 'questionStartedAtMs', 'leaderboard', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentQuestionIndex', 'questionStartedAtMs', 'paused', 'pausedRemainingSec', 'leaderboard', 'updatedAt']);
 
       allow delete: if isValidRoomCode(roomCode) &&
                        isSignedIn() &&

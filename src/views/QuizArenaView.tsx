@@ -25,7 +25,10 @@ import {
   buildSoloBlitzStandings,
   computeAdaptiveDifficulty,
   computeAnswerDistribution,
+  computeLiveQuestionRemainingSec,
   computeQuizPointsForQuestion,
+  convertQuizToFlashcardDeck,
+  evaluateLiveRoomAutoReveal,
   evaluateTypeAnswer,
   getQuestionType,
   isPollQuestion,
@@ -33,6 +36,7 @@ import {
   isTypeAnswerQuestion,
   prepareDynamicQuizQuestions,
   resolveQuestionLimitSec,
+  sanitizeMediaUrl,
   summarizeQuizComposition,
   summarizeTypeAnswerResponses,
 } from '../utils/quizLogic';
@@ -169,6 +173,7 @@ interface SoloRunState {
   lastCorrect: boolean;
   timeRemaining: number;
   activeLimitSec: number;
+  paused?: boolean;
   finished: boolean;
 }
 
@@ -178,7 +183,9 @@ export const QuizArenaView: React.FC = () => {
     customQuizzes,
     globalScores,
     saveCustomQuiz,
+    saveCustomDeck,
     deleteCustomQuiz,
+    navigate,
     awardActivity,
     recordMistake,
     isOfflineMode,
@@ -191,6 +198,8 @@ export const QuizArenaView: React.FC = () => {
     setRoomPlayerTeam,
     leaveRoom,
     advanceRoomPhase,
+    toggleRoomPause,
+    extendRoomTimer,
     submitRoomAnswer,
     sendRoomChatMessage,
     deleteRoomChatMessage,
@@ -204,6 +213,8 @@ export const QuizArenaView: React.FC = () => {
   const { playEvent: playEffect, muted: sfxMuted } = useSoundEffects();
 
   const [tab, setTab] = useState<'EN' | 'AR' | 'CUSTOM'>('EN');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'SLIDES' | 'TYPE' | 'POLL' | 'ILLUSTRATED'>('ALL');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>(DifficultyLevel.MEDIUM);
   const [soloRun, setSoloRun] = useState<SoloRunState | null>(null);
   const [soloTypedAnswer, setSoloTypedAnswer] = useState('');
@@ -246,15 +257,16 @@ export const QuizArenaView: React.FC = () => {
   const soloIndex = soloRun?.index;
   const soloRevealed = soloRun?.revealed;
   const soloFinished = soloRun?.finished;
+  const soloPaused = Boolean(soloRun?.paused);
   const soloCurrentQ = soloRun ? soloRun.quiz.questions[soloRun.index] : undefined;
   const soloIsSlide = isSlideQuestion(soloCurrentQ);
 
-  // Live solo countdown (skipped cleanly on untimed Teaching Slides)
+  // Live solo countdown (skipped cleanly on untimed Teaching Slides or when paused)
   useEffect(() => {
-    if (soloIndex === undefined || soloRevealed || soloFinished || soloIsSlide) return;
+    if (soloIndex === undefined || soloRevealed || soloFinished || soloIsSlide || soloPaused) return;
     const timer = window.setInterval(() => {
       setSoloRun((prev) => {
-        if (!prev || prev.revealed || prev.finished) return prev;
+        if (!prev || prev.revealed || prev.finished || prev.paused) return prev;
         if (isSlideQuestion(prev.quiz.questions[prev.index])) return prev;
         if (prev.timeRemaining <= 1) {
           if (!sfxMuted) playEffect('answer-reveal');
@@ -274,7 +286,7 @@ export const QuizArenaView: React.FC = () => {
       });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [playEffect, sfx, sfxMuted, soloFinished, soloIndex, soloIsSlide, soloRevealed]);
+  }, [playEffect, sfx, sfxMuted, soloFinished, soloIndex, soloIsSlide, soloPaused, soloRevealed]);
 
   const loggedTimeoutKeyRef = useRef<string>('');
   useEffect(() => {
@@ -299,6 +311,8 @@ export const QuizArenaView: React.FC = () => {
   const roomStatus = roomSession?.room?.status;
   const roomQuestionIndex = roomSession?.room?.currentQuestionIndex ?? 0;
   const roomQuestionStartedAtMs = roomSession?.room?.questionStartedAtMs;
+  const roomPaused = Boolean(roomSession?.room?.paused);
+  const roomPausedRemainingSec = roomSession?.room?.pausedRemainingSec;
   const roomCurrentQuestion = roomSession?.room?.questions[roomQuestionIndex];
   const roomMsgCount = roomSession?.roomMessages?.length ?? 0;
 
@@ -311,7 +325,7 @@ export const QuizArenaView: React.FC = () => {
     roomChatFeedRef.current.scrollTop = roomChatFeedRef.current.scrollHeight;
   }, [roomMsgCount, roomSession?.roomCode]);
 
-  // Live room question countdown clock (consistent limit across host and contenders)
+  // Live room question countdown clock (supports Pause / Resume / +10s sync)
   useEffect(() => {
     if (roomStatus !== RoomStatus.QUESTION) return;
     if (isSlideQuestion(roomCurrentQuestion)) {
@@ -319,15 +333,108 @@ export const QuizArenaView: React.FC = () => {
       return;
     }
     const limit = Math.max(5, resolveQuestionLimitSec(roomCurrentQuestion, DifficultyLevel.MEDIUM));
-    const startedAt = roomQuestionStartedAtMs || Date.now();
     const update = () => {
-      const elapsedSec = Math.floor((Date.now() - startedAt) / 1000);
-      setRoomTimeLeft(Math.max(0, limit - elapsedSec));
+      setRoomTimeLeft(
+        computeLiveQuestionRemainingSec({
+          limitSec: limit,
+          questionStartedAtMs: roomQuestionStartedAtMs,
+          paused: roomPaused,
+          pausedRemainingSec: roomPausedRemainingSec,
+        })
+      );
     };
     update();
+    if (roomPaused) return;
     const id = window.setInterval(update, 400);
     return () => window.clearInterval(id);
-  }, [roomCurrentQuestion, roomQuestionStartedAtMs, roomStatus]);
+  }, [roomCurrentQuestion, roomPaused, roomPausedRemainingSec, roomQuestionStartedAtMs, roomStatus]);
+
+  // Host auto-reveal: triggers automatically on question timeout OR as soon as every contender answers
+  const autoRevealTriggeredKeyRef = useRef<string>('');
+  const roomPlayersList = useMemo(() => roomSession?.players || [], [roomSession?.players]);
+  const roomCodeForEffect = roomSession?.roomCode || '';
+  const isHostForEffect = Boolean(roomSession?.isHost);
+
+  useEffect(() => {
+    if (!roomCodeForEffect || roomStatus === RoomStatus.LOBBY) {
+      autoRevealTriggeredKeyRef.current = '';
+    }
+  }, [roomCodeForEffect, roomStatus]);
+
+  useEffect(() => {
+    if (
+      !isHostForEffect ||
+      !roomCodeForEffect ||
+      roomStatus !== RoomStatus.QUESTION ||
+      roomPaused ||
+      !roomCurrentQuestion ||
+      isSlideQuestion(roomCurrentQuestion)
+    ) {
+      return;
+    }
+
+    const roundKey = `${roomCodeForEffect}:${roomQuestionIndex}`;
+    if (autoRevealTriggeredKeyRef.current === roundKey) return;
+
+    let timeoutId: number | undefined;
+    const triggerReveal = (reason: 'ALL_ANSWERED' | 'TIMEOUT') => {
+      if (autoRevealTriggeredKeyRef.current === roundKey) return;
+      autoRevealTriggeredKeyRef.current = roundKey;
+      playEffect('answer-reveal');
+      toast(
+        reason === 'ALL_ANSWERED'
+          ? 'Everyone answered — answer revealed!'
+          : "Time's up — answer revealed!",
+        'info'
+      );
+      void advanceRoomPhase(RoomStatus.REVEAL, roomQuestionIndex).catch((err) => {
+        autoRevealTriggeredKeyRef.current = '';
+        toast(err instanceof Error ? err.message : 'Could not auto-reveal answer.', 'error');
+      });
+    };
+
+    const evaluateNow = () => {
+      const evalResult = evaluateLiveRoomAutoReveal({
+        status: roomStatus,
+        question: roomCurrentQuestion,
+        questionStartedAtMs: roomQuestionStartedAtMs,
+        paused: roomPaused,
+        pausedRemainingSec: roomPausedRemainingSec,
+        players: roomPlayersList,
+        questionIndex: roomQuestionIndex,
+        difficulty: DifficultyLevel.MEDIUM,
+        nowMs: Date.now(),
+      });
+      if (!evalResult.shouldReveal || !evalResult.reason) return;
+      if (evalResult.reason === 'ALL_ANSWERED') {
+        if (timeoutId === undefined) {
+          timeoutId = window.setTimeout(() => triggerReveal('ALL_ANSWERED'), 450);
+        }
+      } else {
+        triggerReveal('TIMEOUT');
+      }
+    };
+
+    evaluateNow();
+    const intervalId = window.setInterval(evaluateNow, 250);
+    return () => {
+      window.clearInterval(intervalId);
+      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+    };
+  }, [
+    advanceRoomPhase,
+    isHostForEffect,
+    playEffect,
+    roomCodeForEffect,
+    roomCurrentQuestion,
+    roomPaused,
+    roomPausedRemainingSec,
+    roomPlayersList,
+    roomQuestionIndex,
+    roomQuestionStartedAtMs,
+    roomStatus,
+    toast,
+  ]);
 
   const startSoloBlitz = (pack: QuizPack) => {
     const prepared = {
@@ -349,12 +456,13 @@ export const QuizArenaView: React.FC = () => {
       lastCorrect: false,
       timeRemaining: firstLimit,
       activeLimitSec: firstLimit,
+      paused: false,
       finished: false,
     });
   };
 
   const handleSoloSelect = (optIdx: number) => {
-    if (!soloRun || soloRun.revealed || soloRun.finished) return;
+    if (!soloRun || soloRun.revealed || soloRun.finished || soloRun.paused) return;
     const q = soloRun.quiz.questions[soloRun.index];
     if (isSlideQuestion(q)) return;
     const isPoll = isPollQuestion(q);
@@ -398,7 +506,7 @@ export const QuizArenaView: React.FC = () => {
 
   const handleSoloTypeSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!soloRun || soloRun.revealed || soloRun.finished) return;
+    if (!soloRun || soloRun.revealed || soloRun.finished || soloRun.paused) return;
     const q = soloRun.quiz.questions[soloRun.index];
     if (!isTypeAnswerQuestion(q)) return;
     const typed = soloTypedAnswer.trim();
@@ -487,6 +595,7 @@ export const QuizArenaView: React.FC = () => {
       lastCorrect: false,
       timeRemaining: nextLimit,
       activeLimitSec: nextLimit,
+      paused: false,
     });
   };
 
@@ -557,6 +666,28 @@ export const QuizArenaView: React.FC = () => {
     }
   };
 
+  const handleConvertToFlashcards = async (pack: QuizPack) => {
+    sfx.playSuccess();
+    const deck = convertQuizToFlashcardDeck(pack);
+    await saveCustomDeck(deck);
+    navigate('cards');
+  };
+
+  const renderQuestionMedia = (question?: QuizQuestion) => {
+    const mediaUrl = sanitizeMediaUrl(question?.imageUrl);
+    if (!mediaUrl) return null;
+    return (
+      <div className="quiz-media-frame" data-testid="quiz-media-frame">
+        <img src={mediaUrl} alt={question?.imageCaption || question?.prompt || 'Quiz visual'} />
+        {question?.imageCaption ? (
+          <div className="quiz-media-caption" dir={resolveTextDirection(question.imageCaption)}>
+            {question.imageCaption}
+          </div>
+        ) : null}
+      </div>
+    );
+  };
+
   const soloRevealStandings = useMemo(() => {
     if (!soloRun) return [];
     return buildSoloBlitzStandings({
@@ -582,6 +713,8 @@ export const QuizArenaView: React.FC = () => {
     const isTfQ = qType === 'TRUE_FALSE';
     const typeMeta = TYPE_META[qType];
     const hasAnsweredCurrent = answeredQuestionIndex === room.currentQuestionIndex;
+    const amIJoinedPlayer = players.some((p) => (p.playerUid || p.uid) === currentUid);
+    const canSubmitRoomAnswer = !hasAnsweredCurrent && !roomPaused && (!isHost || amIJoinedPlayer);
     const answeredCount = players.filter(
       (p) => Number(p.lastAnsweredQuestion ?? -1) === room.currentQuestionIndex
     ).length;
@@ -598,7 +731,7 @@ export const QuizArenaView: React.FC = () => {
     const typedResponses = isTypeQ ? summarizeTypeAnswerResponses(players, room.currentQuestionIndex) : [];
 
     const handlePlayerAnswer = async (optIdx: number) => {
-      if (!q || hasAnsweredCurrent || room.status !== RoomStatus.QUESTION || isSlide) return;
+      if (!q || !canSubmitRoomAnswer || room.status !== RoomStatus.QUESTION || isSlide) return;
       const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
       const curStreak = Number(me?.streak || 0);
       const isCorrect = isPoll ? true : optIdx === Number(q.correctIndex);
@@ -620,7 +753,7 @@ export const QuizArenaView: React.FC = () => {
 
     const handleRoomTypeSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!q || hasAnsweredCurrent || room.status !== RoomStatus.QUESTION || !isTypeQ) return;
+      if (!q || !canSubmitRoomAnswer || room.status !== RoomStatus.QUESTION || !isTypeQ) return;
       const typed = roomTypedAnswer.trim();
       if (!typed) {
         toast('Type your answer before submitting!', 'error');
@@ -977,6 +1110,7 @@ export const QuizArenaView: React.FC = () => {
                       ) : null}
                     </div>
                   </div>
+                  {renderQuestionMedia(q)}
                   {q.bullets && q.bullets.length > 0 ? (
                     <ul className="quiz-slide-bullets">
                       {q.bullets.map((b, bi) => (
@@ -1044,10 +1178,15 @@ export const QuizArenaView: React.FC = () => {
                         {typeMeta.icon} {typeMeta.label}
                       </span>
                     </div>
-                    <div className="row" style={{ gap: 10 }}>
+                    <div className="row-wrap" style={{ gap: 8 }}>
                       <span className="badge-pill">
                         {answeredCount}/{players.length} answered
                       </span>
+                      {room.paused ? (
+                        <span className="quiz-pause-pill" data-testid="room-paused-badge">
+                          ⏸ PAUSED
+                        </span>
+                      ) : null}
                       <span className="mono badge-pill tabular-nums" style={{ fontWeight: 800 }}>
                         ⏱ {roomTimeLeft}s
                       </span>
@@ -1063,6 +1202,60 @@ export const QuizArenaView: React.FC = () => {
                     />
                   </div>
 
+                  {isHost ? (
+                    <div className="row-wrap" style={{ gap: 8 }} data-testid="room-host-controls">
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${room.paused ? 'btn-mint' : 'btn-outline'}`}
+                        data-testid="room-pause-toggle-btn"
+                        onClick={() => void toggleRoomPause()}
+                      >
+                        {room.paused ? '▶ Resume Quiz' : '⏸ Pause Quiz'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        data-testid="room-extend-timer-btn"
+                        onClick={() => void extendRoomTimer(10)}
+                      >
+                        +10s
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        data-testid="room-reveal-now-btn"
+                        onClick={() => {
+                          autoRevealTriggeredKeyRef.current = `${room.roomCode}:${room.currentQuestionIndex}`;
+                          playEffect('answer-reveal');
+                          void advanceRoomPhase(RoomStatus.REVEAL, room.currentQuestionIndex);
+                        }}
+                      >
+                        {isPoll ? 'Reveal Poll Results →' : 'Reveal Answer →'}
+                      </button>
+                    </div>
+                  ) : null}
+
+                  {room.paused ? (
+                    <div
+                      className="card card-soft-amber row-between row-wrap"
+                      style={{ padding: 12 }}
+                      data-testid="room-paused-banner"
+                    >
+                      <span className="small" style={{ fontWeight: 700 }}>
+                        ⏸ Quiz paused by host — timer and answer submissions are frozen.
+                      </span>
+                      {isHost ? (
+                        <button
+                          type="button"
+                          className="btn btn-mint btn-sm"
+                          onClick={() => void toggleRoomPause()}
+                        >
+                          ▶ Resume Quiz
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+
                   <h2
                     dir={resolveTextDirection(q.prompt)}
                     className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
@@ -1070,6 +1263,8 @@ export const QuizArenaView: React.FC = () => {
                   >
                     {q.prompt}
                   </h2>
+
+                  {renderQuestionMedia(q)}
 
                   {isTypeQ ? (
                     <form onSubmit={(e) => void handleRoomTypeSubmit(e)} className="type-answer-stage">
@@ -1081,13 +1276,18 @@ export const QuizArenaView: React.FC = () => {
                           id="room-type-answer-input"
                           type="text"
                           dir="auto"
-                          disabled={hasAnsweredCurrent}
+                          disabled={!canSubmitRoomAnswer}
                           className="field flex-1"
+                          style={{ minWidth: 180 }}
                           value={roomTypedAnswer}
                           onChange={(e) => setRoomTypedAnswer(e.target.value)}
-                          placeholder="Type answer here..."
+                          placeholder={roomPaused ? 'Quiz paused by host...' : 'Type answer here...'}
                         />
-                        <button type="submit" className="btn btn-primary" disabled={hasAnsweredCurrent || !roomTypedAnswer.trim()}>
+                        <button
+                          type="submit"
+                          className="btn btn-primary"
+                          disabled={!canSubmitRoomAnswer || !roomTypedAnswer.trim()}
+                        >
                           Submit Answer →
                         </button>
                       </div>
@@ -1099,14 +1299,14 @@ export const QuizArenaView: React.FC = () => {
                           key={`room-tf-${room.currentQuestionIndex}-${idx}`}
                           type="button"
                           dir={resolveTextDirection(opt)}
-                          disabled={hasAnsweredCurrent}
+                          disabled={!canSubmitRoomAnswer}
                           onClick={(e) => {
                             e.currentTarget.blur();
                             void handlePlayerAnswer(idx);
                           }}
                           className={`tf-tile ${idx === 0 ? 'tf-tile-true' : 'tf-tile-false'} ${
                             hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'
-                          } ${hasAnsweredCurrent && selectedOptionIndex !== idx ? 'dimmed' : ''} ${
+                          } ${!canSubmitRoomAnswer && selectedOptionIndex !== idx ? 'dimmed' : ''} ${
                             selectedOptionIndex === idx ? 'selected-ring' : ''
                           }`}
                         >
@@ -1124,13 +1324,13 @@ export const QuizArenaView: React.FC = () => {
                           key={`room-${room.currentQuestionIndex}-${idx}`}
                           type="button"
                           dir={resolveTextDirection(opt)}
-                          disabled={hasAnsweredCurrent}
+                          disabled={!canSubmitRoomAnswer}
                           onClick={(e) => {
                             e.currentTarget.blur();
                             void handlePlayerAnswer(idx);
                           }}
                           className={`kahoot-tile c-${idx % 4} ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'} ${
-                            hasAnsweredCurrent && selectedOptionIndex !== idx ? 'dimmed' : ''
+                            !canSubmitRoomAnswer && selectedOptionIndex !== idx ? 'dimmed' : ''
                           } ${selectedOptionIndex === idx ? 'selected-ring' : ''}`}
                         >
                           <span className="kahoot-shape-badge" aria-hidden="true">
@@ -1145,23 +1345,14 @@ export const QuizArenaView: React.FC = () => {
                   {hasAnsweredCurrent ? (
                     <div className="card card-soft-primary" style={{ padding: 12 }}>
                       <span className="small" style={{ fontWeight: 700 }}>
-                        {isPoll ? 'Vote recorded!' : 'Answer locked in!'} Waiting for host to reveal standings...
+                        {isPoll ? 'Vote recorded!' : 'Answer locked in!'} Auto-reveals when everyone answers or time hits 0s.
                       </span>
                     </div>
-                  ) : null}
-
-                  {isHost ? (
-                    <div className="row-wrap">
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => {
-                          playEffect('answer-reveal');
-                          void advanceRoomPhase(RoomStatus.REVEAL, room.currentQuestionIndex);
-                        }}
-                      >
-                        {isPoll ? 'Reveal Poll Results & Standings →' : 'Reveal Answer & Standings →'}
-                      </button>
+                  ) : isHost && !amIJoinedPlayer && !roomPaused ? (
+                    <div className="card card-soft-primary" style={{ padding: 12 }}>
+                      <span className="small" style={{ fontWeight: 700 }}>
+                        Waiting for contenders ({answeredCount}/{players.length}) — auto-reveals when everyone answers or timer hits 0s.
+                      </span>
                     </div>
                   ) : null}
                 </div>
@@ -1212,6 +1403,8 @@ export const QuizArenaView: React.FC = () => {
                   >
                     {q.prompt}
                   </h2>
+
+                  {renderQuestionMedia(q)}
 
                   {isTypeQ ? (
                     <div className="stack-xs">
@@ -1620,10 +1813,30 @@ export const QuizArenaView: React.FC = () => {
               </span>
             ) : null}
           </div>
-          <div className="row">
+          <div className="row-wrap" style={{ gap: 8 }}>
+            {!isSlide && soloRun.paused ? (
+              <span className="quiz-pause-pill" data-testid="solo-paused-badge">
+                ⏸ PAUSED
+              </span>
+            ) : null}
             <span className="mono badge-pill tabular-nums">
               {isSlide ? '📖 Untimed' : `⏱ ${soloRun.timeRemaining}s`}
             </span>
+            {!isSlide && !soloRun.revealed && !soloRun.finished ? (
+              <button
+                type="button"
+                className={`btn btn-sm ${soloRun.paused ? 'btn-mint' : 'btn-outline'}`}
+                data-testid="solo-pause-toggle-btn"
+                onClick={() => {
+                  sfx.playClick();
+                  setSoloRun((prev) =>
+                    prev && !prev.revealed && !prev.finished ? { ...prev, paused: !prev.paused } : prev
+                  );
+                }}
+              >
+                {soloRun.paused ? '▶ Resume' : '⏸ Pause'}
+              </button>
+            ) : null}
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setSoloRun(null)}>
               Quit
             </button>
@@ -1636,6 +1849,28 @@ export const QuizArenaView: React.FC = () => {
               className="progress-fill"
               style={{ width: `${Math.min(100, Math.round((soloRun.timeRemaining / Math.max(1, limit)) * 100))}%` }}
             />
+          </div>
+        ) : null}
+
+        {!isSlide && soloRun.paused ? (
+          <div
+            className="card card-soft-amber row-between row-wrap"
+            style={{ padding: 12 }}
+            data-testid="solo-paused-banner"
+          >
+            <span className="small" style={{ fontWeight: 700 }}>
+              ⏸ Quiz paused — tap Resume to continue countdown.
+            </span>
+            <button
+              type="button"
+              className="btn btn-mint btn-sm"
+              onClick={() => {
+                sfx.playClick();
+                setSoloRun((prev) => (prev ? { ...prev, paused: false } : prev));
+              }}
+            >
+              ▶ Resume Quiz
+            </button>
           </div>
         ) : null}
 
@@ -1680,6 +1915,7 @@ export const QuizArenaView: React.FC = () => {
                 ) : null}
               </div>
             </div>
+            {renderQuestionMedia(q)}
             {q.bullets && q.bullets.length > 0 ? (
               <ul className="quiz-slide-bullets">
                 {q.bullets.map((b, bi) => (
@@ -1718,6 +1954,8 @@ export const QuizArenaView: React.FC = () => {
               {q.prompt}
             </h2>
 
+            {renderQuestionMedia(q)}
+
             {isTypeQ ? (
               <form onSubmit={handleSoloTypeSubmit} className="type-answer-stage" key={`solo-type-${soloRun.index}`}>
                 <label htmlFor="solo-type-answer-input" className="field-label" style={{ margin: 0 }}>
@@ -1728,16 +1966,17 @@ export const QuizArenaView: React.FC = () => {
                     id="solo-type-answer-input"
                     type="text"
                     dir="auto"
-                    disabled={soloRun.revealed}
+                    disabled={soloRun.revealed || soloRun.paused}
                     className="field flex-1"
+                    style={{ minWidth: 180 }}
                     value={soloTypedAnswer}
                     onChange={(e) => setSoloTypedAnswer(e.target.value)}
-                    placeholder="Type answer here..."
+                    placeholder={soloRun.paused ? 'Quiz paused...' : 'Type answer here...'}
                   />
                   <button
                     type="submit"
                     className="btn btn-primary"
-                    disabled={soloRun.revealed || !soloTypedAnswer.trim()}
+                    disabled={soloRun.revealed || soloRun.paused || !soloTypedAnswer.trim()}
                   >
                     Check Answer →
                   </button>
@@ -1766,14 +2005,14 @@ export const QuizArenaView: React.FC = () => {
                       key={`solo-tf-${soloRun.index}-${idx}`}
                       type="button"
                       dir={resolveTextDirection(opt)}
-                      disabled={soloRun.revealed}
+                      disabled={soloRun.revealed || soloRun.paused}
                       onClick={(e) => {
                         e.currentTarget.blur();
                         handleSoloSelect(idx);
                       }}
                       className={`tf-tile ${idx === 0 ? 'tf-tile-true' : 'tf-tile-false'} ${
                         hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'
-                      } ${soloRun.revealed && !isCorrectOption ? 'dimmed' : ''} ${
+                      } ${(soloRun.revealed && !isCorrectOption) || soloRun.paused ? 'dimmed' : ''} ${
                         isSelected ? 'selected-ring' : ''
                       }`}
                     >
@@ -1795,13 +2034,13 @@ export const QuizArenaView: React.FC = () => {
                       key={`solo-${soloRun.index}-${idx}`}
                       type="button"
                       dir={resolveTextDirection(opt)}
-                      disabled={soloRun.revealed}
+                      disabled={soloRun.revealed || soloRun.paused}
                       onClick={(e) => {
                         e.currentTarget.blur();
                         handleSoloSelect(idx);
                       }}
                       className={`kahoot-tile c-${idx % 4} ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'} ${
-                        soloRun.revealed && !isCorrectOption ? 'dimmed' : ''
+                        (soloRun.revealed && !isCorrectOption) || soloRun.paused ? 'dimmed' : ''
                       } ${isSelected ? 'selected-ring' : ''}`}
                     >
                       <span className="kahoot-shape-badge" aria-hidden="true">
@@ -1877,8 +2116,20 @@ export const QuizArenaView: React.FC = () => {
   }
 
   // --- QUIZ ARENA BROWSE & HOST HUB ---
-  const activePacks =
+  const rawPacks =
     tab === 'AR' ? ARABIC_QUIZ_PACKS : tab === 'CUSTOM' ? customQuizzes : QUIZ_PACKS;
+  const activePacks = rawPacks.filter((pack) => {
+    const qText = searchQuery.trim().toLowerCase();
+    if (qText) {
+      const hay = `${pack.title} ${pack.topic} ${pack.description || ''} ${pack.cefrLevel}`.toLowerCase();
+      if (!hay.includes(qText)) return false;
+    }
+    if (typeFilter === 'SLIDES') return pack.questions.some((item) => isSlideQuestion(item));
+    if (typeFilter === 'TYPE') return pack.questions.some((item) => isTypeAnswerQuestion(item));
+    if (typeFilter === 'POLL') return pack.questions.some((item) => isPollQuestion(item));
+    if (typeFilter === 'ILLUSTRATED') return pack.questions.some((item) => Boolean(sanitizeMediaUrl(item.imageUrl)));
+    return true;
+  });
 
   return (
     <div className="stack-lg">
@@ -2075,17 +2326,67 @@ export const QuizArenaView: React.FC = () => {
         </button>
       </div>
 
+      {/* Search & Format Filters */}
+      <div className="row-between row-wrap" style={{ gap: 10 }}>
+        <input
+          id="quiz-library-search"
+          type="search"
+          dir="auto"
+          className="field"
+          style={{ flex: '1 1 240px', maxWidth: 360 }}
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Search quizzes, topics, slides..."
+          aria-label="Search quiz library"
+        />
+        <div className="row-wrap" style={{ gap: 6 }}>
+          {([
+            { id: 'ALL', label: 'All Decks' },
+            { id: 'SLIDES', label: '🖼️ Slides' },
+            { id: 'TYPE', label: '⌨️ Type-Answer' },
+            { id: 'POLL', label: '📊 Polls' },
+            { id: 'ILLUSTRATED', label: '📷 Illustrated' },
+          ] as const).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className={`chip ${typeFilter === f.id ? 'chip-active' : ''}`}
+              onClick={() => setTypeFilter(f.id)}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Quiz Pack Grid */}
-      {activePacks.length === 0 ? (
+      {rawPacks.length === 0 ? (
         <div className="card">
           <p className="small muted" style={{ margin: 0 }}>
             No custom quizzes saved yet. Click &ldquo;Create Quiz &amp; Slides&rdquo;, generate one below, or import a CSV!
           </p>
         </div>
+      ) : activePacks.length === 0 ? (
+        <div className="card row-between row-wrap">
+          <p className="small muted" style={{ margin: 0 }}>
+            No quizzes match your current search or filter.
+          </p>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => {
+              setSearchQuery('');
+              setTypeFilter('ALL');
+            }}
+          >
+            Reset Filters
+          </button>
+        </div>
       ) : (
         <div className="grid-2">
           {activePacks.map((pack) => {
             const comp = summarizeQuizComposition(pack.questions);
+            const hasImages = pack.questions.some((item) => Boolean(sanitizeMediaUrl(item.imageUrl)));
             return (
               <article key={pack.id} className="card stack-sm">
                 <div className="row-between">
@@ -2103,6 +2404,9 @@ export const QuizArenaView: React.FC = () => {
                     ) : null}
                     {comp.poll > 0 ? (
                       <span className="quiz-type-badge quiz-type-badge-poll">📊 {comp.poll} Poll</span>
+                    ) : null}
+                    {hasImages ? (
+                      <span className="badge-pill">📷 Visuals</span>
                     ) : null}
                     {pack.language === 'AR' ? (
                       <span className="badge-pill">
@@ -2173,7 +2477,14 @@ export const QuizArenaView: React.FC = () => {
                       setBuilderOpen(true);
                     }}
                   >
-                    ✏️ Remix
+                    {tab === 'CUSTOM' ? '✏️ Edit' : '✏️ Remix'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => void handleConvertToFlashcards(pack)}
+                  >
+                    🃏 Flashcards
                   </button>
                   <button
                     type="button"
@@ -2196,6 +2507,11 @@ export const QuizArenaView: React.FC = () => {
       {/* Prompt Quiz Generator Studio */}
       <QuizGeneratorCard
         onStartNow={(draft) => startSoloBlitz(draft)}
+        onEditDraft={(draft) => {
+          setBuilderPack(draft);
+          setBuilderOpen(true);
+        }}
+        onCreateFlashcards={(draft) => void handleConvertToFlashcards(draft)}
       />
 
       <QuizBuilderModal

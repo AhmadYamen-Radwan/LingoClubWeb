@@ -920,7 +920,34 @@ class NearbySyncService {
     room.status = newStatus;
     room.currentQuestionIndex = questionIndex;
     room.questionStartedAtMs = questionStartedAtMs;
+    room.paused = false;
+    room.pausedRemainingSec = undefined;
     room.leaderboard = leaderboard || [];
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
+  }
+
+  setLocalRoomTimerState({
+    roomCode,
+    paused,
+    pausedRemainingSec,
+    questionStartedAtMs,
+  }: {
+    roomCode: string;
+    paused: boolean;
+    pausedRemainingSec?: number;
+    questionStartedAtMs?: number;
+  }): void {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.rooms[clean];
+    if (!room) return;
+    room.paused = paused;
+    room.pausedRemainingSec = paused ? pausedRemainingSec : undefined;
+    if (typeof questionStartedAtMs === 'number' && questionStartedAtMs > 0) {
+      room.questionStartedAtMs = questionStartedAtMs;
+    }
     room.updatedAtMs = Date.now();
     writeHubState(state);
     this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });

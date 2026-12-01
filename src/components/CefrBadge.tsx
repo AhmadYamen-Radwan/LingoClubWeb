@@ -22,9 +22,11 @@ export const AppHeroBanner: React.FC<{
   title: string;
   subtitle?: string;
   action?: React.ReactNode;
-}> = ({ imageSrc, alt, eyebrow, title, subtitle, action }) => {
+  headingLevel?: 'h1' | 'h2';
+}> = ({ imageSrc, alt, eyebrow, title, subtitle, action, headingLevel = 'h1' }) => {
   const titleArabic = hasArabicChars(title);
   const subArabic = subtitle ? hasArabicChars(subtitle) : false;
+  const HeadingTag = headingLevel;
   return (
     <section className="hero-banner" aria-label={title}>
       <div className="hero-banner-media">
@@ -39,13 +41,13 @@ export const AppHeroBanner: React.FC<{
               {eyebrow}
             </span>
           ) : null}
-          <h2
+          <HeadingTag
             dir={resolveTextDirection(title)}
             className={`section-title ${titleArabic ? 'arabic-text' : ''}`}
             style={{ color: '#FFFFFF', margin: 0 }}
           >
             {title}
-          </h2>
+          </HeadingTag>
           {subtitle ? (
             <p
               dir={resolveTextDirection(subtitle)}

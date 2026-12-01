@@ -5,9 +5,12 @@ import {
   buildSoloBlitzStandings,
   computeAdaptiveDifficulty,
   computeAnswerDistribution,
+  computeLiveQuestionRemainingSec,
   computeQuizPointsEarned,
   computeQuizPointsForQuestion,
+  convertQuizToFlashcardDeck,
   detectDepartedPlayers,
+  evaluateLiveRoomAutoReveal,
   evaluateTypeAnswer,
   getQuestionType,
   isPollQuestion,
@@ -15,10 +18,12 @@ import {
   isTypeAnswerQuestion,
   prepareDynamicQuizQuestions,
   resolveQuestionLimitSec,
+  sanitizeMediaUrl,
   summarizeQuizComposition,
   summarizeTypeAnswerResponses,
 } from './quizLogic';
-import { DifficultyLevel, QuizQuestion, RoomPlayer } from '../types';
+import { buildOfflineQuizDraft } from '../services/aiService';
+import { DifficultyLevel, QuizPack, QuizQuestion, RoomPlayer, RoomStatus } from '../types';
 
 test('computeQuizPointsEarned calculates base, speed bonus, and capped streak bonus', () => {
   assert.equal(computeQuizPointsEarned(false, 20, 20, 5), 0);
@@ -353,3 +358,296 @@ test('summarizeTypeAnswerResponses groups Arabic/English variants and exposes co
   assert.deepEqual(pollCounts, [2, 0]);
 });
 
+test('sanitizeMediaUrl allows safe local assets, https URLs, and base64 images while blocking unsafe schemes', () => {
+  assert.equal(sanitizeMediaUrl('/assets/img_quiz_arena.jpg'), '/assets/img_quiz_arena.jpg');
+  assert.equal(sanitizeMediaUrl('https://example.com/pic.png'), 'https://example.com/pic.png');
+  assert.equal(sanitizeMediaUrl('data:image/png;base64,iVBORw0KGgo='), 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(sanitizeMediaUrl('javascript:alert(1)'), '');
+  assert.equal(sanitizeMediaUrl('data:text/html,<script>'), '');
+  assert.equal(sanitizeMediaUrl('//evil.example.com/x.png'), '');
+});
+
+test('computeLiveQuestionRemainingSec freezes cleanly when paused and computes elapsed when running', () => {
+  const now = 100_000;
+  assert.equal(
+    computeLiveQuestionRemainingSec({ limitSec: 20, questionStartedAtMs: now - 7_200, paused: false, nowMs: now }),
+    13
+  );
+  assert.equal(
+    computeLiveQuestionRemainingSec({ limitSec: 20, questionStartedAtMs: now - 15_000, paused: true, pausedRemainingSec: 12, nowMs: now }),
+    12
+  );
+  assert.equal(
+    computeLiveQuestionRemainingSec({ limitSec: 24, questionStartedAtMs: now, paused: true, pausedRemainingSec: 34, nowMs: now }),
+    34
+  );
+  assert.equal(
+    computeLiveQuestionRemainingSec({ limitSec: 20, questionStartedAtMs: now + 10_000, paused: false, nowMs: now }),
+    30
+  );
+  assert.equal(
+    computeLiveQuestionRemainingSec({ limitSec: 0, questionStartedAtMs: now - 5_000, paused: false, nowMs: now }),
+    0
+  );
+});
+
+test('prepareDynamicQuizQuestions preserves safe media fields and strips unsafe URLs', () => {
+  const items: QuizQuestion[] = [
+    {
+      type: 'SLIDE',
+      prompt: 'Visual Slide',
+      options: [],
+      correctIndex: 0,
+      timeLimitSec: 0,
+      imageUrl: '/assets/img_hero_studio.jpg',
+      imageCaption: 'Studio Hero',
+    },
+    {
+      type: 'TRUE_FALSE',
+      prompt: 'Unsafe media test',
+      options: ['True', 'False'],
+      correctIndex: 0,
+      timeLimitSec: 15,
+      imageUrl: 'javascript:alert(1)',
+      imageCaption: 'Should strip',
+    },
+  ];
+  const prepared = prepareDynamicQuizQuestions(items);
+  assert.equal(prepared[0].imageUrl, '/assets/img_hero_studio.jpg');
+  assert.equal(prepared[0].imageCaption, 'Studio Hero');
+  assert.equal('imageUrl' in prepared[1], false);
+  assert.equal('imageCaption' in prepared[1], false);
+});
+
+test('convertQuizToFlashcardDeck converts slides & graded items cleanly and excludes polls', () => {
+  const pack: QuizPack = {
+    id: 'q1',
+    title: 'Solar System Mix',
+    topic: 'Astronomy',
+    cefrLevel: 'EXPERT',
+    language: 'EN',
+    questions: [
+      {
+        type: 'SLIDE',
+        prompt: 'Gas Giants Overview',
+        slideSubtitle: 'Jupiter and Saturn lead by mass',
+        bullets: ['Jupiter is largest', 'Saturn has icy rings'],
+        options: [],
+        correctIndex: 0,
+        timeLimitSec: 0,
+      },
+      {
+        type: 'POLL',
+        prompt: 'Favorite planet?',
+        options: ['Mars', 'Saturn'],
+        correctIndex: 0,
+        timeLimitSec: 15,
+      },
+      {
+        type: 'TYPE_ANSWER',
+        prompt: 'Planet famous for icy rings:',
+        options: ['Saturn'],
+        acceptedAnswers: ['Saturn'],
+        correctIndex: 0,
+        timeLimitSec: 20,
+        tip: 'Second largest planet.',
+      },
+    ],
+  };
+  const deck = convertQuizToFlashcardDeck(pack);
+  assert.equal(deck.cefrLevel, 'B1');
+  assert.equal(deck.cards.length, 2);
+  assert.equal(deck.cards[0].term, 'Gas Giants Overview');
+  assert.equal(deck.cards[1].translation, 'Saturn');
+});
+
+test('buildOfflineQuizDraft parses pasted study notes and supports general non-English domains and Arabic input', () => {
+  const notesDeck = buildOfflineQuizDraft({
+    prompt: 'Biology Cell Organelles',
+    subjectDomain: 'CUSTOM_NOTES',
+    questionMode: 'SLIDES_AND_QUIZ',
+    questionCount: 5,
+    sourceText: [
+      'Mitochondria: Powerhouse organelle that generates ATP energy for the cell.',
+      'Ribosome: Molecular machine that synthesizes proteins from amino acids.',
+      'Nucleus: Membrane-bound control center containing chromosomal DNA.',
+    ].join('\n'),
+  });
+  assert.equal(notesDeck.source, 'NOTES');
+  assert.equal(notesDeck.questions.length, 5);
+  assert.equal(notesDeck.questions[0].type, 'SLIDE');
+  assert.ok(notesDeck.questions.some((q) => q.type === 'TYPE_ANSWER'));
+
+  const codingDeck = buildOfflineQuizDraft({
+    prompt: 'Binary Search & Stacks',
+    subjectDomain: 'CODING_MATH',
+    questionMode: 'MIXED',
+    questionCount: 4,
+  });
+  assert.equal(codingDeck.questions.length, 4);
+  assert.ok(codingDeck.questions.some((q) => /O\(log n\)|LIFO|HTTP/i.test(q.prompt + q.options.join(' '))));
+
+  const arabicDeck = buildOfflineQuizDraft({
+    prompt: 'حقائق الكواكب والفضاء',
+    subjectDomain: 'LANGUAGE_AR',
+    language: 'AUTO',
+    questionMode: 'SLIDES_AND_QUIZ',
+    questionCount: 4,
+  });
+  assert.equal(arabicDeck.language, 'AR');
+  assert.equal(arabicDeck.questions[0].type, 'SLIDE');
+});
+
+test('evaluateLiveRoomAutoReveal triggers automatically on timeout or when everyone answers, and respects pause & slides', () => {
+  const q: QuizQuestion = {
+    type: 'MULTIPLE_CHOICE',
+    prompt: 'What is 2 + 2?',
+    options: ['3', '4', '5', '6'],
+    correctIndex: 1,
+    timeLimitSec: 20,
+  };
+  const slide: QuizQuestion = {
+    type: 'SLIDE',
+    prompt: 'Intro Slide',
+    options: [],
+    correctIndex: 0,
+    timeLimitSec: 0,
+  };
+  const p1: RoomPlayer = {
+    uid: 'p1',
+    playerUid: 'p1',
+    nickname: 'Noor',
+    avatarColor: 'INDIGO',
+    score: 0,
+    streak: 0,
+    lastAnswerIndex: -1,
+    lastAnsweredQuestion: -1,
+    lastAnswerCorrect: false,
+    lastPointsEarned: 0,
+  };
+  const p2: RoomPlayer = {
+    uid: 'p2',
+    playerUid: 'p2',
+    nickname: 'Zaid',
+    avatarColor: 'MINT',
+    score: 0,
+    streak: 0,
+    lastAnswerIndex: -1,
+    lastAnsweredQuestion: -1,
+    lastAnswerCorrect: false,
+    lastPointsEarned: 0,
+  };
+  const now = 500_000;
+
+  // Still running with partial answers and remaining time -> should NOT reveal
+  const midRound = evaluateLiveRoomAutoReveal({
+    status: RoomStatus.QUESTION,
+    question: q,
+    questionStartedAtMs: now - 5_000,
+    paused: false,
+    players: [{ ...p1, lastAnsweredQuestion: 0 }, p2],
+    questionIndex: 0,
+    nowMs: now,
+  });
+  assert.equal(midRound.shouldReveal, false);
+  assert.equal(midRound.reason, null);
+  assert.equal(midRound.answeredCount, 1);
+  assert.equal(midRound.remainingSec, 15);
+
+  // Everyone answered BEFORE time ran out -> auto-reveals immediately!
+  const allInEarly = evaluateLiveRoomAutoReveal({
+    status: RoomStatus.QUESTION,
+    question: q,
+    questionStartedAtMs: now - 5_000,
+    paused: false,
+    players: [
+      { ...p1, lastAnsweredQuestion: 0 },
+      { ...p2, lastAnsweredQuestion: 0 },
+    ],
+    questionIndex: 0,
+    nowMs: now,
+  });
+  assert.equal(allInEarly.shouldReveal, true);
+  assert.equal(allInEarly.reason, 'ALL_ANSWERED');
+  assert.equal(allInEarly.remainingSec, 15);
+
+  // Timer timed out (even with 0 or partial answers) -> auto-reveals on TIMEOUT!
+  const timedOut = evaluateLiveRoomAutoReveal({
+    status: RoomStatus.QUESTION,
+    question: q,
+    questionStartedAtMs: now - 20_500,
+    paused: false,
+    players: [{ ...p1, lastAnsweredQuestion: 0 }, p2],
+    questionIndex: 0,
+    nowMs: now,
+  });
+  assert.equal(timedOut.shouldReveal, true);
+  assert.equal(timedOut.reason, 'TIMEOUT');
+  assert.equal(timedOut.remainingSec, 0);
+
+  // Empty room (0 contenders) should NOT falsely trigger ALL_ANSWERED while timer is still > 0,
+  // but DOES auto-reveal once timer expires
+  assert.equal(
+    evaluateLiveRoomAutoReveal({
+      status: RoomStatus.QUESTION,
+      question: q,
+      questionStartedAtMs: now - 4_000,
+      players: [],
+      questionIndex: 0,
+      nowMs: now,
+    }).shouldReveal,
+    false
+  );
+  assert.equal(
+    evaluateLiveRoomAutoReveal({
+      status: RoomStatus.QUESTION,
+      question: q,
+      questionStartedAtMs: now - 21_000,
+      players: [],
+      questionIndex: 0,
+      nowMs: now,
+    }).reason,
+    'TIMEOUT'
+  );
+
+  // Paused -> NEVER auto-reveals even if everyone answered or elapsed is large
+  const whilePaused = evaluateLiveRoomAutoReveal({
+    status: RoomStatus.QUESTION,
+    question: q,
+    questionStartedAtMs: now - 40_000,
+    paused: true,
+    pausedRemainingSec: 10,
+    players: [
+      { ...p1, lastAnsweredQuestion: 0 },
+      { ...p2, lastAnsweredQuestion: 0 },
+    ],
+    questionIndex: 0,
+    nowMs: now,
+  });
+  assert.equal(whilePaused.shouldReveal, false);
+  assert.equal(whilePaused.remainingSec, 10);
+
+  // Teaching slides & non-QUESTION phases never auto-reveal
+  assert.equal(
+    evaluateLiveRoomAutoReveal({
+      status: RoomStatus.QUESTION,
+      question: slide,
+      questionStartedAtMs: now - 60_000,
+      players: [{ ...p1, lastAnsweredQuestion: 0 }],
+      questionIndex: 0,
+      nowMs: now,
+    }).shouldReveal,
+    false
+  );
+  assert.equal(
+    evaluateLiveRoomAutoReveal({
+      status: RoomStatus.REVEAL,
+      question: q,
+      questionStartedAtMs: now - 60_000,
+      players: [{ ...p1, lastAnsweredQuestion: 0 }],
+      questionIndex: 0,
+      nowMs: now,
+    }).shouldReveal,
+    false
+  );
+});

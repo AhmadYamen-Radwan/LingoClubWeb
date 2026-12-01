@@ -15,6 +15,7 @@ import {
   CardMasteryState,
   CefrLevel,
   ChatMessage,
+  DifficultyLevel,
   FlashcardDeck,
   GlobalTeamEntry,
   HostAlert,
@@ -55,7 +56,7 @@ import {
   sanitizeId,
   updateStreakAndDailyXp,
 } from '../utils/constants';
-import { buildRoomLeaderboardEntries, detectDepartedPlayers } from '../utils/quizLogic';
+import { buildRoomLeaderboardEntries, detectDepartedPlayers, resolveQuestionLimitSec } from '../utils/quizLogic';
 import { isSystemControlMessage, resolveInitialRouteFromSearch } from '../utils/gameLogic';
 import { ThemeMode } from '../utils/theme';
 import { AppLanguage, UiStrings } from '../utils/i18n';
@@ -192,6 +193,7 @@ export interface AppContextValue {
   completeWeeklySession: (weekNumber: number, sessionNumber: number, wordIds: string[]) => Promise<void>;
   recordWeeklyGamePlayed: (weekNumber: number) => Promise<void>;
   saveCustomQuiz: (quiz: Omit<QuizPack, 'id'>) => Promise<void>;
+  updateCustomQuiz: (quizId: string, quiz: Omit<QuizPack, 'id'>) => Promise<void>;
   deleteCustomQuiz: (quizId: string) => Promise<void>;
   saveCustomDeck: (deck: Omit<FlashcardDeck, 'id'>) => Promise<void>;
   updateCustomDeck: (deckId: string, deck: Omit<FlashcardDeck, 'id'>) => Promise<void>;
@@ -218,6 +220,8 @@ export interface AppContextValue {
   setRoomPlayerTeam: (playerUid: string, teamId: string, teamName: string) => void;
   leaveRoom: () => Promise<void>;
   advanceRoomPhase: (newStatus: RoomStatus | string, nextQuestionIndex?: number) => Promise<void>;
+  toggleRoomPause: () => Promise<void>;
+  extendRoomTimer: (extraSec?: number) => Promise<void>;
   submitRoomAnswer: (
     selectedIndex: number,
     isCorrect: boolean,
@@ -591,10 +595,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toast = useCallback((message: string, kind: ToastItem['kind'] = 'info') => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev.slice(-3), { id, message, kind }]);
+    setToasts((prev) => [...prev.filter((t) => t.message !== message).slice(-1), { id, message, kind }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3800);
+    }, 2800);
   }, []);
 
   const triggerConfetti = useCallback(() => {
@@ -2016,6 +2020,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [isOfflineMode, toast]
   );
 
+  const updateCustomQuiz = useCallback(
+    async (quizId: string, quiz: Omit<QuizPack, 'id'>) => {
+      if (isOfflineMode) {
+        const existing = offlineStore.getCustomQuizzes().find((q) => q.id === quizId);
+        const entry: QuizPack = {
+          ...quiz,
+          id: quizId,
+          createdAtMs: existing?.createdAtMs || quiz.createdAtMs || Date.now(),
+        };
+        setCustomQuizzes(offlineStore.saveCustomQuiz(entry));
+      } else {
+        await firebaseClient.updateCustomQuiz(quizId, quiz);
+      }
+      toast('Updated quiz deck!', 'info');
+    },
+    [isOfflineMode, toast]
+  );
+
   const deleteCustomQuiz = useCallback(
     async (quizId: string) => {
       if (isOfflineMode) {
@@ -3089,6 +3111,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 status: newStatus,
                 currentQuestionIndex: idx,
                 questionStartedAtMs: startedAt,
+                paused: false,
+                pausedRemainingSec: undefined,
                 leaderboard,
               },
               answeredQuestionIndex:
@@ -3104,6 +3128,144 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     },
     [roomSession, sfx, trackCloudSync, triggerConfetti]
+  );
+
+  const toggleRoomPause = useCallback(async () => {
+    if (!roomSession?.room || !roomSession.isHost || roomSession.room.status !== RoomStatus.QUESTION) return;
+    const room = roomSession.room;
+    const q = room.questions[room.currentQuestionIndex];
+    const limit = resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM);
+    if (limit <= 0) return;
+
+    const currentlyPaused = Boolean(room.paused);
+    sfx.playClick();
+
+    if (!currentlyPaused) {
+      const elapsedSec = Math.floor((Date.now() - (room.questionStartedAtMs || Date.now())) / 1000);
+      const remaining = Math.max(1, Math.min(120, limit - elapsedSec));
+      setRoomSession((prev) =>
+        prev && prev.room
+          ? { ...prev, room: { ...prev.room, paused: true, pausedRemainingSec: remaining } }
+          : prev
+      );
+      if (roomSession.mode === 'LOCAL') {
+        nearbySync.setLocalRoomTimerState({
+          roomCode: roomSession.roomCode,
+          paused: true,
+          pausedRemainingSec: remaining,
+        });
+      } else {
+        await trackCloudSync(() =>
+          firebaseClient.setRoomPauseState({
+            roomCode: roomSession.roomCode,
+            paused: true,
+            pausedRemainingSec: remaining,
+          })
+        );
+      }
+      toast(`Quiz paused (${remaining}s left).`, 'info');
+      return;
+    }
+
+    const frozen = Math.max(1, Math.min(120, Number(room.pausedRemainingSec ?? limit)));
+    const resumedStartedAt = Date.now() - (limit - frozen) * 1000;
+    setRoomSession((prev) =>
+      prev && prev.room
+        ? {
+            ...prev,
+            room: {
+              ...prev.room,
+              paused: false,
+              pausedRemainingSec: 0,
+              questionStartedAtMs: resumedStartedAt,
+            },
+          }
+        : prev
+    );
+    if (roomSession.mode === 'LOCAL') {
+      nearbySync.setLocalRoomTimerState({
+        roomCode: roomSession.roomCode,
+        paused: false,
+        questionStartedAtMs: resumedStartedAt,
+      });
+    } else {
+      const leaderboard = buildRoomLeaderboardEntries(roomSession.players);
+      await trackCloudSync(() =>
+        firebaseClient.advanceRoomPhase({
+          roomCode: roomSession.roomCode,
+          newStatus: RoomStatus.QUESTION,
+          questionIndex: room.currentQuestionIndex,
+          questionStartedAtMs: resumedStartedAt,
+          leaderboard,
+        })
+      );
+    }
+    toast('Quiz resumed!', 'info');
+  }, [roomSession, sfx, toast, trackCloudSync]);
+
+  const extendRoomTimer = useCallback(
+    async (extraSec = 10) => {
+      if (!roomSession?.room || !roomSession.isHost || roomSession.room.status !== RoomStatus.QUESTION) return;
+      const room = roomSession.room;
+      const q = room.questions[room.currentQuestionIndex];
+      const limit = resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM);
+      if (limit <= 0) return;
+
+      sfx.playClick();
+      if (room.paused) {
+        const nextFrozen = Math.min(120, Math.max(1, Number(room.pausedRemainingSec ?? limit) + extraSec));
+        setRoomSession((prev) =>
+          prev && prev.room
+            ? { ...prev, room: { ...prev.room, paused: true, pausedRemainingSec: nextFrozen } }
+            : prev
+        );
+        if (roomSession.mode === 'LOCAL') {
+          nearbySync.setLocalRoomTimerState({
+            roomCode: roomSession.roomCode,
+            paused: true,
+            pausedRemainingSec: nextFrozen,
+          });
+        } else {
+          await trackCloudSync(() =>
+            firebaseClient.setRoomPauseState({
+              roomCode: roomSession.roomCode,
+              paused: true,
+              pausedRemainingSec: nextFrozen,
+            })
+          );
+        }
+        toast(`Added +${extraSec}s (${nextFrozen}s remaining).`, 'info');
+        return;
+      }
+
+      const maxStartedAt = Date.now() + Math.max(0, 120 - limit) * 1000;
+      const nextStartedAt = Math.min(maxStartedAt, (room.questionStartedAtMs || Date.now()) + extraSec * 1000);
+      setRoomSession((prev) =>
+        prev && prev.room
+          ? { ...prev, room: { ...prev.room, questionStartedAtMs: nextStartedAt } }
+          : prev
+      );
+      if (roomSession.mode === 'LOCAL') {
+        nearbySync.setLocalRoomTimerState({
+          roomCode: roomSession.roomCode,
+          paused: false,
+          questionStartedAtMs: nextStartedAt,
+        });
+      } else {
+        const leaderboard = buildRoomLeaderboardEntries(roomSession.players);
+        await trackCloudSync(() =>
+          firebaseClient.advanceRoomPhase({
+            roomCode: roomSession.roomCode,
+            newStatus: RoomStatus.QUESTION,
+            questionIndex: room.currentQuestionIndex,
+            questionStartedAtMs: nextStartedAt,
+            leaderboard,
+          })
+        );
+      }
+      toast(`Added +${extraSec}s to timer!`, 'info');
+    },
+    [roomSession, sfx, toast, trackCloudSync]
   );
 
   const submitRoomAnswer = useCallback(
@@ -3631,6 +3793,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     completeWeeklySession,
     recordWeeklyGamePlayed,
     saveCustomQuiz,
+    updateCustomQuiz,
     deleteCustomQuiz,
     saveCustomDeck,
     updateCustomDeck,
@@ -3646,6 +3809,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRoomPlayerTeam,
     leaveRoom,
     advanceRoomPhase,
+    toggleRoomPause,
+    extendRoomTimer,
     submitRoomAnswer,
     sendRoomChatMessage,
     deleteRoomChatMessage,

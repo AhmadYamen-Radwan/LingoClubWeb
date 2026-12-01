@@ -1,9 +1,13 @@
 import {
   DifficultyLevel,
+  FlashcardDeck,
+  FlashcardItem,
+  QuizPack,
   QuizQuestion,
   QuizQuestionType,
   RevealStandingEntry,
   RoomPlayer,
+  RoomStatus,
   ScoreRecord,
 } from '../types';
 import { DIFFICULTY_CONFIG } from './constants';
@@ -160,6 +164,214 @@ function stripUndefinedFields<T extends Record<string, unknown>>(obj: T): T {
   return cleaned as T;
 }
 
+export function sanitizeMediaUrl(raw: unknown): string {
+  const value = String(raw ?? '').trim();
+  if (!value || value.length > 2048) return '';
+  if (!value.startsWith('data:image/')) {
+    if (/\s/.test(value)) return '';
+    for (let i = 0; i < value.length; i++) {
+      if (value.charCodeAt(i) < 32) return '';
+    }
+  }
+  if (value.startsWith('/') && !value.startsWith('//')) {
+    return value;
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i.test(value)) {
+    return value;
+  }
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.href;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+export function computeLiveQuestionRemainingSec({
+  limitSec,
+  questionStartedAtMs,
+  paused = false,
+  pausedRemainingSec,
+  nowMs = Date.now(),
+}: {
+  limitSec: number;
+  questionStartedAtMs?: number;
+  paused?: boolean;
+  pausedRemainingSec?: number;
+  nowMs?: number;
+}): number {
+  const safeLimit = Math.max(0, Math.round(Number(limitSec) || 0));
+  if (safeLimit === 0) return 0;
+  if (paused) {
+    const frozen = Number(pausedRemainingSec);
+    if (Number.isFinite(frozen)) {
+      return Math.max(0, Math.min(120, Math.round(frozen)));
+    }
+    return safeLimit;
+  }
+  const startedAt = Number(questionStartedAtMs || 0);
+  if (!startedAt) return safeLimit;
+  const elapsedSec = Math.floor((nowMs - startedAt) / 1000);
+  return Math.max(0, Math.min(120, safeLimit - elapsedSec));
+}
+
+export function evaluateLiveRoomAutoReveal({
+  status,
+  question,
+  questionStartedAtMs,
+  paused = false,
+  pausedRemainingSec,
+  players = [],
+  questionIndex,
+  difficulty = DifficultyLevel.MEDIUM,
+  nowMs = Date.now(),
+}: {
+  status?: RoomStatus | string;
+  question?: QuizQuestion | null;
+  questionStartedAtMs?: number;
+  paused?: boolean;
+  pausedRemainingSec?: number;
+  players?: RoomPlayer[];
+  questionIndex: number;
+  difficulty?: DifficultyLevel;
+  nowMs?: number;
+}): {
+  shouldReveal: boolean;
+  reason: 'ALL_ANSWERED' | 'TIMEOUT' | null;
+  remainingSec: number;
+  answeredCount: number;
+  totalPlayers: number;
+} {
+  const totalPlayers = players.length;
+  const answeredCount = players.filter(
+    (p) => Number(p.lastAnsweredQuestion ?? -1) === Number(questionIndex)
+  ).length;
+
+  if (status !== RoomStatus.QUESTION || !question || isSlideQuestion(question)) {
+    return {
+      shouldReveal: false,
+      reason: null,
+      remainingSec: 0,
+      answeredCount,
+      totalPlayers,
+    };
+  }
+
+  const limitSec = Math.max(5, resolveQuestionLimitSec(question, difficulty));
+  const remainingSec = computeLiveQuestionRemainingSec({
+    limitSec,
+    questionStartedAtMs,
+    paused,
+    pausedRemainingSec,
+    nowMs,
+  });
+
+  if (paused) {
+    return {
+      shouldReveal: false,
+      reason: null,
+      remainingSec,
+      answeredCount,
+      totalPlayers,
+    };
+  }
+
+  if (totalPlayers > 0 && answeredCount >= totalPlayers) {
+    return {
+      shouldReveal: true,
+      reason: 'ALL_ANSWERED',
+      remainingSec,
+      answeredCount,
+      totalPlayers,
+    };
+  }
+
+  const startedAt = Number(questionStartedAtMs || 0);
+  if (startedAt > 0 && remainingSec <= 0) {
+    return {
+      shouldReveal: true,
+      reason: 'TIMEOUT',
+      remainingSec: 0,
+      answeredCount,
+      totalPlayers,
+    };
+  }
+
+  return {
+    shouldReveal: false,
+    reason: null,
+    remainingSec,
+    answeredCount,
+    totalPlayers,
+  };
+}
+
+export function convertQuizToFlashcardDeck(pack: QuizPack): Omit<FlashcardDeck, 'id'> {
+  const cards: FlashcardItem[] = [];
+  const seen = new Set<string>();
+
+  for (const q of pack.questions || []) {
+    const qType = getQuestionType(q);
+    if (qType === 'POLL') continue;
+
+    if (qType === 'SLIDE') {
+      const term = String(q.prompt || '').trim().slice(0, 120);
+      const translation =
+        String(q.slideArabicNote || '').trim() ||
+        String(q.slideSubtitle || '').trim() ||
+        String(q.bullets?.[0] || '').trim() ||
+        String(q.tip || '').trim();
+      const exampleSentence = (q.bullets || []).slice(0, 2).join(' • ') || String(q.tip || '').trim();
+      if (term && translation && !seen.has(term.toLowerCase())) {
+        seen.add(term.toLowerCase());
+        cards.push({
+          term,
+          translation: translation.slice(0, 220),
+          exampleSentence: exampleSentence.slice(0, 240),
+          teachingTip: String(q.tip || '').trim().slice(0, 180) || undefined,
+        });
+      }
+      continue;
+    }
+
+    const answer =
+      qType === 'TYPE_ANSWER'
+        ? String(q.acceptedAnswers?.[0] || q.options?.[0] || '').trim()
+        : String(q.options?.[Number(q.correctIndex) || 0] || q.options?.[0] || '').trim();
+    const term = String(q.prompt || '').trim().slice(0, 160);
+    if (!term || !answer || seen.has(term.toLowerCase())) continue;
+    seen.add(term.toLowerCase());
+    cards.push({
+      term,
+      translation: answer.slice(0, 200),
+      exampleSentence: String(q.tip || q.slideSubtitle || `Topic: ${pack.topic || pack.title}`).trim().slice(0, 220),
+      teachingTip: String(q.tip || '').trim().slice(0, 180) || undefined,
+    });
+  }
+
+  if (cards.length === 0) {
+    cards.push({
+      term: pack.title || 'Quiz Key Idea',
+      translation: pack.topic || 'Study Deck',
+      exampleSentence: pack.description || 'Review key takeaways from this quiz.',
+    });
+  }
+
+  const cefr = String(pack.cefrLevel || 'B1').toUpperCase();
+  const normalizedCefr = cefr === 'A1' || cefr === 'A2' || cefr === 'B1' || cefr === 'B2' ? cefr : 'B1';
+
+  return {
+    title: `${String(pack.title || 'Quiz').trim().slice(0, 62)} Cards`,
+    subtitle: `${cards.length} study cards converted from quiz`,
+    cefrLevel: normalizedCefr,
+    cards: cards.slice(0, 40),
+    createdAtMs: Date.now(),
+  };
+}
+
 export function prepareDynamicQuizQuestions(questions: QuizQuestion[] = []): QuizQuestion[] {
   const hasSlides = questions.some((q) => isSlideQuestion(q));
   const ordered = hasSlides ? [...questions] : shuffleArray(questions);
@@ -167,8 +379,15 @@ export function prepareDynamicQuizQuestions(questions: QuizQuestion[] = []): Qui
   return ordered.map((q) => {
     const qType = getQuestionType(q);
     const opts = Array.isArray(q.options) ? [...q.options] : [];
+    const safeImage = sanitizeMediaUrl(q.imageUrl);
+    const safeCaption = q.imageCaption ? String(q.imageCaption).trim().slice(0, 140) : undefined;
+    const mediaPatch = {
+      imageUrl: safeImage || undefined,
+      imageCaption: safeImage && safeCaption ? safeCaption : undefined,
+    };
+
     if (qType !== 'MULTIPLE_CHOICE' || opts.length <= 1) {
-      return stripUndefinedFields({ ...q, type: qType, options: opts });
+      return stripUndefinedFields({ ...q, ...mediaPatch, type: qType, options: opts });
     }
     const indexed = shuffleArray(opts.map((opt, idx) => ({ idx, opt })));
     const newCorrect = Math.max(
@@ -177,6 +396,7 @@ export function prepareDynamicQuizQuestions(questions: QuizQuestion[] = []): Qui
     );
     return stripUndefinedFields({
       ...q,
+      ...mediaPatch,
       type: qType,
       options: indexed.map((item) => item.opt),
       correctIndex: newCorrect,

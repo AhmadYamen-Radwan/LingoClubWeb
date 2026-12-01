@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { CefrLevel, QuizPack, QuizQuestion, QuizQuestionType, SlideAccent, SlideLayout } from '../types';
 import { CEFR_LEVELS } from '../utils/constants';
 import { useApp } from '../context/AppContext';
-import { getQuestionType, summarizeQuizComposition } from '../utils/quizLogic';
+import { getQuestionType, sanitizeMediaUrl, summarizeQuizComposition } from '../utils/quizLogic';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 import { SyriaLiberationFlag } from './SyriaLiberationFlag';
 
@@ -13,6 +13,22 @@ const TYPE_META: Record<QuizQuestionType, { label: string; icon: string; badgeCl
   TYPE_ANSWER: { label: 'Type Answer', icon: '⌨️', badgeClass: 'quiz-type-badge-type' },
   POLL: { label: 'Live Poll', icon: '📊', badgeClass: 'quiz-type-badge-poll' },
 };
+
+const PRESET_ARTWORK: Array<{ label: string; url: string }> = [
+  { label: 'Quiz Stage', url: '/assets/img_quiz_arena.jpg' },
+  { label: 'Roleplay', url: '/assets/img_roleplay_stage.jpg' },
+  { label: 'Party Cards', url: '/assets/img_party_cards.jpg' },
+  { label: 'Studio', url: '/assets/img_hero_studio.jpg' },
+  { label: 'Mascot', url: '/assets/img_3d_lingo_mascot.jpg' },
+];
+
+function normalizeEditableCefr(raw?: string): string {
+  const upper = String(raw || 'B1').toUpperCase();
+  if (upper === 'A1' || upper === 'A2' || upper === 'B1' || upper === 'B2') {
+    return upper;
+  }
+  return CefrLevel.B1;
+}
 
 function makeEmptyItem(type: QuizQuestionType, isArabic = false): QuizQuestion {
   if (type === 'SLIDE') {
@@ -28,7 +44,7 @@ function makeEmptyItem(type: QuizQuestionType, isArabic = false): QuizQuestion {
       slideSubtitle: isArabic ? 'ملخص سريع قبل الأسئلة التفاعلية' : 'Quick visual takeaway before the next question',
       bullets: isArabic
         ? ['نقطة رئيسية أولى تشرح الفكرة بوضوح', 'مثال تطبيقي سريع للفريق']
-        : ['Highlight the key rule or idiom clearly', 'Give one memorable real-life example'],
+        : ['Highlight the key rule or concept clearly', 'Give one memorable real-life example'],
       slideArabicNote: isArabic ? 'ملاحظة مساعدة للمشاركين قبل بدء التحدي.' : 'ملاحظة عربية مساعدة لتثبيت المعنى.',
       tip: isArabic ? 'اضغط متابعة للانتقال!' : 'Press Continue when everyone is ready!',
     };
@@ -83,15 +99,24 @@ export const QuizBuilderModal: React.FC<{
   onPlaySolo?: (pack: QuizPack) => void;
   onHostLive?: (pack: QuizPack) => void;
 }> = ({ open, initialPack, onClose, onPlaySolo, onHostLive }) => {
-  const { profile, saveCustomQuiz, toast, sfx } = useApp();
+  const { profile, customQuizzes, saveCustomQuiz, updateCustomQuiz, toast, sfx } = useApp();
+
+  const isEditingExistingCustom = Boolean(
+    initialPack?.id &&
+      (customQuizzes.some((q) => q.id === initialPack.id) || initialPack.source === 'CUSTOM')
+  );
 
   const initialLang: 'EN' | 'AR' = initialPack?.language === 'AR' ? 'AR' : 'EN';
   const [title, setTitle] = useState(
-    initialPack?.title ? `${initialPack.title}${initialPack.source !== 'CUSTOM' ? ' (Remix)' : ''}` : 'My Interactive Slide & Quiz Deck'
+    initialPack?.title
+      ? `${initialPack.title}${!isEditingExistingCustom && initialPack.source !== 'AI' && initialPack.source !== 'OFFLINE' && initialPack.source !== 'NOTES' ? ' (Remix)' : ''}`
+      : 'My Interactive Slide & Quiz Deck'
   );
   const [topic, setTopic] = useState(initialPack?.topic || 'Custom Studio');
   const [language, setLanguage] = useState<'EN' | 'AR'>(initialLang);
-  const [cefrLevel, setCefrLevel] = useState<string>(initialPack?.cefrLevel || profile.learningLevel || CefrLevel.B1);
+  const [cefrLevel, setCefrLevel] = useState<string>(
+    normalizeEditableCefr(initialPack?.cefrLevel || profile.learningLevel || CefrLevel.B1)
+  );
   const [items, setItems] = useState<QuizQuestion[]>(() =>
     initialPack?.questions?.length
       ? initialPack.questions.map((q) => ({
@@ -110,6 +135,8 @@ export const QuizBuilderModal: React.FC<{
   const activeItem = items[safeIdx] || items[0];
   const activeType = getQuestionType(activeItem);
   const summary = useMemo(() => summarizeQuizComposition(items), [items]);
+  const activeMediaUrl = sanitizeMediaUrl(activeItem?.imageUrl);
+  const hasInvalidMediaInput = Boolean(activeItem?.imageUrl?.trim()) && !activeMediaUrl;
 
   if (!open) return null;
 
@@ -212,6 +239,8 @@ export const QuizBuilderModal: React.FC<{
       ...fresh,
       prompt: activeItem.prompt || fresh.prompt,
       tip: activeItem.tip || '',
+      imageUrl: activeItem.imageUrl,
+      imageCaption: activeItem.imageCaption,
     });
   };
 
@@ -230,6 +259,11 @@ export const QuizBuilderModal: React.FC<{
       const t = getQuestionType(q);
       if (!String(q.prompt || '').trim()) {
         toast(`Item #${i + 1} needs a title or question prompt.`, 'error');
+        setSelectedIdx(i);
+        return null;
+      }
+      if (q.imageUrl?.trim() && !sanitizeMediaUrl(q.imageUrl)) {
+        toast(`Item #${i + 1} image URL must use https://, http://, /assets/..., or data:image/...`, 'error');
         setSelectedIdx(i);
         return null;
       }
@@ -252,6 +286,12 @@ export const QuizBuilderModal: React.FC<{
 
     const cleanItems: QuizQuestion[] = items.map((q) => {
       const t = getQuestionType(q);
+      const safeImage = sanitizeMediaUrl(q.imageUrl);
+      const safeCaption = safeImage && q.imageCaption?.trim() ? q.imageCaption.trim().slice(0, 140) : undefined;
+      const mediaFields: Partial<QuizQuestion> = safeImage
+        ? { imageUrl: safeImage, ...(safeCaption ? { imageCaption: safeCaption } : {}) }
+        : {};
+
       if (t === 'SLIDE') {
         return {
           prompt: q.prompt.trim(),
@@ -266,6 +306,7 @@ export const QuizBuilderModal: React.FC<{
           bullets: (q.bullets || []).map((b) => b.trim()).filter(Boolean),
           slideArabicNote: (q.slideArabicNote || '').trim(),
           tip: (q.tip || '').trim(),
+          ...mediaFields,
         };
       }
       if (t === 'TYPE_ANSWER') {
@@ -281,6 +322,7 @@ export const QuizBuilderModal: React.FC<{
           correctIndex: 0,
           timeLimitSec: Math.max(5, Math.min(120, Number(q.timeLimitSec) || 25)),
           tip: (q.tip || '').trim(),
+          ...mediaFields,
         };
       }
       const cleanedOpts = (q.options || []).map((o) => o.trim()).filter(Boolean);
@@ -292,27 +334,45 @@ export const QuizBuilderModal: React.FC<{
         correctIndex: t === 'POLL' ? 0 : boundedCorrect,
         timeLimitSec: Math.max(5, Math.min(120, Number(q.timeLimitSec) || 20)),
         tip: (q.tip || '').trim(),
+        ...mediaFields,
       };
     });
 
     return {
-      id: `custom_${Date.now()}`,
+      id: isEditingExistingCustom && initialPack?.id ? initialPack.id : `custom_${Date.now()}`,
       title: cleanTitle.slice(0, 80),
       topic: topic.trim().slice(0, 40) || 'Custom Studio',
-      cefrLevel,
+      cefrLevel: normalizeEditableCefr(cefrLevel),
       language,
       questions: cleanItems,
       source: 'CUSTOM',
-      createdAtMs: Date.now(),
+      createdAtMs: initialPack?.createdAtMs || Date.now(),
     };
   };
 
-  const handleSave = async (action: 'SAVE' | 'SOLO' | 'HOST') => {
+  const handleSave = async (action: 'SAVE' | 'SAVE_COPY' | 'SOLO' | 'HOST') => {
     const pack = buildValidatedPack();
     if (!pack) return;
     setSaving(true);
     try {
-      await saveCustomQuiz(pack);
+      if (action === 'SAVE_COPY') {
+        const copyPack: QuizPack = {
+          ...pack,
+          id: `custom_${Date.now()}`,
+          title: pack.title.endsWith('(Copy)') ? pack.title : `${pack.title.slice(0, 72)} (Copy)`,
+          createdAtMs: Date.now(),
+        };
+        await saveCustomQuiz(copyPack);
+        sfx.playSuccess();
+        onClose();
+        return;
+      }
+
+      if (isEditingExistingCustom && initialPack?.id) {
+        await updateCustomQuiz(initialPack.id, pack);
+      } else {
+        await saveCustomQuiz(pack);
+      }
       sfx.playSuccess();
       onClose();
       if (action === 'SOLO') onPlaySolo?.(pack);
@@ -337,7 +397,7 @@ export const QuizBuilderModal: React.FC<{
         <div className="row-between row-wrap">
           <div className="stack-xs">
             <h2 className="section-title" style={{ margin: 0 }}>
-              ✏️ Quiz &amp; Slide Builder Studio
+              ✏️ {isEditingExistingCustom ? 'Edit Quiz & Slide Deck' : 'Quiz & Slide Builder Studio'}
             </h2>
             <div className="row-wrap" style={{ gap: 6 }}>
               <span className="badge badge-primary">{summary.total} items</span>
@@ -369,7 +429,7 @@ export const QuizBuilderModal: React.FC<{
               className="field"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., B1 Travel Idioms + Lesson Slides"
+              placeholder="e.g., Space Exploration & Trivia Deck"
             />
           </div>
           <div className="stack-xs">
@@ -385,7 +445,7 @@ export const QuizBuilderModal: React.FC<{
           </div>
           <div className="grid-2">
             <div className="stack-xs">
-              <label htmlFor="builder-cefr" className="field-label">CEFR</label>
+              <label htmlFor="builder-cefr" className="field-label">Level</label>
               <select id="builder-cefr" className="field" value={cefrLevel} onChange={(e) => setCefrLevel(e.target.value)}>
                 {CEFR_LEVELS.map((l) => (
                   <option key={l} value={l}>{l}</option>
@@ -430,6 +490,7 @@ export const QuizBuilderModal: React.FC<{
             {items.map((item, idx) => {
               const t = getQuestionType(item);
               const meta = TYPE_META[t];
+              const hasImg = Boolean(sanitizeMediaUrl(item.imageUrl));
               return (
                 <div
                   key={idx}
@@ -446,7 +507,7 @@ export const QuizBuilderModal: React.FC<{
                       }}
                     >
                       <span className={`quiz-type-badge ${meta.badgeClass}`}>
-                        {meta.icon} #{idx + 1}
+                        {meta.icon} #{idx + 1} {hasImg ? '📷' : ''}
                       </span>
                       <span
                         className={`small ${hasArabicChars(item.prompt) ? 'arabic-text' : ''}`}
@@ -524,6 +585,81 @@ export const QuizBuilderModal: React.FC<{
                   value={activeItem.prompt}
                   onChange={(e) => updateActive({ prompt: e.target.value })}
                 />
+              </div>
+
+              {/* Visual Media / Image URL + Preset Artwork */}
+              <div className="card card-soft-primary stack-xs" style={{ padding: 12 }}>
+                <div className="row-between row-wrap">
+                  <span className="field-label" style={{ margin: 0 }}>
+                    📷 Optional Image / Visual Artwork
+                  </span>
+                  {activeItem.imageUrl ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => updateActive({ imageUrl: '', imageCaption: '' })}
+                    >
+                      Remove Image
+                    </button>
+                  ) : null}
+                </div>
+                <div className="grid-2">
+                  <div className="stack-xs">
+                    <label htmlFor="builder-item-image" className="xs muted">
+                      Image URL (https:// or preset asset)
+                    </label>
+                    <input
+                      id="builder-item-image"
+                      type="text"
+                      className="field"
+                      value={activeItem.imageUrl || ''}
+                      onChange={(e) => updateActive({ imageUrl: e.target.value })}
+                      placeholder="https://... or /assets/img_quiz_arena.jpg"
+                    />
+                  </div>
+                  <div className="stack-xs">
+                    <label htmlFor="builder-item-image-caption" className="xs muted">
+                      Image Caption (optional)
+                    </label>
+                    <input
+                      id="builder-item-image-caption"
+                      type="text"
+                      dir="auto"
+                      className="field"
+                      value={activeItem.imageCaption || ''}
+                      onChange={(e) => updateActive({ imageCaption: e.target.value })}
+                      placeholder="Context or credit line..."
+                    />
+                  </div>
+                </div>
+                <div className="row-wrap" style={{ gap: 6 }}>
+                  <span className="xs muted" style={{ alignSelf: 'center' }}>Quick artwork:</span>
+                  {PRESET_ARTWORK.map((art) => (
+                    <button
+                      key={art.url}
+                      type="button"
+                      className={`chip ${activeItem.imageUrl === art.url ? 'chip-active' : ''}`}
+                      onClick={() => updateActive({ imageUrl: art.url, imageCaption: activeItem.imageCaption || art.label })}
+                    >
+                      🖼️ {art.label}
+                    </button>
+                  ))}
+                </div>
+                {hasInvalidMediaInput ? (
+                  <span className="xs" style={{ color: 'var(--error)', fontWeight: 700 }}>
+                    Enter a valid https://, http://, /assets/..., or data:image/... URL.
+                  </span>
+                ) : null}
+                {activeMediaUrl && activeType !== 'SLIDE' ? (
+                  <div className="quiz-media-frame">
+                    <img src={activeMediaUrl} alt={activeItem.imageCaption || activeItem.prompt || 'Question visual'} />
+                    {activeItem.imageCaption ? (
+                      <div className="quiz-media-caption" dir={resolveTextDirection(activeItem.imageCaption)}>
+                        {activeItem.imageCaption}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
 
               {activeType === 'SLIDE' ? (
@@ -629,6 +765,16 @@ export const QuizBuilderModal: React.FC<{
                       >
                         {activeItem.slideSubtitle}
                       </p>
+                    ) : null}
+                    {activeMediaUrl ? (
+                      <div className="quiz-media-frame">
+                        <img src={activeMediaUrl} alt={activeItem.imageCaption || activeItem.prompt || 'Slide artwork'} />
+                        {activeItem.imageCaption ? (
+                          <div className="quiz-media-caption" dir={resolveTextDirection(activeItem.imageCaption)}>
+                            {activeItem.imageCaption}
+                          </div>
+                        ) : null}
+                      </div>
                     ) : null}
                     {(activeItem.bullets || []).filter((b) => b.trim()).length > 0 ? (
                       <ul className="quiz-slide-bullets" style={{ marginTop: 10 }}>
@@ -762,8 +908,25 @@ export const QuizBuilderModal: React.FC<{
             Cancel
           </button>
           <div className="row-wrap">
-            <button type="button" className="btn btn-outline" disabled={saving} onClick={() => void handleSave('SAVE')}>
-              💾 Save Deck
+            {isEditingExistingCustom ? (
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={saving}
+                data-testid="builder-save-copy-btn"
+                onClick={() => void handleSave('SAVE_COPY')}
+              >
+                📋 Save as Copy
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={saving}
+              data-testid="builder-save-btn"
+              onClick={() => void handleSave('SAVE')}
+            >
+              {isEditingExistingCustom ? '💾 Save Changes' : '💾 Save Deck'}
             </button>
             {onPlaySolo ? (
               <button type="button" className="btn btn-mint" disabled={saving} onClick={() => void handleSave('SOLO')}>
@@ -781,3 +944,4 @@ export const QuizBuilderModal: React.FC<{
     </div>
   );
 };
+
