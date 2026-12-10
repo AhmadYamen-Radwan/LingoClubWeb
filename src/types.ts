@@ -107,6 +107,7 @@ export interface QuizPack {
   customPrompt?: string;
   questions: QuizQuestion[];
   source?: string;
+  isStoryline?: boolean;
   isOfflineFallback?: boolean;
   createdAtMs?: number;
 }
@@ -494,6 +495,7 @@ export interface QuizRoom {
   questions: QuizQuestion[];
   leaderboard: RoomPlayer[];
   bridgedCloudPin?: string;
+  isStoryline?: boolean;
   paused?: boolean;
   pausedRemainingSec?: number;
 }

@@ -334,6 +334,7 @@
         "cefrLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2"] },
         "customPrompt": { "type": "string", "maxLength": 400 },
         "language": { "type": "string", "enum": ["EN", "AR"] },
+        "isStoryline": { "type": "boolean" },
         "questions": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -386,6 +387,7 @@
         "leaderboard": { "type": "array" },
         "paused": { "type": "boolean" },
         "pausedRemainingSec": { "type": "integer" },
+        "isStoryline": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

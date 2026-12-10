@@ -56,12 +56,18 @@ import {
   sanitizeId,
   updateStreakAndDailyXp,
 } from '../utils/constants';
-import { buildRoomLeaderboardEntries, detectDepartedPlayers, resolveQuestionLimitSec } from '../utils/quizLogic';
+import {
+  buildRoomLeaderboardEntries,
+  detectDepartedPlayers,
+  isSlideQuestion,
+  resolveQuestionLimitSec,
+} from '../utils/quizLogic';
 import { isSystemControlMessage, resolveInitialRouteFromSearch } from '../utils/gameLogic';
 import { ThemeMode } from '../utils/theme';
 import { AppLanguage, UiStrings } from '../utils/i18n';
 import { CloudSyncSnapshot, resolveRoomCloudSyncStatus } from '../utils/syncStatus';
 import { idbStorage } from '../services/idbStorage';
+import { ConfettiPreset } from '../utils/confetti';
 import {
   AwardActivityQueuePayload,
   PendingSyncMutation,
@@ -157,7 +163,8 @@ export interface AppContextValue {
   toasts: ToastItem[];
   toast: (message: string, kind?: ToastItem['kind']) => void;
   confettiVersion: number;
-  triggerConfetti: () => void;
+  confettiPreset: ConfettiPreset;
+  triggerConfetti: (preset?: ConfettiPreset) => void;
   signInWithGoogle: (stayOnCurrentRoute?: boolean) => Promise<void>;
   signInWithGoogleRedirect: () => Promise<void>;
   enterOfflineMode: (name?: string) => void;
@@ -209,6 +216,7 @@ export interface AppContextValue {
     quizTitle: string;
     cefrLevel: CefrLevel | string;
     questions: QuizQuestion[];
+    isStoryline?: boolean;
   }) => Promise<string>;
   connectLocalQuizRoomToCloud: () => Promise<string>;
   joinRoomByPin: (params: {
@@ -227,7 +235,8 @@ export interface AppContextValue {
     isCorrect: boolean,
     pointsEarned: number,
     newStreak: number,
-    answerText?: string
+    answerText?: string,
+    options?: { preserveStreak?: boolean }
   ) => Promise<void>;
   sendRoomChatMessage: (text: string, messageType?: 'TEXT' | 'REACTION') => Promise<void>;
   deleteRoomChatMessage: (messageId: string) => Promise<void>;
@@ -425,7 +434,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [recentStickers, setRecentStickers] = useState<string[]>(() => offlineStore.getRecentStickers());
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
-  const [confettiVersion, setConfettiVersion] = useState<number>(0);
+  const [confettiEvent, setConfettiEvent] = useState<{ version: number; preset: ConfettiPreset }>({
+    version: 0,
+    preset: 'STANDARD',
+  });
+  const confettiVersion = confettiEvent.version;
+  const confettiPreset = confettiEvent.preset;
 
   const currentUid = user?.uid && !isOfflineMode ? user.uid : profile.userId || 'offline_explorer';
 
@@ -601,8 +615,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 2800);
   }, []);
 
-  const triggerConfetti = useCallback(() => {
-    setConfettiVersion((v) => v + 1);
+  const triggerConfetti = useCallback((preset: ConfettiPreset = 'STANDARD') => {
+    setConfettiEvent((prev) => ({ version: prev.version + 1, preset }));
   }, []);
 
   const dismissHostAlert = useCallback((id: string) => {
@@ -1771,7 +1785,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (unlocked.length > 0) {
         sfx.playBadgeUnlock();
-        triggerConfetti();
+        triggerConfetti('MILESTONE');
         unlocked.forEach((b) => toast(`Badge Unlocked: ${b.icon} ${b.title}!`, 'badge'));
       }
     },
@@ -1953,7 +1967,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sessionsCompletedDelta: newlyCompleted ? 1 : 0,
       });
       sfx.playSuccess();
-      triggerConfetti();
+      triggerConfetti('MILESTONE');
       toast(`Session ${sessionNumber} completed! +80 XP`, 'info');
     },
     [
@@ -2781,7 +2795,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Live Quiz Rooms
   const hostRoom = useCallback<AppContextValue['hostRoom']>(
-    async ({ mode, quizTitle, cefrLevel, questions }) => {
+    async ({ mode, quizTitle, cefrLevel, questions, isStoryline }) => {
       if (mode === 'CLOUD') {
         if (isOfflineMode) {
           throw new Error('CLOUD_SIGN_IN_REQUIRED');
@@ -2792,6 +2806,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             quizTitle,
             cefrLevel,
             questions,
+            isStoryline,
           })
         );
         prevPlayersByRoomRef.current[code] = [];
@@ -2812,6 +2827,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             questionStartedAtMs: 0,
             questions,
             leaderboard: [],
+            ...(typeof isStoryline === 'boolean' ? { isStoryline } : {}),
           },
           players: [],
           roomMessages: [],
@@ -2841,6 +2857,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         quizTitle,
         cefrLevel,
         questions,
+        isStoryline,
       });
       prevPlayersByRoomRef.current[created.roomCode] = [];
       setRoomSession({
@@ -2889,6 +2906,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         cefrLevel: localRoom.cefrLevel,
         questions: localRoom.questions,
         preferredRoomCode: localRoom.roomCode,
+        isStoryline: localRoom.isStoryline,
       });
       if (localRoom.status !== RoomStatus.LOBBY || localRoom.currentQuestionIndex > 0) {
         await firebaseClient.advanceRoomPhase({
@@ -3077,7 +3095,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (newStatus === RoomStatus.REVEAL) sfx.playReveal();
       else if (newStatus === RoomStatus.PODIUM) {
         sfx.playFanfare();
-        triggerConfetti();
       } else {
         sfx.playClick();
       }
@@ -3127,7 +3144,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           : prev
       );
     },
-    [roomSession, sfx, trackCloudSync, triggerConfetti]
+    [roomSession, sfx, trackCloudSync]
   );
 
   const toggleRoomPause = useCallback(async () => {
@@ -3274,16 +3291,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isCorrect: boolean,
       pointsEarned: number,
       newStreak: number,
-      answerText?: string
+      answerText?: string,
+      options?: { preserveStreak?: boolean }
     ) => {
       if (!roomSession?.room) return;
       const qIdx = roomSession.room.currentQuestionIndex;
       if (roomSession.answeredQuestionIndex === qIdx) return;
 
+      const activeQ = roomSession.room.questions?.[qIdx];
+      const preserveStreak = Boolean(options?.preserveStreak ?? (activeQ ? isSlideQuestion(activeQ) : false));
       const me = roomSession.players.find((p) => (p.playerUid || p.uid) === currentUid);
       const nextScore = Number(me?.score || 0) + pointsEarned;
 
-      if (isCorrect) sfx.playSuccess();
+      if (isCorrect || preserveStreak) sfx.playSuccess();
       else sfx.playError();
 
       setRoomSession((prev) =>
@@ -3307,6 +3327,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           newScore: nextScore,
           newStreak,
           answerText,
+          preserveStreak,
         });
       } else {
         await trackCloudSync(() =>
@@ -3319,6 +3340,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             newScore: nextScore,
             newStreak,
             answerText,
+            preserveStreak,
           })
         );
       }
@@ -3780,6 +3802,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toasts,
     toast,
     confettiVersion,
+    confettiPreset,
     triggerConfetti,
     signInWithGoogle,
     signInWithGoogleRedirect,

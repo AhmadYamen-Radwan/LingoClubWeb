@@ -213,6 +213,7 @@ service cloud.firestore {
              isValidCefrLevel(data.cefrLevel) &&
              (!('customPrompt' in data) || (data.customPrompt is string && data.customPrompt.size() <= 400)) &&
              (!('language' in data) || (data.language is string && data.language in ['EN', 'AR'])) &&
+             (!('isStoryline' in data) || data.isStoryline is bool) &&
              data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 60 &&
              data.questions[0] is map &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
@@ -254,6 +255,7 @@ service cloud.firestore {
              (data.leaderboard.size() == 0 || data.leaderboard[0] is map) &&
              (!('paused' in data) || data.paused is bool) &&
              (!('pausedRemainingSec' in data) || (data.pausedRemainingSec is int && data.pausedRemainingSec >= 0 && data.pausedRemainingSec <= 120)) &&
+             (!('isStoryline' in data) || data.isStoryline is bool) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -438,14 +440,14 @@ service cloud.firestore {
         allow create: if isValidId(quizId) &&
                          isOwner(userId) &&
                          incoming().keys().hasAll(['title', 'topic', 'cefrLevel', 'questions', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['title', 'topic', 'cefrLevel', 'customPrompt', 'language', 'questions', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['title', 'topic', 'cefrLevel', 'customPrompt', 'language', 'isStoryline', 'questions', 'createdAt', 'updatedAt']) &&
                          isValidCustomQuiz(incoming());
 
         allow update: if isValidId(quizId) &&
                          isOwner(userId) &&
                          isValidCustomQuiz(incoming()) &&
                          incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'topic', 'cefrLevel', 'customPrompt', 'language', 'questions', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'topic', 'cefrLevel', 'customPrompt', 'language', 'isStoryline', 'questions', 'updatedAt']);
 
         allow delete: if isValidId(quizId) && isOwner(userId);
       }
@@ -637,7 +639,7 @@ service cloud.firestore {
                        incoming().status == 'LOBBY' &&
                        incoming().currentQuestionIndex == 0 &&
                        incoming().keys().hasAll(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'paused', 'pausedRemainingSec', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'paused', 'pausedRemainingSec', 'isStoryline', 'createdAt', 'updatedAt']) &&
                        isValidQuizRoom(incoming());
 
       allow update: if isValidRoomCode(roomCode) &&

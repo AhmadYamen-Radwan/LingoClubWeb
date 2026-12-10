@@ -16,6 +16,7 @@ const TYPE_META: Record<QuizQuestionType, { label: string; icon: string; badgeCl
 
 const PRESET_ARTWORK: Array<{ label: string; url: string }> = [
   { label: 'Quiz Stage', url: '/assets/img_quiz_arena.jpg' },
+  { label: 'Blackwood Palace', url: '/assets/blackwood_palace.jpg' },
   { label: 'Roleplay', url: '/assets/img_roleplay_stage.jpg' },
   { label: 'Party Cards', url: '/assets/img_party_cards.jpg' },
   { label: 'Studio', url: '/assets/img_hero_studio.jpg' },
@@ -114,6 +115,7 @@ export const QuizBuilderModal: React.FC<{
   );
   const [topic, setTopic] = useState(initialPack?.topic || 'Custom Studio');
   const [language, setLanguage] = useState<'EN' | 'AR'>(initialLang);
+  const [isStoryline, setIsStoryline] = useState<boolean>(Boolean(initialPack?.isStoryline));
   const [cefrLevel, setCefrLevel] = useState<string>(
     normalizeEditableCefr(initialPack?.cefrLevel || profile.learningLevel || CefrLevel.B1)
   );
@@ -207,6 +209,139 @@ export const QuizBuilderModal: React.FC<{
     setItems(deck);
     setSelectedIdx(0);
     toast('Loaded interactive Slide + Mixed Quiz template!', 'info');
+  };
+
+  const loadCrimeStorylineTemplate = () => {
+    sfx.playSuccess();
+    const isAr = language === 'AR';
+    const deck: QuizQuestion[] = isAr
+      ? [
+          {
+            prompt: 'الفصل الأول: اختفاء المفتاح الذهبي في قصر بلاكوود',
+            type: 'SLIDE',
+            options: [],
+            correctIndex: 0,
+            timeLimitSec: 0,
+            imageUrl: '/assets/blackwood_palace.jpg',
+            imageCaption: 'مشهد البداية — القصر المسائي',
+            slideLayout: 'SPOTLIGHT',
+            slideAccent: 'AMBER',
+            slideEmoji: '🕵️',
+            slideSubtitle: 'اقرأ ملخص الجريمة قبل الإجابة عن الدليل الأول.',
+            bullets: [
+              'سُمِع صوت إنذار القصر عند الساعة ١١:٤٠ مساءً',
+              'زجاج البوابة مكسور نحو الخارج وليس للداخل',
+              'البصمات الوحيدة تخص شخصاً يحمل قفازاً مخملياً',
+            ],
+            slideArabicNote: 'تأكّد من قراءة كافة القرائن ثم اضغط أنهيت القراءة.',
+            tip: 'اضغط أنهيت القراءة ليفتح المضيف السؤال الأول!',
+          },
+          {
+            prompt: 'ماذا يكشف تناثر الزجاج نحو خارج البوابة؟',
+            type: 'MULTIPLE_CHOICE',
+            options: [
+              'كُسر الزجاج من داخل القصر لتمويه الجريمة',
+              'هبت عاصفة من الخارج',
+              'أُلقي الزجاج من السطح',
+              'لا توجد علاقة بالسرقة',
+            ],
+            correctIndex: 0,
+            timeLimitSec: 20,
+            tip: 'تطاير الشظايا للخارج يثبت ضربة من الداخل.',
+          },
+          {
+            prompt: 'الفصل الثاني: رسالة سرية في مكتب المحقق',
+            type: 'SLIDE',
+            options: [],
+            correctIndex: 0,
+            timeLimitSec: 0,
+            slideLayout: 'KEY_TAKEAWAY',
+            slideAccent: 'CORAL',
+            slideEmoji: '🔍',
+            slideSubtitle: 'التحول المفاجئ قبل توجيه الاتهام الأخير.',
+            bullets: [
+              'المشتبه به قدم تذكرة سفر مثبتة بالوقت نفسه',
+              'أصبح فنجان الشاي ما يزال ساخناً عند وصول الشرطة',
+            ],
+            slideArabicNote: 'استعد للسؤال الختامي بعد إنهاء القراءة.',
+            tip: 'أنهِ القراءة ثم اضغط متابعة!',
+          },
+          {
+            prompt: 'صح أم خطأ: حجة الغياب المؤكدة بتذكرة موثقة تبرئ المشتبه به.',
+            type: 'TRUE_FALSE',
+            options: ['صحيح', 'خطأ'],
+            correctIndex: 0,
+            timeLimitSec: 18,
+            tip: 'حجة الغياب القوية تثبت وجود الشخص في مكان آخر.',
+          },
+        ]
+      : [
+          {
+            prompt: 'Scene 1 · Blackwood Palace Midnight Briefing',
+            type: 'SLIDE',
+            options: [],
+            correctIndex: 0,
+            timeLimitSec: 0,
+            imageUrl: '/assets/blackwood_palace.jpg',
+            imageCaption: 'Blackwood Palace Hall — Crime Storyline Scene 1',
+            slideLayout: 'SPOTLIGHT',
+            slideAccent: 'AMBER',
+            slideEmoji: '🕵️',
+            slideSubtitle: 'Read the opening crime briefing with your squad before clues unlock.',
+            bullets: [
+              'Alarms rang at 11:40 PM while the main gate cameras went offline',
+              'Broken glass from the library door scattered OUTSIDE onto the patio',
+              'An unread envelope with a wax seal sat beside a warm teacup',
+            ],
+            slideArabicNote: 'اقرأ مشهد الافتتاح بدقة ثم اضغط أنهيت القراءة.',
+            tip: 'Press Finished Reading once everyone is caught up!',
+          },
+          {
+            prompt: 'What does broken glass scattered OUTSIDE the library door indicate?',
+            type: 'MULTIPLE_CHOICE',
+            options: [
+              'The door was broken from inside to stage a fake break-in.',
+              'Storm wind pulled the door open.',
+              'Someone climbed down the chimney.',
+              'No one entered the room that evening.',
+            ],
+            correctIndex: 0,
+            timeLimitSec: 22,
+            tip: 'Glass always falls away from the side where the force came from.',
+          },
+          {
+            prompt: 'Scene 2 · Suspect Alibi Twist',
+            type: 'SLIDE',
+            options: [],
+            correctIndex: 0,
+            timeLimitSec: 0,
+            slideLayout: 'KEY_TAKEAWAY',
+            slideAccent: 'CORAL',
+            slideEmoji: '🔍',
+            slideSubtitle: 'New evidence surfaces before the final accusation!',
+            bullets: [
+              'One suspect holds a verified train stub from another town',
+              'Another suspect dropped wax residue matching the library envelope',
+            ],
+            slideArabicNote: 'مفاجأة جديدة: أحد المشتبهين يمتلك حجة غياب موثقة.',
+            tip: 'Confirm Finished Reading for the final accusation question!',
+          },
+          {
+            prompt: 'Type the word for proof a suspect was elsewhere during the crime:',
+            type: 'TYPE_ANSWER',
+            options: ['alibi'],
+            acceptedAnswers: ['alibi', 'an alibi'],
+            correctIndex: 0,
+            timeLimitSec: 25,
+            tip: 'An "alibi" proves someone was somewhere else.',
+          },
+        ];
+    setTitle(isAr ? 'لغز جريمة قصر بلاكوود (قصة تفاعلية)' : 'Blackwood Mystery Case (Storyline)');
+    setTopic(isAr ? 'قصة جريمة وتحقيق' : 'Mystery Storyline');
+    setIsStoryline(true);
+    setItems(deck);
+    setSelectedIdx(0);
+    toast(isAr ? 'تم تحميل قالب قصة الجريمة!' : 'Loaded Crime Storyline template!', 'info');
   };
 
   const moveItem = (idx: number, dir: -1 | 1) => {
@@ -344,6 +479,7 @@ export const QuizBuilderModal: React.FC<{
       topic: topic.trim().slice(0, 40) || 'Custom Studio',
       cefrLevel: normalizeEditableCefr(cefrLevel),
       language,
+      isStoryline,
       questions: cleanItems,
       source: 'CUSTOM',
       createdAtMs: initialPack?.createdAtMs || Date.now(),
@@ -412,6 +548,14 @@ export const QuizBuilderModal: React.FC<{
             <button type="button" className="btn btn-outline btn-sm" onClick={loadStarterTemplate}>
               ✨ Load Mixed Template
             </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              data-testid="builder-crime-storyline-template-btn"
+              onClick={loadCrimeStorylineTemplate}
+            >
+              🕵️ Crime Storyline
+            </button>
             <button type="button" className="btn btn-outline btn-sm" onClick={onClose} aria-label="Close Quiz Builder">
               ✕ Close
             </button>
@@ -472,6 +616,39 @@ export const QuizBuilderModal: React.FC<{
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Storyline sequence mode toggle */}
+        <div
+          className={`card row-between row-wrap ${isStoryline ? 'card-soft-primary' : 'card-soft'}`}
+          style={{ padding: '10px 14px', gap: 10 }}
+        >
+          <div className="stack-xs" style={{ flex: '1 1 260px' }}>
+            <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+              <span className="small" style={{ fontWeight: 800 }}>
+                📖 Storyline Quiz Mode (Crime / Mystery Chapters)
+              </span>
+              <span className="xs muted arabic-text" dir="rtl">
+                (وضع القصة والتسلسل)
+              </span>
+            </div>
+            <span className="xs muted">
+              Keeps slides &amp; questions in exact chapter order and lets players tap{' '}
+              <strong>&ldquo;Finished Reading — Ready&rdquo;</strong> on story slides so the host knows when to advance.
+            </span>
+          </div>
+          <button
+            type="button"
+            data-testid="builder-storyline-toggle"
+            className={`chip ${isStoryline ? 'chip-active' : ''}`}
+            style={{ minHeight: 44, paddingInline: 14, fontWeight: 800 }}
+            onClick={() => {
+              sfx.playClick();
+              setIsStoryline((prev) => !prev);
+            }}
+          >
+            {isStoryline ? '✓ Storyline Enabled' : '📖 Mark as Storyline'}
+          </button>
         </div>
 
         {/* Add item bar */}

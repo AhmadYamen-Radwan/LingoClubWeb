@@ -38,6 +38,7 @@ export const QuizGeneratorCard: React.FC<{
   const [language, setLanguage] = useState<QuizOutputLanguage>('AUTO');
   const [count, setCount] = useState<number>(6);
   const [questionMode, setQuestionMode] = useState<QuizFormatMode>('SLIDES_AND_QUIZ');
+  const [isStoryline, setIsStoryline] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
   const [sourceText, setSourceText] = useState('');
   const [loading, setLoading] = useState(false);
@@ -80,6 +81,7 @@ export const QuizGeneratorCard: React.FC<{
       questionCount: count,
       questionMode,
       sourceText,
+      isStoryline,
     });
     setDraft(localPack);
     onGenerated?.(localPack);
@@ -111,6 +113,7 @@ export const QuizGeneratorCard: React.FC<{
         questionCount: count,
         questionMode,
         sourceText,
+        isStoryline,
       });
       setDraft(quiz);
       onGenerated?.(quiz);
@@ -271,6 +274,21 @@ export const QuizGeneratorCard: React.FC<{
             >
               ⌨️ Type Answer
             </button>
+            <button
+              type="button"
+              data-testid="generator-storyline-toggle"
+              className={`chip ${isStoryline ? 'chip-active' : ''}`}
+              onClick={() => {
+                sfx.playClick();
+                setIsStoryline((prev) => {
+                  const next = !prev;
+                  if (next) setQuestionMode('SLIDES_AND_QUIZ');
+                  return next;
+                });
+              }}
+            >
+              {isStoryline ? '✓ 📖 Storyline Sequence' : '📖 Storyline Mode'}
+            </button>
           </div>
         </div>
 
@@ -404,9 +422,16 @@ export const QuizGeneratorCard: React.FC<{
               >
                 {draft.title}
               </strong>
-              <div className="xs muted">
-                {summary.slides > 0 ? `${summary.slides} slides · ` : ''}
-                {summary.playableQuestions} questions · {draft.cefrLevel} · {draft.source || 'OFFLINE'}
+              <div className="xs muted row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+                {draft.isStoryline ? (
+                  <span className="badge badge-primary" style={{ fontSize: 10 }}>
+                    📖 Storyline
+                  </span>
+                ) : null}
+                <span>
+                  {summary.slides > 0 ? `${summary.slides} slides · ` : ''}
+                  {summary.playableQuestions} questions · {draft.cefrLevel} · {draft.source || 'OFFLINE'}
+                </span>
               </div>
             </div>
             <div className="row-wrap">

@@ -14,6 +14,7 @@ import {
 import { LocalSpeakingRoom, nearbySync } from '../services/nearbySync';
 import { firebaseClient } from '../services/firebaseClient';
 import { useSoundEffects } from '../hooks/useSoundEffects';
+import { shouldCelebrateSpeakingTurn } from '../utils/confetti';
 import {
   CATEGORY_LABELS,
   SPEAKING_COMPETITION_CHALLENGES,
@@ -432,6 +433,15 @@ export const SpeakingView: React.FC = () => {
     setTurns((prev) => [...prev, record]);
     setLastTurnEval(evaluation);
     setDuelPhase('REVIEW');
+    const celebratePreset = shouldCelebrateSpeakingTurn({
+      totalScore: evaluation.totalScore,
+      pronunciationScore: evaluation.pronunciationScore,
+      matchedCount: evaluation.matchedTargetWords.length,
+      milestoneGoal,
+    });
+    if (celebratePreset) {
+      triggerConfetti(celebratePreset);
+    }
     playEvent(evaluation.totalScore >= 70 ? 'game-win' : 'answer-reveal');
   };
 
@@ -473,7 +483,7 @@ export const SpeakingView: React.FC = () => {
     // Match finished -> Podium
     setDuelPhase('PODIUM');
     playEvent('game-win');
-    triggerConfetti();
+    triggerConfetti('MILESTONE');
 
     if (!awardedDuelXp) {
       setAwardedDuelXp(true);
@@ -563,7 +573,7 @@ export const SpeakingView: React.FC = () => {
         mode: 'DUEL',
         summary: buildSpeakingMilestoneSummary(duelLiveAnalysis, activePlayer.name, milestoneGoal),
       });
-      triggerConfetti();
+      triggerConfetti('MILESTONE');
       playEvent('game-win');
       sfx.playUnlock();
     }
@@ -597,7 +607,7 @@ export const SpeakingView: React.FC = () => {
           milestoneGoal
         ),
       });
-      triggerConfetti();
+      triggerConfetti('MILESTONE');
       playEvent('game-win');
       sfx.playUnlock();
     }
@@ -908,6 +918,15 @@ export const SpeakingView: React.FC = () => {
       speechApiSupported: isSpeechRecognitionAvailable(),
     });
     playEvent('game-win');
+    const roomCelebratePreset = shouldCelebrateSpeakingTurn({
+      totalScore: evaluation.totalScore,
+      pronunciationScore: evaluation.pronunciationScore,
+      matchedCount: evaluation.matchedTargetWords.length,
+      milestoneGoal,
+    });
+    if (roomCelebratePreset) {
+      triggerConfetti(roomCelebratePreset);
+    }
     await awardActivity({
       activityType: ActivityType.SPEAKING,
       title: `Live Speaking Room · ${roomChallenge.title}`,
@@ -1557,7 +1576,8 @@ export const SpeakingView: React.FC = () => {
                       <button
                         type="button"
                         className="btn btn-mint btn-sm whitespace-nowrap shrink-0"
-                        onClick={() =>
+                        onClick={() => {
+                          triggerConfetti('MILESTONE');
                           setMilestoneModal({
                             mode: 'DUEL',
                             summary: buildSpeakingMilestoneSummary(
@@ -1565,8 +1585,8 @@ export const SpeakingView: React.FC = () => {
                               activePlayer.name,
                               milestoneGoal
                             ),
-                          })
-                        }
+                          });
+                        }}
                       >
                         View Celebration
                       </button>
@@ -2147,7 +2167,8 @@ export const SpeakingView: React.FC = () => {
                           <button
                             type="button"
                             className="btn btn-mint btn-sm whitespace-nowrap shrink-0"
-                            onClick={() =>
+                            onClick={() => {
+                              triggerConfetti('MILESTONE');
                               setMilestoneModal({
                                 mode: 'ROOM',
                                 summary: buildSpeakingMilestoneSummary(
@@ -2155,8 +2176,8 @@ export const SpeakingView: React.FC = () => {
                                   profile.displayName || 'Speaker',
                                   milestoneGoal
                                 ),
-                              })
-                            }
+                              });
+                            }}
                           >
                             View Celebration
                           </button>

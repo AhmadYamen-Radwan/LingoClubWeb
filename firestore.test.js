@@ -501,8 +501,49 @@ test("Multiplayer quiz room: host lifecycle, player join/answer, query alignment
       status: "LOBBY",
       currentQuestionIndex: 0,
       questionStartedAtMs: 0,
+      isStoryline: true,
       questions: [sampleQuestion()],
       leaderboard: [],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Non-boolean isStoryline is rejected on quiz_rooms and custom_quizzes
+  await assertFails(
+    aliceDb.collection("quiz_rooms").doc("BADST1").set({
+      hostUid: ALICE_UID,
+      hostName: "Alice",
+      quizTitle: "Bad Storyline",
+      cefrLevel: "B2",
+      status: "LOBBY",
+      currentQuestionIndex: 0,
+      questionStartedAtMs: 0,
+      isStoryline: "yes",
+      questions: [sampleQuestion()],
+      leaderboard: [],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("custom_quizzes").doc("story_quiz_1").set({
+      title: "Midnight Mystery",
+      topic: "Mystery",
+      cefrLevel: "B1",
+      isStoryline: true,
+      questions: [sampleQuestion()],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("custom_quizzes").doc("story_quiz_bad").set({
+      title: "Bad Mystery",
+      topic: "Mystery",
+      cefrLevel: "B1",
+      isStoryline: "nope",
+      questions: [sampleQuestion()],
       createdAt: created,
       updatedAt: created,
     })

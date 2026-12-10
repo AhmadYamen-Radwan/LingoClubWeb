@@ -128,7 +128,7 @@ export const RoleplayView: React.FC = () => {
       setEvalResult(res);
       sfx.playReveal();
       if (res.score >= 70) {
-        triggerConfetti();
+        triggerConfetti('MILESTONE');
       }
       await awardActivity({
         activityType: ActivityType.ROLEPLAY,

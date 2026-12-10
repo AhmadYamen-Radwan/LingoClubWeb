@@ -374,19 +374,22 @@ function csvEscapeCell(value: unknown): string {
   return str;
 }
 
-export function quizToKahootCsv(quiz: Partial<QuizPack> | { questions?: QuizQuestion[] }): string {
+export function quizToKahootCsv(quiz: Partial<QuizPack> | { questions?: QuizQuestion[]; isStoryline?: boolean }): string {
   const questions = Array.isArray(quiz?.questions) ? quiz.questions : [];
-  const hasExtended = questions.some(
-    (q) =>
-      (q?.type && q.type !== 'MULTIPLE_CHOICE') ||
-      (q?.acceptedAnswers && q.acceptedAnswers.length > 0) ||
-      q?.slideSubtitle ||
-      (q?.bullets && q.bullets.length > 0) ||
-      q?.slideArabicNote ||
-      q?.slideEmoji ||
-      q?.slideAccent ||
-      q?.slideLayout
-  );
+  const isStorylineDeck = Boolean((quiz as Partial<QuizPack>)?.isStoryline);
+  const hasExtended =
+    isStorylineDeck ||
+    questions.some(
+      (q) =>
+        (q?.type && q.type !== 'MULTIPLE_CHOICE') ||
+        (q?.acceptedAnswers && q.acceptedAnswers.length > 0) ||
+        q?.slideSubtitle ||
+        (q?.bullets && q.bullets.length > 0) ||
+        q?.slideArabicNote ||
+        q?.slideEmoji ||
+        q?.slideAccent ||
+        q?.slideLayout
+    );
   const header = hasExtended
     ? [
         'Question',
@@ -405,6 +408,7 @@ export function quizToKahootCsv(quiz: Partial<QuizPack> | { questions?: QuizQues
         'Emoji',
         'Accent',
         'Layout',
+        ...(isStorylineDeck ? ['Storyline'] : []),
       ]
     : ['Question', 'Answer 1', 'Answer 2', 'Answer 3', 'Answer 4', 'Time limit (sec)', 'Correct answer(s)', 'Tip'];
   const rows: string[][] = [header];
@@ -433,7 +437,8 @@ export function quizToKahootCsv(quiz: Partial<QuizPack> | { questions?: QuizQues
         String(q?.slideArabicNote ?? '').trim(),
         String(q?.slideEmoji ?? '').trim(),
         String(q?.slideAccent ?? '').trim(),
-        String(q?.slideLayout ?? '').trim()
+        String(q?.slideLayout ?? '').trim(),
+        ...(isStorylineDeck ? ['STORYLINE'] : [])
       );
     }
     rows.push(baseRow);
@@ -507,6 +512,10 @@ export function parseKahootCsv(
     firstLower[0]?.includes('prompt');
 
   const dataRows = looksLikeHeader ? rows.slice(1) : rows;
+  const isStoryline = dataRows.some((r) => {
+    const marker = String(r[16] || '').trim().toUpperCase();
+    return marker === 'STORYLINE' || marker === 'TRUE' || marker === '1' || marker === 'YES';
+  });
   const questions: QuizQuestion[] = [];
 
   for (const r of dataRows) {
@@ -614,6 +623,7 @@ export function parseKahootCsv(
     topic: String(topic || 'CSV Import').trim().slice(0, 40),
     cefrLevel,
     language: hasArabic ? 'AR' : 'EN',
+    ...(isStoryline ? { isStoryline: true } : {}),
     questions,
     source: 'CSV',
   };

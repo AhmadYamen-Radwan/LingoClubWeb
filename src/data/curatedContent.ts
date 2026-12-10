@@ -54,10 +54,117 @@ export interface ArabicVaultWordItem {
 
 export const QUIZ_PACKS: QuizPack[] = [
   {
+    "id": "quiz_b1_blackwood_crime_story",
+    "title": "Blackwood Palace Theft (Crime Storyline)",
+    "topic": "Mystery & Crime Storyline",
+    "cefrLevel": "B1",
+    "isStoryline": true,
+    "description": "Guided detective storyline: read the palace dossier slides, tap Finished Reading when ready, and solve the midnight theft together.",
+    "questions": [
+      {
+        "prompt": "Chapter 1 · Midnight at Blackwood Palace",
+        "type": "SLIDE",
+        "options": [],
+        "correctIndex": 0,
+        "timeLimitSec": 0,
+        "imageUrl": "/assets/blackwood_palace.jpg",
+        "imageCaption": "Blackwood Palace East Gallery — Scene of the Midnight Theft",
+        "slideLayout": "SPOTLIGHT",
+        "slideAccent": "AMBER",
+        "slideEmoji": "🕵️",
+        "slideSubtitle": "Case Dossier: The Emerald Crown vanished at 11:42 PM during a thunderstorm.",
+        "bullets": [
+          "Security cameras went completely black at 11:30 PM due to a power cut",
+          "Night guard Marcus claims he saw a figure sprint out of the gallery at 11:45 PM",
+          "Broken glass from the tall French window was scattered OUTSIDE on the wet stone balcony"
+        ],
+        "slideArabicNote": "ملف القضية ١: انقطعت الكاميرات الساعة ١١:٣٠ مساءً، ولاحظ المحققون تناثر زجاج النافذة خارج الشرفة.",
+        "tip": "Study every detail carefully, then tap Finished Reading so the host can open Question 1!"
+      },
+      {
+        "prompt": "True or False: Guard Marcus could reliably verify the thief's face on the live CCTV monitor at 11:45 PM.",
+        "type": "TRUE_FALSE",
+        "options": ["True", "False"],
+        "correctIndex": 1,
+        "timeLimitSec": 20,
+        "tip": "False! All security cameras went dark at 11:30 PM, making CCTV identification at 11:45 PM impossible."
+      },
+      {
+        "prompt": "Why did Detective Noor immediately suspect an inside job after checking the French window?",
+        "type": "MULTIPLE_CHOICE",
+        "options": [
+          "Glass shards fell OUTSIDE, proving the pane was smashed from INSIDE the gallery.",
+          "The palace windows are made of unbreakable oak wood.",
+          "Thunderstorms always shatter glass toward the sky.",
+          "No footprints existed anywhere in London."
+        ],
+        "correctIndex": 0,
+        "timeLimitSec": 22,
+        "tip": "When glass is pushed or struck from inside a room, shards scatter outdoors onto the balcony."
+      },
+      {
+        "prompt": "Chapter 2 · Twist in the Curator's Study",
+        "type": "SLIDE",
+        "options": [],
+        "correctIndex": 0,
+        "timeLimitSec": 0,
+        "imageUrl": "/assets/blackwood_palace.jpg",
+        "imageCaption": "Evidence Exhibit B — Curator's Locked Study & Silver Keyring",
+        "slideLayout": "KEY_TAKEAWAY",
+        "slideAccent": "CORAL",
+        "slideEmoji": "🔍",
+        "slideSubtitle": "Forensic sweep uncovered two new clues before the suspect's lawyer arrived.",
+        "bullets": [
+          "A porcelain espresso cup on the curator's desk was still warm at 12:05 AM",
+          "The butler produced a stamped train ticket from York — his proven ALIBI",
+          "Black velvet lint from the crown box matched Guard Marcus's locker key pouch"
+        ],
+        "slideArabicNote": "التطور الثاني: فنجان القهوة كان لا يزال دافئاً، بينما قدّم رئيس الخدم تذكرة قطار تثبت وجوده خارج القصر (Alibi).",
+        "tip": "Discuss the twist with your squad, then press Finished Reading!"
+      },
+      {
+        "prompt": "Type the 5-letter legal term for proof that a suspect was somewhere else when the crime occurred:",
+        "type": "TYPE_ANSWER",
+        "options": ["alibi"],
+        "acceptedAnswers": ["alibi", "an alibi"],
+        "correctIndex": 0,
+        "timeLimitSec": 25,
+        "tip": "An 'alibi' (حجة الغياب) proves someone was elsewhere during the crime window."
+      },
+      {
+        "prompt": "Final Accusation: Based on the camera timeline, broken window, and velvet lint, who staged the theft?",
+        "type": "MULTIPLE_CHOICE",
+        "options": [
+          "Night guard Marcus, using an inside break-in to hide the crown in his locker",
+          "The butler traveling back from York on an overnight train",
+          "An unknown visitor climbing wet stone walls without leaving mud",
+          "A passing taxi driver outside Blackwood Palace gates"
+        ],
+        "correctIndex": 0,
+        "timeLimitSec": 25,
+        "tip": "Every forensic thread points directly to Night Guard Marcus!"
+      },
+      {
+        "prompt": "Detective Poll: How should the squad investigate the sequel chapter next?",
+        "type": "POLL",
+        "options": [
+          "Interrogate Marcus in Roleplay Lab",
+          "Track the stolen jewel buyer at the Harbor",
+          "Decode the cipher in his locker notebook",
+          "Replay with a tougher timer"
+        ],
+        "correctIndex": 0,
+        "timeLimitSec": 18,
+        "tip": "Case closed! Vote on your next adventure to earn bonus points."
+      }
+    ]
+  },
+  {
     "id": "quiz_b1_slides_studio",
     "title": "B1 Smart Conversation Lab (Slides + Mixed Quiz)",
     "topic": "Slides & Idioms",
     "cefrLevel": "B1",
+    "isStoryline": true,
     "description": "Interactive lesson deck combining visual Teaching Slides with True/False, Type Answer, Live Poll, and Multiple Choice.",
     "questions": [
       {
@@ -2719,6 +2826,7 @@ export const ARABIC_QUIZ_PACKS: QuizPack[] = [
     "topic": "علوم وفضاء تفاعلي",
     "cefrLevel": "B1",
     "language": "AR",
+    "isStoryline": true,
     "description": "جولة عربية تجمع بين الشرائح المعرفية وأسئلة الصح والخطأ والكتابة المباشرة والتصويت.",
     "questions": [
       {
@@ -2794,11 +2902,33 @@ export const ARABIC_QUIZ_PACKS: QuizPack[] = [
   },
   {
     "id": "ar_pack_crime",
-    "title": "ألغاز الجرائم والتحقيق الجنائي",
-    "topic": "ألغاز الجرائم والأدلة الجنائية",
+    "title": "قضية قصر بلاكوود وألغاز التحقيق الجنائي",
+    "topic": "قصة جريمة وتحقيق جنائي",
     "cefrLevel": "B1",
     "language": "AR",
+    "isStoryline": true,
+    "description": "قصة تحقيق تفاعلية: اقرأ شرائح مسرح الجريمة واضغط أنهيت القراءة قبل فتح أسئلة الأدلة الجنائية.",
     "questions": [
+      {
+        "prompt": "الفصل الأول: بلاغ منتصف الليل في متحف القصر",
+        "type": "SLIDE",
+        "options": [],
+        "correctIndex": 0,
+        "timeLimitSec": 0,
+        "imageUrl": "/assets/blackwood_palace.jpg",
+        "imageCaption": "القاعة الشرقية — مسرح التحقيق الجنائي",
+        "slideLayout": "SPOTLIGHT",
+        "slideAccent": "AMBER",
+        "slideEmoji": "🕵️",
+        "slideSubtitle": "ملف القضية السري: تعطلت الكاميرات عند ١١:٥٠ ليلاً ثم اختفى العقد الملكي.",
+        "bullets": [
+          "الحارس المناوب ادعى رؤية اللص يهرب الساعة ١٢:١٥ بعد انقطاع البث",
+          "عُثر على زجاج النافذة المكسور متناثراً خارج المبنى وليس داخله",
+          "وجد الخبراء فنجان قهوة ما يزال دافئاً فوق الطاولة القريبة"
+        ],
+        "slideArabicNote": "اقرأ تفاصيل المشهد بعناية ثم اضغط (أنهيت القراءة) لإبلاغ المضيف ببدء التحقيق.",
+        "tip": "ركّز على التناقض الزمني واتجاه تناثر الزجاج!"
+      },
       {
         "prompt": "في جريمة سرقة متحف منتصف الليل، لماذا شكّ المحقق في الحارس الذي قال إنه رأى اللص يخرج عند الساعة 12:15 بينما الكاميرات تعطلت الساعة 11:50؟",
         "options": [

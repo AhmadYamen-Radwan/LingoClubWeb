@@ -12,6 +12,10 @@ import {
   Team,
 } from '../types';
 import { DEFAULT_BATTLE_TEAMS, generatePin6 } from '../utils/constants';
+import {
+  applyQuizAnswerScoreDelta,
+  sanitizeMasterLeaderboardEntries,
+} from '../utils/gameScoreTransactions';
 
 const CHANNEL_NAME = 'lingoclub_nearby_channel_v2';
 const STATE_KEY = 'lingoclub_nearby_hub_state_v2';
@@ -166,7 +170,7 @@ function writeHubState(state: HubStorageState): void {
   }
 }
 
-function rebuildTeamMetrics(room: HostArcadeRoom): Record<string, ArcadeTeamMetric> {
+export function rebuildTeamMetrics(room: HostArcadeRoom): Record<string, ArcadeTeamMetric> {
   const next: Record<string, ArcadeTeamMetric> = {};
   for (const team of room.teams) {
     const prev = room.teamMetrics?.[team.id];
@@ -297,10 +301,11 @@ class NearbySyncService {
       motto: t.motto,
     }));
 
+    const cleanHostName = (hostName || 'Host').trim().slice(0, 24) || 'Host';
     const room: HostArcadeRoom = {
       roomCode: code,
       hostUid,
-      hostName: hostName || 'Host',
+      hostName: cleanHostName,
       gameMode,
       gameTitle,
       status: 'LOBBY',
@@ -308,7 +313,22 @@ class NearbySyncService {
       targetTasks: Math.max(3, targetTasks),
       teams,
       teamMetrics: {},
-      players: {},
+      players: {
+        ...(hostUid
+          ? {
+              [hostUid]: {
+                playerUid: hostUid,
+                nickname: cleanHostName,
+                avatarColor: 'INDIGO',
+                teamId: teams[0].id,
+                points: 0,
+                completedTasks: 0,
+                correctTasks: 0,
+                attemptedTasks: 0,
+              },
+            }
+          : {}),
+      },
       messages: [],
       updatedAtMs: Date.now(),
     };
@@ -699,12 +719,14 @@ class NearbySyncService {
     quizTitle,
     cefrLevel,
     questions,
+    isStoryline = false,
   }: {
     hostUid: string;
     hostName: string;
     quizTitle: string;
     cefrLevel: CefrLevel | string;
     questions: QuizQuestion[];
+    isStoryline?: boolean;
   }): LocalQuizRoomState {
     const state = readHubState();
     let code = generatePin6();
@@ -721,6 +743,7 @@ class NearbySyncService {
       questionStartedAtMs: 0,
       questions: questions.slice(0, 60),
       leaderboard: [],
+      ...(isStoryline ? { isStoryline: true } : {}),
       players: {},
       messages: [],
       updatedAtMs: Date.now(),
@@ -867,8 +890,7 @@ class NearbySyncService {
     selectedIndex,
     correct,
     pointsEarned,
-    newScore,
-    newStreak,
+    preserveStreak = false,
     answerText,
   }: {
     roomCode: string;
@@ -877,27 +899,40 @@ class NearbySyncService {
     selectedIndex: number;
     correct: boolean;
     pointsEarned: number;
-    newScore: number;
-    newStreak: number;
+    newScore?: number;
+    newStreak?: number;
+    preserveStreak?: boolean;
     answerText?: string;
-  }): void {
+  }): LocalQuizRoomState | null {
     const clean = String(roomCode || '').trim().toUpperCase();
     const state = readHubState();
     const room = state.rooms[clean];
-    if (!room || !room.players[playerUid]) return;
+    if (!room || !room.players[playerUid]) return null;
     const p = room.players[playerUid];
-    p.score = newScore;
-    p.streak = newStreak;
-    p.lastAnswerIndex = selectedIndex;
-    p.lastAnsweredQuestion = questionIndex;
-    p.lastAnswerCorrect = Boolean(correct);
-    p.lastPointsEarned = pointsEarned;
+    const next = applyQuizAnswerScoreDelta(p, {
+      questionIndex,
+      selectedIndex,
+      correct,
+      pointsEarned,
+      preserveStreak,
+    });
+    if (next.alreadyAnswered) {
+      return room;
+    }
+    p.score = next.score;
+    p.streak = next.streak;
+    p.lastAnswerIndex = next.lastAnswerIndex;
+    p.lastAnsweredQuestion = next.lastAnsweredQuestion;
+    p.lastAnswerCorrect = next.lastAnswerCorrect;
+    p.lastPointsEarned = next.lastPointsEarned;
     if (typeof answerText === 'string' && answerText.trim()) {
       p.lastAnswerText = answerText.trim().slice(0, 120);
     }
+    room.leaderboard = sanitizeMasterLeaderboardEntries(Object.values(room.players));
     room.updatedAtMs = Date.now();
     writeHubState(state);
     this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
+    return room;
   }
 
   advanceLocalRoomPhase({

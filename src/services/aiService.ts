@@ -599,6 +599,7 @@ export function buildOfflineQuizDraft({
   difficultyLevel = 'MEDIUM',
   language = 'AUTO',
   sourceText = '',
+  isStoryline = false,
 }: {
   prompt: string;
   cefrLevel?: CefrLevel | string;
@@ -608,6 +609,7 @@ export function buildOfflineQuizDraft({
   difficultyLevel?: QuizDifficultySetting;
   language?: QuizOutputLanguage;
   sourceText?: string;
+  isStoryline?: boolean;
 }): QuizPack {
   const cleanPrompt = (prompt || '').trim() || (sourceText ? 'Study Notes Challenge' : 'World Knowledge Mix');
   const cleanNotes = (sourceText || '').trim();
@@ -694,7 +696,30 @@ export function buildOfflineQuizDraft({
   }
 
   const questions: QuizQuestion[] = [];
-  for (let i = 0; i < count; i++) {
+  if (isStoryline && !filteredPool.some((q) => q.type === 'SLIDE')) {
+    questions.push({
+      prompt: arabic ? `مقدمة القصة: ${cleanPrompt}` : `Story Chapter 1: ${cleanPrompt}`,
+      type: 'SLIDE',
+      options: [],
+      correctIndex: 0,
+      timeLimitSec: 0,
+      slideLayout: 'SPOTLIGHT',
+      slideAccent: 'AMBER',
+      slideEmoji: '📖',
+      slideSubtitle: arabic
+        ? 'اقرأ مشهد القصة بدقة قبل بدء الأسئلة'
+        : 'Read the opening story briefing before answering the next question',
+      bullets: arabic
+        ? ['تابع تسلسل الأحداث خطوة بخطوة', 'اضغط (أنهيت القراءة) عند الجاهزية للمتابعة']
+        : ['Follow every clue in chapter order', 'Tap Finished Reading when your squad is ready'],
+      slideArabicNote: arabic
+        ? 'تسلسل الأسئلة محفوظ ليتطابق مع مسار القصة.'
+        : 'تسلسل الأسئلة محفوظ ليتطابق مع مسار القصة.',
+      tip: arabic ? 'اضغط أنهيت القراءة للانتقال!' : 'Press Finished Reading to continue!',
+    });
+  }
+  const targetRemaining = Math.max(1, count - questions.length);
+  for (let i = 0; i < targetRemaining; i++) {
     questions.push({ ...filteredPool[i % filteredPool.length] });
   }
 
@@ -706,6 +731,7 @@ export function buildOfflineQuizDraft({
     cefrLevel,
     difficulty: difficultyLevel,
     language: arabic ? 'AR' : 'EN',
+    ...(isStoryline ? { isStoryline: true } : {}),
     customPrompt: cleanPrompt,
     questions,
     source: noteFacts.length > 0 ? 'NOTES' : 'OFFLINE',
@@ -785,6 +811,7 @@ export const aiService = {
     questionMode = 'SLIDES_AND_QUIZ',
     sourceText = '',
     customPrompt = '',
+    isStoryline = false,
   }: {
     prompt: string;
     subjectDomain?: QuizSubjectDomain;
@@ -795,6 +822,7 @@ export const aiService = {
     questionMode?: QuizFormatMode;
     sourceText?: string;
     customPrompt?: string;
+    isStoryline?: boolean;
   }): Promise<QuizPack> {
     const cleanPrompt = (prompt || '').trim();
     const cleanNotes = (sourceText || '').trim();
@@ -815,9 +843,11 @@ export const aiService = {
           language,
           cefrLevel,
           questionCount,
-          questionMode,
+          questionMode: isStoryline ? 'SLIDES_AND_QUIZ' : questionMode,
           sourceText: cleanNotes,
-          customPrompt,
+          customPrompt: isStoryline
+            ? `${customPrompt ? `${customPrompt} ` : ''}Format as a sequential storyline mystery/narrative with SLIDE chapter cards followed by clues and questions.`
+            : customPrompt,
         }),
       });
     } catch {
@@ -856,6 +886,7 @@ export const aiService = {
         payload.language === 'AR' || (language === 'AR' || (language === 'AUTO' && isArabicText(cleanPrompt)))
           ? 'AR'
           : 'EN',
+      ...(isStoryline ? { isStoryline: true } : {}),
       customPrompt: cleanPrompt || cleanNotes.slice(0, 120),
       questions: payload.questions.slice(0, 60),
       source: 'AI',

@@ -309,6 +309,49 @@ export function evaluateLiveRoomAutoReveal({
   };
 }
 
+export function evaluateStorylineSlideReadiness({
+  status,
+  question,
+  players = [],
+  questionIndex,
+  isStoryline = false,
+}: {
+  status?: RoomStatus | string;
+  question?: QuizQuestion | null;
+  players?: RoomPlayer[];
+  questionIndex: number;
+  isStoryline?: boolean;
+}): {
+  isSlidePhase: boolean;
+  isStorylineSlide: boolean;
+  readyCount: number;
+  totalPlayers: number;
+  pendingCount: number;
+  allReady: boolean;
+  readyPlayerUids: string[];
+} {
+  const isSlidePhase = status === RoomStatus.QUESTION && Boolean(question && isSlideQuestion(question));
+  const isStorylineSlide = isSlidePhase && Boolean(isStoryline);
+  const totalPlayers = players.length;
+  const readyPlayerUids = players
+    .filter((p) => Number(p.lastAnsweredQuestion ?? -1) === Number(questionIndex))
+    .map((p) => String(p.playerUid || p.uid || '').trim())
+    .filter(Boolean);
+  const readyCount = readyPlayerUids.length;
+  const pendingCount = Math.max(0, totalPlayers - readyCount);
+  const allReady = isSlidePhase && totalPlayers > 0 && readyCount >= totalPlayers;
+
+  return {
+    isSlidePhase,
+    isStorylineSlide,
+    readyCount,
+    totalPlayers,
+    pendingCount,
+    allReady,
+    readyPlayerUids,
+  };
+}
+
 export function convertQuizToFlashcardDeck(pack: QuizPack): Omit<FlashcardDeck, 'id'> {
   const cards: FlashcardItem[] = [];
   const seen = new Set<string>();
@@ -372,9 +415,13 @@ export function convertQuizToFlashcardDeck(pack: QuizPack): Omit<FlashcardDeck, 
   };
 }
 
-export function prepareDynamicQuizQuestions(questions: QuizQuestion[] = []): QuizQuestion[] {
+export function prepareDynamicQuizQuestions(
+  questions: QuizQuestion[] = [],
+  options?: { isStoryline?: boolean }
+): QuizQuestion[] {
   const hasSlides = questions.some((q) => isSlideQuestion(q));
-  const ordered = hasSlides ? [...questions] : shuffleArray(questions);
+  const preserveOrder = Boolean(options?.isStoryline) || hasSlides;
+  const ordered = preserveOrder ? [...questions] : shuffleArray(questions);
 
   return ordered.map((q) => {
     const qType = getQuestionType(q);

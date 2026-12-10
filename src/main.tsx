@@ -4,7 +4,10 @@ import { registerSW } from 'virtual:pwa-register';
 import './index.css';
 import App from './App';
 
-if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+const isAndroidApkHost =
+  typeof window !== 'undefined' && window.location.hostname === 'appassets.androidplatform.net';
+
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator && !isAndroidApkHost) {
   registerSW({
     immediate: true,
     onOfflineReady() {

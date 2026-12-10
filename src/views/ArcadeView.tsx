@@ -693,7 +693,7 @@ export const ArcadeView: React.FC = () => {
     async (modeTitle: string, finalScore: number, accuracyPct: number, practiced: number, bestStreak: number) => {
       setFinished(true);
       if (!sfxMuted) playSoundEffect('game-win');
-      triggerConfetti();
+      triggerConfetti('QUIZ_WIN');
       const xp = Math.round(Math.max(18, Math.round(finalScore / 14)) * diffCfg.xpMultiplier);
       const roomTeam = hostArcadeRoom?.teams.find((t) => t.id === myRoomTeamId);
       await awardActivity({

@@ -29,6 +29,7 @@ import {
   computeQuizPointsForQuestion,
   convertQuizToFlashcardDeck,
   evaluateLiveRoomAutoReveal,
+  evaluateStorylineSlideReadiness,
   evaluateTypeAnswer,
   getQuestionType,
   isPollQuestion,
@@ -46,6 +47,10 @@ import {
   parseStickerMessage,
   resolveTextDirection,
 } from '../utils/gameLogic';
+import {
+  shouldCelebrateLiveQuizRound,
+  shouldCelebrateSoloQuizAction,
+} from '../utils/confetti';
 import { downloadQuizCsv, parseKahootCsv } from '../services/csvQuiz';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge, AppHeroBanner } from '../components/CefrBadge';
@@ -214,7 +219,7 @@ export const QuizArenaView: React.FC = () => {
 
   const [tab, setTab] = useState<'EN' | 'AR' | 'CUSTOM'>('EN');
   const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'ALL' | 'SLIDES' | 'TYPE' | 'POLL' | 'ILLUSTRATED'>('ALL');
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'STORYLINE' | 'SLIDES' | 'TYPE' | 'POLL' | 'ILLUSTRATED'>('ALL');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>(DifficultyLevel.MEDIUM);
   const [soloRun, setSoloRun] = useState<SoloRunState | null>(null);
   const [soloTypedAnswer, setSoloTypedAnswer] = useState('');
@@ -351,15 +356,61 @@ export const QuizArenaView: React.FC = () => {
 
   // Host auto-reveal: triggers automatically on question timeout OR as soon as every contender answers
   const autoRevealTriggeredKeyRef = useRef<string>('');
+  const celebratedRoomRoundsRef = useRef<Set<string>>(new Set());
   const roomPlayersList = useMemo(() => roomSession?.players || [], [roomSession?.players]);
+  const roomLeaderboardList = useMemo(
+    () => roomSession?.room?.leaderboard || [],
+    [roomSession?.room?.leaderboard]
+  );
   const roomCodeForEffect = roomSession?.roomCode || '';
   const isHostForEffect = Boolean(roomSession?.isHost);
+  const amIJoinedPlayerForEffect = useMemo(
+    () => roomPlayersList.some((p) => (p.playerUid || p.uid) === currentUid),
+    [currentUid, roomPlayersList]
+  );
+  const revealStandingsForEffect = useMemo(() => {
+    if (roomStatus !== RoomStatus.REVEAL && roomStatus !== RoomStatus.PODIUM) return [];
+    return buildRevealLeaderboardStandings(
+      roomPlayersList,
+      roomLeaderboardList,
+      roomQuestionIndex,
+      currentUid
+    );
+  }, [currentUid, roomLeaderboardList, roomPlayersList, roomQuestionIndex, roomStatus]);
 
   useEffect(() => {
     if (!roomCodeForEffect || roomStatus === RoomStatus.LOBBY) {
       autoRevealTriggeredKeyRef.current = '';
+      celebratedRoomRoundsRef.current.clear();
     }
   }, [roomCodeForEffect, roomStatus]);
+
+  useEffect(() => {
+    const preset = shouldCelebrateLiveQuizRound({
+      roomCode: roomCodeForEffect,
+      status: roomStatus,
+      questionIndex: roomQuestionIndex,
+      question: roomCurrentQuestion,
+      revealStandings: revealStandingsForEffect,
+      isHost: isHostForEffect,
+      amIJoinedPlayer: amIJoinedPlayerForEffect,
+      currentUid,
+      celebratedKeys: celebratedRoomRoundsRef.current,
+    });
+    if (preset) {
+      triggerConfetti(preset);
+    }
+  }, [
+    amIJoinedPlayerForEffect,
+    currentUid,
+    isHostForEffect,
+    revealStandingsForEffect,
+    roomCodeForEffect,
+    roomCurrentQuestion,
+    roomQuestionIndex,
+    roomStatus,
+    triggerConfetti,
+  ]);
 
   useEffect(() => {
     if (
@@ -439,7 +490,7 @@ export const QuizArenaView: React.FC = () => {
   const startSoloBlitz = (pack: QuizPack) => {
     const prepared = {
       ...pack,
-      questions: prepareDynamicQuizQuestions(pack.questions),
+      questions: prepareDynamicQuizQuestions(pack.questions, { isStoryline: pack.isStoryline }),
     };
     const firstLimit = resolveQuestionLimitSec(prepared.questions[0], difficulty);
     sfx.playClick();
@@ -480,6 +531,10 @@ export const QuizArenaView: React.FC = () => {
 
     if (isCorrect) {
       play(isPoll ? 'button-click' : 'answer-correct');
+      const roundPreset = shouldCelebrateSoloQuizAction({ isCorrect, isPoll });
+      if (roundPreset) {
+        triggerConfetti(roundPreset);
+      }
     } else {
       play('answer-wrong');
       recordMistake({
@@ -527,6 +582,10 @@ export const QuizArenaView: React.FC = () => {
 
     if (isCorrect) {
       play('answer-correct');
+      const roundPreset = shouldCelebrateSoloQuizAction({ isCorrect });
+      if (roundPreset) {
+        triggerConfetti(roundPreset);
+      }
     } else {
       play('answer-wrong');
       recordMistake({
@@ -560,7 +619,7 @@ export const QuizArenaView: React.FC = () => {
       const accuracyPct =
         nonSlideTotal > 0 ? Math.min(100, Math.round((soloRun.correctCount / nonSlideTotal) * 100)) : 100;
       playEffect('game-win');
-      triggerConfetti();
+      triggerConfetti(shouldCelebrateSoloQuizAction({ isCorrect: true, isQuizComplete: true }) || 'MILESTONE');
       void awardActivity({
         activityType: ActivityType.QUIZ,
         title: soloRun.quiz.title,
@@ -602,12 +661,13 @@ export const QuizArenaView: React.FC = () => {
   const handleHostQuiz = async (pack: QuizPack, mode: 'LOCAL' | 'CLOUD') => {
     sfx.playClick();
     try {
-      const prepared = prepareDynamicQuizQuestions(pack.questions);
+      const prepared = prepareDynamicQuizQuestions(pack.questions, { isStoryline: pack.isStoryline });
       const pin = await hostRoom({
         mode,
         quizTitle: pack.title,
         cefrLevel: pack.cefrLevel,
         questions: prepared,
+        isStoryline: pack.isStoryline,
       });
       setCloudPromptAction(null);
       toast(`Room ${pin} open (${mode === 'LOCAL' ? 'Cross-Tab Local' : 'Cloud Live'})!`, 'info');
@@ -718,6 +778,13 @@ export const QuizArenaView: React.FC = () => {
     const answeredCount = players.filter(
       (p) => Number(p.lastAnsweredQuestion ?? -1) === room.currentQuestionIndex
     ).length;
+    const slideReadiness = evaluateStorylineSlideReadiness({
+      status: room.status,
+      question: q,
+      players,
+      questionIndex: room.currentQuestionIndex,
+      isStoryline: room.isStoryline,
+    });
 
     const revealStandings = buildRevealLeaderboardStandings(
       players,
@@ -819,6 +886,11 @@ export const QuizArenaView: React.FC = () => {
               <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
                 {room.cefrLevel} · {roomSession.mode}
               </span>
+              {room.isStoryline ? (
+                <span className="badge-pill" style={{ background: 'rgba(251,191,36,0.28)', color: '#FFFFFF' }}>
+                  📖 STORYLINE
+                </span>
+              ) : null}
               <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
                 👥 {players.length} joined
               </span>
@@ -1070,10 +1142,16 @@ export const QuizArenaView: React.FC = () => {
                 <div className={`quiz-slide-stage ${slideAccentClass(q.slideAccent)}`}>
                   <div className="row-between row-wrap">
                     <span className="quiz-type-badge quiz-type-badge-slide">
-                      {q.slideEmoji || '📖'} Slide {room.currentQuestionIndex + 1} / {room.questions.length}
+                      {q.slideEmoji || '📖'}{' '}
+                      {room.isStoryline
+                        ? `Story Slide ${room.currentQuestionIndex + 1} / ${room.questions.length}`
+                        : `Slide ${room.currentQuestionIndex + 1} / ${room.questions.length}`}
                     </span>
                     <div className="row-wrap">
-                      <span className="badge-pill">Untimed Teaching Slide</span>
+                      {room.isStoryline ? (
+                        <span className="badge-pill card-soft-amber">📖 Storyline Chapter</span>
+                      ) : null}
+                      <span className="badge-pill">Untimed Story / Briefing Slide</span>
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"
@@ -1137,35 +1215,131 @@ export const QuizArenaView: React.FC = () => {
                       💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
                     </span>
                   ) : null}
+                  {/* Player "Finished Reading" confirmation + Host readiness controls */}
+                  {(!isHost || amIJoinedPlayer) ? (
+                    hasAnsweredCurrent ? (
+                      <div
+                        className="card card-soft-mint row-between row-wrap"
+                        style={{ padding: '12px 16px', gap: 10 }}
+                        data-testid="slide-ready-confirmed"
+                      >
+                        <div className="stack-xs" style={{ gap: 2 }}>
+                          <span className="small" style={{ fontWeight: 800 }}>
+                            ✓ Finished reading — waiting for host to open the next item
+                          </span>
+                          <span className="xs arabic-text" dir="rtl" style={{ fontWeight: 700 }}>
+                            أنهيت القراءة — بانتظار المضيف لفتح السؤال التالي
+                          </span>
+                        </div>
+                        <span className="badge-pill card-soft-mint">✓ Ready ({slideReadiness.readyCount}/{Math.max(1, slideReadiness.totalPlayers)})</span>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-mint btn-full"
+                        data-testid="slide-finished-reading-btn"
+                        style={{ minHeight: 50, fontSize: 15, fontWeight: 800 }}
+                        onClick={() => {
+                          const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
+                          play('button-click');
+                          void submitRoomAnswer(0, true, 0, Number(me?.streak || 0), 'READY', {
+                            preserveStreak: true,
+                          });
+                        }}
+                      >
+                        <span>
+                          ✓ I Finished Reading — Ready{' '}
+                          <bdi className="arabic-text" dir="rtl" style={{ fontWeight: 700 }}>
+                            · أنهيت القراءة
+                          </bdi>
+                        </span>
+                      </button>
+                    )
+                  ) : null}
+
                   {isHost ? (
-                    <div className="row-wrap">
-                      {room.currentQuestionIndex + 1 < room.questions.length ? (
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          onClick={() => {
-                            playEffect('answer-reveal');
-                            void advanceRoomPhase(RoomStatus.QUESTION, room.currentQuestionIndex + 1);
-                          }}
-                        >
-                          Continue to Item {room.currentQuestionIndex + 2} →
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-mint"
-                          onClick={() => {
-                            playEffect('game-win');
-                            void advanceRoomPhase(RoomStatus.PODIUM, room.currentQuestionIndex);
-                          }}
-                        >
-                          🏆 Show Final Podium
-                        </button>
-                      )}
+                    <div className="stack-sm">
+                      <div
+                        className={`card stack-xs ${slideReadiness.allReady ? 'card-soft-mint' : 'card-soft'}`}
+                        style={{ padding: '12px 14px' }}
+                        data-testid="host-slide-readiness-status"
+                      >
+                        <div className="row-between row-wrap" style={{ gap: 8 }}>
+                          <span className="small" style={{ fontWeight: 800 }}>
+                            📖 Storyline Reader Progress
+                          </span>
+                          <span className="badge-pill mono" style={{ fontWeight: 800 }}>
+                            {slideReadiness.readyCount} / {slideReadiness.totalPlayers} finished reading
+                          </span>
+                        </div>
+                        {slideReadiness.totalPlayers > 0 ? (
+                          <div className="progress-track" aria-hidden="true">
+                            <div
+                              className="progress-fill"
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  Math.round((slideReadiness.readyCount / slideReadiness.totalPlayers) * 100)
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        ) : null}
+                        {slideReadiness.allReady ? (
+                          <div
+                            className="row-between row-wrap"
+                            data-testid="host-all-readers-ready"
+                            style={{ gap: 6 }}
+                          >
+                            <span className="small" style={{ fontWeight: 800 }}>
+                              ✓ All players finished reading! Ready for the next item.
+                            </span>
+                            <span className="xs arabic-text" dir="rtl" style={{ fontWeight: 700 }}>
+                              جميع اللاعبين أنهوا القراءة!
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="xs muted">
+                            {slideReadiness.totalPlayers === 0
+                              ? 'Share the room PIN or advance whenever you are ready.'
+                              : `${slideReadiness.pendingCount} contender(s) still reading — you can wait for them or proceed anytime.`}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="row-wrap">
+                        {room.currentQuestionIndex + 1 < room.questions.length ? (
+                          <button
+                            type="button"
+                            className={`btn ${slideReadiness.allReady ? 'btn-mint' : 'btn-primary'}`}
+                            data-testid="host-slide-next-btn"
+                            style={{ minHeight: 48 }}
+                            onClick={() => {
+                              playEffect('answer-reveal');
+                              void advanceRoomPhase(RoomStatus.QUESTION, room.currentQuestionIndex + 1);
+                            }}
+                          >
+                            {room.isStoryline
+                              ? `Continue Story (Item ${room.currentQuestionIndex + 2}) →`
+                              : `Continue to Item ${room.currentQuestionIndex + 2} →`}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-mint"
+                            data-testid="host-slide-next-btn"
+                            style={{ minHeight: 48 }}
+                            onClick={() => {
+                              playEffect('game-win');
+                              void advanceRoomPhase(RoomStatus.PODIUM, room.currentQuestionIndex);
+                            }}
+                          >
+                            🏆 Show Final Podium
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  ) : (
-                    <span className="small muted">Reading slide — host will advance shortly...</span>
-                  )}
+                  ) : null}
                 </div>
               ) : (
                 <div className="card stack-md">
@@ -1589,7 +1763,7 @@ export const QuizArenaView: React.FC = () => {
                 </h3>
                 {room.status === RoomStatus.QUESTION ? (
                   <span className="badge-pill card-soft-mint mono">
-                    {answeredCount}/{players.length} in
+                    {answeredCount}/{players.length} {isSlide ? 'read' : 'in'}
                   </span>
                 ) : null}
               </div>
@@ -1621,7 +1795,9 @@ export const QuizArenaView: React.FC = () => {
                         </div>
                         <div className="row" style={{ gap: 6, flexShrink: 0 }}>
                           {room.status === RoomStatus.QUESTION ? (
-                            <span className="xs">{answeredNow ? '✅' : '⏳'}</span>
+                            <span className="xs">
+                              {isSlide ? (answeredNow ? '✅ Read' : '⏳ Reading') : answeredNow ? '✅' : '⏳'}
+                            </span>
                           ) : null}
                           <span className="xs mono tabular-nums" style={{ fontWeight: 800 }}>
                             {p.score}
@@ -1877,9 +2053,15 @@ export const QuizArenaView: React.FC = () => {
         {isSlide ? (
           <div className={`quiz-slide-stage ${slideAccentClass(q.slideAccent)}`} data-testid="solo-slide-stage">
             <div className="row-between row-wrap">
-              <span className="quiz-type-badge quiz-type-badge-slide">
-                {q.slideEmoji || '📖'} Teaching Slide · No Penalty
-              </span>
+              <div className="row-wrap" style={{ gap: 6 }}>
+                <span className="quiz-type-badge quiz-type-badge-slide">
+                  {q.slideEmoji || '📖'}{' '}
+                  {soloRun.quiz.isStoryline ? 'Storyline Slide · No Penalty' : 'Teaching Slide · No Penalty'}
+                </span>
+                {soloRun.quiz.isStoryline ? (
+                  <span className="badge-pill card-soft-amber">📖 Storyline</span>
+                ) : null}
+              </div>
               <button
                 type="button"
                 className="btn btn-outline btn-sm"
@@ -1938,10 +2120,19 @@ export const QuizArenaView: React.FC = () => {
                 💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
               </span>
             ) : null}
-            <button type="button" className="btn btn-primary btn-full" onClick={handleSoloNext}>
+            <button
+              type="button"
+              className="btn btn-primary btn-full"
+              style={{ minHeight: 48 }}
+              onClick={handleSoloNext}
+            >
               {soloRun.index + 1 >= soloRun.quiz.questions.length
-                ? 'View Final Podium →'
-                : 'Continue →'}
+                ? soloRun.quiz.isStoryline
+                  ? '✓ Finished Reading — View Podium →'
+                  : 'View Final Podium →'
+                : soloRun.quiz.isStoryline
+                  ? '✓ Finished Reading — Continue Story →'
+                  : 'Continue →'}
             </button>
           </div>
         ) : (
@@ -2123,6 +2314,11 @@ export const QuizArenaView: React.FC = () => {
     if (qText) {
       const hay = `${pack.title} ${pack.topic} ${pack.description || ''} ${pack.cefrLevel}`.toLowerCase();
       if (!hay.includes(qText)) return false;
+    }
+    if (typeFilter === 'STORYLINE') {
+      return Boolean(pack.isStoryline) ||
+        (pack.questions.some((item) => isSlideQuestion(item)) &&
+          pack.questions.some((item) => !isSlideQuestion(item)));
     }
     if (typeFilter === 'SLIDES') return pack.questions.some((item) => isSlideQuestion(item));
     if (typeFilter === 'TYPE') return pack.questions.some((item) => isTypeAnswerQuestion(item));
@@ -2342,6 +2538,7 @@ export const QuizArenaView: React.FC = () => {
         <div className="row-wrap" style={{ gap: 6 }}>
           {([
             { id: 'ALL', label: 'All Decks' },
+            { id: 'STORYLINE', label: '📖 Storylines' },
             { id: 'SLIDES', label: '🖼️ Slides' },
             { id: 'TYPE', label: '⌨️ Type-Answer' },
             { id: 'POLL', label: '📊 Polls' },
@@ -2350,6 +2547,7 @@ export const QuizArenaView: React.FC = () => {
             <button
               key={f.id}
               type="button"
+              data-testid={`quiz-filter-${f.id.toLowerCase()}`}
               className={`chip ${typeFilter === f.id ? 'chip-active' : ''}`}
               onClick={() => setTypeFilter(f.id)}
             >
@@ -2393,6 +2591,9 @@ export const QuizArenaView: React.FC = () => {
                   <div className="row-wrap">
                     <CefrBadge level={pack.cefrLevel} />
                     <span className="badge-pill">{comp.total} items</span>
+                    {pack.isStoryline ? (
+                      <span className="badge-pill card-soft-amber">📖 Storyline</span>
+                    ) : null}
                     {comp.slides > 0 ? (
                       <span className="quiz-type-badge quiz-type-badge-slide">🖼️ {comp.slides} Slides</span>
                     ) : null}

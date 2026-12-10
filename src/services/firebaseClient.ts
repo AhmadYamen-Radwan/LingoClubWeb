@@ -24,11 +24,13 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { applyQuizAnswerScoreDelta } from '../utils/gameScoreTransactions';
 import { OperationType, auth, db, googleProvider, handleFirestoreError } from '../firebase';
 import {
   CardMasteryState,
@@ -737,6 +739,7 @@ class FirebaseClient {
     cefrLevel,
     language,
     customPrompt,
+    isStoryline,
     questions,
   }: {
     title: string;
@@ -744,6 +747,7 @@ class FirebaseClient {
     cefrLevel: CefrLevel | string;
     language?: 'EN' | 'AR';
     customPrompt?: string;
+    isStoryline?: boolean;
     questions: QuizQuestion[];
   }): Promise<void> {
     const uid = this.requireUid();
@@ -762,6 +766,9 @@ class FirebaseClient {
     if (typeof customPrompt === 'string' && customPrompt.trim()) {
       payload.customPrompt = customPrompt.trim().slice(0, 400);
     }
+    if (typeof isStoryline === 'boolean') {
+      payload.isStoryline = isStoryline;
+    }
     try {
       await addDoc(collection(db, 'users', uid, 'custom_quizzes'), payload);
     } catch (err) {
@@ -777,6 +784,7 @@ class FirebaseClient {
       cefrLevel,
       language,
       customPrompt,
+      isStoryline,
       questions,
     }: {
       title: string;
@@ -784,6 +792,7 @@ class FirebaseClient {
       cefrLevel: CefrLevel | string;
       language?: 'EN' | 'AR';
       customPrompt?: string;
+      isStoryline?: boolean;
       questions: QuizQuestion[];
     }
   ): Promise<void> {
@@ -804,6 +813,9 @@ class FirebaseClient {
     }
     if (typeof customPrompt === 'string' && customPrompt.trim()) {
       payload.customPrompt = customPrompt.trim().slice(0, 400);
+    }
+    if (typeof isStoryline === 'boolean') {
+      payload.isStoryline = isStoryline;
     }
     try {
       await updateDoc(doc(db, 'users', uid, 'custom_quizzes', clean), payload);
@@ -962,12 +974,14 @@ class FirebaseClient {
     cefrLevel,
     questions,
     preferredRoomCode,
+    isStoryline,
   }: {
     hostName: string;
     quizTitle: string;
     cefrLevel: CefrLevel | string;
     questions: QuizQuestion[];
     preferredRoomCode?: string;
+    isStoryline?: boolean;
   }): Promise<string> {
     const uid = this.requireUid();
     let code = '';
@@ -992,7 +1006,7 @@ class FirebaseClient {
 
     const path = `quiz_rooms/${code}`;
     try {
-      await setDoc(doc(db, 'quiz_rooms', code), {
+      const payload: Record<string, unknown> = {
         hostUid: uid,
         hostName: String(hostName || 'Host').trim().slice(0, 50) || 'Host',
         quizTitle: String(quizTitle || 'Quiz Clash').trim().slice(0, 80),
@@ -1004,7 +1018,11 @@ class FirebaseClient {
         leaderboard: [],
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (typeof isStoryline === 'boolean') {
+        payload.isStoryline = isStoryline;
+      }
+      await setDoc(doc(db, 'quiz_rooms', code), payload);
       return code;
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, path);
@@ -1180,33 +1198,70 @@ class FirebaseClient {
     newScore,
     newStreak,
     answerText,
+    preserveStreak,
   }: {
     roomCode: string;
     questionIndex: number;
     selectedIndex: number;
     correct: boolean;
     pointsEarned: number;
-    newScore: number;
-    newStreak: number;
+    newScore?: number;
+    newStreak?: number;
     answerText?: string;
+    preserveStreak?: boolean;
   }): Promise<void> {
     const uid = this.requireUid();
     const clean = String(roomCode || '').trim().toUpperCase();
     const path = `quiz_rooms/${clean}/players/${uid}`;
-    const payload: Record<string, unknown> = {
-      score: Math.min(Math.max(0, newScore), 500000),
-      streak: Math.min(Math.max(0, newStreak), 50),
-      lastAnswerIndex: selectedIndex,
-      lastAnsweredQuestion: questionIndex,
-      lastAnswerCorrect: Boolean(correct),
-      lastPointsEarned: Math.min(Math.max(0, pointsEarned), 2000),
-      updatedAt: serverTimestamp(),
-    };
-    if (typeof answerText === 'string' && answerText.trim()) {
-      payload.lastAnswerText = answerText.trim().slice(0, 120);
-    }
+    const playerRef = doc(db, 'quiz_rooms', clean, 'players', uid);
     try {
-      await updateDoc(doc(db, 'quiz_rooms', clean, 'players', uid), payload);
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(playerRef);
+        const existing = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
+        const delta = applyQuizAnswerScoreDelta(
+          {
+            score: existing.score,
+            streak: existing.streak,
+            lastAnswerIndex: existing.lastAnswerIndex,
+            lastAnsweredQuestion: existing.lastAnsweredQuestion,
+            lastAnswerCorrect: existing.lastAnswerCorrect,
+            lastPointsEarned: existing.lastPointsEarned,
+          },
+          {
+            questionIndex,
+            selectedIndex,
+            correct: Boolean(correct),
+            pointsEarned: Number(pointsEarned || 0),
+            preserveStreak: Boolean(preserveStreak),
+          }
+        );
+        if (delta.alreadyAnswered) {
+          return;
+        }
+        const safeScore =
+          typeof newScore === 'number' && Number.isFinite(newScore)
+            ? Math.max(delta.score, Math.min(Math.max(0, Math.round(newScore)), 500000))
+            : delta.score;
+        const safeStreak = preserveStreak
+          ? delta.streak
+          : typeof newStreak === 'number' && Number.isFinite(newStreak)
+            ? Math.min(Math.max(0, Math.round(newStreak)), 50)
+            : delta.streak;
+
+        const payload: Record<string, unknown> = {
+          score: safeScore,
+          streak: safeStreak,
+          lastAnswerIndex: delta.lastAnswerIndex,
+          lastAnsweredQuestion: delta.lastAnsweredQuestion,
+          lastAnswerCorrect: delta.lastAnswerCorrect,
+          lastPointsEarned: delta.lastPointsEarned,
+          updatedAt: serverTimestamp(),
+        };
+        if (typeof answerText === 'string' && answerText.trim()) {
+          payload.lastAnswerText = answerText.trim().slice(0, 120);
+        }
+        tx.update(playerRef, payload);
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
     }

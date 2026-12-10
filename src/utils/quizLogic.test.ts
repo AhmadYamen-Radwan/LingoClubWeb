@@ -11,6 +11,7 @@ import {
   convertQuizToFlashcardDeck,
   detectDepartedPlayers,
   evaluateLiveRoomAutoReveal,
+  evaluateStorylineSlideReadiness,
   evaluateTypeAnswer,
   getQuestionType,
   isPollQuestion,
@@ -22,6 +23,8 @@ import {
   summarizeQuizComposition,
   summarizeTypeAnswerResponses,
 } from './quizLogic';
+import { applyQuizAnswerScoreDelta } from './gameScoreTransactions';
+import { parseKahootCsv, quizToKahootCsv } from './gameLogic';
 import { buildOfflineQuizDraft } from '../services/aiService';
 import { DifficultyLevel, QuizPack, QuizQuestion, RoomPlayer, RoomStatus } from '../types';
 
@@ -651,3 +654,158 @@ test('evaluateLiveRoomAutoReveal triggers automatically on timeout or when every
     false
   );
 });
+
+test('prepareDynamicQuizQuestions preserves exact question order when isStoryline is true even without slides', () => {
+  const storyQuestions: QuizQuestion[] = Array.from({ length: 8 }, (_, idx) => ({
+    prompt: `Chapter Clue #${idx + 1}`,
+    type: 'MULTIPLE_CHOICE',
+    options: ['Suspect A', 'Suspect B', 'Suspect C', 'Suspect D'],
+    correctIndex: 0,
+    timeLimitSec: 20,
+  }));
+
+  for (let run = 0; run < 5; run += 1) {
+    const prepared = prepareDynamicQuizQuestions(storyQuestions, { isStoryline: true });
+    assert.deepEqual(
+      prepared.map((q) => q.prompt),
+      storyQuestions.map((q) => q.prompt)
+    );
+    prepared.forEach((q) => {
+      assert.equal(q.options[q.correctIndex], 'Suspect A');
+    });
+  }
+});
+
+test('evaluateStorylineSlideReadiness tracks finished readers and preserves streak/score via applyQuizAnswerScoreDelta', () => {
+  const slide: QuizQuestion = {
+    prompt: 'Crime Briefing Slide 1',
+    type: 'SLIDE',
+    options: [],
+    correctIndex: 0,
+    timeLimitSec: 0,
+  };
+  const mcq: QuizQuestion = {
+    prompt: 'Who had the train alibi?',
+    type: 'MULTIPLE_CHOICE',
+    options: ['Butler', 'Guard', 'Chef', 'Driver'],
+    correctIndex: 0,
+    timeLimitSec: 20,
+  };
+  const p1: RoomPlayer = {
+    uid: 'p1',
+    playerUid: 'p1',
+    nickname: 'Nadia',
+    avatarColor: 'INDIGO',
+    score: 920,
+    streak: 3,
+    lastAnswerIndex: -1,
+    lastAnsweredQuestion: -1,
+    lastAnswerCorrect: false,
+    lastPointsEarned: 0,
+  };
+  const p2: RoomPlayer = {
+    ...p1,
+    uid: 'p2',
+    playerUid: 'p2',
+    nickname: 'Tariq',
+    score: 850,
+    streak: 2,
+  };
+
+  // Initial slide readiness: 0/2 ready
+  const initial = evaluateStorylineSlideReadiness({
+    status: RoomStatus.QUESTION,
+    question: slide,
+    players: [p1, p2],
+    questionIndex: 0,
+    isStoryline: true,
+  });
+  assert.equal(initial.isSlidePhase, true);
+  assert.equal(initial.isStorylineSlide, true);
+  assert.equal(initial.readyCount, 0);
+  assert.equal(initial.pendingCount, 2);
+  assert.equal(initial.allReady, false);
+
+  // Player 1 confirms Finished Reading -> 0 points added, streak preserved at 3
+  const p1Delta = applyQuizAnswerScoreDelta(
+    {
+      score: p1.score,
+      streak: p1.streak,
+      lastAnsweredQuestion: p1.lastAnsweredQuestion,
+    },
+    {
+      questionIndex: 0,
+      selectedIndex: 0,
+      correct: true,
+      pointsEarned: 0,
+      preserveStreak: true,
+    }
+  );
+  assert.equal(p1Delta.alreadyAnswered, false);
+  assert.equal(p1Delta.score, 920);
+  assert.equal(p1Delta.streak, 3);
+  const p1Ready: RoomPlayer = {
+    ...p1,
+    score: p1Delta.score,
+    streak: p1Delta.streak,
+    lastAnsweredQuestion: 0,
+    lastAnswerCorrect: true,
+    lastAnswerText: 'READY',
+  };
+
+  const mid = evaluateStorylineSlideReadiness({
+    status: RoomStatus.QUESTION,
+    question: slide,
+    players: [p1Ready, p2],
+    questionIndex: 0,
+    isStoryline: true,
+  });
+  assert.equal(mid.readyCount, 1);
+  assert.equal(mid.pendingCount, 1);
+  assert.equal(mid.allReady, false);
+  assert.deepEqual(mid.readyPlayerUids, ['p1']);
+
+  // Both ready -> allReady becomes true
+  const p2Ready: RoomPlayer = {
+    ...p2,
+    lastAnsweredQuestion: 0,
+    lastAnswerCorrect: true,
+    lastAnswerText: 'READY',
+  };
+  const done = evaluateStorylineSlideReadiness({
+    status: RoomStatus.QUESTION,
+    question: slide,
+    players: [p1Ready, p2Ready],
+    questionIndex: 0,
+    isStoryline: true,
+  });
+  assert.equal(done.readyCount, 2);
+  assert.equal(done.pendingCount, 0);
+  assert.equal(done.allReady, true);
+
+  // Non-slide question returns isSlidePhase: false
+  const nonSlide = evaluateStorylineSlideReadiness({
+    status: RoomStatus.QUESTION,
+    question: mcq,
+    players: [p1Ready, p2Ready],
+    questionIndex: 1,
+    isStoryline: true,
+  });
+  assert.equal(nonSlide.isSlidePhase, false);
+  assert.equal(nonSlide.allReady, false);
+});
+
+test('buildOfflineQuizDraft and CSV round-trip preserve isStoryline mode cleanly', () => {
+  const storyDraft = buildOfflineQuizDraft({
+    prompt: 'Blackwood Palace Case',
+    questionMode: 'MIXED',
+    isStoryline: true,
+  });
+  assert.equal(storyDraft.isStoryline, true);
+  assert.equal(storyDraft.questions[0].type, 'SLIDE');
+
+  const csv = quizToKahootCsv(storyDraft);
+  const imported = parseKahootCsv(csv, { title: storyDraft.title });
+  assert.equal(imported.isStoryline, true);
+});
+
