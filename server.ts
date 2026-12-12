@@ -1,10 +1,49 @@
+import fs from 'node:fs';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import {
+  extractJsonPayload,
+  isTransientGeminiError,
+  mapGeminiErrorResponse,
+  mergeUniqueGeneratedQuestions,
+  normalizeGeneratedQuizQuestion,
+} from './src/utils/quizGeneratorHelpers';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+function loadLocalEnvFiles(): void {
+  for (const filename of ['.env.local', '.env']) {
+    const filePath = path.join(__dirname, filename);
+    if (!fs.existsSync(filePath)) continue;
+    try {
+      const content = fs.readFileSync(filePath, 'utf8');
+      for (const rawLine of content.split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#')) continue;
+        const eqIdx = line.indexOf('=');
+        if (eqIdx <= 0) continue;
+        const key = line.slice(0, eqIdx).trim();
+        let val = line.slice(eqIdx + 1).trim();
+        if (
+          (val.startsWith('"') && val.endsWith('"')) ||
+          (val.startsWith("'") && val.endsWith("'"))
+        ) {
+          val = val.slice(1, -1);
+        }
+        if (key && !(key in process.env)) {
+          process.env[key] = val;
+        }
+      }
+    } catch {
+      // Ignore unreadable env file
+    }
+  }
+}
+
+loadLocalEnvFiles();
 
 const PORT = Number((process.env.PORT && process.env.PORT !== '8080' ? process.env.PORT : '') || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -43,13 +82,36 @@ function checkAiRateLimit(ip: string): boolean {
   return true;
 }
 
+function getGeminiApiKey(): string {
+  return String(process.env.GEMINI_API_KEY || '').trim();
+}
+
 function getAiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey || !apiKey.trim()) return null;
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) return null;
   return new GoogleGenAI({
-    apiKey: apiKey.trim(),
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } }
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
+}
+
+async function withGeminiRetry<T>(task: () => Promise<T>, maxRetries = 2): Promise<T> {
+  let attempt = 0;
+  let lastError: unknown;
+  while (attempt <= maxRetries) {
+    try {
+      return await task();
+    } catch (err) {
+      lastError = err;
+      if (attempt >= maxRetries || !isTransientGeminiError(err)) {
+        throw err;
+      }
+      const delayMs = 450 * Math.pow(2, attempt);
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      attempt += 1;
+    }
+  }
+  throw lastError;
 }
 
 function clampQuestionCount(n: unknown): number {
@@ -63,7 +125,11 @@ async function startServer() {
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()) });
+    res.json({
+      ok: true,
+      aiConfigured: Boolean(getGeminiApiKey()),
+      model: MODEL_NAME,
+    });
   });
 
   app.use('/api/ai', (req, res, next) => {
@@ -125,7 +191,8 @@ async function startServer() {
     if (!ai) {
       res.status(503).json({
         code: 'AI_NOT_CONFIGURED',
-        error: 'Server AI key (GEMINI_API_KEY) is not configured yet.',
+        error:
+          'Gemini AI key is not set on this server yet. Add GEMINI_API_KEY in Settings > Secrets to generate live Gemini quizzes.',
       });
       return;
     }
@@ -150,25 +217,28 @@ async function startServer() {
     };
 
     try {
-      const batchSize = 20;
-      const batches = Math.ceil(count / batchSize);
-      const allQuestions: any[] = [];
+      const batchSize = 15;
+      const maxPasses = Math.ceil(count / batchSize) + 2;
+      let allQuestions: ReturnType<typeof normalizeGeneratedQuizQuestion> extends infer Q
+        ? NonNullable<Q>[]
+        : never = [];
       let detectedTitle =
         resolvedTopic || (sourceText ? 'Study Notes Challenge' : domainLabels[subjectDomain] || 'Interactive Quiz');
 
-      for (let b = 0; b < batches; b++) {
-        const needed = Math.min(batchSize, count - allQuestions.length);
+      for (let b = 0; b < maxPasses && allQuestions.length < count; b++) {
+        const remaining = count - allQuestions.length;
+        const askCount = Math.min(batchSize, remaining + (remaining > 4 ? 2 : 0));
 
         const formatDirective =
           questionMode === 'MCQ'
             ? `Every item MUST be MULTIPLE_CHOICE with 4 plausible options and correctIndex (0..3).`
             : questionMode === 'TRUE_FALSE'
-            ? `Every item MUST be TRUE_FALSE with 2 options (${isArabicPrimary ? '["صحيح","خطأ"]' : '["True","False"]'}) and correctIndex 0 or 1.`
+            ? `Every item MUST be TRUE_FALSE with 2 options (${isArabicPrimary ? '["صحيح","خطأ"]' : '["True","False"]'}) and correctIndex 0 or 1. Balance True and False statements naturally.`
             : questionMode === 'TYPE_ANSWER'
             ? `Every item MUST be TYPE_ANSWER where options has 1 crisp primary answer and acceptedAnswers lists 2-4 valid short variants (exact terms, abbreviations, or Arabic/English equivalents).`
             : questionMode === 'SLIDES_AND_QUIZ'
-            ? `Blend interactive Teaching SLIDE items (type="SLIDE", options=[], slideSubtitle, 2-3 bullets, slideEmoji, slideAccent INDIGO|MINT|AMBER|CORAL, optional slideArabicNote) introducing key ideas BEFORE quiz items across MULTIPLE_CHOICE, TRUE_FALSE, TYPE_ANSWER, and 1 fun POLL.`
-            : `Mix engaging question formats across MULTIPLE_CHOICE (4 options), TRUE_FALSE (2 options), TYPE_ANSWER (short typed answer with acceptedAnswers), and 1 open POLL.`;
+            ? `Blend concise Teaching SLIDE items (~15-20% of items, type="SLIDE", options=[], slideSubtitle, 2-3 bullets, slideEmoji, slideAccent INDIGO|MINT|AMBER|CORAL, optional slideArabicNote) introducing key ideas BEFORE quiz questions across MULTIPLE_CHOICE, TRUE_FALSE, TYPE_ANSWER, and 1 fun POLL.`
+            : `Mix engaging question formats across MULTIPLE_CHOICE (4 options), TRUE_FALSE (2 options, mixing both True and False), TYPE_ANSWER (short typed answer with acceptedAnswers), and 1 open POLL.`;
 
         const languageDirective = isBilingual
           ? `Write prompts and slide explanations primarily in clear English accompanied by concise Arabic helper meanings (in slideArabicNote or parentheses) so bilingual players enjoy both languages.`
@@ -188,171 +258,96 @@ async function startServer() {
           domainDirective,
           languageDirective,
           formatDirective,
-          `Return strictly valid JSON matching the schema with ${needed} items. Never invent fake citations.`,
+          `Make every single question distinct, factually accurate, and unambiguous. Never invent fake citations.`,
+          `Return strictly valid JSON matching the schema with ${askCount} items.`,
         ].join('\n');
 
+        const existingPrompts = allQuestions
+          .slice(-30)
+          .map((q) => `- ${q.prompt.slice(0, 120)}`)
+          .join('\n');
+
         const userContents = [
-          `Build ${needed} distinct items for batch ${b + 1}.`,
+          `Build ${askCount} unique, non-repeating items (batch ${b + 1}; total target deck size is ${count} items).`,
           resolvedTopic ? `Focus Topic: ${resolvedTopic}` : '',
           customPrompt ? `Additional Instructions: ${customPrompt}` : '',
           sourceText
             ? `Base your questions and teaching slides directly on these study notes:\n---\n${sourceText}\n---`
             : '',
+          existingPrompts
+            ? `Do NOT repeat or closely rephrase any of these already-generated questions:\n${existingPrompts}`
+            : '',
         ]
           .filter(Boolean)
           .join('\n\n');
 
-        const response = await ai.models.generateContent({
-          model: MODEL_NAME,
-          contents: userContents,
-          config: {
-            systemInstruction,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                title: { type: Type.STRING },
-                questions: {
-                  type: Type.ARRAY,
-                  items: {
-                    type: Type.OBJECT,
-                    properties: {
-                      prompt: { type: Type.STRING },
-                      type: { type: Type.STRING },
-                      options: { type: Type.ARRAY, items: { type: Type.STRING } },
-                      correctIndex: { type: Type.INTEGER },
-                      acceptedAnswers: { type: Type.ARRAY, items: { type: Type.STRING } },
-                      timeLimitSec: { type: Type.INTEGER },
-                      tip: { type: Type.STRING },
-                      slideSubtitle: { type: Type.STRING },
-                      bullets: { type: Type.ARRAY, items: { type: Type.STRING } },
-                      slideEmoji: { type: Type.STRING },
-                      slideAccent: { type: Type.STRING },
-                      slideArabicNote: { type: Type.STRING },
+        const response = await withGeminiRetry(() =>
+          ai.models.generateContent({
+            model: MODEL_NAME,
+            contents: userContents,
+            config: {
+              systemInstruction,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  questions: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        prompt: { type: Type.STRING },
+                        type: { type: Type.STRING },
+                        options: { type: Type.ARRAY, items: { type: Type.STRING } },
+                        correctIndex: { type: Type.INTEGER },
+                        acceptedAnswers: { type: Type.ARRAY, items: { type: Type.STRING } },
+                        timeLimitSec: { type: Type.INTEGER },
+                        tip: { type: Type.STRING },
+                        slideSubtitle: { type: Type.STRING },
+                        bullets: { type: Type.ARRAY, items: { type: Type.STRING } },
+                        slideEmoji: { type: Type.STRING },
+                        slideAccent: { type: Type.STRING },
+                        slideArabicNote: { type: Type.STRING },
+                      },
+                      required: ['prompt'],
                     },
-                    required: ['prompt']
-                  }
-                }
+                  },
+                },
+                required: ['questions'],
               },
-              required: ['questions']
-            }
-          }
-        });
+            },
+          })
+        );
 
-        const parsed = JSON.parse(response.text || '{}');
+        const parsed = extractJsonPayload<{ title?: string; questions?: unknown[] }>(response.text);
         if (b === 0 && parsed.title) {
           detectedTitle = String(parsed.title).slice(0, 80);
         }
-        if (Array.isArray(parsed.questions)) {
-          for (const q of parsed.questions) {
-            if (!q?.prompt) continue;
-            const rawType = String(q.type || 'MULTIPLE_CHOICE').trim().toUpperCase();
-            const enforcedType =
-              questionMode === 'MCQ'
-                ? 'MULTIPLE_CHOICE'
-                : questionMode === 'TRUE_FALSE'
-                ? 'TRUE_FALSE'
-                : questionMode === 'TYPE_ANSWER'
-                ? 'TYPE_ANSWER'
-                : rawType;
-            const qType =
-              enforcedType === 'SLIDE' ||
-              enforcedType === 'TRUE_FALSE' ||
-              enforcedType === 'TYPE_ANSWER' ||
-              enforcedType === 'POLL'
-                ? enforcedType
-                : 'MULTIPLE_CHOICE';
 
-            if (qType === 'SLIDE') {
-              const bullets = Array.isArray(q.bullets)
-                ? q.bullets.map((line: unknown) => clampString(line, 160)).filter(Boolean).slice(0, 4)
-                : [];
-              const rawAccent = String(q.slideAccent || 'INDIGO').toUpperCase();
-              const slideAccent =
-                rawAccent === 'MINT' || rawAccent === 'AMBER' || rawAccent === 'CORAL'
-                  ? rawAccent
-                  : 'INDIGO';
-              allQuestions.push({
-                prompt: clampString(q.prompt, 240),
-                type: 'SLIDE',
-                options: [],
-                correctIndex: 0,
-                timeLimitSec: 0,
-                tip: clampString(q.tip || '', 220),
-                slideSubtitle: clampString(q.slideSubtitle || '', 160),
-                bullets,
-                slideEmoji: clampString(q.slideEmoji || '📖', 8) || '📖',
-                slideAccent,
-                slideLayout: 'KEY_TAKEAWAY',
-                slideArabicNote: clampString(q.slideArabicNote || '', 200),
-              });
-              continue;
-            }
+        const normalizedBatch = Array.isArray(parsed.questions)
+          ? parsed.questions
+              .map((item) =>
+                normalizeGeneratedQuizQuestion(item, {
+                  questionMode,
+                  isArabicPrimary,
+                })
+              )
+              .filter((item): item is NonNullable<typeof item> => Boolean(item))
+          : [];
 
-            if (qType === 'TYPE_ANSWER') {
-              const accepted = Array.isArray(q.acceptedAnswers)
-                ? q.acceptedAnswers.map((a: unknown) => clampString(a, 80)).filter(Boolean)
-                : [];
-              const firstOpt = Array.isArray(q.options) ? clampString(q.options[0], 80) : '';
-              const primary = firstOpt || accepted[0] || '';
-              if (!primary) continue;
-              if (!accepted.includes(primary)) accepted.unshift(primary);
-              allQuestions.push({
-                prompt: clampString(q.prompt, 240),
-                type: 'TYPE_ANSWER',
-                options: [primary],
-                acceptedAnswers: accepted.slice(0, 6),
-                correctIndex: 0,
-                timeLimitSec: Math.max(12, Math.min(60, Number(q.timeLimitSec || 25))),
-                tip: clampString(q.tip || '', 220),
-              });
-              continue;
-            }
-
-            if (qType === 'TRUE_FALSE') {
-              const opts =
-                Array.isArray(q.options) && q.options.length >= 2
-                  ? [clampString(q.options[0], 60), clampString(q.options[1], 60)]
-                  : isArabicPrimary
-                  ? ['صحيح', 'خطأ']
-                  : ['True', 'False'];
-              const correctIndex = Number(q.correctIndex) === 1 ? 1 : 0;
-              allQuestions.push({
-                prompt: clampString(q.prompt, 240),
-                type: 'TRUE_FALSE',
-                options: opts,
-                correctIndex,
-                timeLimitSec: Math.max(10, Math.min(60, Number(q.timeLimitSec || 18))),
-                tip: clampString(q.tip || '', 220),
-              });
-              continue;
-            }
-
-            if (Array.isArray(q?.options) && q.options.length >= 2) {
-              const opts = q.options.slice(0, 4).map((o: unknown) => clampString(o, 140));
-              if (qType === 'MULTIPLE_CHOICE') {
-                while (opts.length < 4) opts.push(`Option ${opts.length + 1}`);
-              }
-              const maxIdx = Math.max(0, opts.length - 1);
-              const correctIndex = Math.max(0, Math.min(maxIdx, Number(q.correctIndex || 0)));
-              allQuestions.push({
-                prompt: clampString(q.prompt, 240),
-                type: qType,
-                options: opts,
-                correctIndex,
-                timeLimitSec: Math.max(10, Math.min(60, Number(q.timeLimitSec || 20))),
-                tip: clampString(q.tip || '', 220)
-              });
-            }
-          }
+        const { merged, addedCount } = mergeUniqueGeneratedQuestions(allQuestions, normalizedBatch, count);
+        allQuestions = merged;
+        if (addedCount === 0) {
+          break;
         }
       }
 
       if (allQuestions.length === 0) {
         res.status(502).json({
           code: 'EMPTY_AI_RESPONSE',
-          error: 'AI returned no valid questions for this prompt. Please try broadening your topic.',
+          error: 'Gemini returned no valid questions for this prompt. Please try broadening your topic.',
         });
         return;
       }
@@ -366,14 +361,14 @@ async function startServer() {
         language: isArabicPrimary ? 'AR' : 'EN',
         customPrompt,
         questions: allQuestions.slice(0, count),
-        source: 'AI'
+        source: 'AI',
+        model: MODEL_NAME,
       });
     } catch (err: any) {
-      const status = Number(err?.status || err?.statusCode || 500);
-      const httpStatus = status >= 400 && status < 600 ? status : 500;
-      res.status(httpStatus).json({
-        code: httpStatus === 429 ? 'RATE_LIMITED' : 'AI_REQUEST_FAILED',
-        error: err?.message || 'AI quiz generation failed',
+      const mapped = mapGeminiErrorResponse(err);
+      res.status(mapped.httpStatus).json({
+        code: mapped.code,
+        error: mapped.message,
       });
     }
   });
@@ -391,58 +386,62 @@ async function startServer() {
     }
 
     try {
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: `Generate a realistic two-speaker English roleplay script for CEFR ${cefrLevel} learners. Topic: "${topic}". Tone: ${tone}. Include 6 alternating dialogue lines (speakerRole A or B, text, keyHint), 1-2 helpful vocabulary highlights per line when useful, and 2 fun plot twists.`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              title: { type: Type.STRING },
-              setting: { type: Type.STRING },
-              roleAName: { type: Type.STRING },
-              roleBName: { type: Type.STRING },
-              goal: { type: Type.STRING },
-              lines: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    speakerRole: { type: Type.STRING },
-                    text: { type: Type.STRING },
-                    keyHint: { type: Type.STRING },
-                    highlights: {
-                      type: Type.ARRAY,
-                      items: {
-                        type: Type.OBJECT,
-                        properties: {
-                          phrase: { type: Type.STRING },
-                          meaning: { type: Type.STRING },
-                          example: { type: Type.STRING }
-                        }
-                      }
-                    }
+      const response = await withGeminiRetry(() =>
+        ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Generate a realistic two-speaker English roleplay script for CEFR ${cefrLevel} learners. Topic: "${topic}". Tone: ${tone}. Include 6 alternating dialogue lines (speakerRole A or B, text, keyHint), 1-2 helpful vocabulary highlights per line when useful, and 2 fun plot twists.`,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                setting: { type: Type.STRING },
+                roleAName: { type: Type.STRING },
+                roleBName: { type: Type.STRING },
+                goal: { type: Type.STRING },
+                lines: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      speakerRole: { type: Type.STRING },
+                      text: { type: Type.STRING },
+                      keyHint: { type: Type.STRING },
+                      highlights: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            phrase: { type: Type.STRING },
+                            meaning: { type: Type.STRING },
+                            example: { type: Type.STRING },
+                          },
+                        },
+                      },
+                    },
+                    required: ['speakerRole', 'text'],
                   },
-                  required: ['speakerRole', 'text']
-                }
+                },
+                plotTwists: { type: Type.ARRAY, items: { type: Type.STRING } },
               },
-              plotTwists: { type: Type.ARRAY, items: { type: Type.STRING } }
+              required: ['title', 'setting', 'roleAName', 'roleBName', 'goal', 'lines'],
             },
-            required: ['title', 'setting', 'roleAName', 'roleBName', 'goal', 'lines']
-          }
-        }
-      });
+          },
+        })
+      );
 
-      const parsed = JSON.parse(response.text || '{}');
+      const parsed = extractJsonPayload<Record<string, unknown>>(response.text);
       res.json({
         id: `ai_rp_${Date.now().toString(36)}`,
         cefrLevel,
         source: 'AI',
-        ...parsed
+        ...parsed,
       });
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'AI roleplay generation failed' });
+      const mapped = mapGeminiErrorResponse(err);
+      res.status(mapped.httpStatus).json({ code: mapped.code, error: mapped.message });
     }
   });
 
@@ -463,27 +462,31 @@ async function startServer() {
     }
 
     try {
-      const response = await ai.models.generateContent({
-        model: MODEL_NAME,
-        contents: `Evaluate a CEFR ${cefrLevel} English learner speaking practice.\nTarget sentence: "${targetLine}"\nLearner said: "${spokenText}"\nReturn accuracyPct (0-100), short encouraging feedback, and one pronunciation or fluency tip.`,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              accuracyPct: { type: Type.INTEGER },
-              feedback: { type: Type.STRING },
-              tip: { type: Type.STRING }
+      const response = await withGeminiRetry(() =>
+        ai.models.generateContent({
+          model: MODEL_NAME,
+          contents: `Evaluate a CEFR ${cefrLevel} English learner speaking practice.\nTarget sentence: "${targetLine}"\nLearner said: "${spokenText}"\nReturn accuracyPct (0-100), short encouraging feedback, and one pronunciation or fluency tip.`,
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                accuracyPct: { type: Type.INTEGER },
+                feedback: { type: Type.STRING },
+                tip: { type: Type.STRING },
+              },
+              required: ['accuracyPct', 'feedback', 'tip'],
             },
-            required: ['accuracyPct', 'feedback', 'tip']
-          }
-        }
-      });
+          },
+        })
+      );
 
-      const parsed = JSON.parse(response.text || '{}');
+      const parsed = extractJsonPayload<Record<string, unknown>>(response.text);
       res.json(parsed);
     } catch (err: any) {
-      res.status(500).json({ error: err?.message || 'AI speech evaluation failed' });
+      const mapped = mapGeminiErrorResponse(err);
+      res.status(mapped.httpStatus).json({ code: mapped.code, error: mapped.message });
     }
   });
 

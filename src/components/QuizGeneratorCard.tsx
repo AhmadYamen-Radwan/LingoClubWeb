@@ -36,7 +36,7 @@ export const QuizGeneratorCard: React.FC<{
   const [difficultyLevel, setDifficultyLevel] = useState<QuizDifficultySetting>('MEDIUM');
   const [cefr, setCefr] = useState<string>(profile.learningLevel || CefrLevel.B1);
   const [language, setLanguage] = useState<QuizOutputLanguage>('AUTO');
-  const [count, setCount] = useState<number>(6);
+  const [count, setCount] = useState<number>(10);
   const [questionMode, setQuestionMode] = useState<QuizFormatMode>('SLIDES_AND_QUIZ');
   const [isStoryline, setIsStoryline] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
@@ -44,15 +44,35 @@ export const QuizGeneratorCard: React.FC<{
   const [loading, setLoading] = useState(false);
   const [aiError, setAiError] = useState<{ message: string; code: string } | null>(null);
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
+  const [aiModel, setAiModel] = useState<string | null>(null);
   const [draft, setDraft] = useState<QuizPack | null>(null);
+
+  const refreshHealth = async () => {
+    const status = await checkAiHealth();
+    setAiConfigured(status.aiConfigured);
+    setAiModel(status.model || null);
+  };
 
   useEffect(() => {
     let active = true;
     void checkAiHealth().then((status) => {
-      if (active) setAiConfigured(status.aiConfigured);
+      if (active) {
+        setAiConfigured(status.aiConfigured);
+        setAiModel(status.model || null);
+      }
     });
+    const onFocus = () => {
+      void checkAiHealth().then((status) => {
+        if (active) {
+          setAiConfigured(status.aiConfigured);
+          setAiModel(status.model || null);
+        }
+      });
+    };
+    window.addEventListener('focus', onFocus);
     return () => {
       active = false;
+      window.removeEventListener('focus', onFocus);
     };
   }, []);
 
@@ -115,11 +135,13 @@ export const QuizGeneratorCard: React.FC<{
         sourceText,
         isStoryline,
       });
+      setAiConfigured(true);
       setDraft(quiz);
       onGenerated?.(quiz);
       sfx.playSuccess();
       toast(`Generated "${quiz.title}" (${quiz.questions.length} items)!`, 'info');
     } catch (err) {
+      void refreshHealth();
       const message = err instanceof Error ? err.message : 'Could not generate AI quiz.';
       const code = err instanceof AiGenerationError ? err.code : 'AI_REQUEST_FAILED';
       setAiError({ message, code });
@@ -139,12 +161,14 @@ export const QuizGeneratorCard: React.FC<{
             Universal AI &amp; Notes Quiz Studio
           </h2>
           <span className="small muted">
-            Generate trivia, STEM, coding, languages, riddles, or turn pasted study notes into slides &amp; live questions.
+            Generate trivia, STEM, coding, languages, riddles, or turn pasted study notes into 5–50 slides &amp; live questions.
           </span>
         </div>
         {aiConfigured !== null ? (
-          <span className={`badge-pill ${aiConfigured ? 'card-soft-mint' : 'card-soft-amber'}`}>
-            {aiConfigured ? '✨ Gemini AI Connected' : '📝 Notes & Offline Studio Ready'}
+          <span className={`badge-pill ${aiConfigured ? 'card-soft-mint' : 'card-soft-amber'}`} data-testid="gemini-health-badge">
+            {aiConfigured
+              ? `✨ Gemini Connected (${aiModel || 'gemini-4-hydrogen'})`
+              : '⚡ Offline / Notes Ready · Gemini Key Needed'}
           </span>
         ) : null}
       </div>
@@ -357,7 +381,7 @@ export const QuizGeneratorCard: React.FC<{
               value={count}
               onChange={(e) => setCount(Number(e.target.value))}
             >
-              {[4, 5, 6, 8, 10, 12, 15, 20].map((n) => (
+              {[5, 8, 10, 12, 15, 20, 25, 30, 40, 50].map((n) => (
                 <option key={n} value={n}>
                   {n} items
                 </option>
@@ -386,8 +410,8 @@ export const QuizGeneratorCard: React.FC<{
         <div className="card card-soft-secondary stack-xs" role="alert" data-testid="ai-quiz-error-card" style={{ padding: 14 }}>
           <div className="row-between row-wrap">
             <strong>
-              {aiError.code === 'AI_NOT_CONFIGURED'
-                ? 'Live AI needs a server GEMINI_API_KEY'
+              {aiError.code === 'AI_NOT_CONFIGURED' || aiError.code === 'AI_KEY_INVALID'
+                ? 'Gemini Connection Setup Needed'
                 : 'AI Generation Notice'}
             </strong>
             <div className="row-wrap">
