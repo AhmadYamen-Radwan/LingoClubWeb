@@ -1537,21 +1537,37 @@ export function buildOfflineQuizDraft({
   };
 }
 
-export async function checkAiHealth(): Promise<{ ok: boolean; aiConfigured: boolean; model?: string }> {
+export function resolveAiApiUrl(endpointPath: string): string {
+  const cleanPath = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
+  const rawBase = String((import.meta as any)?.env?.VITE_AI_API_BASE_URL || '').trim();
+  if (!rawBase) return cleanPath;
+  return `${rawBase.replace(/\/+$/, '')}${cleanPath}`;
+}
+
+export async function checkAiHealth(): Promise<{
+  ok: boolean;
+  aiConfigured: boolean;
+  model?: string;
+  staticHost?: boolean;
+}> {
   try {
-    const res = await fetch('/api/health');
+    const res = await fetch(resolveAiApiUrl('/api/health'));
     const contentType = res.headers.get('content-type') || '';
-    if (!res.ok || !contentType.includes('application/json')) {
-      return { ok: false, aiConfigured: false };
+    if (!contentType.includes('application/json')) {
+      return { ok: false, aiConfigured: false, staticHost: true };
+    }
+    if (!res.ok) {
+      return { ok: false, aiConfigured: false, staticHost: false };
     }
     const data = await res.json();
     return {
       ok: Boolean(data?.ok),
       aiConfigured: Boolean(data?.aiConfigured),
       model: typeof data?.model === 'string' ? data.model : undefined,
+      staticHost: false,
     };
   } catch {
-    return { ok: false, aiConfigured: false };
+    return { ok: false, aiConfigured: false, staticHost: false };
   }
 }
 
@@ -1633,7 +1649,7 @@ export const aiService = {
 
     let res: Response;
     try {
-      res = await fetch('/api/ai/quiz', {
+      res = await fetch(resolveAiApiUrl('/api/ai/quiz'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1662,7 +1678,7 @@ export const aiService = {
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('application/json')) {
       throw new AiGenerationError(
-        'The live Gemini backend (/api/ai/quiz) is unavailable on this host. Use your AI Studio / full-stack app URL or build with Quick Offline Builder.',
+        'This host is serving static files without the /api/ai/quiz server route. Open your AI Studio app URL (with GEMINI_API_KEY in Settings > Secrets) or deploy the Cloudflare Worker backend (wrangler.jsonc + worker.ts) with GEMINI_API_KEY set in Worker Secrets — or tap Quick Offline Builder below.',
         res.status || 502,
         'AI_BACKEND_UNREACHABLE'
       );
@@ -1715,7 +1731,7 @@ export const aiService = {
   }): Promise<RoleplayScenario> {
     const cleanTopic = (topic || '').trim() || 'Café & Bakery Order';
     try {
-      const res = await fetch('/api/ai/roleplay', {
+      const res = await fetch(resolveAiApiUrl('/api/ai/roleplay'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ topic: cleanTopic, cefrLevel, tone }),
@@ -1757,7 +1773,7 @@ export const aiService = {
     cefrLevel?: CefrLevel | string;
   }): Promise<SpeechEvaluationApiResult> {
     try {
-      const res = await fetch('/api/ai/evaluate-speech', {
+      const res = await fetch(resolveAiApiUrl('/api/ai/evaluate-speech'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ expected, spoken, cefrLevel }),

@@ -45,12 +45,14 @@ export const QuizGeneratorCard: React.FC<{
   const [aiError, setAiError] = useState<{ message: string; code: string } | null>(null);
   const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
   const [aiModel, setAiModel] = useState<string | null>(null);
+  const [staticHost, setStaticHost] = useState(false);
   const [draft, setDraft] = useState<QuizPack | null>(null);
 
   const refreshHealth = async () => {
     const status = await checkAiHealth();
     setAiConfigured(status.aiConfigured);
     setAiModel(status.model || null);
+    setStaticHost(Boolean(status.staticHost));
   };
 
   useEffect(() => {
@@ -59,6 +61,7 @@ export const QuizGeneratorCard: React.FC<{
       if (active) {
         setAiConfigured(status.aiConfigured);
         setAiModel(status.model || null);
+        setStaticHost(Boolean(status.staticHost));
       }
     });
     const onFocus = () => {
@@ -66,6 +69,7 @@ export const QuizGeneratorCard: React.FC<{
         if (active) {
           setAiConfigured(status.aiConfigured);
           setAiModel(status.model || null);
+          setStaticHost(Boolean(status.staticHost));
         }
       });
     };
@@ -168,6 +172,8 @@ export const QuizGeneratorCard: React.FC<{
           <span className={`badge-pill ${aiConfigured ? 'card-soft-mint' : 'card-soft-amber'}`} data-testid="gemini-health-badge">
             {aiConfigured
               ? `✨ Gemini Connected (${aiModel || 'gemini-4-hydrogen'})`
+              : staticHost
+              ? '⚡ Offline / Notes Ready · Static Host (No /api)'
               : '⚡ Offline / Notes Ready · Gemini Key Needed'}
           </span>
         ) : null}
@@ -412,6 +418,8 @@ export const QuizGeneratorCard: React.FC<{
             <strong>
               {aiError.code === 'AI_NOT_CONFIGURED' || aiError.code === 'AI_KEY_INVALID'
                 ? 'Gemini Connection Setup Needed'
+                : aiError.code === 'AI_BACKEND_UNREACHABLE'
+                ? 'Backend API Unavailable on This Host'
                 : 'AI Generation Notice'}
             </strong>
             <div className="row-wrap">

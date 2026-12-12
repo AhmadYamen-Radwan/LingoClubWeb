@@ -46,6 +46,32 @@ test('normalizeGeneratedQuizQuestion enforces schemas across MCQ, TRUE_FALSE, TY
   assert.equal(mcq.correctIndex, 3);
   assert.equal(mcq.timeLimitSec, 60);
 
+  const alignedMcq = normalizeGeneratedQuizQuestion(
+    {
+      prompt: 'What is the capital city of Australia?',
+      type: 'MULTIPLE_CHOICE',
+      correctAnswer: 'Canberra',
+      options: ['Sydney', 'Melbourne', 'Canberra', 'Brisbane'],
+      correctIndex: 0,
+    },
+    { questionMode: 'MCQ', isArabicPrimary: false }
+  );
+  assert.ok(alignedMcq);
+  assert.equal(alignedMcq.correctIndex, 2);
+
+  const alignedTf = normalizeGeneratedQuizQuestion(
+    {
+      prompt: 'Tokyo is the capital of Australia.',
+      type: 'TRUE_FALSE',
+      correctAnswer: 'False',
+      options: ['True', 'False'],
+      correctIndex: 0,
+    },
+    { questionMode: 'TRUE_FALSE', isArabicPrimary: false }
+  );
+  assert.ok(alignedTf);
+  assert.equal(alignedTf.correctIndex, 1);
+
   const tfAr = normalizeGeneratedQuizQuestion(
     {
       prompt: 'صح أم خطأ: تدور الأرض حول الشمس.',
@@ -185,3 +211,103 @@ test('buildOfflineQuizDraft parses tab/semicolon study notes and produces balanc
   assert.ok(tfQuestions.some((q) => q.correctIndex === 0));
   assert.ok(tfQuestions.some((q) => q.correctIndex === 1));
 });
+
+test('Cloudflare Worker handleWorkerRequest serves health, CORS, 503 missing key, multi-batch AI quiz, and ASSETS fallback', async () => {
+  const { handleWorkerRequest } = await import('../../worker.ts');
+
+  const preflight = await handleWorkerRequest(
+    new Request('https://lingoclubweb.radwana423.workers.dev/api/ai/quiz', { method: 'OPTIONS' }),
+    {}
+  );
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), '*');
+
+  const healthNoKey = await handleWorkerRequest(
+    new Request('https://lingoclubweb.radwana423.workers.dev/api/health'),
+    {}
+  );
+  assert.equal(healthNoKey.status, 200);
+  const healthJson = (await healthNoKey.json()) as {
+    ok: boolean;
+    aiConfigured: boolean;
+    model: string;
+    runtime: string;
+  };
+  assert.equal(healthJson.ok, true);
+  assert.equal(healthJson.aiConfigured, false);
+  assert.equal(healthJson.model, 'gemini-4-hydrogen');
+  assert.equal(healthJson.runtime, 'cloudflare-worker');
+
+  const missingKeyQuiz = await handleWorkerRequest(
+    new Request('https://lingoclubweb.radwana423.workers.dev/api/ai/quiz', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt: 'Astronomy', questionCount: 20 }),
+    }),
+    {}
+  );
+  assert.equal(missingKeyQuiz.status, 503);
+  const errPayload = (await missingKeyQuiz.json()) as { code: string };
+  assert.equal(errPayload.code, 'AI_NOT_CONFIGURED');
+
+  // Mock global fetch to verify 20-item multi-batch Gemini REST call inside handleWorkerRequest
+  const originalFetch = globalThis.fetch;
+  let batchCall = 0;
+  globalThis.fetch = (async () => {
+    batchCall += 1;
+    const batchItems = Array.from({ length: 12 }, (_, idx) => ({
+      prompt: `Orbit Question ${(batchCall - 1) * 12 + idx + 1}`,
+      type: 'MULTIPLE_CHOICE',
+      options: ['Mercury', 'Venus', 'Earth', 'Mars'],
+      correctIndex: 2,
+      timeLimitSec: 20,
+    }));
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [{ text: JSON.stringify({ title: 'Orbital Mechanics', questions: batchItems }) }],
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  }) as typeof fetch;
+
+  try {
+    const okQuiz = await handleWorkerRequest(
+      new Request('https://lingoclubweb.radwana423.workers.dev/api/ai/quiz', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: 'Orbital Mechanics', questionCount: 20, questionMode: 'MCQ' }),
+      }),
+      { GEMINI_API_KEY: 'test-key-placeholder' }
+    );
+    assert.equal(okQuiz.status, 200);
+    const quizData = (await okQuiz.json()) as { questions: QuizQuestion[]; source: string; model: string };
+    assert.equal(quizData.source, 'AI');
+    assert.equal(quizData.model, 'gemini-4-hydrogen');
+    assert.equal(quizData.questions.length, 20);
+    assert.equal(batchCall, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  let assetsCalled = false;
+  const assetRes = await handleWorkerRequest(
+    new Request('https://lingoclubweb.radwana423.workers.dev/quiz'),
+    {
+      ASSETS: {
+        fetch: async () => {
+          assetsCalled = true;
+          return new Response('<html>SPA</html>', { status: 200 });
+        },
+      },
+    }
+  );
+  assert.equal(assetsCalled, true);
+  assert.equal(await assetRes.text(), '<html>SPA</html>');
+});
+

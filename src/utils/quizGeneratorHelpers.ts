@@ -1,4 +1,4 @@
-import { QuizQuestion } from '../types';
+import type { QuizQuestion } from '../types.ts';
 
 export interface GeminiErrorMapping {
   httpStatus: number;
@@ -111,12 +111,14 @@ export function normalizeGeneratedQuizQuestion(
     };
   }
 
+  const explicitAnswer = clampStr(q.correctAnswer || '', 140);
+
   if (qType === 'TYPE_ANSWER') {
     const accepted = Array.isArray(q.acceptedAnswers)
       ? q.acceptedAnswers.map((a: unknown) => clampStr(a, 80)).filter(Boolean)
       : [];
     const firstOpt = Array.isArray(q.options) ? clampStr(q.options[0], 80) : '';
-    const primary = firstOpt || accepted[0] || '';
+    const primary = explicitAnswer || firstOpt || accepted[0] || '';
     if (!primary) return null;
     if (!accepted.some((a) => a.toLowerCase() === primary.toLowerCase())) {
       accepted.unshift(primary);
@@ -139,7 +141,15 @@ export function normalizeGeneratedQuizQuestion(
         : opts.isArabicPrimary
         ? ['صحيح', 'خطأ']
         : ['True', 'False'];
-    const correctIndex = Number(q.correctIndex) === 1 ? 1 : 0;
+    let correctIndex = Number(q.correctIndex) === 1 ? 1 : 0;
+    if (explicitAnswer) {
+      const lowerAns = explicitAnswer.toLowerCase();
+      if (lowerAns === options[1].toLowerCase() || /^(false|خطأ|no)$/i.test(lowerAns)) {
+        correctIndex = 1;
+      } else if (lowerAns === options[0].toLowerCase() || /^(true|صحيح|yes)$/i.test(lowerAns)) {
+        correctIndex = 0;
+      }
+    }
     return {
       prompt: promptText,
       type: 'TRUE_FALSE',
@@ -163,7 +173,14 @@ export function normalizeGeneratedQuizQuestion(
     }
     const maxIdx = Math.max(0, cleanOpts.length - 1);
     const rawIdx = Number(q.correctIndex ?? 0);
-    const correctIndex = Number.isFinite(rawIdx) ? Math.max(0, Math.min(maxIdx, Math.round(rawIdx))) : 0;
+    let correctIndex = Number.isFinite(rawIdx) ? Math.max(0, Math.min(maxIdx, Math.round(rawIdx))) : 0;
+    if (explicitAnswer && qType === 'MULTIPLE_CHOICE') {
+      const lowerAns = explicitAnswer.toLowerCase();
+      const matchedIdx = cleanOpts.findIndex((opt: string) => opt.toLowerCase() === lowerAns);
+      if (matchedIdx !== -1) {
+        correctIndex = matchedIdx;
+      }
+    }
     return {
       prompt: promptText,
       type: qType,

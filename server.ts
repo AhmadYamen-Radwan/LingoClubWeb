@@ -9,7 +9,7 @@ import {
   mapGeminiErrorResponse,
   mergeUniqueGeneratedQuestions,
   normalizeGeneratedQuizQuestion,
-} from './src/utils/quizGeneratorHelpers';
+} from './src/utils/quizGeneratorHelpers.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,8 +45,12 @@ function loadLocalEnvFiles(): void {
 
 loadLocalEnvFiles();
 
-const PORT = Number((process.env.PORT && process.env.PORT !== '8080' ? process.env.PORT : '') || 3000);
-const IS_PROD = process.env.NODE_ENV === 'production';
+const HAS_DIST = fs.existsSync(path.join(__dirname, 'dist', 'index.html'));
+const IS_PROD =
+  process.env.NODE_ENV === 'production' || (process.env.NODE_ENV !== 'development' && HAS_DIST);
+const PORT = IS_PROD
+  ? Number(process.env.PORT || 3000)
+  : Number((process.env.PORT && process.env.PORT !== '8080' ? process.env.PORT : '') || 3000);
 const MODEL_NAME = 'gemini-4-hydrogen';
 
 const VALID_CEFR_LEVELS = new Set(['A1', 'A2', 'B1', 'B2']);
@@ -123,6 +127,17 @@ function clampQuestionCount(n: unknown): number {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
+
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -217,7 +232,7 @@ async function startServer() {
     };
 
     try {
-      const batchSize = 15;
+      const batchSize = 18;
       const maxPasses = Math.ceil(count / batchSize) + 2;
       let allQuestions: ReturnType<typeof normalizeGeneratedQuizQuestion> extends infer Q
         ? NonNullable<Q>[]
@@ -227,7 +242,10 @@ async function startServer() {
 
       for (let b = 0; b < maxPasses && allQuestions.length < count; b++) {
         const remaining = count - allQuestions.length;
-        const askCount = Math.min(batchSize, remaining + (remaining > 4 ? 2 : 0));
+        const askCount =
+          b === 0 && count <= batchSize
+            ? count
+            : Math.min(batchSize, remaining + (remaining > 4 ? 2 : 0));
 
         const formatDirective =
           questionMode === 'MCQ'
@@ -300,6 +318,7 @@ async function startServer() {
                       properties: {
                         prompt: { type: Type.STRING },
                         type: { type: Type.STRING },
+                        correctAnswer: { type: Type.STRING },
                         options: { type: Type.ARRAY, items: { type: Type.STRING } },
                         correctIndex: { type: Type.INTEGER },
                         acceptedAnswers: { type: Type.ARRAY, items: { type: Type.STRING } },
@@ -311,7 +330,7 @@ async function startServer() {
                         slideAccent: { type: Type.STRING },
                         slideArabicNote: { type: Type.STRING },
                       },
-                      required: ['prompt'],
+                      required: ['prompt', 'type', 'options', 'correctIndex', 'tip'],
                     },
                   },
                 },
@@ -490,16 +509,18 @@ async function startServer() {
     }
   });
 
-  if (!IS_PROD) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false, ws: false, allowedHosts: true },
-      appType: 'spa'
-    });
-    // HMR and WS are intentionally disabled in this preview runtime; serve Vite's
-    // client helper exports cleanly without opening a failing WebSocket connection.
-    app.get('/@vite/client', (_req, res) => {
-      res.type('application/javascript').send(`
+  let serveStaticDist = IS_PROD;
+  if (!serveStaticDist) {
+    try {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true, hmr: false, ws: false, allowedHosts: true },
+        appType: 'spa',
+      });
+      // HMR and WS are intentionally disabled in this preview runtime; serve Vite's
+      // client helper exports cleanly without opening a failing WebSocket connection.
+      app.get('/@vite/client', (_req, res) => {
+        res.type('application/javascript').send(`
 const sheetsMap = new Map();
 if (typeof document !== 'undefined') {
   document.querySelectorAll('style[data-vite-dev-id]').forEach((el) => {
@@ -569,9 +590,14 @@ export function injectQuery(url, queryToInject) {
 const BaseOverlay = typeof HTMLElement !== 'undefined' ? HTMLElement : class {};
 export class ErrorOverlay extends BaseOverlay {}
 `);
-    });
-    app.use(vite.middlewares);
-  } else {
+      });
+      app.use(vite.middlewares);
+    } catch {
+      serveStaticDist = true;
+    }
+  }
+
+  if (serveStaticDist) {
     const distDir = path.join(__dirname, 'dist');
     app.use(express.static(distDir));
     app.get('/{*path}', (_req, res) => {
