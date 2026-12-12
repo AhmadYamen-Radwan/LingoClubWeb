@@ -6,11 +6,51 @@ import {
   normalizeGeneratedQuizQuestion,
 } from './src/utils/quizGeneratorHelpers.ts';
 
+type SecretBinding = string | { get?: () => Promise<string | null> } | undefined;
+
 export interface CloudflareWorkerEnv {
-  GEMINI_API_KEY?: string;
+  GEMINI_API_KEY?: SecretBinding;
+  GOOGLE_GEMINI_API_KEY?: SecretBinding;
+  GOOGLE_API_KEY?: SecretBinding;
+  API_KEY?: SecretBinding;
   ASSETS?: {
     fetch: (request: Request) => Promise<Response>;
   };
+}
+
+async function resolveSecretValue(binding: SecretBinding): Promise<string> {
+  if (!binding) return '';
+  if (typeof binding === 'string') return binding.trim();
+  if (typeof binding === 'object' && typeof binding.get === 'function') {
+    try {
+      const val = await binding.get();
+      return String(val || '').trim();
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+async function resolveWorkerGeminiKey(env: CloudflareWorkerEnv): Promise<string> {
+  const candidates: SecretBinding[] = [
+    env?.GEMINI_API_KEY,
+    env?.GOOGLE_GEMINI_API_KEY,
+    env?.GOOGLE_API_KEY,
+    env?.API_KEY,
+  ];
+  for (const candidate of candidates) {
+    const val = await resolveSecretValue(candidate);
+    if (val) return val;
+  }
+  const procEnv = (globalThis as any)?.process?.env;
+  if (procEnv) {
+    for (const keyName of ['GEMINI_API_KEY', 'GOOGLE_GEMINI_API_KEY', 'GOOGLE_API_KEY', 'API_KEY']) {
+      const val = String(procEnv[keyName] || '').trim();
+      if (val) return val;
+    }
+  }
+  return '';
 }
 
 const MODEL_NAME = 'gemini-4-hydrogen';
@@ -145,7 +185,7 @@ async function handleQuizPost(request: Request, apiKey: string): Promise<Respons
       {
         code: 'AI_NOT_CONFIGURED',
         error:
-          'Gemini AI key is not set on this Cloudflare Worker yet. Add GEMINI_API_KEY under Worker Settings > Variables and Secrets to generate live Gemini quizzes.',
+          'Gemini AI key is not available in Worker runtime yet. Add GEMINI_API_KEY under Worker Settings > Variables and Secrets (not Build variables) and trigger a new deployment.',
       },
       503
     );
@@ -445,7 +485,6 @@ export async function handleWorkerRequest(
   env: CloudflareWorkerEnv
 ): Promise<Response> {
   const url = new URL(request.url);
-  const apiKey = String(env.GEMINI_API_KEY || '').trim();
 
   if (url.pathname.startsWith('/api/') && request.method === 'OPTIONS') {
     return new Response(null, {
@@ -457,6 +496,8 @@ export async function handleWorkerRequest(
       },
     });
   }
+
+  const apiKey = await resolveWorkerGeminiKey(env || {});
 
   if (url.pathname === '/api/health' && request.method === 'GET') {
     return jsonResponse({

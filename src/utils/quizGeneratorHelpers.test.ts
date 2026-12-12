@@ -222,33 +222,41 @@ test('Cloudflare Worker handleWorkerRequest serves health, CORS, 503 missing key
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get('Access-Control-Allow-Origin'), '*');
 
-  const healthNoKey = await handleWorkerRequest(
-    new Request('https://lingoclubweb.radwana423.workers.dev/api/health'),
-    {}
-  );
-  assert.equal(healthNoKey.status, 200);
-  const healthJson = (await healthNoKey.json()) as {
-    ok: boolean;
-    aiConfigured: boolean;
-    model: string;
-    runtime: string;
-  };
-  assert.equal(healthJson.ok, true);
-  assert.equal(healthJson.aiConfigured, false);
-  assert.equal(healthJson.model, 'gemini-4-hydrogen');
-  assert.equal(healthJson.runtime, 'cloudflare-worker');
+  const savedEnvKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  try {
+    const healthNoKey = await handleWorkerRequest(
+      new Request('https://lingoclubweb.radwana423.workers.dev/api/health'),
+      {}
+    );
+    assert.equal(healthNoKey.status, 200);
+    const healthJson = (await healthNoKey.json()) as {
+      ok: boolean;
+      aiConfigured: boolean;
+      model: string;
+      runtime: string;
+    };
+    assert.equal(healthJson.ok, true);
+    assert.equal(healthJson.aiConfigured, false);
+    assert.equal(healthJson.model, 'gemini-4-hydrogen');
+    assert.equal(healthJson.runtime, 'cloudflare-worker');
 
-  const missingKeyQuiz = await handleWorkerRequest(
-    new Request('https://lingoclubweb.radwana423.workers.dev/api/ai/quiz', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: 'Astronomy', questionCount: 20 }),
-    }),
-    {}
-  );
-  assert.equal(missingKeyQuiz.status, 503);
-  const errPayload = (await missingKeyQuiz.json()) as { code: string };
-  assert.equal(errPayload.code, 'AI_NOT_CONFIGURED');
+    const missingKeyQuiz = await handleWorkerRequest(
+      new Request('https://lingoclubweb.radwana423.workers.dev/api/ai/quiz', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: 'Astronomy', questionCount: 20 }),
+      }),
+      {}
+    );
+    assert.equal(missingKeyQuiz.status, 503);
+    const errPayload = (await missingKeyQuiz.json()) as { code: string };
+    assert.equal(errPayload.code, 'AI_NOT_CONFIGURED');
+  } finally {
+    if (savedEnvKey !== undefined) {
+      process.env.GEMINI_API_KEY = savedEnvKey;
+    }
+  }
 
   // Mock global fetch to verify 20-item multi-batch Gemini REST call inside handleWorkerRequest
   const originalFetch = globalThis.fetch;
@@ -309,5 +317,25 @@ test('Cloudflare Worker handleWorkerRequest serves health, CORS, 503 missing key
   );
   assert.equal(assetsCalled, true);
   assert.equal(await assetRes.text(), '<html>SPA</html>');
+
+  const secretsStoreHealth = await handleWorkerRequest(
+    new Request('https://lingoclubweb.radwana423.workers.dev/api/health'),
+    {
+      GEMINI_API_KEY: {
+        get: async () => 'secrets-store-placeholder',
+      },
+    }
+  );
+  const secretsStoreJson = (await secretsStoreHealth.json()) as { aiConfigured: boolean };
+  assert.equal(secretsStoreJson.aiConfigured, true);
+
+  const aliasHealth = await handleWorkerRequest(
+    new Request('https://lingoclubweb.radwana423.workers.dev/api/health'),
+    {
+      GOOGLE_API_KEY: 'alias-key-placeholder',
+    }
+  );
+  const aliasJson = (await aliasHealth.json()) as { aiConfigured: boolean };
+  assert.equal(aliasJson.aiConfigured, true);
 });
 
