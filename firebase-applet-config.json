@@ -3,6 +3,7 @@
   "appId": "1:1076407803902:web:4d80ce003a67a6bb37eaaf",
   "apiKey": "AIzaSyACNjIuF5XkvB00pbhaSGM_YTJc8wiJO4Q",
   "authDomain": "gen-lang-client-0912881991.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-lingoclubweb-9b35ce2d-0b1b-4288-a04c-c05dc5f41617",
   "storageBucket": "gen-lang-client-0912881991.firebasestorage.app",
   "messagingSenderId": "1076407803902",
   "measurementId": "",

@@ -45,7 +45,7 @@ import { useLanguage } from '../hooks/useLanguage';
 import { useHaptics } from '../hooks/useHaptics';
 import { soundManager } from '../hooks/useSound';
 import { HapticPatternName } from '../utils/haptics';
-import { testConnection } from '../firebase';
+import { hasConfiguredFirestoreDatabase, isFirestoreAvailable, testConnection } from '../firebase';
 import { RoomClosedError, RoomNotFoundError, firebaseClient } from '../services/firebaseClient';
 import { GmailAuthRequiredError, sendVisitorDigestViaGmail } from '../services/gmailService';
 import { LocalArcadeRoom, LocalSpeakingRoom, nearbySync } from '../services/nearbySync';
@@ -107,7 +107,11 @@ export { resolveInitialRouteFromSearch };
 function readInitialRoute(): { route: AppRoute; autostart: boolean; explicitViewParam: string | null } {
   if (typeof window === 'undefined') return { route: 'auth', autostart: false, explicitViewParam: null };
   const params = new URLSearchParams(window.location.search);
-  const parsed = resolveInitialRouteFromSearch(window.location.search, window.location.pathname);
+  const parsed = resolveInitialRouteFromSearch(
+    window.location.search,
+    window.location.pathname,
+    window.location.hash
+  );
   return {
     ...parsed,
     explicitViewParam:
@@ -378,7 +382,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true
   );
   const [firestoreConnected, setFirestoreConnected] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true
+    hasConfiguredFirestoreDatabase &&
+    (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true)
   );
   const [cloudMetadata, setCloudMetadata] = useState<{
     hasPendingWrites: boolean;
@@ -797,15 +802,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .then((redirectUser) => {
         if (cancelled || !redirectUser) return;
         toast('Signed in with Google!', 'info');
-        navigate('home');
+        if (explicitViewParamRef.current !== OWNER_ROUTE_ID) {
+          navigate('home');
+        }
       })
       .catch((err) => {
         if (cancelled) return;
         toast(err instanceof Error ? err.message : 'Google Sign-In redirect failed.', 'error');
       });
 
+    const handleLocationSync = () => {
+      if (typeof window === 'undefined') return;
+      const parsed = resolveInitialRouteFromSearch(
+        window.location.search,
+        window.location.pathname,
+        window.location.hash
+      );
+      if (parsed.route === OWNER_ROUTE_ID) {
+        explicitViewParamRef.current = OWNER_ROUTE_ID;
+        setRoute(OWNER_ROUTE_ID);
+      }
+    };
+    window.addEventListener('popstate', handleLocationSync);
+    window.addEventListener('hashchange', handleLocationSync);
+
+    let activeAuthUid: string | null = null;
+    const loadOfflineStoreState = () => {
+      const localProf = offlineStore.getProfile();
+      setProfile(localProf);
+      setSessions(offlineStore.getSessions());
+      setWeeklyProgress(offlineStore.getAllWeeklyProgress());
+      setCardMasteryMap(offlineStore.getCardMasteryMap());
+      setCustomQuizzes(offlineStore.getCustomQuizzes());
+      setCustomDecks(offlineStore.getCustomDecks());
+      setCustomRoleplays(offlineStore.getCustomRoleplays());
+      setTeams(offlineStore.getLocalTeams());
+      setGlobalScores(offlineStore.getLocalLeaderboard());
+      setTeamContributions(offlineStore.getTeamContributions());
+    };
+
     const unsubAuth = firebaseClient.init((authUser) => {
       cleanupCloudSubs();
+      activeAuthUid = authUser?.uid || null;
       setUser(authUser);
       setAuthReady(true);
 
@@ -814,91 +852,96 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsOfflineMode(false);
         setSavedSessionMode('CLOUD');
         offlineStore.setSessionMode('CLOUD');
-        void Promise.allSettled([
-          firebaseClient.ensureUserProfile(authUser.displayName || 'Lingo Member'),
-          !hiddenClubIdsRef.current.includes('club_general_lounge')
-            ? firebaseClient.ensureDefaultClubLounge(authUser.displayName || 'Club Lounge')
-            : Promise.resolve(),
-        ]);
+        loadOfflineStoreState();
 
-        unsubProfile = firebaseClient.observeUserProfile(
-          authUser.uid,
-          (cloudProf) => {
-            if (cloudProf) {
-              setProfile(cloudProf);
-              offlineStore.mirrorCloudSnapshot({ profile: cloudProf });
-              if (typeof cloudProf.sfxMuted === 'boolean' || typeof cloudProf.sfxVolume === 'number') {
-                sfxApplyRef.current({
-                  muted: cloudProf.sfxMuted,
-                  volume: cloudProf.sfxVolume,
-                });
-              }
-              if (typeof cloudProf.reduceEffects === 'boolean') {
-                setReduceEffects(cloudProf.reduceEffects);
-              }
-            }
-          },
-          () => {
+        void (async () => {
+          const canUseFirestore = hasConfiguredFirestoreDatabase
+            ? true
+            : await testConnection();
+          if (cancelled || activeAuthUid !== authUser.uid) return;
+          if (!canUseFirestore || !isFirestoreAvailable()) {
             setFirestoreConnected(false);
-          },
-          reportCloudMetadata
-        );
-        unsubSessions = firebaseClient.observeSessionHistory(authUser.uid, (list) => {
-          setSessions(list);
-          offlineStore.mirrorCloudSnapshot({ sessions: list });
-        });
-        unsubWeekly = firebaseClient.observeWeeklyProgress(authUser.uid, (map) => {
-          setWeeklyProgress(map);
-          offlineStore.mirrorCloudSnapshot({ weekly: map });
-        });
-        unsubCardMastery = firebaseClient.observeCardMastery(authUser.uid, (map) => {
-          setCardMasteryMap(map);
-          offlineStore.mirrorCloudSnapshot({ cardMastery: map });
-        });
-        unsubQuizzes = firebaseClient.observeCustomQuizzes(authUser.uid, (list) => {
-          setCustomQuizzes(list);
-          offlineStore.mirrorCloudSnapshot({ customQuizzes: list });
-        });
-        unsubDecks = firebaseClient.observeCustomDecks(authUser.uid, (list) => {
-          setCustomDecks(list);
-          offlineStore.mirrorCloudSnapshot({ customDecks: list });
-        });
-        unsubRoleplays = firebaseClient.observeCustomRoleplays(authUser.uid, (list) => {
-          setCustomRoleplays(list);
-          offlineStore.mirrorCloudSnapshot({ customRoleplays: list });
-        });
-        unsubTeams = firebaseClient.observeTeams((cloudTeams) => {
-          const hiddenSet = new Set(hiddenClubIdsRef.current);
-          const filtered = cloudTeams.filter((t) => !hiddenSet.has(t.id));
-          setTeams(filtered);
-          offlineStore.mirrorCloudSnapshot({ teams: filtered });
-        });
-        unsubScores = firebaseClient.observeGlobalScores((list) => {
-          setGlobalScores(list);
-          offlineStore.mirrorCloudSnapshot({ leaderboard: list });
-        });
-        unsubContribs = firebaseClient.observeTeamContributions((list) => {
-          setTeamContributions(list);
-          offlineStore.mirrorCloudSnapshot({ teamContributions: list });
-        });
+            return;
+          }
+
+          void Promise.allSettled([
+            firebaseClient.ensureUserProfile(authUser.displayName || 'Lingo Member'),
+            !hiddenClubIdsRef.current.includes('club_general_lounge')
+              ? firebaseClient.ensureDefaultClubLounge(authUser.displayName || 'Club Lounge')
+              : Promise.resolve(),
+          ]);
+
+          unsubProfile = firebaseClient.observeUserProfile(
+            authUser.uid,
+            (cloudProf) => {
+              if (cloudProf) {
+                setProfile(cloudProf);
+                offlineStore.mirrorCloudSnapshot({ profile: cloudProf });
+                if (typeof cloudProf.sfxMuted === 'boolean' || typeof cloudProf.sfxVolume === 'number') {
+                  sfxApplyRef.current({
+                    muted: cloudProf.sfxMuted,
+                    volume: cloudProf.sfxVolume,
+                  });
+                }
+                if (typeof cloudProf.reduceEffects === 'boolean') {
+                  setReduceEffects(cloudProf.reduceEffects);
+                }
+              }
+            },
+            () => {
+              setFirestoreConnected(false);
+            },
+            reportCloudMetadata
+          );
+          unsubSessions = firebaseClient.observeSessionHistory(authUser.uid, (list) => {
+            setSessions(list);
+            offlineStore.mirrorCloudSnapshot({ sessions: list });
+          });
+          unsubWeekly = firebaseClient.observeWeeklyProgress(authUser.uid, (map) => {
+            setWeeklyProgress(map);
+            offlineStore.mirrorCloudSnapshot({ weekly: map });
+          });
+          unsubCardMastery = firebaseClient.observeCardMastery(authUser.uid, (map) => {
+            setCardMasteryMap(map);
+            offlineStore.mirrorCloudSnapshot({ cardMastery: map });
+          });
+          unsubQuizzes = firebaseClient.observeCustomQuizzes(authUser.uid, (list) => {
+            setCustomQuizzes(list);
+            offlineStore.mirrorCloudSnapshot({ customQuizzes: list });
+          });
+          unsubDecks = firebaseClient.observeCustomDecks(authUser.uid, (list) => {
+            setCustomDecks(list);
+            offlineStore.mirrorCloudSnapshot({ customDecks: list });
+          });
+          unsubRoleplays = firebaseClient.observeCustomRoleplays(authUser.uid, (list) => {
+            setCustomRoleplays(list);
+            offlineStore.mirrorCloudSnapshot({ customRoleplays: list });
+          });
+          unsubTeams = firebaseClient.observeTeams((cloudTeams) => {
+            const hiddenSet = new Set(hiddenClubIdsRef.current);
+            const filtered = cloudTeams.filter((t) => !hiddenSet.has(t.id));
+            setTeams(filtered);
+            offlineStore.mirrorCloudSnapshot({ teams: filtered });
+          });
+          unsubScores = firebaseClient.observeGlobalScores((list) => {
+            setGlobalScores(list);
+            offlineStore.mirrorCloudSnapshot({ leaderboard: list });
+          });
+          unsubContribs = firebaseClient.observeTeamContributions((list) => {
+            setTeamContributions(list);
+            offlineStore.mirrorCloudSnapshot({ teamContributions: list });
+          });
+        })();
       } else {
         setIsOfflineMode(true);
-        const localProf = offlineStore.getProfile();
-        setProfile(localProf);
-        setSessions(offlineStore.getSessions());
-        setWeeklyProgress(offlineStore.getAllWeeklyProgress());
-        setCardMasteryMap(offlineStore.getCardMasteryMap());
-        setCustomQuizzes(offlineStore.getCustomQuizzes());
-        setCustomDecks(offlineStore.getCustomDecks());
-        setCustomRoleplays(offlineStore.getCustomRoleplays());
-        setTeams(offlineStore.getLocalTeams());
-        setGlobalScores(offlineStore.getLocalLeaderboard());
-        setTeamContributions(offlineStore.getTeamContributions());
+        loadOfflineStoreState();
       }
     });
 
     return () => {
       cancelled = true;
+      window.removeEventListener('popstate', handleLocationSync);
+      window.removeEventListener('hashchange', handleLocationSync);
       cleanupCloudSubs();
       unsubAuth();
     };
@@ -906,7 +949,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Live discovery of open Club Cloud Arcade & Speaking rooms for BOTH signed-in & unsigned online guests
   useEffect(() => {
-    if (!browserOnline) {
+    if (!browserOnline || !firestoreConnected || !isFirestoreAvailable()) {
       setCloudArcadeRooms([]);
       setCloudSpeakingRooms([]);
       return;
@@ -923,7 +966,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubArcade();
       unsubSpeaking();
     };
-  }, [browserOnline, user?.uid]);
+  }, [browserOnline, firestoreConnected, user?.uid]);
 
   const setRoomBookmark = useCallback(
     (bookmark: ActiveRoomBookmark | null) => {
@@ -1664,8 +1707,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       };
 
-      if (!browserOnline) {
-        savePendingVisit();
+      if (!browserOnline || !firestoreConnected || !isFirestoreAvailable()) {
+        try {
+          await firebaseClient.recordVisitorCheckIn(payload);
+        } catch {
+          // Recorded locally; queue for cloud if Firestore is active
+        }
+        lastVisitSigRef.current = { sig, atMs: nowMs };
+        if (isFirestoreAvailable()) {
+          savePendingVisit();
+        }
         return;
       }
 
@@ -1687,7 +1738,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     },
-    [browserOnline, guestActorId, isOfflineMode, route, user?.email, user?.uid]
+    [browserOnline, firestoreConnected, guestActorId, isOfflineMode, route, user?.email, user?.uid]
   );
 
   // Sync Gmail OAuth token state & check whether today's daily digest is pending for the site owner
@@ -1698,8 +1749,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [user?.uid]);
 
   useEffect(() => {
-    if (!isSiteOwner || !browserOnline) {
-      if (!isSiteOwner) setDailyDigestPending(false);
+    if (!isSiteOwner) {
+      setDailyDigestPending(false);
       return;
     }
     let cancelled = false;
@@ -1716,7 +1767,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       cancelled = true;
     };
-  }, [browserOnline, isSiteOwner]);
+  }, [browserOnline, firestoreConnected, isSiteOwner]);
 
   // Automatic daily visitor check-in (both Google Auth email & Local non-signed-in display name)
   useEffect(() => {
@@ -1729,7 +1780,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Flush queued offline visitor check-in once connectivity returns
   useEffect(() => {
-    if (!authReady || !browserOnline) return;
+    if (!authReady || !browserOnline || !firestoreConnected || !isFirestoreAvailable()) return;
     try {
       if (typeof localStorage === 'undefined') return;
       const raw = localStorage.getItem('lingoclub_v1_pending_visit');
@@ -1756,7 +1807,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // Ignore malformed stored item
     }
-  }, [authReady, browserOnline, user?.uid]);
+  }, [authReady, browserOnline, firestoreConnected, user?.uid]);
 
   const enterOfflineMode = useCallback(
     (name?: string) => {

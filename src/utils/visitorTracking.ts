@@ -155,6 +155,110 @@ export function isDailyDigestPending(
   );
 }
 
+export function upsertLocalVisitorLogRecord(
+  existing: readonly VisitorLogRecord[],
+  sanitized: ReturnType<typeof sanitizeVisitorCheckInInput>,
+  maxRows = 300
+): VisitorLogRecord[] {
+  const list = Array.isArray(existing) ? [...existing] : [];
+  const idx = list.findIndex(
+    (item) =>
+      (item.id && item.id === sanitized.docId) ||
+      (item.dateKey === sanitized.dateKey && item.visitorId === sanitized.visitorId)
+  );
+  if (idx >= 0) {
+    const prev = list[idx];
+    list[idx] = {
+      ...prev,
+      id: sanitized.docId,
+      dateKey: sanitized.dateKey,
+      visitorId: sanitized.visitorId,
+      authMode: sanitized.authMode,
+      email: sanitized.authMode === 'GOOGLE' ? sanitized.email || prev.email || '' : '',
+      displayName: sanitized.displayName || prev.displayName,
+      cefrLevel: sanitized.cefrLevel || prev.cefrLevel,
+      lastRoute: sanitized.lastRoute || prev.lastRoute,
+      firstSeenAtMs: Number(prev.firstSeenAtMs || sanitized.nowMs),
+      lastSeenAtMs: Math.max(Number(prev.lastSeenAtMs || 0), sanitized.nowMs),
+      visitCount: Math.max(1, Number(prev.visitCount || 1)) + 1,
+      updatedAtMs: sanitized.nowMs,
+    };
+  } else {
+    list.push({
+      id: sanitized.docId,
+      dateKey: sanitized.dateKey,
+      visitorId: sanitized.visitorId,
+      authMode: sanitized.authMode,
+      email: sanitized.email,
+      displayName: sanitized.displayName,
+      cefrLevel: sanitized.cefrLevel,
+      lastRoute: sanitized.lastRoute,
+      firstSeenAtMs: sanitized.nowMs,
+      lastSeenAtMs: sanitized.nowMs,
+      visitCount: 1,
+      createdAtMs: sanitized.nowMs,
+      updatedAtMs: sanitized.nowMs,
+    });
+  }
+  return list
+    .sort((a, b) => Number(b.lastSeenAtMs || 0) - Number(a.lastSeenAtMs || 0))
+    .slice(0, Math.max(20, maxRows));
+}
+
+export function mergeVisitorLogs(
+  primary: readonly VisitorLogRecord[],
+  secondary: readonly VisitorLogRecord[]
+): VisitorLogRecord[] {
+  const byKey = new Map<string, VisitorLogRecord>();
+  const addRow = (row: VisitorLogRecord) => {
+    const key = row.id || buildVisitorDocId(row.dateKey, row.visitorId);
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, row);
+      return;
+    }
+    const existingVisits = Math.max(1, Number(existing.visitCount || 1));
+    const incomingVisits = Math.max(1, Number(row.visitCount || 1));
+    const useIncoming =
+      Number(row.lastSeenAtMs || 0) > Number(existing.lastSeenAtMs || 0) ||
+      incomingVisits > existingVisits;
+    const base = useIncoming ? row : existing;
+    const other = useIncoming ? existing : row;
+    byKey.set(key, {
+      ...base,
+      email: base.authMode === 'GOOGLE' ? base.email || other.email || '' : '',
+      firstSeenAtMs: Math.min(
+        Number(existing.firstSeenAtMs || base.firstSeenAtMs || 0) || Number(base.lastSeenAtMs || 0),
+        Number(row.firstSeenAtMs || other.firstSeenAtMs || 0) || Number(row.lastSeenAtMs || 0)
+      ),
+      lastSeenAtMs: Math.max(Number(existing.lastSeenAtMs || 0), Number(row.lastSeenAtMs || 0)),
+      visitCount: Math.max(existingVisits, incomingVisits),
+    });
+  };
+  (primary || []).forEach(addRow);
+  (secondary || []).forEach(addRow);
+  return Array.from(byKey.values()).sort(
+    (a, b) => Number(b.lastSeenAtMs || 0) - Number(a.lastSeenAtMs || 0)
+  );
+}
+
+export function mergeVisitorDigests(
+  primary: readonly VisitorDigestRecord[],
+  secondary: readonly VisitorDigestRecord[],
+  maxRows = 50
+): VisitorDigestRecord[] {
+  const byKey = new Map<string, VisitorDigestRecord>();
+  for (const item of [...(primary || []), ...(secondary || [])]) {
+    const key = item.id || `${item.dateKey}__${item.triggerMode}__${item.sentAtMs}`;
+    if (!byKey.has(key)) {
+      byKey.set(key, item);
+    }
+  }
+  return Array.from(byKey.values())
+    .sort((a, b) => Number(b.sentAtMs || 0) - Number(a.sentAtMs || 0))
+    .slice(0, Math.max(1, maxRows));
+}
+
 export function encodeBase64UrlUtf8(input: string): string {
   const bytes = new TextEncoder().encode(String(input || ''));
   let binary = '';

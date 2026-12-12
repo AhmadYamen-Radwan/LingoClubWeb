@@ -650,15 +650,37 @@ const VALID_APP_ROUTES = new Set<AppRoute>([
 
 export function resolveInitialRouteFromSearch(
   search: string,
-  pathname: string = ''
+  pathname: string = '',
+  hash: string = ''
 ): { route: AppRoute; autostart: boolean } {
   const normalizedPath = String(pathname || '')
     .trim()
     .toLowerCase()
     .replace(/\/+$/, '');
-  if (normalizedPath === '/_owner/visitors' || normalizedPath === '/__visitors') {
+  const normalizedHash = String(hash || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^#/, '')
+    .replace(/\/+$/, '');
+  const rawSearchLower = String(search || '').trim().toLowerCase();
+
+  const matchesHiddenPath = (candidate: string) =>
+    candidate === '/_owner/visitors' ||
+    candidate === '_owner/visitors' ||
+    candidate === '/__visitors' ||
+    candidate === '__visitors' ||
+    candidate.endsWith('/_owner/visitors') ||
+    candidate.endsWith('/__visitors');
+
+  if (
+    matchesHiddenPath(normalizedPath) ||
+    matchesHiddenPath(normalizedHash) ||
+    rawSearchLower.includes('_owner/visitors') ||
+    rawSearchLower.includes('__visitors')
+  ) {
     return { route: 'owner_visits', autostart: false };
   }
+
   const params = new URLSearchParams(search);
   const viewParam = params.get('view') as AppRoute | null;
   const autostart = params.get('autostart') === '1';

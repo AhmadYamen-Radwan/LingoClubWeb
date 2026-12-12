@@ -147,6 +147,84 @@ async function startServer() {
     });
   });
 
+  let cachedFirestoreStatus: { key: string; available: boolean; checkedAt: number; reason?: string } | null =
+    null;
+
+  app.get('/api/firestore-status', async (_req, res) => {
+    try {
+      const cfgPath = path.join(__dirname, 'firebase-applet-config.json');
+      if (!fs.existsSync(cfgPath)) {
+        res.json({ configured: false, available: false, reason: 'missing_config' });
+        return;
+      }
+      const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+        projectId?: string;
+        apiKey?: string;
+        firestoreDatabaseId?: string;
+      };
+      const projectId = String(cfg.projectId || '').trim();
+      const apiKey = String(cfg.apiKey || '').trim();
+      const explicitDbId = String(cfg.firestoreDatabaseId || '').trim();
+      const databaseId = explicitDbId || '(default)';
+      if (!projectId || !apiKey) {
+        res.json({ configured: false, available: false, reason: 'incomplete_config' });
+        return;
+      }
+
+      const cacheKey = `${projectId}:${databaseId}`;
+      if (cachedFirestoreStatus && cachedFirestoreStatus.key === cacheKey && Date.now() - cachedFirestoreStatus.checkedAt < 30_000) {
+        res.json({
+          configured: Boolean(explicitDbId),
+          available: cachedFirestoreStatus.available,
+          ...(cachedFirestoreStatus.reason ? { reason: cachedFirestoreStatus.reason } : {}),
+        });
+        return;
+      }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+      try {
+        const probeRes = await fetch(
+          `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+            projectId
+          )}/databases/${encodeURIComponent(databaseId)}/documents/test/connection`,
+          {
+            method: 'GET',
+            headers: { 'x-goog-api-key': apiKey },
+            signal: controller.signal,
+          }
+        );
+        if (probeRes.status === 404) {
+          const text = await probeRes.text().catch(() => '');
+          if (/does not exist|database\b.*\bnot found/i.test(text)) {
+            cachedFirestoreStatus = {
+              key: cacheKey,
+              available: false,
+              checkedAt: Date.now(),
+              reason: 'database_not_found',
+            };
+            res.json({
+              configured: Boolean(explicitDbId),
+              available: false,
+              reason: 'database_not_found',
+            });
+            return;
+          }
+        }
+        cachedFirestoreStatus = {
+          key: cacheKey,
+          available: true,
+          checkedAt: Date.now(),
+        };
+        res.json({ configured: Boolean(explicitDbId), available: true });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    } catch {
+      res.json({ configured: false, available: false, reason: 'probe_error' });
+    }
+  });
+
   app.use('/api/ai', (req, res, next) => {
     const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown');
     if (!checkAiRateLimit(clientIp)) {

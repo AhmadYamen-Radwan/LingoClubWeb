@@ -9,6 +9,7 @@ import {
   initializeAuth,
 } from 'firebase/auth';
 import {
+  disableNetwork,
   doc,
   getDocFromServer,
   getFirestore,
@@ -19,21 +20,27 @@ import {
 import firebaseConfig from '../firebase-applet-config.json';
 import { buildGoogleOAuthCustomParams, extractGoogleOAuthClientId } from './utils/authConfig';
 
+export const hasConfiguredFirestoreDatabase = Boolean(
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId?.trim()
+);
+
 const app = initializeApp(firebaseConfig);
 
 function createFirestoreDb() {
+  const databaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
   try {
     return initializeFirestore(
       app,
       {
+        experimentalAutoDetectLongPolling: true,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
       },
-      firebaseConfig.firestoreDatabaseId
+      databaseId
     );
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    return getFirestore(app, databaseId);
   }
 }
 
@@ -131,12 +138,46 @@ export function handleFirestoreError(
 }
 
 let inFlightConnectionCheck: Promise<boolean> | null = null;
+let firestoreDatabaseUnavailable = false;
+
+export function isFirestoreAvailable(): boolean {
+  return !firestoreDatabaseUnavailable;
+}
 
 export async function testConnection(): Promise<boolean> {
+  if (firestoreDatabaseUnavailable) return false;
   if (inFlightConnectionCheck) return inFlightConnectionCheck;
 
   inFlightConnectionCheck = (async () => {
     try {
+      if (!hasConfiguredFirestoreDatabase && typeof fetch === 'function') {
+        try {
+          const statusRes = await fetch('/api/firestore-status', {
+            method: 'GET',
+            cache: 'no-store',
+          });
+          if (statusRes.ok) {
+            const payload = (await statusRes.json().catch(() => null)) as {
+              available?: boolean;
+              reason?: string;
+            } | null;
+            if (payload && payload.available === false) {
+              if (payload.reason === 'database_not_found' || payload.reason === 'missing_config') {
+                firestoreDatabaseUnavailable = true;
+                await disableNetwork(db).catch(() => {});
+              }
+              return false;
+            }
+          } else {
+            await disableNetwork(db).catch(() => {});
+            return false;
+          }
+        } catch {
+          await disableNetwork(db).catch(() => {});
+          return false;
+        }
+      }
+
       const uid = auth.currentUser?.uid;
       const probeRef = uid ? doc(db, 'users', uid) : doc(db, 'test', 'connection');
       await getDocFromServer(probeRef);

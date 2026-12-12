@@ -9,8 +9,11 @@ import {
   isAuthorizedVisitorOwner,
   isDailyDigestPending,
   isHiddenOwnerPath,
+  mergeVisitorDigests,
+  mergeVisitorLogs,
   sanitizeVisitorCheckInInput,
   summarizeVisitors,
+  upsertLocalVisitorLogRecord,
 } from './visitorTracking';
 import { resolveInitialRouteFromSearch } from './gameLogic';
 
@@ -65,6 +68,18 @@ test('hidden owner paths and ?view=owner_visits resolve to owner_visits cleanly'
     route: 'owner_visits',
     autostart: false,
   });
+  assert.deepEqual(resolveInitialRouteFromSearch('', '/_owner/visitors/'), {
+    route: 'owner_visits',
+    autostart: false,
+  });
+  assert.deepEqual(resolveInitialRouteFromSearch('', '/', '#/_owner/visitors'), {
+    route: 'owner_visits',
+    autostart: false,
+  });
+  assert.deepEqual(resolveInitialRouteFromSearch('?view=_owner/visitors', '/'), {
+    route: 'owner_visits',
+    autostart: false,
+  });
   assert.deepEqual(resolveInitialRouteFromSearch('?view=owner_visits', '/'), {
     route: 'owner_visits',
     autostart: false,
@@ -73,6 +88,79 @@ test('hidden owner paths and ?view=owner_visits resolve to owner_visits cleanly'
     route: 'quiz',
     autostart: false,
   });
+});
+
+test('upsertLocalVisitorLogRecord, mergeVisitorLogs, and mergeVisitorDigests keep local fallback accurate', () => {
+  const first = sanitizeVisitorCheckInInput({
+    dateKey: '2026-12-12',
+    visitorId: 'guest_local_1',
+    authMode: 'LOCAL',
+    displayName: 'Zayd',
+    cefrLevel: 'B1',
+    lastRoute: 'home',
+    nowMs: 1000,
+  });
+  const second = sanitizeVisitorCheckInInput({
+    dateKey: '2026-12-12',
+    visitorId: 'guest_local_1',
+    authMode: 'LOCAL',
+    displayName: 'Zayd Updated',
+    cefrLevel: 'B2',
+    lastRoute: 'quiz',
+    nowMs: 2500,
+  });
+
+  let rows = upsertLocalVisitorLogRecord([], first);
+  rows = upsertLocalVisitorLogRecord(rows, second);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].visitCount, 2);
+  assert.equal(rows[0].displayName, 'Zayd Updated');
+  assert.equal(rows[0].firstSeenAtMs, 1000);
+  assert.equal(rows[0].lastSeenAtMs, 2500);
+
+  const mergedLogs = mergeVisitorLogs(rows, [
+    {
+      ...rows[0],
+      visitCount: 4,
+      lastSeenAtMs: 4000,
+    },
+  ]);
+  assert.equal(mergedLogs.length, 1);
+  assert.equal(mergedLogs[0].visitCount, 4);
+
+  const mergedDigests = mergeVisitorDigests(
+    [
+      {
+        id: '2026-12-12',
+        dateKey: '2026-12-12',
+        recipientEmail: OWNER_DIGEST_EMAIL,
+        triggeredByEmail: OWNER_DIGEST_EMAIL,
+        triggerMode: 'DAILY',
+        totalVisitors: 1,
+        googleCount: 0,
+        localCount: 1,
+        totalVisits: 4,
+        status: 'SENT',
+        sentAtMs: 5000,
+      },
+    ],
+    [
+      {
+        id: '2026-12-12',
+        dateKey: '2026-12-12',
+        recipientEmail: OWNER_DIGEST_EMAIL,
+        triggeredByEmail: OWNER_DIGEST_EMAIL,
+        triggerMode: 'DAILY',
+        totalVisitors: 1,
+        googleCount: 0,
+        localCount: 1,
+        totalVisits: 4,
+        status: 'SENT',
+        sentAtMs: 5000,
+      },
+    ]
+  );
+  assert.equal(mergedDigests.length, 1);
 });
 
 test('sanitizeVisitorCheckInInput strips spoofed email for LOCAL visitors and prevents owner_visits leakage', () => {

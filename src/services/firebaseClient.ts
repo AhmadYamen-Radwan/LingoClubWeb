@@ -43,6 +43,7 @@ import {
   db,
   googleProvider,
   handleFirestoreError,
+  isFirestoreAvailable,
 } from '../firebase';
 import {
   CardMasteryState,
@@ -72,7 +73,10 @@ import {
 import {
   OWNER_DIGEST_EMAIL,
   isAuthorizedVisitorOwner,
+  mergeVisitorDigests,
+  mergeVisitorLogs,
   sanitizeVisitorCheckInInput,
+  upsertLocalVisitorLogRecord,
 } from '../utils/visitorTracking';
 import {
   DEFAULT_BATTLE_TEAMS,
@@ -181,6 +185,8 @@ function mapGoogleAuthError(err: unknown): Error {
 }
 
 const VISIT_CHECKED_STORAGE_KEY = 'lingoclub_v1_visit_checked';
+const LOCAL_VISITOR_LOGS_KEY = 'lingoclub_v1_local_visitor_logs';
+const LOCAL_VISITOR_DIGESTS_KEY = 'lingoclub_v1_local_visitor_digests';
 
 function readCheckedVisitDocIds(dateKey: string): Set<string> {
   try {
@@ -209,6 +215,48 @@ function writeCheckedVisitDocIds(dateKey: string, ids: Set<string>): void {
     );
   } catch {
     // Ignore storage quota or private mode issues
+  }
+}
+
+function readLocalVisitorLogs(): VisitorLogRecord[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(LOCAL_VISITOR_LOGS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as VisitorLogRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalVisitorLogs(rows: VisitorLogRecord[]): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(LOCAL_VISITOR_LOGS_KEY, JSON.stringify(rows.slice(0, 300)));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+function readLocalVisitorDigests(): VisitorDigestRecord[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(LOCAL_VISITOR_DIGESTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as VisitorDigestRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalVisitorDigests(rows: VisitorDigestRecord[]): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(LOCAL_VISITOR_DIGESTS_KEY, JSON.stringify(rows.slice(0, 50)));
+  } catch {
+    // Ignore storage quota issues
   }
 }
 
@@ -3369,6 +3417,13 @@ class FirebaseClient {
       nowMs: input.nowMs,
     });
 
+    const updatedLocal = upsertLocalVisitorLogRecord(readLocalVisitorLogs(), sanitized);
+    writeLocalVisitorLogs(updatedLocal);
+
+    if (!isFirestoreAvailable()) {
+      return sanitized.docId;
+    }
+
     const ref = doc(db, 'visitor_logs', sanitized.docId);
     const knownIds = readCheckedVisitDocIds(sanitized.dateKey);
 
@@ -3443,7 +3498,7 @@ class FirebaseClient {
       ) {
         throw err;
       }
-      return null;
+      return sanitized.docId;
     }
   }
 
@@ -3462,6 +3517,10 @@ class FirebaseClient {
     const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || '').trim())
       ? String(dateKey).trim()
       : new Date().toISOString().slice(0, 10);
+    const localRows = readLocalVisitorLogs().filter((r) => r.dateKey === cleanDate);
+    if (!isFirestoreAvailable()) {
+      return localRows.sort((a, b) => Number(b.lastSeenAtMs || 0) - Number(a.lastSeenAtMs || 0));
+    }
     try {
       const q = query(
         collection(db, 'visitor_logs'),
@@ -3469,24 +3528,48 @@ class FirebaseClient {
         limit(500)
       );
       const snap = await getDocsFromServer(q);
-      const rows = snap.docs.map((d) => mapSnapshotDoc<VisitorLogRecord & Record<string, unknown>>(d));
-      return rows.sort((a, b) => Number(b.lastSeenAtMs || 0) - Number(a.lastSeenAtMs || 0));
+      const cloudRows = snap.docs.map((d) => mapSnapshotDoc<VisitorLogRecord & Record<string, unknown>>(d));
+      return mergeVisitorLogs(cloudRows, localRows);
     } catch (err) {
+      const code = getFirebaseErrorCode(err);
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (
+        code === 'unavailable' ||
+        code === 'failed-precondition' ||
+        /offline|unavailable|network|failed to get/i.test(`${code} ${msg}`)
+      ) {
+        return localRows.sort((a, b) => Number(b.lastSeenAtMs || 0) - Number(a.lastSeenAtMs || 0));
+      }
       handleFirestoreError(err, OperationType.LIST, `visitor_logs?dateKey=${cleanDate}`);
     }
   }
 
   async fetchVisitorDigests(maxRows = 25): Promise<VisitorDigestRecord[]> {
     this.requireVerifiedSiteOwner();
+    const bounded = Math.max(1, Math.min(50, maxRows));
+    const localRows = readLocalVisitorDigests().slice(0, bounded);
+    if (!isFirestoreAvailable()) {
+      return localRows;
+    }
     try {
       const q = query(
         collection(db, 'visitor_digests'),
         orderBy('sentAtMs', 'desc'),
-        limit(Math.max(1, Math.min(50, maxRows)))
+        limit(bounded)
       );
       const snap = await getDocsFromServer(q);
-      return snap.docs.map((d) => mapSnapshotDoc<VisitorDigestRecord & Record<string, unknown>>(d));
+      const cloudRows = snap.docs.map((d) => mapSnapshotDoc<VisitorDigestRecord & Record<string, unknown>>(d));
+      return mergeVisitorDigests(cloudRows, localRows, bounded);
     } catch (err) {
+      const code = getFirebaseErrorCode(err);
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (
+        code === 'unavailable' ||
+        code === 'failed-precondition' ||
+        /offline|unavailable|network|failed to get/i.test(`${code} ${msg}`)
+      ) {
+        return localRows;
+      }
       handleFirestoreError(err, OperationType.LIST, 'visitor_digests');
     }
   }
@@ -3528,25 +3611,48 @@ class FirebaseClient {
         ? params.dateKey
         : `${params.dateKey}__manual_${sentAtMs}`;
 
+    const localRecord: VisitorDigestRecord = {
+      id: primaryDocId,
+      dateKey: basePayload.dateKey,
+      recipientEmail: basePayload.recipientEmail,
+      triggeredByEmail: basePayload.triggeredByEmail,
+      triggerMode: basePayload.triggerMode,
+      totalVisitors: basePayload.totalVisitors,
+      googleCount: basePayload.googleCount,
+      localCount: basePayload.localCount,
+      totalVisits: basePayload.totalVisits,
+      ...(basePayload.gmailMessageId ? { gmailMessageId: basePayload.gmailMessageId } : {}),
+      status: 'SENT',
+      sentAtMs,
+      createdAtMs: sentAtMs,
+      updatedAtMs: sentAtMs,
+    };
+
+    writeLocalVisitorDigests(mergeVisitorDigests([localRecord], readLocalVisitorDigests(), 50));
+
+    if (!isFirestoreAvailable()) {
+      return localRecord;
+    }
+
     try {
       await setDoc(doc(db, 'visitor_digests', primaryDocId), basePayload);
-      return {
-        id: primaryDocId,
-        ...basePayload,
-        createdAtMs: sentAtMs,
-        updatedAtMs: sentAtMs,
-      };
+      return localRecord;
     } catch (err) {
       const code = getFirebaseErrorCode(err);
+      const msg = err instanceof Error ? err.message : String(err || '');
       if (params.triggerMode === 'DAILY' && (code === 'permission-denied' || code === 'already-exists')) {
         const fallbackId = `${params.dateKey}__daily_${sentAtMs}`;
         await setDoc(doc(db, 'visitor_digests', fallbackId), basePayload);
-        return {
-          id: fallbackId,
-          ...basePayload,
-          createdAtMs: sentAtMs,
-          updatedAtMs: sentAtMs,
-        };
+        const fallbackRecord = { ...localRecord, id: fallbackId };
+        writeLocalVisitorDigests(mergeVisitorDigests([fallbackRecord], readLocalVisitorDigests(), 50));
+        return fallbackRecord;
+      }
+      if (
+        code === 'unavailable' ||
+        code === 'failed-precondition' ||
+        /offline|unavailable|network/i.test(`${code} ${msg}`)
+      ) {
+        return localRecord;
       }
       handleFirestoreError(err, OperationType.CREATE, `visitor_digests/${primaryDocId}`);
     }
