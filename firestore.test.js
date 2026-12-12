@@ -1,10 +1,13 @@
+import { createRequire } from "node:module";
+import { test, before, after, beforeEach } from "node:test";
+import fs from "node:fs";
+
+const require = createRequire(import.meta.url);
 const {
   initializeTestEnvironment,
   assertFails,
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
-const { test, before, after, beforeEach } = require("node:test");
-const fs = require("node:fs");
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
@@ -59,9 +62,6 @@ function sampleProfile(uid, name, ts, overrides = {}) {
     earnedBadges: [],
     teamId: "",
     teamName: "",
-    accountRole: "STUDENT",
-    tutorUid: "",
-    tutorName: "",
     lastActiveEpochDay: 20500,
     createdAt: ts,
     updatedAt: ts,
@@ -95,59 +95,43 @@ function sampleCard(term = "Get the hang of") {
   };
 }
 
-function sampleTutorStudentProgress(studentUid, tutorUid, studentName, ts) {
-  return {
-    studentUid,
-    tutorUid,
-    studentName,
-    learningLevel: "B1",
-    xp: 340,
-    streak: 4,
-    sessionsCompleted: 2,
-    weeklyWordsMastered: 88,
-    quizzesPlayed: 5,
-    quizzesHosted: 1,
-    bestLiveQuizScore: 1240,
-    cardsMastered: 16,
-    decksCreated: 2,
-    audiobooksFinished: 3,
-    teamName: "B1 Explorers",
-    earnedBadges: ["FIRST_WEEKLY_SESSION", "LIVE_QUIZ_HIGH_SCORE"],
-    recentActivities: [
-      {
-        title: "Coffee Shop Deck",
-        activityType: "CARDS",
-        cefrLevel: "B1",
-        score: 30,
-        accuracyPct: 100,
-        wordsPracticed: 8,
-      },
-    ],
-    createdAt: ts,
-    updatedAt: ts,
-  };
-}
-
-test("Unauthenticated users cannot read or write any collection", async () => {
+test("Unauthenticated users cannot read or write protected collections or list rooms", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const ts = new Date(Date.now() - 1000);
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
-  await assertFails(unauthDb.collection("quiz_rooms").doc(ROOM_CODE).get());
-  await assertFails(unauthDb.collection("tutors").doc(TUTOR_UID).collection("students").get());
+  await assertFails(unauthDb.collection("quiz_rooms").get());
+  await assertFails(unauthDb.collection("arcade_rooms").get());
+  await assertFails(unauthDb.collection("speaking_rooms").get());
+  await assertFails(unauthDb.collection("teams").where("visibility", "==", "CLUB").get());
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).set(sampleProfile(ALICE_UID, "Anon", ts))
   );
+  await assertFails(
+    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).set({
+      hostUid: "guest_fake_host_01",
+      hostName: "Anon",
+      quizTitle: "Unauthorized Room",
+      cefrLevel: "B1",
+      status: "LOBBY",
+      currentQuestionIndex: 0,
+      questionStartedAtMs: 0,
+      questions: [sampleQuestion()],
+      leaderboard: [],
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
 });
 
-test("User profile: owner create, partial update, role escalation prevention, and cross-user denial", async () => {
+test("User profile: owner create, partial update, shadow field prevention, and cross-user denial", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const created = new Date(Date.now() - 10000);
 
-  // Regular user cannot self-assign TUTOR accountRole
+  // User cannot spoof someone else's UID
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).set(
-      sampleProfile(ALICE_UID, "Alice", created, { accountRole: "TUTOR" })
+      sampleProfile(BOB_UID, "Alice", created)
     )
   );
 
@@ -155,7 +139,7 @@ test("User profile: owner create, partial update, role escalation prevention, an
     aliceDb.collection("users").doc(ALICE_UID).set(sampleProfile(ALICE_UID, "Alice", created))
   );
 
-  // Partial update of learningLevel, badges, team, tutorUid, and stats succeeds
+  // Partial update of learningLevel, badges, evidence, and stats succeeds
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       learningLevel: "A2",
@@ -165,16 +149,15 @@ test("User profile: owner create, partial update, role escalation prevention, an
       weeklyWordsMastered: 45,
       bestLiveQuizScore: 1450,
       earnedBadges: ["FIRST_WEEKLY_SESSION", "LIVE_QUIZ_HIGH_SCORE"],
+      pinnedEvidenceIds: ["clue_1"],
       teamId: "team_falcons",
       teamName: "B2 Falcons",
-      tutorUid: BOB_UID,
-      tutorName: "Tutor Bob",
       lastActiveEpochDay: 20501,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Cannot escalate own accountRole on update
+  // Cannot escalate / inject arbitrary accountRole field
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       accountRole: "TUTOR",
@@ -199,26 +182,14 @@ test("User profile: owner create, partial update, role escalation prevention, an
     })
   );
 
-  // Unlinked Charlie cannot read Alice's profile
+  // Other users cannot read, list, or mutate Alice's profile
   const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
   await assertFails(charlieDb.collection("users").doc(ALICE_UID).get());
   await assertFails(charlieDb.collection("users").get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).update({ xp: 999, updatedAt: new Date(Date.now() - 500) }));
-
-  // Linked tutor Bob CAN read Alice's profile & query his linked students
-  await assertSucceeds(bobDb.collection("users").doc(ALICE_UID).get());
-  await assertSucceeds(bobDb.collection("users").where("tutorUid", "==", BOB_UID).get());
 });
 
-test("Bootstrapped Tutor vs Spoof: tutor can inspect student progress, subcollections; regular users blocked", async () => {
-  const tutorDb = testEnv.authenticatedContext(TUTOR_UID, {
-    email: TUTOR_EMAIL,
-    email_verified: true,
-  }).firestore();
-  const spoofTutorDb = testEnv.authenticatedContext("spoof_1", {
-    email: TUTOR_EMAIL,
-    email_verified: false,
-  }).firestore();
+test("User subcollections (session_history, weekly_progress): owner reads/writes, others denied", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const created = new Date(Date.now() - 10000);
@@ -250,57 +221,55 @@ test("Bootstrapped Tutor vs Spoof: tutor can inspect student progress, subcollec
     })
   );
 
-  // Verified bootstrapped tutor can list STUDENT users and inspect Alice's subcollections
-  await assertSucceeds(tutorDb.collection("users").where("accountRole", "==", "STUDENT").get());
-  await assertSucceeds(tutorDb.collection("users").doc(ALICE_UID).collection("session_history").get());
-  await assertSucceeds(tutorDb.collection("users").doc(ALICE_UID).collection("weekly_progress").get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("session_history").get());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("weekly_progress").get());
 
-  // Unverified spoof and regular student Bob are denied
-  await assertFails(spoofTutorDb.collection("users").where("accountRole", "==", "STUDENT").get());
-  await assertFails(spoofTutorDb.collection("users").doc(ALICE_UID).collection("session_history").get());
-  await assertFails(bobDb.collection("users").where("accountRole", "==", "STUDENT").get());
+  // Other users cannot inspect or write Alice's private subcollections
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("session_history").get());
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("weekly_progress").get());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("session_history").doc("rec_2").set({
+      activityType: "QUIZ",
+      title: "Injected",
+      cefrLevel: "B1",
+      score: 100,
+      accuracyPct: 100,
+      wordsPracticed: 5,
+      durationMinutes: 3,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
 });
 
-test("Tutor-Student snapshot collection: student syncs own progress to chosen tutor; tutor lists roster; others denied", async () => {
+test("Team contributions & club content: visibility filters, author ownership, and immutability", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const charlieDb = testEnv.authenticatedContext(CHARLIE_UID).firestore();
   const ts = new Date(Date.now() - 5000);
 
-  // Student Alice writes her progress snapshot under Tutor Bob
   await assertSucceeds(
-    aliceDb.collection("tutors").doc(BOB_UID).collection("students").doc(ALICE_UID).set(
-      sampleTutorStudentProgress(ALICE_UID, BOB_UID, "Alice", ts)
-    )
-  );
-
-  // Alice can update her own snapshot
-  await assertSucceeds(
-    aliceDb.collection("tutors").doc(BOB_UID).collection("students").doc(ALICE_UID).update({
-      xp: 410,
-      cardsMastered: 20,
-      updatedAt: new Date(Date.now() - 1000),
+    aliceDb.collection("team_contributions").doc("contrib_1").set({
+      visibility: "CLUB",
+      userId: ALICE_UID,
+      teamId: "team_falcons",
+      teamName: "B2 Falcons",
+      playerName: "Alice",
+      avatarColor: "INDIGO",
+      points: 350,
+      title: "Phrasal Verb Relay",
+      gameMode: "LIVE_QUIZ",
+      cefrLevel: "B2",
+      accuracyPct: 95,
+      createdAt: ts,
+      updatedAt: ts,
     })
   );
 
-  // Tutor Bob can list all linked students & read Alice's snapshot, but cannot forge writes to Alice's record
-  await assertSucceeds(bobDb.collection("tutors").doc(BOB_UID).collection("students").get());
-  await assertSucceeds(bobDb.collection("tutors").doc(BOB_UID).collection("students").doc(ALICE_UID).get());
-  await assertFails(
-    bobDb.collection("tutors").doc(BOB_UID).collection("students").doc(ALICE_UID).update({
-      xp: 99999,
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-
-  // Charlie cannot read Bob's student roster or Alice's snapshot
-  await assertFails(charlieDb.collection("tutors").doc(BOB_UID).collection("students").get());
-  await assertFails(charlieDb.collection("tutors").doc(BOB_UID).collection("students").doc(ALICE_UID).get());
-
-  // Tutor or Student can delete the link
-  await assertSucceeds(aliceDb.collection("tutors").doc(BOB_UID).collection("students").doc(ALICE_UID).delete());
+  await assertSucceeds(bobDb.collection("team_contributions").where("visibility", "==", "CLUB").get());
+  await assertFails(bobDb.collection("team_contributions").get());
+  await assertFails(bobDb.collection("team_contributions").doc("contrib_1").update({ points: 9999, updatedAt: ts }));
+  await assertFails(bobDb.collection("team_contributions").doc("contrib_1").delete());
+  await assertSucceeds(aliceDb.collection("team_contributions").doc("contrib_1").delete());
 });
 
 test("Custom flashcards (create, update, delete) and card mastery review tracking", async () => {
@@ -381,21 +350,17 @@ test("Legacy admins collection is completely denied", async () => {
 });
 
 test("Teams and chat messages: filtered queries, hub vs team creation, role enforcement, pinning, and moderation", async () => {
-  const tutorDb = testEnv.authenticatedContext(TUTOR_UID, {
-    email: TUTOR_EMAIL,
-    email_verified: true,
-  }).firestore();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const ts = new Date(Date.now() - 5000);
 
-  // Regular user cannot create TEACHER_HUB
+  // Invalid channelKind is rejected
   await assertFails(
-    aliceDb.collection("teams").doc("hub_main").set({
+    aliceDb.collection("teams").doc("hub_bad").set({
       visibility: "CLUB",
-      name: "Tutor <-> All Teams",
+      name: "Bad Hub",
       cefrLevel: "B2",
-      motto: "Ask the tutor anything",
+      motto: "Invalid kind",
       accentColor: "INDIGO",
       leaderUid: ALICE_UID,
       leaderName: "Alice",
@@ -406,24 +371,23 @@ test("Teams and chat messages: filtered queries, hub vs team creation, role enfo
     })
   );
 
-  // Verified tutor can create TEACHER_HUB
+  // Signed-in user can create CLUB lounge or TEAM squad
   await assertSucceeds(
-    tutorDb.collection("teams").doc("hub_main").set({
+    aliceDb.collection("teams").doc("club_lounge").set({
       visibility: "CLUB",
-      name: "Tutor <-> All Teams",
+      name: "Global Club Lounge",
       cefrLevel: "B2",
-      motto: "Direct tutor guidance for every squad",
+      motto: "Practice English together",
       accentColor: "INDIGO",
-      leaderUid: TUTOR_UID,
-      leaderName: "Tutor Radwan",
-      channelKind: "TEACHER_HUB",
+      leaderUid: ALICE_UID,
+      leaderName: "Alice",
+      channelKind: "CLUB",
       memberCount: 1,
       createdAt: ts,
       updatedAt: ts,
     })
   );
 
-  // Regular user can create a regular TEAM
   await assertSucceeds(
     aliceDb.collection("teams").doc("team_alpha").set({
       visibility: "CLUB",
@@ -443,7 +407,7 @@ test("Teams and chat messages: filtered queries, hub vs team creation, role enfo
   await assertSucceeds(bobDb.collection("teams").where("visibility", "==", "CLUB").get());
   await assertFails(bobDb.collection("teams").get());
 
-  // Valid player message succeeds
+  // Valid player message succeeds; spoofing LEADER by non-leader fails
   await assertSucceeds(
     bobDb.collection("teams").doc("team_alpha").collection("messages").doc("msg_1").set({
       teamId: "team_alpha",
@@ -457,29 +421,42 @@ test("Teams and chat messages: filtered queries, hub vs team creation, role enfo
       updatedAt: ts,
     })
   );
+  await assertFails(
+    bobDb.collection("teams").doc("team_alpha").collection("messages").doc("msg_spoof").set({
+      teamId: "team_alpha",
+      senderUid: BOB_UID,
+      senderName: "Bob",
+      senderTeamName: "B2 Falcons",
+      senderRole: "LEADER",
+      text: "Fake leader",
+      pinned: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
 
-  // Tutor can send pinned TEACHER message and pin existing message
+  // Team leader Alice can send pinned LEADER message and pin existing message; Bob cannot pin
   await assertSucceeds(
-    tutorDb.collection("teams").doc("hub_main").collection("messages").doc("msg_tutor").set({
-      teamId: "hub_main",
-      senderUid: TUTOR_UID,
-      senderName: "Tutor Radwan",
-      senderTeamName: "Tutor Hub",
-      senderRole: "TEACHER",
-      text: "Welcome students! Drop your sentences below.",
+    aliceDb.collection("teams").doc("team_alpha").collection("messages").doc("msg_leader").set({
+      teamId: "team_alpha",
+      senderUid: ALICE_UID,
+      senderName: "Alice",
+      senderTeamName: "B2 Falcons",
+      senderRole: "LEADER",
+      text: "Welcome squad! Let's review phrasal verbs.",
       pinned: true,
       createdAt: ts,
       updatedAt: ts,
     })
   );
   await assertSucceeds(
-    tutorDb.collection("teams").doc("team_alpha").collection("messages").doc("msg_1").update({
+    aliceDb.collection("teams").doc("team_alpha").collection("messages").doc("msg_1").update({
       pinned: true,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
   await assertFails(
-    bobDb.collection("teams").doc("team_alpha").collection("messages").doc("msg_1").update({
+    bobDb.collection("teams").doc("team_alpha").collection("messages").doc("msg_leader").update({
       pinned: false,
       updatedAt: new Date(Date.now() - 900),
     })
@@ -571,14 +548,28 @@ test("Multiplayer quiz room: host lifecycle, player join/answer, query alignment
   );
 
   await assertSucceeds(
-    aliceDb.collection("quiz_rooms").doc(ROOM_CODE).collection("players").where("hostUid", "==", ALICE_UID).get()
+    aliceDb.collection("quiz_rooms").doc(ROOM_CODE).collection("players").where("roomCode", "==", ROOM_CODE).get()
   );
   await assertFails(
     charlieDb.collection("quiz_rooms").doc(ROOM_CODE).collection("players").get()
   );
+
+  // Terminal PODIUM lock rejects further room or player mutations
+  await assertSucceeds(
+    aliceDb.collection("quiz_rooms").doc(ROOM_CODE).update({
+      status: "PODIUM",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    bobDb.collection("quiz_rooms").doc(ROOM_CODE).collection("players").doc(BOB_UID).update({
+      score: 500,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
 });
 
-test("In-game live quiz chat: unauth denied, player & host messages validated, host spoofing blocked, deletion scoped", async () => {
+test("In-game live quiz chat: non-guest blocked, valid guest_ actor & signed-in players validated, host spoofing blocked, deletion scoped", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
@@ -601,12 +592,17 @@ test("In-game live quiz chat: unauth denied, player & host messages validated, h
     })
   );
 
-  // Unauthenticated cannot read or send room chat
-  await assertFails(
+  // PIN-scoped chat read succeeds for guest participant, unfiltered list fails
+  await assertSucceeds(
     unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("messages").where("roomCode", "==", ROOM_CODE).get()
   );
   await assertFails(
-    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("messages").doc("m0").set({
+    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("messages").get()
+  );
+
+  // Unauthenticated sender without guest_ prefix or spoofing hostSender is blocked
+  await assertFails(
+    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("messages").doc("m0_bad").set({
       roomCode: ROOM_CODE,
       senderUid: "anon",
       senderName: "Anon",
@@ -617,6 +613,37 @@ test("In-game live quiz chat: unauth denied, player & host messages validated, h
       createdAt: created,
       updatedAt: created,
     })
+  );
+  await assertFails(
+    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("messages").doc("m0_host_spoof").set({
+      roomCode: ROOM_CODE,
+      senderUid: "guest_chat_user_1",
+      senderName: "Guest Spoofer",
+      avatarColor: "INDIGO",
+      hostSender: true,
+      messageType: "TEXT",
+      text: "I am host!",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Valid unauthenticated guest_* sender can post non-host message, but cannot delete messages
+  await assertSucceeds(
+    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("messages").doc("m0_guest").set({
+      roomCode: ROOM_CODE,
+      senderUid: "guest_chat_user_1",
+      senderName: "Guest Sara",
+      avatarColor: "MINT",
+      hostSender: false,
+      messageType: "TEXT",
+      text: "Ready from mobile!",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(
+    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("messages").doc("m0_guest").delete()
   );
 
   // Non-host player cannot spoof hostSender = true
@@ -778,4 +805,274 @@ test("Scores collection: unauth blocked, owner writes score, cross-user updates 
   await assertFails(bobDb.collection("scores").doc("score_alice_1").delete());
   await assertSucceeds(aliceDb.collection("scores").doc("score_alice_1").delete());
 });
+
+test("Unauthenticated guests (guest_*) can join, play, and leave PIN-addressed Cloud Quiz, Arcade, and Speaking rooms without host tampering", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = new Date(Date.now() - 5000);
+  const GUEST_ID = "guest_device_alpha1";
+
+  // 1. Quiz Room (create must start in LOBBY, then host advances to QUESTION)
+  await assertSucceeds(
+    aliceDb.collection("quiz_rooms").doc(ROOM_CODE).set({
+      hostUid: ALICE_UID,
+      hostName: "Alice",
+      quizTitle: "Storyline Case #1",
+      cefrLevel: "B1",
+      status: "LOBBY",
+      currentQuestionIndex: 0,
+      questionStartedAtMs: Date.now() - 2000,
+      questions: [sampleQuestion()],
+      leaderboard: [],
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("quiz_rooms").doc(ROOM_CODE).collection("players").doc(BOB_UID).set({
+      playerUid: BOB_UID,
+      roomCode: ROOM_CODE,
+      hostUid: ALICE_UID,
+      nickname: "Bob",
+      avatarColor: "CORAL",
+      score: 0,
+      streak: 0,
+      lastAnswerIndex: -1,
+      lastAnsweredQuestion: -1,
+      lastAnswerCorrect: false,
+      lastPointsEarned: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("quiz_rooms").doc(ROOM_CODE).update({
+      status: "QUESTION",
+      questionStartedAtMs: Date.now() - 1500,
+      updatedAt: new Date(Date.now() - 1500),
+    })
+  );
+
+  await assertSucceeds(unauthDb.collection("quiz_rooms").doc(ROOM_CODE).get());
+  await assertFails(
+    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("players").doc("short_bad").set({
+      playerUid: "short_bad",
+      roomCode: ROOM_CODE,
+      hostUid: ALICE_UID,
+      nickname: "Bad",
+      avatarColor: "INDIGO",
+      score: 0,
+      streak: 0,
+      lastAnswerIndex: -1,
+      lastAnsweredQuestion: -1,
+      lastAnswerCorrect: false,
+      lastPointsEarned: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("players").doc(GUEST_ID).set({
+      playerUid: GUEST_ID,
+      roomCode: ROOM_CODE,
+      hostUid: ALICE_UID,
+      nickname: "Guest Layla",
+      avatarColor: "MINT",
+      score: 0,
+      streak: 0,
+      lastAnswerIndex: -1,
+      lastAnsweredQuestion: -1,
+      lastAnswerCorrect: false,
+      lastPointsEarned: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("players").doc(GUEST_ID).update({
+      score: 900,
+      streak: 1,
+      lastAnswerIndex: 0,
+      lastAnsweredQuestion: 0,
+      lastAnswerCorrect: true,
+      lastPointsEarned: 900,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  // Guest cannot modify Bob's player doc, advance room phase, or delete the room
+  await assertFails(
+    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("players").doc(BOB_UID).update({
+      score: 10,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).update({
+      status: "REVEAL",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(unauthDb.collection("quiz_rooms").doc(ROOM_CODE).delete());
+  // Guest can leave (delete own guest_* doc)
+  await assertSucceeds(
+    unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("players").doc(GUEST_ID).delete()
+  );
+
+  // 2. Arcade Room
+  const ARCADE_PIN = "ARC991";
+  const initialTeams = [
+    { id: "team_a", name: "Team A", accentColor: "INDIGO", motto: "Fast" },
+    { id: "team_b", name: "Team B", accentColor: "CORAL", motto: "Smart" },
+  ];
+  const initialMetrics = {
+    team_a: {
+      teamId: "team_a",
+      teamName: "Team A",
+      accentColor: "INDIGO",
+      points: 0,
+      completedTasks: 0,
+      targetTasks: 8,
+      attemptedTasks: 0,
+      correctTasks: 0,
+      accuracyPct: 100,
+      streak: 0,
+      memberNames: [],
+    },
+    team_b: {
+      teamId: "team_b",
+      teamName: "Team B",
+      accentColor: "CORAL",
+      points: 0,
+      completedTasks: 0,
+      targetTasks: 8,
+      attemptedTasks: 0,
+      correctTasks: 0,
+      accuracyPct: 100,
+      streak: 0,
+      memberNames: [],
+    },
+  };
+  await assertSucceeds(
+    aliceDb.collection("arcade_rooms").doc(ARCADE_PIN).set({
+      visibility: "CLUB",
+      roomCode: ARCADE_PIN,
+      hostUid: ALICE_UID,
+      hostName: "Alice",
+      gameMode: "ROCKET",
+      gameTitle: "Rocket Fuel",
+      status: "LOBBY",
+      teamCount: 2,
+      targetTasks: 8,
+      teams: initialTeams,
+      teamMetrics: initialMetrics,
+      players: {},
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(unauthDb.collection("arcade_rooms").doc(ARCADE_PIN).get());
+  await assertFails(unauthDb.collection("arcade_rooms").get());
+  await assertSucceeds(
+    unauthDb.collection("arcade_rooms").doc(ARCADE_PIN).update({
+      players: {
+        [GUEST_ID]: {
+          playerUid: GUEST_ID,
+          nickname: "Guest Ziad",
+          avatarColor: "INDIGO",
+          teamId: "team_a",
+          points: 120,
+          completedTasks: 1,
+          correctTasks: 1,
+          attemptedTasks: 1,
+        },
+      },
+      teamMetrics: {
+        ...initialMetrics,
+        team_a: { ...initialMetrics.team_a, points: 120, completedTasks: 1, attemptedTasks: 1, correctTasks: 1, memberNames: ["Guest Ziad"] },
+      },
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  // Guest cannot mutate host-only fields in arcade_rooms
+  await assertFails(
+    unauthDb.collection("arcade_rooms").doc(ARCADE_PIN).update({
+      status: "PLAYING",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    unauthDb.collection("arcade_rooms").doc(ARCADE_PIN).collection("messages").doc("arc_g_1").set({
+      roomCode: ARCADE_PIN,
+      senderUid: GUEST_ID,
+      senderName: "Guest Ziad",
+      avatarColor: "INDIGO",
+      hostSender: false,
+      messageType: "TEXT",
+      text: "Go Team A!",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // 3. Speaking Room
+  const SPK_PIN = "SPK882";
+  await assertSucceeds(
+    aliceDb.collection("speaking_rooms").doc(SPK_PIN).set({
+      visibility: "CLUB",
+      roomCode: SPK_PIN,
+      hostUid: ALICE_UID,
+      hostName: "Alice",
+      status: "ACTIVE",
+      roundNumber: 1,
+      totalRounds: 2,
+      turnDurationSec: 45,
+      cefrFilter: "ALL",
+      categoryFilter: "ALL",
+      challengeId: "sp_1",
+      players: {},
+      turns: [],
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(unauthDb.collection("speaking_rooms").doc(SPK_PIN).get());
+  await assertFails(unauthDb.collection("speaking_rooms").get());
+  await assertSucceeds(
+    unauthDb.collection("speaking_rooms").doc(SPK_PIN).update({
+      players: {
+        [GUEST_ID]: {
+          playerUid: GUEST_ID,
+          nickname: "Guest Nour",
+          avatarColor: "CORAL",
+          totalScore: 88,
+          turnsPlayed: 1,
+          bestTurnScore: 88,
+          bonusWordsMatched: 3,
+        },
+      },
+      turns: [
+        {
+          id: "t_1",
+          roundNumber: 1,
+          playerUid: GUEST_ID,
+          playerName: "Guest Nour",
+          totalScore: 88,
+          matchedTargetWords: ["schedule"],
+        },
+      ],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  // Guest cannot mutate host-only fields in speaking_rooms
+  await assertFails(
+    unauthDb.collection("speaking_rooms").doc(SPK_PIN).update({
+      roundNumber: 2,
+      challengeId: "sp_2",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
 

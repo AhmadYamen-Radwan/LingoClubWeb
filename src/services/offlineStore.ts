@@ -16,6 +16,7 @@ import {
   WeeklyProgressRecord,
 } from '../types';
 import { createDefaultProfile } from '../utils/constants';
+import { ensureGuestProfileUserId, isGuestActorId } from '../utils/roomAccess';
 import {
   THEME_STORAGE_KEY,
   ThemeMode,
@@ -45,6 +46,7 @@ const KEYS = {
   recentStickers: 'lingoclub_v1_recent_stickers',
   hiddenClubIds: 'lingoclub_v1_hidden_clubs',
   sessionMode: 'lingoclub_v1_session_mode',
+  guestId: 'lingoclub_v1_guest_id',
 };
 
 export type PersistedSessionMode = 'CLOUD' | 'OFFLINE';
@@ -258,12 +260,30 @@ export const offlineStore = {
     }
   },
 
+  getOrCreateGuestId(): string {
+    const savedId = safeGet<string | null>(KEYS.guestId, null);
+    if (isGuestActorId(savedId)) {
+      return savedId!;
+    }
+    const created = ensureGuestProfileUserId(savedId);
+    safeSet(KEYS.guestId, created);
+    return created;
+  },
+
   getProfile(fallbackName = 'Offline Explorer'): UserProfile {
+    const guestId = this.getOrCreateGuestId();
     const saved = safeGet<Partial<UserProfile> | null>(KEYS.profile, null);
-    if (!saved) return createDefaultProfile({ displayName: fallbackName });
+    if (!saved) {
+      const created = createDefaultProfile({ userId: guestId, displayName: fallbackName });
+      safeSet(KEYS.profile, created);
+      return created;
+    }
+    const resolvedUserId =
+      saved.userId && saved.userId !== 'offline_explorer' ? saved.userId : guestId;
     return {
-      ...createDefaultProfile({ displayName: fallbackName }),
+      ...createDefaultProfile({ userId: guestId, displayName: fallbackName }),
       ...saved,
+      userId: resolvedUserId,
       earnedBadges: Array.isArray(saved.earnedBadges) ? saved.earnedBadges : [],
       pinnedEvidenceIds: Array.isArray(saved.pinnedEvidenceIds) ? saved.pinnedEvidenceIds : [],
       completedAudiobookChapters: Array.isArray(saved.completedAudiobookChapters)

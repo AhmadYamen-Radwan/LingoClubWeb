@@ -7,6 +7,18 @@ import { buildGoogleOAuthCustomParams, extractGoogleOAuthClientId } from './auth
 import { resolveAutoResumeRoute } from './gameLogic';
 import { offlineStore } from '../services/offlineStore';
 import { nearbySync, rebuildTeamMetrics } from '../services/nearbySync';
+import {
+  CLOUD_JOIN_OFFLINE_ERROR,
+  assertCloudJoinOnline,
+  clearRoomClosed,
+  ensureGuestProfileUserId,
+  generateGuestActorId,
+  isGuestActorId,
+  markRoomClosed,
+  resolveEffectiveUid,
+  shouldAcceptRoomSnapshot,
+  shouldRestoreBookmarkedRoom,
+} from './roomAccess';
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -339,3 +351,126 @@ test('offlineStore persists and clears sessionMode cleanly', (t) => {
   offlineStore.setSessionMode(null);
   assert.equal(offlineStore.getSessionMode(), null);
 });
+
+test('guest actor ID generation, normalization, and effective UID resolution', () => {
+  const idA = generateGuestActorId();
+  const idB = generateGuestActorId();
+  assert.notEqual(idA, idB);
+  assert.equal(isGuestActorId(idA), true);
+  assert.equal(isGuestActorId('offline_explorer'), false);
+  assert.equal(isGuestActorId('guest_short'), false);
+
+  assert.equal(ensureGuestProfileUserId(idA), idA);
+  const upgraded = ensureGuestProfileUserId('offline_explorer');
+  assert.equal(isGuestActorId(upgraded), true);
+
+  assert.equal(
+    resolveEffectiveUid({ authUid: 'firebase_uid_1', isOfflineMode: false, profileUserId: idA }),
+    'firebase_uid_1'
+  );
+  assert.equal(
+    resolveEffectiveUid({ authUid: 'firebase_uid_1', isOfflineMode: true, profileUserId: idA }),
+    idA
+  );
+});
+
+test('closed room tracking prevents stale snapshots or auto-reopen until re-hosted/re-joined', () => {
+  const closed = new Set<string>();
+  assert.equal(shouldAcceptRoomSnapshot({ roomCode: 'ABC123', closedCodes: closed }), true);
+
+  markRoomClosed(closed, 'abc123');
+  assert.equal(shouldAcceptRoomSnapshot({ roomCode: 'ABC123', closedCodes: closed }), false);
+
+  assert.equal(
+    shouldRestoreBookmarkedRoom({
+      bookmark: { kind: 'QUIZ', mode: 'CLOUD', roomCode: 'ABC123', isHost: true, title: 'Quiz', updatedAtMs: 1 },
+      isOfflineMode: false,
+      hasAuthUser: true,
+      browserOnline: true,
+      closedCodes: closed,
+    }),
+    false
+  );
+
+  clearRoomClosed(closed, 'ABC123');
+  assert.equal(shouldAcceptRoomSnapshot({ roomCode: 'ABC123', closedCodes: closed }), true);
+});
+
+test('shouldRestoreBookmarkedRoom allows online guests to restore joined Cloud rooms but blocks offline Cloud restore and guest hosts', () => {
+  const closed = new Set<string>();
+
+  // Online guest restoring joined Cloud Quiz room -> allowed
+  assert.equal(
+    shouldRestoreBookmarkedRoom({
+      bookmark: { kind: 'QUIZ', mode: 'CLOUD', roomCode: 'PIN123', isHost: false, title: 'Quiz', updatedAtMs: 1 },
+      isOfflineMode: true,
+      hasAuthUser: false,
+      browserOnline: true,
+      closedCodes: closed,
+    }),
+    true
+  );
+
+  // Offline guest restoring joined Cloud Quiz room -> blocked
+  assert.equal(
+    shouldRestoreBookmarkedRoom({
+      bookmark: { kind: 'QUIZ', mode: 'CLOUD', roomCode: 'PIN123', isHost: false, title: 'Quiz', updatedAtMs: 1 },
+      isOfflineMode: true,
+      hasAuthUser: false,
+      browserOnline: false,
+      closedCodes: closed,
+    }),
+    false
+  );
+
+  // Offline / unauthenticated user restoring host Cloud room -> blocked
+  assert.equal(
+    shouldRestoreBookmarkedRoom({
+      bookmark: { kind: 'ARCADE', mode: 'CLOUD', roomCode: 'PIN123', isHost: true, title: 'Arcade', updatedAtMs: 1 },
+      isOfflineMode: true,
+      hasAuthUser: false,
+      browserOnline: true,
+      closedCodes: closed,
+    }),
+    false
+  );
+
+  // Signed-in host restoring open Cloud room -> allowed
+  assert.equal(
+    shouldRestoreBookmarkedRoom({
+      bookmark: { kind: 'ARCADE', mode: 'CLOUD', roomCode: 'PIN123', isHost: true, title: 'Arcade', updatedAtMs: 1 },
+      isOfflineMode: false,
+      hasAuthUser: true,
+      browserOnline: true,
+      closedCodes: closed,
+    }),
+    true
+  );
+
+  // Local room always restores when unclosed
+  assert.equal(
+    shouldRestoreBookmarkedRoom({
+      bookmark: { kind: 'SPEAKING', mode: 'LOCAL', roomCode: 'LOC999', isHost: true, title: 'Speaking', updatedAtMs: 1 },
+      isOfflineMode: true,
+      hasAuthUser: false,
+      browserOnline: false,
+      closedCodes: closed,
+    }),
+    true
+  );
+});
+
+test('assertCloudJoinOnline rejects offline browser and unreachable Firestore server', async () => {
+  await assert.rejects(
+    () => assertCloudJoinOnline({ browserOnline: false, testServerReachable: async () => true }),
+    { message: CLOUD_JOIN_OFFLINE_ERROR }
+  );
+  await assert.rejects(
+    () => assertCloudJoinOnline({ browserOnline: true, testServerReachable: async () => false }),
+    { message: CLOUD_JOIN_OFFLINE_ERROR }
+  );
+  await assert.doesNotReject(() =>
+    assertCloudJoinOnline({ browserOnline: true, testServerReachable: async () => true })
+  );
+});
+

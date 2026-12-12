@@ -1217,7 +1217,7 @@ export const ArcadeView: React.FC = () => {
                       {m.senderName}
                     </bdi>
                     <span className="xs muted">{formatRelTime(m.createdAtMs)}</span>
-                    {(mine || isHostOfRoom) ? (
+                    {(mine || isHostOfRoom) && !(hostArcadeMode === 'CLOUD' && isOfflineMode) ? (
                       <button
                         type="button"
                         className="btn-ghost"
@@ -1394,16 +1394,15 @@ export const ArcadeView: React.FC = () => {
               type="button"
               className="btn btn-primary btn-sm"
               onClick={async () => {
-                if (isOfflineMode) {
-                  setJoinPinInput(hostArcadeRoom.bridgedCloudPin || hostArcadeRoom.roomCode);
-                  setCloudPromptAction('JOIN');
-                  return;
+                try {
+                  await joinHostArcadeRoom({
+                    roomCode: hostArcadeRoom.bridgedCloudPin || hostArcadeRoom.roomCode,
+                    nickname: joinNickInput || profile.displayName,
+                    preferredMode: 'CLOUD',
+                  });
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : 'Unable to switch to Cloud room.', 'error');
                 }
-                await joinHostArcadeRoom({
-                  roomCode: hostArcadeRoom.bridgedCloudPin || hostArcadeRoom.roomCode,
-                  nickname: joinNickInput || profile.displayName,
-                  preferredMode: 'CLOUD',
-                });
               }}
             >
               Switch to Cloud Room →
@@ -3021,16 +3020,15 @@ export const ArcadeView: React.FC = () => {
                 type="button"
                 className="btn btn-primary btn-sm"
                 onClick={async () => {
-                  if (isOfflineMode) {
-                    setJoinPinInput(hostArcadeRoom.bridgedCloudPin || hostArcadeRoom.roomCode);
-                    setCloudPromptAction('JOIN');
-                    return;
+                  try {
+                    await joinHostArcadeRoom({
+                      roomCode: hostArcadeRoom.bridgedCloudPin || hostArcadeRoom.roomCode,
+                      nickname: joinNickInput || profile.displayName,
+                      preferredMode: 'CLOUD',
+                    });
+                  } catch (err) {
+                    toast(err instanceof Error ? err.message : 'Unable to switch to Cloud room.', 'error');
                   }
-                  await joinHostArcadeRoom({
-                    roomCode: hostArcadeRoom.bridgedCloudPin || hostArcadeRoom.roomCode,
-                    nickname: joinNickInput || profile.displayName,
-                    preferredMode: 'CLOUD',
-                  });
                 }}
               >
                 Switch to Cloud Room →
@@ -3289,7 +3287,7 @@ export const ArcadeView: React.FC = () => {
         {cloudPromptAction ? (
           <div className="cloud-bridge-banner" data-testid="arcade-cloud-signin-banner">
             <span className="small" style={{ fontWeight: 700 }}>
-              ☁️ Google Sign-In enables Cloud cross-device hosting, PIN joining, and bridging local rooms.
+              ☁️ Google Sign-In enables Cloud cross-device hosting and bridging local rooms.
             </span>
             <div className="row-wrap">
               <button

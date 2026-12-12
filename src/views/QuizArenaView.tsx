@@ -980,17 +980,16 @@ export const QuizArenaView: React.FC = () => {
               type="button"
               className="btn btn-primary btn-sm"
               onClick={async () => {
-                if (isOfflineMode) {
-                  setJoinPin(room.bridgedCloudPin || room.roomCode);
-                  setCloudPromptAction({ kind: 'JOIN' });
-                  return;
+                try {
+                  await joinRoomByPin({
+                    roomCode: room.bridgedCloudPin || room.roomCode,
+                    nickname: joinNick || profile.displayName,
+                    avatarColor: joinColor,
+                    preferredMode: 'CLOUD',
+                  });
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : 'Could not switch to Cloud room.', 'error');
                 }
-                await joinRoomByPin({
-                  roomCode: room.bridgedCloudPin || room.roomCode,
-                  nickname: joinNick || profile.displayName,
-                  avatarColor: joinColor,
-                  preferredMode: 'CLOUD',
-                });
               }}
             >
               Switch to Cloud Room →
@@ -1001,7 +1000,7 @@ export const QuizArenaView: React.FC = () => {
         {cloudPromptAction ? (
           <div className="cloud-bridge-banner" data-testid="quiz-room-cloud-signin-banner">
             <span className="small" style={{ fontWeight: 700 }}>
-              ☁️ Sign in with Google to connect or switch this Quiz Room to Cloud sync.
+              ☁️ Sign in with Google to host or connect this Quiz Room to Cloud sync.
             </span>
             <div className="row-wrap">
               <button
@@ -1855,7 +1854,7 @@ export const QuizArenaView: React.FC = () => {
                           <span dir={resolveTextDirection(m.senderName)} className="xs muted bidi-auto" style={{ fontWeight: 700 }}>
                             {m.senderName} {m.hostSender ? '· Host' : ''}
                           </span>
-                          {(mine || isHost) ? (
+                          {(mine || isHost) && !(roomSession.mode === 'CLOUD' && isOfflineMode) ? (
                             <button
                               type="button"
                               className="btn btn-ghost btn-sm"
@@ -2357,7 +2356,7 @@ export const QuizArenaView: React.FC = () => {
       {cloudPromptAction ? (
         <div className="cloud-bridge-banner" data-testid="quiz-hub-cloud-signin-banner">
           <span className="small" style={{ fontWeight: 700 }}>
-            ☁️ Sign in with Google to host or join Cloud Cross-Device Quiz Rooms.
+            ☁️ Sign in with Google to host or connect Cloud Cross-Device Quiz Rooms.
           </span>
           <div className="row-wrap">
             <button

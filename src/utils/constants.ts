@@ -7,6 +7,7 @@ import {
   SessionRecord,
   UserProfile,
 } from '../types';
+import { generateGuestActorId } from './roomAccess';
 
 export const CEFR_LEVELS: CefrLevel[] = [
   CefrLevel.A1,
@@ -313,7 +314,7 @@ export function generatePin6(): string {
 }
 
 export function createDefaultProfile({
-  userId = 'offline_explorer',
+  userId,
   displayName = 'Offline Explorer',
   learningLevel = CefrLevel.B1,
 }: {
@@ -322,7 +323,7 @@ export function createDefaultProfile({
   learningLevel?: CefrLevel | string;
 } = {}): UserProfile {
   return {
-    userId,
+    userId: userId || generateGuestActorId(),
     displayName,
     learningLevel,
     xp: 0,

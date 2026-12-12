@@ -13,6 +13,13 @@ import {
 } from '../services/speechMedia';
 import { LocalSpeakingRoom, nearbySync } from '../services/nearbySync';
 import { RoomClosedError, RoomNotFoundError, firebaseClient } from '../services/firebaseClient';
+import {
+  assertCloudJoinOnline,
+  clearRoomClosed,
+  markRoomClosed,
+  shouldAcceptRoomSnapshot,
+  shouldRestoreBookmarkedRoom,
+} from '../utils/roomAccess';
 import { useSoundEffects } from '../hooks/useSoundEffects';
 import { shouldCelebrateSpeakingTurn } from '../utils/confetti';
 import {
@@ -86,11 +93,14 @@ export const SpeakingView: React.FC = () => {
     signInWithGoogle,
     activeRoomBookmark,
     setRoomBookmark,
+    cloudSyncState,
+    recheckCloudConnection,
     trackCloudSync,
     reportCloudMetadata,
     isArabic,
     uiStrings,
   } = useApp();
+  const browserOnline = cloudSyncState.browserOnline;
   const { playEvent } = useSoundEffects();
 
   const [arenaMode, setArenaMode] = useState<ArenaMode>('DUEL');
@@ -155,6 +165,7 @@ export const SpeakingView: React.FC = () => {
     summary: SpeakingMilestoneSummary;
   } | null>(null);
   const celebratedMilestoneKeysRef = useRef<Set<string>>(new Set());
+  const closedSpeakingCodesRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setSelectedTargetWords(currentChallenge.targetWords);
@@ -191,9 +202,15 @@ export const SpeakingView: React.FC = () => {
         code,
         (room) => {
           if (!room) {
+            markRoomClosed(closedSpeakingCodesRef.current, code);
             setSpeakingRoom(null);
             setRoomBookmark(null);
-          } else {
+          } else if (
+            shouldAcceptRoomSnapshot({
+              roomCode: room.roomCode,
+              closedCodes: closedSpeakingCodesRef.current,
+            })
+          ) {
             setSpeakingRoom(room);
           }
         },
@@ -203,7 +220,19 @@ export const SpeakingView: React.FC = () => {
     }
     return nearbySync.subscribe((evt) => {
       if (evt.type === 'SPEAKING_ROOM_UPDATED' && evt.roomCode === code) {
-        setSpeakingRoom(nearbySync.getSpeakingRoom(code));
+        const nextLocal = nearbySync.getSpeakingRoom(code);
+        if (!nextLocal) {
+          markRoomClosed(closedSpeakingCodesRef.current, code);
+          setSpeakingRoom(null);
+          setRoomBookmark(null);
+        } else if (
+          shouldAcceptRoomSnapshot({
+            roomCode: nextLocal.roomCode,
+            closedCodes: closedSpeakingCodesRef.current,
+          })
+        ) {
+          setSpeakingRoom(nextLocal);
+        }
       }
     });
   }, [reportCloudMetadata, setRoomBookmark, speakingRoom?.roomCode, speakingRoomMode]);
@@ -212,8 +241,19 @@ export const SpeakingView: React.FC = () => {
   const attemptedBookmarkRef = useRef<string>('');
   useEffect(() => {
     if (speakingRoom || !activeRoomBookmark || activeRoomBookmark.kind !== 'SPEAKING') return;
-    if (activeRoomBookmark.mode === 'CLOUD' && isOfflineMode) return;
-    const key = `${activeRoomBookmark.mode}:${activeRoomBookmark.roomCode}:${isOfflineMode ? 'off' : 'cloud'}`;
+    if (
+      !shouldRestoreBookmarkedRoom({
+        bookmark: activeRoomBookmark,
+        isOfflineMode,
+        hasAuthUser: !isOfflineMode,
+        browserOnline,
+        currentRoomCode: null,
+        closedCodes: closedSpeakingCodesRef.current,
+      })
+    ) {
+      return;
+    }
+    const key = `${activeRoomBookmark.mode}:${activeRoomBookmark.roomCode}:${currentUid}:${browserOnline ? 'on' : 'off'}`;
     if (attemptedBookmarkRef.current === key) return;
     attemptedBookmarkRef.current = key;
 
@@ -235,20 +275,35 @@ export const SpeakingView: React.FC = () => {
           setArenaMode('ROOM');
           return;
         }
+        markRoomClosed(closedSpeakingCodesRef.current, activeRoomBookmark.roomCode);
         setRoomBookmark(null);
-      } else if (!isOfflineMode) {
+      } else {
         try {
+          await assertCloudJoinOnline({
+            browserOnline,
+            testServerReachable: () => recheckCloudConnection(true),
+          });
           const cloud = await firebaseClient.reconnectCloudSpeakingRoom({
             roomCode: activeRoomBookmark.roomCode,
             nickname: profile.displayName || 'Speaker',
             avatarColor: 'CORAL',
+            actorUid: currentUid,
           });
+          if (
+            !shouldAcceptRoomSnapshot({
+              roomCode: cloud.roomCode,
+              closedCodes: closedSpeakingCodesRef.current,
+            })
+          ) {
+            return;
+          }
           setSpeakingRoomMode('CLOUD');
           setSpeakingRoom(cloud);
           setArenaMode('ROOM');
           return;
         } catch (err) {
           if (err instanceof RoomNotFoundError || err instanceof RoomClosedError) {
+            markRoomClosed(closedSpeakingCodesRef.current, activeRoomBookmark.roomCode);
             setRoomBookmark(null);
           } else {
             attemptedBookmarkRef.current = '';
@@ -257,7 +312,16 @@ export const SpeakingView: React.FC = () => {
       }
     };
     void restore();
-  }, [activeRoomBookmark, currentUid, isOfflineMode, profile.displayName, setRoomBookmark, speakingRoom]);
+  }, [
+    activeRoomBookmark,
+    browserOnline,
+    currentUid,
+    isOfflineMode,
+    profile.displayName,
+    recheckCloudConnection,
+    setRoomBookmark,
+    speakingRoom,
+  ]);
 
   const rollChallenge = (customCefr = cefrFilter, customCat = categoryFilter): SpeakingChallenge => {
     const base = pickRandomSpeakingChallenge({
@@ -662,6 +726,7 @@ export const SpeakingView: React.FC = () => {
               totalRounds,
               turnDurationSec: turnSec,
             });
+      clearRoomClosed(closedSpeakingCodesRef.current, created.roomCode);
       celebratedMilestoneKeysRef.current.clear();
       setSpeakingRoomMode(targetMode);
       setSpeakingRoom(created);
@@ -677,6 +742,7 @@ export const SpeakingView: React.FC = () => {
         mode: targetMode,
         roomCode: created.roomCode,
         title: firstChallenge.title,
+        isHost: true,
         updatedAtMs: Date.now(),
       });
       setCloudPromptAction(null);
@@ -711,6 +777,7 @@ export const SpeakingView: React.FC = () => {
           nickname: profile.displayName || 'Speaker',
           avatarColor: 'CORAL',
         });
+        clearRoomClosed(closedSpeakingCodesRef.current, clean);
         celebratedMilestoneKeysRef.current.clear();
         setSpeakingRoomMode('LOCAL');
         setSpeakingRoom(joined);
@@ -727,6 +794,7 @@ export const SpeakingView: React.FC = () => {
           title:
             SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === joined.challengeId)?.title ||
             'Speaking Room',
+          isHost: joined.hostUid === currentUid,
           updatedAtMs: Date.now(),
         });
         setCloudPromptAction(null);
@@ -737,37 +805,18 @@ export const SpeakingView: React.FC = () => {
       const targetCloudPin =
         preferredMode === 'AUTO' && localCheck?.bridgedCloudPin ? localCheck.bridgedCloudPin : clean;
 
-      if (isOfflineMode) {
-        if (preferredMode === 'AUTO' && localCheck) {
-          const joined = nearbySync.joinSpeakingRoom({
-            roomCode: clean,
-            playerUid: currentUid,
-            nickname: profile.displayName || 'Speaker',
-            avatarColor: 'CORAL',
-          });
-          setSpeakingRoomMode('LOCAL');
-          setSpeakingRoom(joined);
-          setRoomBookmark({
-            kind: 'SPEAKING',
-            mode: 'LOCAL',
-            roomCode: clean,
-            title:
-              SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === joined.challengeId)?.title ||
-              'Speaking Room',
-            updatedAtMs: Date.now(),
-          });
-          playEvent('answer-reveal');
-          return;
-        }
-        setCloudPromptAction('JOIN');
-        return;
-      }
+      await assertCloudJoinOnline({
+        browserOnline,
+        testServerReachable: () => recheckCloudConnection(true),
+      });
+      clearRoomClosed(closedSpeakingCodesRef.current, targetCloudPin);
 
       const joined = await trackCloudSync(() =>
         firebaseClient.joinCloudSpeakingRoom({
           roomCode: targetCloudPin,
           nickname: profile.displayName || 'Speaker',
           avatarColor: 'CORAL',
+          actorUid: currentUid,
         })
       );
       celebratedMilestoneKeysRef.current.clear();
@@ -786,6 +835,7 @@ export const SpeakingView: React.FC = () => {
         title:
           SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === joined.challengeId)?.title ||
           'Speaking Room',
+        isHost: joined.hostUid === currentUid,
         updatedAtMs: Date.now(),
       });
       setCloudPromptAction(null);
@@ -835,6 +885,7 @@ export const SpeakingView: React.FC = () => {
         return cloudRoom;
       });
       nearbySync.markLocalSpeakingBridged(speakingRoom.roomCode, created.roomCode);
+      clearRoomClosed(closedSpeakingCodesRef.current, created.roomCode);
       setSpeakingRoomMode('CLOUD');
       setSpeakingRoom({
         ...created,
@@ -846,6 +897,7 @@ export const SpeakingView: React.FC = () => {
         mode: 'CLOUD',
         roomCode: created.roomCode,
         title: roomChallenge.title,
+        isHost: true,
         updatedAtMs: Date.now(),
       });
       setCloudPromptAction(null);
@@ -895,7 +947,7 @@ export const SpeakingView: React.FC = () => {
       nextPlayers[currentUid] = {
         playerUid: currentUid,
         nickname: profile.displayName || 'Speaker',
-        avatarColor: nextPlayers[currentUid]?.avatarColor || 'INDIGO',
+        avatarColor: nextPlayers[currentUid]?.avatarColor || 'CORAL',
         totalScore: playerTurns.reduce((s, t) => s + Number(t.totalScore || 0), 0),
         turnsPlayed: playerTurns.length,
         bestTurnScore: playerTurns.reduce((mx, t) => Math.max(mx, Number(t.totalScore || 0)), 0),
@@ -905,9 +957,12 @@ export const SpeakingView: React.FC = () => {
         ),
       };
       await trackCloudSync(() =>
-        firebaseClient.updateCloudSpeakingRoom(speakingRoom.roomCode, {
-          turns: nextTurns,
-          players: nextPlayers,
+        firebaseClient.recordCloudSpeakingTurn({
+          roomCode: speakingRoom.roomCode,
+          turn: turnPayload,
+          nickname: profile.displayName || 'Speaker',
+          avatarColor: speakingRoom.players[currentUid]?.avatarColor || 'CORAL',
+          actorUid: currentUid,
         })
       );
       setSpeakingRoom({ ...speakingRoom, turns: nextTurns, players: nextPlayers, updatedAtMs: Date.now() });
@@ -1970,6 +2025,7 @@ export const SpeakingView: React.FC = () => {
                           mode: speakingRoomMode,
                           roomCode: speakingRoom.roomCode,
                           title: next.title,
+                          isHost: speakingRoom.hostUid === currentUid,
                           updatedAtMs: Date.now(),
                         });
                         setRoomTranscript('');
@@ -1989,24 +2045,30 @@ export const SpeakingView: React.FC = () => {
                     className="btn btn-danger-soft btn-sm"
                     onClick={async () => {
                       stopMicIfActive();
-                      if (speakingRoomMode === 'CLOUD') {
-                        if (speakingRoom.hostUid === currentUid) {
-                          await firebaseClient.deleteCloudSpeakingRoom(speakingRoom.roomCode);
-                        } else {
-                          const nextPlayers = { ...(speakingRoom.players || {}) };
-                          delete nextPlayers[currentUid];
-                          await firebaseClient.updateCloudSpeakingRoom(speakingRoom.roomCode, {
-                            players: nextPlayers,
-                          });
-                        }
-                      } else {
-                        nearbySync.leaveSpeakingRoom({
-                          roomCode: speakingRoom.roomCode,
-                          playerUid: currentUid,
-                        });
-                      }
+                      const code = speakingRoom.roomCode;
+                      const isHostOfSpeaking = speakingRoom.hostUid === currentUid;
+                      markRoomClosed(closedSpeakingCodesRef.current, code);
                       setRoomBookmark(null);
                       setSpeakingRoom(null);
+                      try {
+                        if (speakingRoomMode === 'CLOUD') {
+                          if (isHostOfSpeaking) {
+                            await firebaseClient.deleteCloudSpeakingRoom(code);
+                          } else {
+                            await firebaseClient.leaveCloudSpeakingPlayer({
+                              roomCode: code,
+                              actorUid: currentUid,
+                            });
+                          }
+                        } else {
+                          nearbySync.leaveSpeakingRoom({
+                            roomCode: code,
+                            playerUid: currentUid,
+                          });
+                        }
+                      } catch {
+                        // Room already exited & marked closed locally
+                      }
                     }}
                   >
                     Leave Room
@@ -2257,7 +2319,7 @@ export const SpeakingView: React.FC = () => {
           {cloudPromptAction ? (
             <div className="cloud-bridge-banner" data-testid="speaking-cloud-signin-banner">
               <span className="small" style={{ fontWeight: 700 }}>
-                ☁️ Sign in with Google to host, join, or connect Speaking Rooms across Cloud devices.
+                ☁️ Sign in with Google to host or connect Speaking Rooms across Cloud devices.
               </span>
               <div className="row-wrap">
                 <button

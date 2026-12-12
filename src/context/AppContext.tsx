@@ -79,6 +79,14 @@ import {
   isTransientNetworkOrOfflineError,
   processMutationQueue,
 } from '../utils/offlineSyncQueue';
+import {
+  assertCloudJoinOnline,
+  clearRoomClosed,
+  markRoomClosed,
+  resolveEffectiveUid,
+  shouldAcceptRoomSnapshot,
+  shouldRestoreBookmarkedRoom,
+} from '../utils/roomAccess';
 
 export { resolveInitialRouteFromSearch };
 
@@ -390,6 +398,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeRoomBookmark, setActiveRoomBookmarkState] = useState<ActiveRoomBookmark | null>(() =>
     offlineStore.getActiveRoomBookmark()
   );
+  const activeRoomBookmarkRef = useRef<ActiveRoomBookmark | null>(activeRoomBookmark);
+  activeRoomBookmarkRef.current = activeRoomBookmark;
 
   const [customQuizzes, setCustomQuizzes] = useState<QuizPack[]>(() => offlineStore.getCustomQuizzes());
   const [customDecks, setCustomDecks] = useState<FlashcardDeck[]>(() => offlineStore.getCustomDecks());
@@ -424,6 +434,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [hostAlerts, setHostAlerts] = useState<HostAlert[]>([]);
   const prevPlayersByRoomRef = useRef<Record<string, RoomPlayer[]>>({});
   const seenDeparturesRef = useRef<Set<string>>(new Set());
+  const closedRoomCodesRef = useRef<Set<string>>(new Set());
+  const hostArcadeRoomRef = useRef<HostArcadeRoom | null>(hostArcadeRoom);
+  hostArcadeRoomRef.current = hostArcadeRoom;
+  const roomSessionRef = useRef<RoomSession | null>(roomSession);
+  roomSessionRef.current = roomSession;
 
   const [teamBuzzer, setTeamBuzzer] = useState<TeamBuzzerState>(() => ({
     open: false,
@@ -456,7 +471,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const confettiVersion = confettiEvent.version;
   const confettiPreset = confettiEvent.preset;
 
-  const currentUid = user?.uid && !isOfflineMode ? user.uid : profile.userId || 'offline_explorer';
+  const [guestActorId] = useState<string>(() => offlineStore.getOrCreateGuestId());
+  const currentUid = resolveEffectiveUid({
+    authUid: user?.uid,
+    isOfflineMode,
+    profileUserId: guestActorId,
+  });
 
   useEffect(() => {
     document.documentElement.classList.toggle('reduce-effects', reduceEffects);
@@ -845,12 +865,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [navigate, reportCloudMetadata, toast]);
 
+  const setRoomBookmark = useCallback((bookmark: ActiveRoomBookmark | null) => {
+    if (bookmark?.roomCode) {
+      clearRoomClosed(closedRoomCodesRef.current, bookmark.roomCode);
+    }
+    offlineStore.saveActiveRoomBookmark(bookmark);
+    setActiveRoomBookmarkState(bookmark);
+  }, []);
+
+  const ensureOnlineForCloudRoomJoin = useCallback(async () => {
+    await assertCloudJoinOnline({
+      browserOnline,
+      testServerReachable: () => recheckCloudConnection(true),
+    });
+  }, [browserOnline, recheckCloudConnection]);
+
   // Cross-tab BroadcastChannel & Storage listener for local rooms, host arcade rooms, buzzer, & club chat
   useEffect(() => {
     const syncLocalRooms = () => {
       const snap = nearbySync.getSnapshot();
       setActiveArcadeRooms(Object.values(snap.arcadeRooms));
       setActiveHostArcadeRooms(Object.values(snap.hostArcadeRooms));
+
+      const currentLocalArcade = hostArcadeRoomRef.current;
+      if (currentLocalArcade && hostArcadeMode !== 'CLOUD' && !snap.hostArcadeRooms[currentLocalArcade.roomCode]) {
+        const closedCode = currentLocalArcade.roomCode;
+        markRoomClosed(closedRoomCodesRef.current, closedCode);
+        if (
+          activeRoomBookmarkRef.current?.kind === 'ARCADE' &&
+          activeRoomBookmarkRef.current.roomCode === closedCode
+        ) {
+          setRoomBookmark(null);
+        }
+      }
 
       setHostArcadeRoom((prev) => {
         if (!prev || hostArcadeMode === 'CLOUD') return prev;
@@ -911,6 +958,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       } else {
         setTeamBuzzer((prev) => (prev.activeBuzz ? { ...prev, activeBuzz: null } : prev));
+      }
+
+      const currentLocalQuiz = roomSessionRef.current;
+      if (currentLocalQuiz && currentLocalQuiz.mode === 'LOCAL' && !snap.rooms[currentLocalQuiz.roomCode]) {
+        const closedCode = currentLocalQuiz.roomCode;
+        markRoomClosed(closedRoomCodesRef.current, closedCode);
+        if (
+          activeRoomBookmarkRef.current?.kind === 'QUIZ' &&
+          activeRoomBookmarkRef.current.roomCode === closedCode
+        ) {
+          setRoomBookmark(null);
+        }
       }
 
       setRoomSession((prev) => {
@@ -986,7 +1045,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     return unsub;
-  }, [currentUid, hostArcadeMode, pushHostDepartures, sfx, toast]);
+  }, [currentUid, hostArcadeMode, pushHostDepartures, setRoomBookmark, sfx, toast]);
 
   // Keep activeTeamId reconciled with currently available club channels
   useEffect(() => {
@@ -1033,9 +1092,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cloudArcadeCode,
       (nextRoom) => {
         if (!nextRoom) {
+          markRoomClosed(closedRoomCodesRef.current, cloudArcadeCode);
           toast(`Host closed Arcade room ${cloudArcadeCode}.`, 'info');
           delete prevArcadePlayersRef.current[cloudArcadeCode];
+          if (
+            activeRoomBookmarkRef.current?.kind === 'ARCADE' &&
+            activeRoomBookmarkRef.current.roomCode === cloudArcadeCode
+          ) {
+            setRoomBookmark(null);
+          }
           setHostArcadeRoom(null);
+          return;
+        }
+        if (!shouldAcceptRoomSnapshot({ roomCode: nextRoom.roomCode, closedCodes: closedRoomCodesRef.current })) {
           return;
         }
         setHostArcadeRoom((prev) => ({
@@ -1049,6 +1118,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       reportCloudMetadata
     );
     const unsubMsgs = firebaseClient.subscribeCloudArcadeMessages(cloudArcadeCode, (msgs) => {
+      if (!shouldAcceptRoomSnapshot({ roomCode: cloudArcadeCode, closedCodes: closedRoomCodesRef.current })) {
+        return;
+      }
       setHostArcadeRoom((prev) =>
         prev && prev.roomCode === cloudArcadeCode ? { ...prev, messages: msgs } : prev
       );
@@ -1057,7 +1129,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubRoom();
       unsubMsgs();
     };
-  }, [cloudArcadeCode, reportCloudMetadata, toast]);
+  }, [cloudArcadeCode, reportCloudMetadata, setRoomBookmark, toast]);
 
   // Observe Cloud quiz room snapshots when roomSession.mode === 'CLOUD'
   const cloudRoomCode = roomSession?.mode === 'CLOUD' ? roomSession.roomCode : null;
@@ -1070,9 +1142,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cloudRoomCode,
       (room) => {
         if (!room) {
+          markRoomClosed(closedRoomCodesRef.current, cloudRoomCode);
           toast('Host closed the quiz room.', 'info');
           delete prevPlayersByRoomRef.current[cloudRoomCode];
+          if (
+            activeRoomBookmarkRef.current?.kind === 'QUIZ' &&
+            activeRoomBookmarkRef.current.roomCode === cloudRoomCode
+          ) {
+            setRoomBookmark(null);
+          }
           setRoomSession(null);
+          return;
+        }
+        if (!shouldAcceptRoomSnapshot({ roomCode: room.roomCode, closedCodes: closedRoomCodesRef.current })) {
           return;
         }
         setRoomSession((prev) => (prev && prev.roomCode === cloudRoomCode ? { ...prev, room } : prev));
@@ -1084,6 +1166,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     const unsubMsgs = firebaseClient.observeRoomMessages(cloudRoomCode, (msgs) => {
+      if (!shouldAcceptRoomSnapshot({ roomCode: cloudRoomCode, closedCodes: closedRoomCodesRef.current })) {
+        return;
+      }
       setRoomSession((prev) =>
         prev && prev.roomCode === cloudRoomCode
           ? { ...prev, roomMessages: msgs.filter((m) => !isSystemControlMessage(m.text)) }
@@ -1092,6 +1177,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     const unsubPlayers = firebaseClient.observeRoomPlayers(cloudRoomCode, cloudHostUid || '', (players) => {
+      if (!shouldAcceptRoomSnapshot({ roomCode: cloudRoomCode, closedCodes: closedRoomCodesRef.current })) {
+        return;
+      }
       const prevPlayers = prevPlayersByRoomRef.current[cloudRoomCode] || [];
       const departed = detectDepartedPlayers(prevPlayers, players, cloudIsHost, cloudHostUid || '');
       prevPlayersByRoomRef.current[cloudRoomCode] = players;
@@ -1108,7 +1196,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubMsgs();
       unsubPlayers();
     };
-  }, [cloudRoomCode, cloudHostUid, cloudIsHost, pushHostDepartures, reportCloudMetadata, toast]);
+  }, [cloudRoomCode, cloudHostUid, cloudIsHost, pushHostDepartures, reportCloudMetadata, setRoomBookmark, toast]);
 
   const setActiveTeamId = useCallback((teamId: string) => {
     setActiveTeamIdState(teamId);
@@ -1502,11 +1590,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const next = haptics.toggle();
     toast(next ? 'Touch vibration feedback enabled' : 'Touch vibration feedback muted', 'info');
   }, [haptics, toast]);
-
-  const setRoomBookmark = useCallback((bookmark: ActiveRoomBookmark | null) => {
-    offlineStore.saveActiveRoomBookmark(bookmark);
-    setActiveRoomBookmarkState(bookmark);
-  }, []);
 
   const recordMistake = useCallback((item: Omit<MistakeReviewItem, 'id' | 'createdAtMs'>) => {
     const entry: MistakeReviewItem = {
@@ -2396,6 +2479,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             targetTasks,
           })
         );
+        clearRoomClosed(closedRoomCodesRef.current, created.roomCode);
         prevArcadePlayersRef.current[created.roomCode] = [];
         setHostArcadeMode('CLOUD');
         setHostArcadeRoom(created);
@@ -2420,6 +2504,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         teamCount,
         targetTasks,
       });
+      clearRoomClosed(closedRoomCodesRef.current, created.roomCode);
       prevArcadePlayersRef.current[created.roomCode] = [];
       setHostArcadeMode('LOCAL');
       setHostArcadeRoom(created);
@@ -2470,6 +2555,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       teams: hostArcadeRoom.teams,
       teamMetrics: hostArcadeRoom.teamMetrics,
     };
+    clearRoomClosed(closedRoomCodesRef.current, created.roomCode);
     prevArcadePlayersRef.current[created.roomCode] = [];
     setHostArcadeMode('CLOUD');
     setHostArcadeRoom(synced);
@@ -2500,6 +2586,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           avatarColor,
           preferredTeamId,
         });
+        clearRoomClosed(closedRoomCodesRef.current, joined.roomCode);
         prevArcadePlayersRef.current[joined.roomCode] = Object.values(joined.players || {}).map((p) => ({
           playerUid: p.playerUid,
           nickname: p.nickname,
@@ -2529,12 +2616,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const targetCloudPin =
         preferredMode === 'AUTO' && localCheck?.bridgedCloudPin ? localCheck.bridgedCloudPin : clean;
 
-      if (isOfflineMode) {
-        if (preferredMode === 'AUTO' && localCheck) {
-          return joinLocal();
-        }
-        throw new Error('CLOUD_SIGN_IN_REQUIRED');
-      }
+      await ensureOnlineForCloudRoomJoin();
+      clearRoomClosed(closedRoomCodesRef.current, targetCloudPin);
 
       const joinedCloud = await trackCloudSync(() =>
         firebaseClient.joinCloudArcadeRoom({
@@ -2542,6 +2625,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nickname: nick,
           avatarColor,
           preferredTeamId,
+          actorUid: currentUid,
         })
       );
       setHostArcadeMode('CLOUD');
@@ -2558,7 +2642,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toast(`Joined Cloud Arcade Room ${joinedCloud.roomCode}!`, 'info');
       return joinedCloud;
     },
-    [currentUid, isOfflineMode, setRoomBookmark, sfx, toast, trackCloudSync]
+    [currentUid, ensureOnlineForCloudRoomJoin, setRoomBookmark, sfx, toast, trackCloudSync]
   );
 
   const switchHostArcadeTeam = useCallback(
@@ -2604,6 +2688,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             roomCode: hostArcadeRoom.roomCode,
             targetPlayerUid: pid,
             teamId,
+            actorUid: currentUid,
           })
         ).catch(() => {});
         sfx.playClick();
@@ -2774,6 +2859,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             streak,
             eventLabel,
             teamIdFallback,
+            actorUid: currentUid,
           })
         ).catch(() => {});
         return;
@@ -2801,7 +2887,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const playerRec = hostArcadeRoom.players?.[currentUid];
       const senderName = playerRec?.nickname || profileRef.current.displayName || 'Player';
       const avatarColor = playerRec?.avatarColor || 'INDIGO';
-      const hostSender = hostArcadeRoom.hostUid === currentUid;
+      const hostSender = isOfflineMode ? false : hostArcadeRoom.hostUid === currentUid;
       if (hostArcadeMode === 'CLOUD') {
         const tempId = `opt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         setHostArcadeRoom((prev) =>
@@ -2833,6 +2919,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             hostSender,
             messageType,
             text: clean,
+            actorUid: currentUid,
           })
           .catch(() => {});
         return;
@@ -2848,7 +2935,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       if (updated) setHostArcadeRoom(updated);
     },
-    [currentUid, hostArcadeMode, hostArcadeRoom]
+    [currentUid, hostArcadeMode, hostArcadeRoom, isOfflineMode]
   );
 
   const deleteHostArcadeChatMessage = useCallback<AppContextValue['deleteHostArcadeChatMessage']>(
@@ -2879,15 +2966,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!hostArcadeRoom) return;
     const code = hostArcadeRoom.roomCode;
     const isHost = hostArcadeRoom.hostUid === currentUid;
+    markRoomClosed(closedRoomCodesRef.current, code);
     delete prevArcadePlayersRef.current[code];
+    setHostArcadeRoom(null);
+    setRoomBookmark(null);
     if (hostArcadeMode === 'CLOUD') {
       if (isHost) {
-        void firebaseClient.closeCloudArcadeRoom(code);
+        void firebaseClient.closeCloudArcadeRoom(code).catch(() => {});
         toast(`Closed Cloud Arcade room ${code}.`, 'info');
       } else {
-        const players = { ...(hostArcadeRoom.players || {}) };
-        delete players[currentUid];
-        void firebaseClient.updateCloudArcadeRoom(code, { players });
+        void firebaseClient.leaveCloudArcadePlayer({ roomCode: code, actorUid: currentUid }).catch(() => {});
         toast(`Left Cloud Arcade room ${code}.`, 'info');
       }
     } else if (isHost) {
@@ -2897,8 +2985,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       nearbySync.leaveHostArcadeRoom({ roomCode: code, playerUid: currentUid });
       toast(`Left Arcade room ${code}.`, 'info');
     }
-    setHostArcadeRoom(null);
-    setRoomBookmark(null);
   }, [currentUid, hostArcadeMode, hostArcadeRoom, setRoomBookmark, toast]);
 
   const setRoomPlayerTeam = useCallback(
@@ -2912,7 +2998,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           teamName,
         });
       } else if (playerUid === currentUid) {
-        void firebaseClient.updateRoomPlayerTeam(roomSession.roomCode, teamId, teamName).catch(() => {});
+        void firebaseClient
+          .updateRoomPlayerTeam(roomSession.roomCode, teamId, teamName, currentUid)
+          .catch(() => {});
       }
     },
     [currentUid, roomSession]
@@ -2934,6 +3022,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             isStoryline,
           })
         );
+        clearRoomClosed(closedRoomCodesRef.current, code);
         prevPlayersByRoomRef.current[code] = [];
         setRoomSession({
           mode: 'CLOUD',
@@ -2985,6 +3074,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         questions,
         isStoryline,
       });
+      clearRoomClosed(closedRoomCodesRef.current, created.roomCode);
       prevPlayersByRoomRef.current[created.roomCode] = [];
       setRoomSession({
         mode: 'LOCAL',
@@ -3047,6 +3137,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return code;
     });
     nearbySync.markLocalQuizBridged(localRoom.roomCode, cloudCode);
+    clearRoomClosed(closedRoomCodesRef.current, cloudCode);
     prevPlayersByRoomRef.current[cloudCode] = [];
     setRoomSession((prev) =>
       prev
@@ -3098,6 +3189,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           answeredIdx >= 0 && typeof me?.lastAnswerIndex === 'number' && me.lastAnswerIndex >= 0
             ? me.lastAnswerIndex
             : null;
+        clearRoomClosed(closedRoomCodesRef.current, clean);
         prevPlayersByRoomRef.current[clean] = players;
         setRoomSession({
           mode: 'LOCAL',
@@ -3135,13 +3227,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const targetCloudPin =
         preferredMode === 'AUTO' && localCheck?.bridgedCloudPin ? localCheck.bridgedCloudPin : clean;
 
-      if (isOfflineMode) {
-        if (preferredMode === 'AUTO' && localCheck) {
-          tryLocal();
-          return;
-        }
-        throw new Error('CLOUD_SIGN_IN_REQUIRED');
-      }
+      await ensureOnlineForCloudRoomJoin();
+      clearRoomClosed(closedRoomCodesRef.current, targetCloudPin);
 
       const room = await trackCloudSync(() =>
         firebaseClient.joinRoom({
@@ -3150,6 +3237,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           avatarColor,
           teamId: profileRef.current.teamId,
           teamName: profileRef.current.teamName,
+          actorUid: currentUid,
         })
       );
       prevPlayersByRoomRef.current[targetCloudPin] = [];
@@ -3174,11 +3262,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatedAtMs: Date.now(),
       });
     },
-    [currentUid, isOfflineMode, setRoomBookmark, trackCloudSync]
+    [currentUid, ensureOnlineForCloudRoomJoin, setRoomBookmark, trackCloudSync]
   );
 
   const restoreBookmarkedRoomSession = useCallback(
     async (bm: ActiveRoomBookmark, opts?: { silent?: boolean }): Promise<boolean> => {
+      if (!shouldAcceptRoomSnapshot({ roomCode: bm.roomCode, closedCodes: closedRoomCodesRef.current })) {
+        return false;
+      }
       const nick = profileRef.current.displayName || 'Explorer';
       if (bm.kind === 'QUIZ') {
         if (bm.mode === 'LOCAL') {
@@ -3221,7 +3312,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
           return true;
         }
-        if (isOfflineMode) return false;
+        if (bm.isHost && isOfflineMode) return false;
+        await ensureOnlineForCloudRoomJoin();
         const res = await trackCloudSync(() =>
           firebaseClient.reconnectQuizRoom({
             roomCode: bm.roomCode,
@@ -3229,8 +3321,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             avatarColor: 'INDIGO',
             teamId: profileRef.current.teamId,
             teamName: profileRef.current.teamName,
+            actorUid: currentUid,
           })
         );
+        if (!shouldAcceptRoomSnapshot({ roomCode: res.room.roomCode, closedCodes: closedRoomCodesRef.current })) {
+          return false;
+        }
         prevPlayersByRoomRef.current[res.room.roomCode] = res.players;
         setRoomSession({
           mode: 'CLOUD',
@@ -3280,13 +3376,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setHostArcadeRoom(resolved);
           return true;
         }
-        if (isOfflineMode) return false;
+        if (bm.isHost && isOfflineMode) return false;
+        await ensureOnlineForCloudRoomJoin();
         const res = await trackCloudSync(() =>
           firebaseClient.reconnectCloudArcadeRoom({
             roomCode: bm.roomCode,
             nickname: nick,
+            actorUid: currentUid,
           })
         );
+        if (!shouldAcceptRoomSnapshot({ roomCode: res.room.roomCode, closedCodes: closedRoomCodesRef.current })) {
+          return false;
+        }
         prevArcadePlayersRef.current[res.room.roomCode] = Object.values(res.room.players || {}).map((p) => ({
           playerUid: p.playerUid,
           nickname: p.nickname,
@@ -3309,7 +3410,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       return false;
     },
-    [currentUid, isOfflineMode, setRoomBookmark, toast, trackCloudSync]
+    [currentUid, ensureOnlineForCloudRoomJoin, isOfflineMode, setRoomBookmark, toast, trackCloudSync]
   );
 
   // Automatic login resume from Auth screen once Auth / Offline session state settles
@@ -3329,71 +3430,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [activeRoomBookmark, authReady, navigate, route, savedSessionMode, user]);
 
-  // Automatic recovery of open host/player rooms after reload or cold restart
+  // Automatic recovery of the exact open bookmarked room after reload or cold restart
+  // (never auto-opens another unbookmarked room after host closes a room)
   const restoredRoomKeyRef = useRef<string>('');
-  const checkedOpenHostRoomForUidRef = useRef<string>('');
   useEffect(() => {
-    if (!authReady) return;
-    if (activeRoomBookmark) {
-      if (activeRoomBookmark.kind === 'SPEAKING') return;
-      if (
-        (activeRoomBookmark.kind === 'QUIZ' && roomSession?.roomCode === activeRoomBookmark.roomCode) ||
-        (activeRoomBookmark.kind === 'ARCADE' && hostArcadeRoom?.roomCode === activeRoomBookmark.roomCode)
-      ) {
-        return;
-      }
-      if (activeRoomBookmark.mode === 'CLOUD' && (!user || isOfflineMode)) return;
-
-      const key = `${activeRoomBookmark.kind}:${activeRoomBookmark.mode}:${activeRoomBookmark.roomCode}:${currentUid}`;
-      if (restoredRoomKeyRef.current === key) return;
-      restoredRoomKeyRef.current = key;
-
-      void restoreBookmarkedRoomSession(activeRoomBookmark).catch((err) => {
-        if (err instanceof RoomNotFoundError || err instanceof RoomClosedError) {
-          setRoomBookmark(null);
-        } else {
-          // Allow future retry if network was temporarily down
-          restoredRoomKeyRef.current = '';
-        }
-      });
+    if (!authReady || !activeRoomBookmark) return;
+    const currentRoomCode =
+      activeRoomBookmark.kind === 'QUIZ' ? roomSession?.roomCode : hostArcadeRoom?.roomCode;
+    if (
+      !shouldRestoreBookmarkedRoom({
+        bookmark: activeRoomBookmark,
+        isOfflineMode,
+        hasAuthUser: Boolean(user),
+        browserOnline,
+        currentRoomCode,
+        closedCodes: closedRoomCodesRef.current,
+      })
+    ) {
       return;
     }
 
-    if (
-      user &&
-      !isOfflineMode &&
-      browserOnline &&
-      !roomSession &&
-      !hostArcadeRoom &&
-      checkedOpenHostRoomForUidRef.current !== user.uid
-    ) {
-      checkedOpenHostRoomForUidRef.current = user.uid;
-      void firebaseClient
-        .findOpenHostQuizRoom()
-        .then((openRoom) => {
-          if (!openRoom) return;
-          const recoveredBm: ActiveRoomBookmark = {
-            kind: 'QUIZ',
-            mode: 'CLOUD',
-            roomCode: openRoom.roomCode,
-            title: openRoom.quizTitle,
-            isHost: true,
-            updatedAtMs: Date.now(),
-          };
-          setRoomBookmark(recoveredBm);
-          return restoreBookmarkedRoomSession(recoveredBm, { silent: false });
-        })
-        .catch(() => {});
-    }
+    const key = `${activeRoomBookmark.kind}:${activeRoomBookmark.mode}:${activeRoomBookmark.roomCode}:${currentUid}`;
+    if (restoredRoomKeyRef.current === key) return;
+    restoredRoomKeyRef.current = key;
+
+    void restoreBookmarkedRoomSession(activeRoomBookmark).catch((err) => {
+      if (err instanceof RoomNotFoundError || err instanceof RoomClosedError) {
+        markRoomClosed(closedRoomCodesRef.current, activeRoomBookmark.roomCode);
+        setRoomBookmark(null);
+      } else {
+        // Allow future retry if network was temporarily down
+        restoredRoomKeyRef.current = '';
+      }
+    });
   }, [
     activeRoomBookmark,
     authReady,
     browserOnline,
     currentUid,
-    hostArcadeRoom,
+    hostArcadeRoom?.roomCode,
     isOfflineMode,
     restoreBookmarkedRoomSession,
-    roomSession,
+    roomSession?.roomCode,
     setRoomBookmark,
     user,
   ]);
@@ -3407,46 +3485,86 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!isOfflineMode && user?.uid && pendingSyncCount > 0) {
         void flushPendingSyncQueue();
       }
-      if (!isOfflineMode && user?.uid) {
-        if (roomSession?.mode === 'CLOUD' && roomSession.roomCode) {
-          const code = roomSession.roomCode;
-          void firebaseClient
-            .reconnectQuizRoom({
-              roomCode: code,
-              nickname: roomSession.nickname || profileRef.current.displayName,
-              avatarColor: roomSession.avatarColor || 'INDIGO',
-              teamId: profileRef.current.teamId,
-              teamName: profileRef.current.teamName,
-            })
-            .then((res) => {
-              prevPlayersByRoomRef.current[code] = res.players;
-              setRoomSession((prev) =>
-                prev && prev.roomCode === code
-                  ? {
-                      ...prev,
-                      isHost: res.isHost,
-                      room: res.room,
-                      players: res.players,
-                      roomMessages: res.messages.filter((m) => !isSystemControlMessage(m.text)),
-                      answeredQuestionIndex: Math.max(prev.answeredQuestionIndex, res.answeredQuestionIndex),
-                      selectedOptionIndex: prev.selectedOptionIndex ?? res.selectedOptionIndex,
-                    }
-                  : prev
-              );
-            })
-            .catch(() => {});
-        } else if (hostArcadeMode === 'CLOUD' && hostArcadeRoom?.roomCode) {
-          const code = hostArcadeRoom.roomCode;
-          void firebaseClient
-            .reconnectCloudArcadeRoom({
-              roomCode: code,
-              nickname: profileRef.current.displayName,
-            })
-            .then((res) => {
-              setHostArcadeRoom((prev) => (prev && prev.roomCode === code ? res.room : prev));
-            })
-            .catch(() => {});
-        }
+      if (!browserOnline) return;
+
+      if (
+        roomSession?.mode === 'CLOUD' &&
+        roomSession.roomCode &&
+        (!roomSession.isHost || !isOfflineMode) &&
+        !closedRoomCodesRef.current.has(roomSession.roomCode)
+      ) {
+        const code = roomSession.roomCode;
+        void firebaseClient
+          .reconnectQuizRoom({
+            roomCode: code,
+            nickname: roomSession.nickname || profileRef.current.displayName,
+            avatarColor: roomSession.avatarColor || 'INDIGO',
+            teamId: profileRef.current.teamId,
+            teamName: profileRef.current.teamName,
+            actorUid: currentUid,
+          })
+          .then((res) => {
+            if (!shouldAcceptRoomSnapshot({ roomCode: code, closedCodes: closedRoomCodesRef.current })) {
+              return;
+            }
+            prevPlayersByRoomRef.current[code] = res.players;
+            setRoomSession((prev) =>
+              prev && prev.roomCode === code
+                ? {
+                    ...prev,
+                    isHost: res.isHost,
+                    room: res.room,
+                    players: res.players,
+                    roomMessages: res.messages.filter((m) => !isSystemControlMessage(m.text)),
+                    answeredQuestionIndex: Math.max(prev.answeredQuestionIndex, res.answeredQuestionIndex),
+                    selectedOptionIndex: prev.selectedOptionIndex ?? res.selectedOptionIndex,
+                  }
+                : prev
+            );
+          })
+          .catch((err) => {
+            if (err instanceof RoomNotFoundError || err instanceof RoomClosedError) {
+              markRoomClosed(closedRoomCodesRef.current, code);
+              setRoomSession((prev) => (prev?.roomCode === code ? null : prev));
+              if (
+                activeRoomBookmarkRef.current?.kind === 'QUIZ' &&
+                activeRoomBookmarkRef.current.roomCode === code
+              ) {
+                setRoomBookmark(null);
+              }
+            }
+          });
+      } else if (
+        hostArcadeMode === 'CLOUD' &&
+        hostArcadeRoom?.roomCode &&
+        (hostArcadeRoom.hostUid !== currentUid || !isOfflineMode) &&
+        !closedRoomCodesRef.current.has(hostArcadeRoom.roomCode)
+      ) {
+        const code = hostArcadeRoom.roomCode;
+        void firebaseClient
+          .reconnectCloudArcadeRoom({
+            roomCode: code,
+            nickname: profileRef.current.displayName,
+            actorUid: currentUid,
+          })
+          .then((res) => {
+            if (!shouldAcceptRoomSnapshot({ roomCode: code, closedCodes: closedRoomCodesRef.current })) {
+              return;
+            }
+            setHostArcadeRoom((prev) => (prev && prev.roomCode === code ? res.room : prev));
+          })
+          .catch((err) => {
+            if (err instanceof RoomNotFoundError || err instanceof RoomClosedError) {
+              markRoomClosed(closedRoomCodesRef.current, code);
+              setHostArcadeRoom((prev) => (prev?.roomCode === code ? null : prev));
+              if (
+                activeRoomBookmarkRef.current?.kind === 'ARCADE' &&
+                activeRoomBookmarkRef.current.roomCode === code
+              ) {
+                setRoomBookmark(null);
+              }
+            }
+          });
       }
     };
 
@@ -3457,16 +3575,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       document.removeEventListener('visibilitychange', handleResumeSync);
     };
   }, [
+    browserOnline,
+    currentUid,
     flushPendingSyncQueue,
     hostArcadeMode,
+    hostArcadeRoom?.hostUid,
     hostArcadeRoom?.roomCode,
     isOfflineMode,
     pendingSyncCount,
     recheckCloudConnection,
     roomSession?.avatarColor,
+    roomSession?.isHost,
     roomSession?.mode,
     roomSession?.nickname,
     roomSession?.roomCode,
+    setRoomBookmark,
     user?.uid,
   ]);
 
@@ -3485,6 +3608,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } catch (err: any) {
       if (err instanceof RoomNotFoundError || err instanceof RoomClosedError) {
+        markRoomClosed(closedRoomCodesRef.current, bm.roomCode);
         setRoomBookmark(null);
       }
       toast(err?.message || `Room ${bm.roomCode} is no longer active.`, 'info');
@@ -3494,17 +3618,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const leaveRoom = useCallback(async () => {
     if (!roomSession) return;
     const { mode, roomCode, isHost } = roomSession;
+    markRoomClosed(closedRoomCodesRef.current, roomCode);
     delete prevPlayersByRoomRef.current[roomCode];
-    if (mode === 'LOCAL') {
-      if (isHost) nearbySync.closeLocalQuizRoom(roomCode);
-      else nearbySync.leaveLocalQuizRoom({ roomCode, playerUid: currentUid });
-    } else {
-      if (isHost) await firebaseClient.deleteQuizRoom(roomCode);
-      else await firebaseClient.leaveRoomPlayer({ roomCode });
-    }
     setRoomSession(null);
     setRoomBookmark(null);
     setHostAlerts((prev) => prev.filter((a) => a.roomCode !== roomCode));
+    try {
+      if (mode === 'LOCAL') {
+        if (isHost) nearbySync.closeLocalQuizRoom(roomCode);
+        else nearbySync.leaveLocalQuizRoom({ roomCode, playerUid: currentUid });
+      } else {
+        if (isHost) await firebaseClient.deleteQuizRoom(roomCode);
+        else await firebaseClient.leaveRoomPlayer({ roomCode, actorUid: currentUid });
+      }
+    } catch {
+      // Room was already optimistically exited & marked closed locally
+    }
   }, [currentUid, roomSession, setRoomBookmark]);
 
   const advanceRoomPhase = useCallback(
@@ -3787,6 +3916,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               newStreak,
               answerText,
               preserveStreak,
+              actorUid: currentUid,
             })
           );
         } catch (err) {
@@ -3816,6 +3946,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           text: clean,
         });
       } else {
+        const hostSender = isOfflineMode ? false : roomSession.isHost;
         const tempId = `opt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         setRoomSession((prev) =>
           prev && prev.roomCode === roomSession.roomCode
@@ -3829,7 +3960,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     senderUid: currentUid,
                     senderName,
                     avatarColor,
-                    hostSender: roomSession.isHost,
+                    hostSender,
                     messageType,
                     text: clean,
                     createdAtMs: Date.now(),
@@ -3843,9 +3974,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             roomCode: roomSession.roomCode,
             senderName,
             avatarColor,
-            hostSender: roomSession.isHost,
+            hostSender,
             messageType,
             text: clean,
+            actorUid: currentUid,
           });
         } catch (err) {
           setRoomSession((prev) =>
@@ -3857,7 +3989,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     },
-    [currentUid, roomSession]
+    [currentUid, isOfflineMode, roomSession]
   );
 
   const deleteRoomChatMessage = useCallback(
