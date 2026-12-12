@@ -973,6 +973,7 @@ test("Unauthenticated guests (guest_*) can join, play, and leave PIN-addressed C
     })
   );
   await assertSucceeds(unauthDb.collection("arcade_rooms").doc(ARCADE_PIN).get());
+  await assertSucceeds(unauthDb.collection("arcade_rooms").where("visibility", "==", "CLUB").get());
   await assertFails(unauthDb.collection("arcade_rooms").get());
   await assertSucceeds(
     unauthDb.collection("arcade_rooms").doc(ARCADE_PIN).update({
@@ -1038,6 +1039,7 @@ test("Unauthenticated guests (guest_*) can join, play, and leave PIN-addressed C
     })
   );
   await assertSucceeds(unauthDb.collection("speaking_rooms").doc(SPK_PIN).get());
+  await assertSucceeds(unauthDb.collection("speaking_rooms").where("visibility", "==", "CLUB").get());
   await assertFails(unauthDb.collection("speaking_rooms").get());
   await assertSucceeds(
     unauthDb.collection("speaking_rooms").doc(SPK_PIN).update({

@@ -414,6 +414,7 @@ export interface ActiveRoomBookmark {
   roomCode: string;
   title: string;
   isHost?: boolean;
+  ownerUid?: string;
   updatedAtMs: number;
 }
 

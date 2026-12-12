@@ -74,6 +74,7 @@ export function shouldRestoreBookmarkedRoom(params: {
   hasAuthUser: boolean;
   browserOnline: boolean;
   currentRoomCode?: string | null;
+  currentActorUid?: string | null;
   closedCodes?: ReadonlySet<string>;
 }): boolean {
   const {
@@ -82,6 +83,7 @@ export function shouldRestoreBookmarkedRoom(params: {
     hasAuthUser,
     browserOnline,
     currentRoomCode,
+    currentActorUid,
     closedCodes,
   } = params;
   if (!bookmark) return false;
@@ -89,6 +91,15 @@ export function shouldRestoreBookmarkedRoom(params: {
   if (!cleanCode) return false;
   if (closedCodes?.has(cleanCode)) return false;
   if (normalizeRoomCode(currentRoomCode) === cleanCode) return false;
+
+  if (
+    bookmark.mode === 'CLOUD' &&
+    bookmark.ownerUid &&
+    currentActorUid &&
+    bookmark.ownerUid !== currentActorUid
+  ) {
+    return false;
+  }
 
   if (bookmark.mode === 'LOCAL') {
     return true;
@@ -106,6 +117,82 @@ export function shouldRestoreBookmarkedRoom(params: {
   }
 
   return true;
+}
+
+export const STALE_CLOUD_ROOM_MAX_AGE_MS = 6 * 3600 * 1000;
+
+export function filterActiveCloudRooms<
+  T extends {
+    status?: string;
+    updatedAtMs?: number;
+    createdAtMs?: number;
+  },
+>(
+  rooms: readonly T[],
+  finishedStatuses: readonly string[] = ['FINISHED', 'PODIUM'],
+  maxAgeMs: number = STALE_CLOUD_ROOM_MAX_AGE_MS,
+  nowMs: number = Date.now()
+): T[] {
+  const finished = new Set(finishedStatuses.map((s) => String(s).toUpperCase()));
+  return (rooms || []).filter((room) => {
+    if (!room) return false;
+    const status = String(room.status || '').toUpperCase();
+    if (status && finished.has(status)) return false;
+    const stamp = Math.max(Number(room.updatedAtMs || 0), Number(room.createdAtMs || 0));
+    if (stamp > 0 && nowMs - stamp > maxAgeMs) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function isRoomNotFoundLikeError(err: unknown): boolean {
+  if (!err) return false;
+  const name =
+    typeof err === 'object' && 'name' in err ? String((err as { name?: unknown }).name || '') : '';
+  if (name === 'RoomNotFoundError') return true;
+  if (name === 'RoomClosedError') return false;
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /(no (active|cloud|local|host|speaking competition) .*room found|room .*not found)/i.test(msg);
+}
+
+export function formatRoomErrorMessage(
+  err: unknown,
+  fallback: string = 'Could not complete room request. Please try again.'
+): string {
+  const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+
+  if (trimmed === 'CLOUD_SIGN_IN_REQUIRED') {
+    return 'Sign in with Google to host Cloud rooms across devices.';
+  }
+
+  let extracted = trimmed;
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { error?: unknown };
+      if (typeof parsed?.error === 'string' && parsed.error.trim()) {
+        extracted = parsed.error.trim();
+      }
+    } catch {
+      // Keep raw if JSON parsing fails
+    }
+  }
+
+  if (
+    /permission-denied|missing or insufficient permissions|authInfo/i.test(
+      `${trimmed} ${extracted}`
+    )
+  ) {
+    return 'Room access was denied or this Cloud room has closed. Check the 6-character PIN or ask the host for a fresh PIN.';
+  }
+
+  if (/client is offline|unavailable|network|failed to get document from server/i.test(extracted)) {
+    return CLOUD_JOIN_OFFLINE_ERROR;
+  }
+
+  return extracted || fallback;
 }
 
 export async function assertCloudJoinOnline(params: {

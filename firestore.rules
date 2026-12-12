@@ -736,7 +736,7 @@ service cloud.firestore {
 
     match /arcade_rooms/{roomCode} {
       allow get: if isValidRoomCode(roomCode);
-      allow list: if isSignedIn() && existing().visibility == 'CLUB';
+      allow list: if existing().visibility == 'CLUB' || (isSignedIn() && existing().hostUid == request.auth.uid);
 
       allow create: if isValidRoomCode(roomCode) &&
                        isSignedIn() &&
@@ -795,7 +795,7 @@ service cloud.firestore {
 
     match /speaking_rooms/{roomCode} {
       allow get: if isValidRoomCode(roomCode);
-      allow list: if isSignedIn() && existing().visibility == 'CLUB';
+      allow list: if existing().visibility == 'CLUB' || (isSignedIn() && existing().hostUid == request.auth.uid);
 
       allow create: if isValidRoomCode(roomCode) &&
                        isSignedIn() &&

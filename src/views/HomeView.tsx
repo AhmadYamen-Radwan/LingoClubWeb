@@ -8,6 +8,15 @@ import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 import { DAILY_XP_TARGET, buildDailyQuests, epochDayNow } from '../utils/constants';
 import { ttsSpeaker } from '../services/speechMedia';
 import { useSound } from '../hooks/useSound';
+import { firebaseClient } from '../services/firebaseClient';
+import { nearbySync } from '../services/nearbySync';
+import { SPEAKING_COMPETITION_CHALLENGES } from '../utils/speakingCompetition';
+import {
+  assertCloudJoinOnline,
+  filterActiveCloudRooms,
+  formatRoomErrorMessage,
+  isRoomNotFoundLikeError,
+} from '../utils/roomAccess';
 
 interface ModeTileConfig {
   route:
@@ -45,6 +54,9 @@ const MODE_TILE_CONFIGS: ModeTileConfig[] = [
 export const HomeView: React.FC = () => {
   const {
     profile,
+    currentUid,
+    cloudSyncState,
+    recheckCloudConnection,
     sessions,
     mistakes,
     resolveMistake,
@@ -55,6 +67,9 @@ export const HomeView: React.FC = () => {
     navigate,
     joinRoomByPin,
     joinHostArcadeRoom,
+    prepareEnterRoomSession,
+    activeHostArcadeRooms,
+    cloudSpeakingRooms,
     toast,
     roomSession,
     hostArcadeRoom,
@@ -85,6 +100,82 @@ export const HomeView: React.FC = () => {
       !(activeRoomBookmark.kind === 'ARCADE' && hostArcadeRoom && hostArcadeRoom.roomCode === activeRoomBookmark.roomCode)
   );
 
+  const discoverableCloudRooms = React.useMemo(() => {
+    const arcade = filterActiveCloudRooms(activeHostArcadeRooms, ['FINISHED'])
+      .filter((r) => r.roomCode !== hostArcadeRoom?.roomCode)
+      .slice(0, 4)
+      .map((r) => ({
+        kind: 'ARCADE' as const,
+        roomCode: r.roomCode,
+        title: r.gameTitle,
+        hostName: r.hostName,
+        playersCount: Object.keys(r.players || {}).length,
+      }));
+    const speaking = filterActiveCloudRooms(cloudSpeakingRooms, ['FINISHED'])
+      .filter((r) => r.roomCode !== activeRoomBookmark?.roomCode)
+      .slice(0, 4)
+      .map((r) => ({
+        kind: 'SPEAKING' as const,
+        roomCode: r.roomCode,
+        title:
+          SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === r.challengeId)?.title ||
+          'Speaking Competition',
+        hostName: r.hostName,
+        playersCount: Object.keys(r.players || {}).length,
+      }));
+    return [...arcade, ...speaking].slice(0, 6);
+  }, [activeHostArcadeRooms, activeRoomBookmark?.roomCode, cloudSpeakingRooms, hostArcadeRoom?.roomCode]);
+
+  const tryJoinSpeakingByPin = async (clean: string) => {
+    const localSpeaking = nearbySync.getSpeakingRoom(clean);
+    await prepareEnterRoomSession('SPEAKING', clean);
+    if (localSpeaking && !localSpeaking.bridgedCloudPin) {
+      const joinedLocal = nearbySync.joinSpeakingRoom({
+        roomCode: clean,
+        playerUid: currentUid,
+        nickname: profile.displayName || 'Speaker',
+        avatarColor: 'CORAL',
+      });
+      setRoomBookmark({
+        kind: 'SPEAKING',
+        mode: 'LOCAL',
+        roomCode: joinedLocal.roomCode,
+        title:
+          SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === joinedLocal.challengeId)?.title ||
+          'Speaking Room',
+        isHost: joinedLocal.hostUid === currentUid,
+        updatedAtMs: Date.now(),
+      });
+      playGameSound('answer-correct');
+      navigate('speaking');
+      return;
+    }
+
+    const targetPin = localSpeaking?.bridgedCloudPin || clean;
+    await assertCloudJoinOnline({
+      browserOnline: cloudSyncState.browserOnline,
+      testServerReachable: () => recheckCloudConnection(true),
+    });
+    const joinedCloud = await firebaseClient.joinCloudSpeakingRoom({
+      roomCode: targetPin,
+      nickname: profile.displayName || 'Speaker',
+      avatarColor: 'CORAL',
+      actorUid: currentUid,
+    });
+    setRoomBookmark({
+      kind: 'SPEAKING',
+      mode: 'CLOUD',
+      roomCode: joinedCloud.roomCode,
+      title:
+        SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === joinedCloud.challengeId)?.title ||
+        'Speaking Room',
+      isHost: joinedCloud.hostUid === currentUid,
+      updatedAtMs: Date.now(),
+    });
+    playGameSound('answer-correct');
+    navigate('speaking');
+  };
+
   const handleQuickJoin = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = pinInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -103,17 +194,30 @@ export const HomeView: React.FC = () => {
         playGameSound('answer-correct');
         navigate('quiz');
         return;
-      } catch {
+      } catch (quizErr) {
+        if (!isRoomNotFoundLikeError(quizErr)) {
+          throw quizErr;
+        }
+      }
+
+      try {
         await joinHostArcadeRoom({
           roomCode: clean,
           nickname: profile.displayName,
         });
         playGameSound('answer-correct');
         navigate('arcade');
+        return;
+      } catch (arcadeErr) {
+        if (!isRoomNotFoundLikeError(arcadeErr)) {
+          throw arcadeErr;
+        }
       }
+
+      await tryJoinSpeakingByPin(clean);
     } catch (err) {
       playGameSound('answer-wrong');
-      toast(err instanceof Error ? err.message : h.pinNotFoundToast, 'error');
+      toast(formatRoomErrorMessage(err, h.pinNotFoundToast), 'error');
     } finally {
       setJoining(false);
     }
@@ -369,6 +473,47 @@ export const HomeView: React.FC = () => {
           <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
             {h.joinPinHint}
           </span>
+          {discoverableCloudRooms.length > 0 ? (
+            <div className="stack-xs" style={{ paddingTop: 4 }} data-testid="home-open-cloud-rooms">
+              <span className="xs muted" style={{ fontWeight: 700 }}>
+                {isArabic ? 'غرف نشطة متاحة للانضمام المباشر:' : 'Live open rooms ready to join:'}
+              </span>
+              <div className="row-wrap" style={{ gap: 6 }}>
+                {discoverableCloudRooms.map((rm) => (
+                  <button
+                    key={`${rm.kind}_${rm.roomCode}`}
+                    type="button"
+                    disabled={joining}
+                    className="chip"
+                    onClick={async () => {
+                      setJoining(true);
+                      try {
+                        if (rm.kind === 'ARCADE') {
+                          await joinHostArcadeRoom({
+                            roomCode: rm.roomCode,
+                            nickname: profile.displayName,
+                          });
+                          navigate('arcade');
+                        } else {
+                          await tryJoinSpeakingByPin(rm.roomCode);
+                        }
+                      } catch (err) {
+                        toast(formatRoomErrorMessage(err, h.pinNotFoundToast), 'error');
+                      } finally {
+                        setJoining(false);
+                      }
+                    }}
+                  >
+                    <span>{rm.kind === 'ARCADE' ? '🎮' : '🗣️'}</span>
+                    <strong className="mono">{rm.roomCode}</strong>
+                    <span className="xs muted">
+                      {rm.title} · {rm.hostName}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </form>
       </div>
 

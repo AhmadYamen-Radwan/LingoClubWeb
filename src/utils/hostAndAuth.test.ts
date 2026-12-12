@@ -9,11 +9,15 @@ import { offlineStore } from '../services/offlineStore';
 import { nearbySync, rebuildTeamMetrics } from '../services/nearbySync';
 import {
   CLOUD_JOIN_OFFLINE_ERROR,
+  STALE_CLOUD_ROOM_MAX_AGE_MS,
   assertCloudJoinOnline,
   clearRoomClosed,
   ensureGuestProfileUserId,
+  filterActiveCloudRooms,
+  formatRoomErrorMessage,
   generateGuestActorId,
   isGuestActorId,
+  isRoomNotFoundLikeError,
   markRoomClosed,
   resolveEffectiveUid,
   shouldAcceptRoomSnapshot,
@@ -473,4 +477,96 @@ test('assertCloudJoinOnline rejects offline browser and unreachable Firestore se
     assertCloudJoinOnline({ browserOnline: true, testServerReachable: async () => true })
   );
 });
+
+test('formatRoomErrorMessage strips raw authInfo JSON and translates Firestore permission/offline errors cleanly', () => {
+  const rawAuthInfo = JSON.stringify({
+    error: '7 PERMISSION_DENIED: Missing or insufficient permissions.',
+    operationType: 'get',
+    path: 'speaking_rooms/ABC123',
+    authInfo: { userId: undefined, providerInfo: [] },
+  });
+  const formatted = formatRoomErrorMessage(new Error(rawAuthInfo));
+  assert.ok(!formatted.includes('authInfo'), 'Should never expose raw authInfo JSON');
+  assert.ok(!formatted.includes('PERMISSION_DENIED'), 'Should not expose raw gRPC permission string');
+  assert.match(formatted, /Room access was denied or this Cloud room has closed/i);
+
+  assert.match(
+    formatRoomErrorMessage(new Error('CLOUD_SIGN_IN_REQUIRED')),
+    /Sign in with Google/i
+  );
+  assert.equal(
+    formatRoomErrorMessage(new Error('Failed to get document from server.')),
+    CLOUD_JOIN_OFFLINE_ERROR
+  );
+  assert.equal(formatRoomErrorMessage(null, 'Custom fallback'), 'Custom fallback');
+});
+
+test('isRoomNotFoundLikeError distinguishes missing rooms from closed or denied errors', () => {
+  const notFound = new Error('No room found with PIN ZZZZ99.');
+  notFound.name = 'RoomNotFoundError';
+  assert.equal(isRoomNotFoundLikeError(notFound), true);
+
+  const closed = new Error('This room has already ended.');
+  closed.name = 'RoomClosedError';
+  assert.equal(isRoomNotFoundLikeError(closed), false);
+
+  assert.equal(isRoomNotFoundLikeError(new Error('No speaking competition room found with PIN ABC123.')), true);
+  assert.equal(isRoomNotFoundLikeError(new Error('PERMISSION_DENIED')), false);
+});
+
+test('filterActiveCloudRooms removes finished statuses and stale rooms older than STALE_CLOUD_ROOM_MAX_AGE_MS', () => {
+  const now = 1_700_000_000_000;
+  const rooms = [
+    { roomCode: 'ACTIVE1', status: 'LOBBY', updatedAtMs: now - 10_000 },
+    { roomCode: 'ENDED1', status: 'FINISHED', updatedAtMs: now - 1_000 },
+    { roomCode: 'PODIUM1', status: 'PODIUM', updatedAtMs: now - 1_000 },
+    { roomCode: 'STALE1', status: 'LOBBY', updatedAtMs: now - STALE_CLOUD_ROOM_MAX_AGE_MS - 1_000 },
+  ];
+  const filtered = filterActiveCloudRooms(rooms, ['FINISHED', 'PODIUM'], STALE_CLOUD_ROOM_MAX_AGE_MS, now);
+  assert.deepEqual(
+    filtered.map((r) => r.roomCode),
+    ['ACTIVE1']
+  );
+});
+
+test('shouldRestoreBookmarkedRoom blocks Cloud bookmarks belonging to a different actor ownerUid', () => {
+  assert.equal(
+    shouldRestoreBookmarkedRoom({
+      bookmark: {
+        kind: 'QUIZ',
+        mode: 'CLOUD',
+        roomCode: 'PIN777',
+        isHost: false,
+        title: 'Quiz',
+        updatedAtMs: 1,
+        ownerUid: 'guest_owner_123456',
+      },
+      isOfflineMode: true,
+      hasAuthUser: false,
+      browserOnline: true,
+      currentActorUid: 'firebase_uid_999',
+    }),
+    false
+  );
+
+  assert.equal(
+    shouldRestoreBookmarkedRoom({
+      bookmark: {
+        kind: 'QUIZ',
+        mode: 'CLOUD',
+        roomCode: 'PIN777',
+        isHost: false,
+        title: 'Quiz',
+        updatedAtMs: 1,
+        ownerUid: 'guest_owner_123456',
+      },
+      isOfflineMode: true,
+      hasAuthUser: false,
+      browserOnline: true,
+      currentActorUid: 'guest_owner_123456',
+    }),
+    true
+  );
+});
+
 

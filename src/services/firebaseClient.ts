@@ -21,6 +21,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  getDocsFromServer,
   increment,
   limit,
   onSnapshot,
@@ -32,6 +33,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { filterActiveCloudRooms } from '../utils/roomAccess';
 import { applyQuizAnswerScoreDelta } from '../utils/gameScoreTransactions';
 import { OperationType, auth, db, googleProvider, handleFirestoreError } from '../firebase';
 import {
@@ -200,14 +202,11 @@ class FirebaseClient {
 
   private async getLiveRoomDoc(
     ref: DocumentReference<DocumentData>,
-    isGuest: boolean,
+    _isGuest: boolean,
     path: string
   ): Promise<DocumentSnapshot<DocumentData>> {
     try {
-      if (isGuest) {
-        return await getDocFromServer(ref);
-      }
-      return await getDoc(ref);
+      return await getDocFromServer(ref);
     } catch (err) {
       const code = getFirebaseErrorCode(err);
       const msg = err instanceof Error ? err.message : String(err || '');
@@ -219,6 +218,25 @@ class FirebaseClient {
         throw new Error(CLOUD_JOIN_OFFLINE_ERROR);
       }
       handleFirestoreError(err, OperationType.GET, path);
+    }
+  }
+
+  private async isRoomPinAvailable(ref: DocumentReference<DocumentData>): Promise<boolean> {
+    try {
+      const snap = await getDocFromServer(ref);
+      return !snap.exists();
+    } catch (err) {
+      const code = getFirebaseErrorCode(err);
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (
+        code === 'unavailable' ||
+        code === 'failed-precondition' ||
+        /client is offline|unavailable|network|failed to get document from server/i.test(`${code} ${msg}`)
+      ) {
+        throw new Error(CLOUD_JOIN_OFFLINE_ERROR);
+      }
+      const fallbackSnap = await getDoc(ref);
+      return !fallbackSnap.exists();
     }
   }
 
@@ -1027,6 +1045,27 @@ class FirebaseClient {
 
   // --- Live Quiz Rooms (Max 60 questions, Host-Only leave notifications) ---
 
+  async closeHostOpenQuizRooms(excludeCode?: string): Promise<void> {
+    const uid = this.getCurrentUser()?.uid;
+    if (!uid) return;
+    const cleanExclude = String(excludeCode || '').trim().toUpperCase();
+    try {
+      const snap = await getDocsFromServer(
+        query(collection(db, 'quiz_rooms'), where('hostUid', '==', uid), limit(15))
+      );
+      const toClose = snap.docs.filter((d) => {
+        const code = String(d.data()?.roomCode || d.id).trim().toUpperCase();
+        const status = String(d.data()?.status || '');
+        return code !== cleanExclude && status !== RoomStatus.PODIUM;
+      });
+      await Promise.allSettled(
+        toClose.map((d) => this.deleteQuizRoom(String(d.data()?.roomCode || d.id)))
+      );
+    } catch {
+      // Ignore cleanup errors if offline or rules reject
+    }
+  }
+
   async createQuizRoom({
     hostName,
     quizTitle,
@@ -1046,22 +1085,22 @@ class FirebaseClient {
     let code = '';
     const cleanPref = String(preferredRoomCode || '').trim().toUpperCase();
     if (/^[A-Z0-9]{6}$/.test(cleanPref)) {
-      const prefSnap = await getDoc(doc(db, 'quiz_rooms', cleanPref));
-      if (!prefSnap.exists()) {
+      if (await this.isRoomPinAvailable(doc(db, 'quiz_rooms', cleanPref))) {
         code = cleanPref;
       }
     }
     if (!code) {
       for (let i = 0; i < 5; i++) {
         const candidate = generatePin6();
-        const snap = await getDoc(doc(db, 'quiz_rooms', candidate));
-        if (!snap.exists()) {
+        if (await this.isRoomPinAvailable(doc(db, 'quiz_rooms', candidate))) {
           code = candidate;
           break;
         }
       }
     }
     if (!code) throw new Error('Busy quiz room codes right now. Please tap Host again.');
+
+    await this.closeHostOpenQuizRooms(code).catch(() => {});
 
     const path = `quiz_rooms/${code}`;
     try {
@@ -1105,11 +1144,13 @@ class FirebaseClient {
           hasPendingWrites: snap.metadata.hasPendingWrites,
           fromCache: snap.metadata.fromCache,
         });
-        onData(
-          snap.exists()
-            ? { ...mapSnapshotDoc<QuizRoom & Record<string, unknown>>(snap), roomCode: clean }
-            : null
-        );
+        if (!snap.exists()) {
+          if (!snap.metadata.fromCache) {
+            onData(null);
+          }
+          return;
+        }
+        onData({ ...mapSnapshotDoc<QuizRoom & Record<string, unknown>>(snap), roomCode: clean });
       },
       (err) => {
         if (onError) onError(err);
@@ -1218,18 +1259,17 @@ class FirebaseClient {
     }
 
     const roomRef = doc(db, 'quiz_rooms', clean);
-    const playersQ = query(collection(db, 'quiz_rooms', clean, 'players'), where('roomCode', '==', clean));
-    const messagesQ = query(collection(db, 'quiz_rooms', clean, 'messages'), where('roomCode', '==', clean));
-
-    const [roomSnap, playersSnap, messagesSnap] = await Promise.all([
-      this.getLiveRoomDoc(roomRef, isGuest, `quiz_rooms/${clean}`),
-      getDocs(playersQ),
-      getDocs(messagesQ),
-    ]);
-
+    const roomSnap = await this.getLiveRoomDoc(roomRef, isGuest, `quiz_rooms/${clean}`);
     if (!roomSnap.exists()) {
       throw new RoomNotFoundError(`No active room found for PIN ${clean}.`);
     }
+
+    const playersQ = query(collection(db, 'quiz_rooms', clean, 'players'), where('roomCode', '==', clean));
+    const messagesQ = query(collection(db, 'quiz_rooms', clean, 'messages'), where('roomCode', '==', clean));
+    const [playersSnap, messagesSnap] = await Promise.all([
+      getDocsFromServer(playersQ).catch(() => getDocs(playersQ)),
+      getDocsFromServer(messagesQ).catch(() => getDocs(messagesQ)),
+    ]);
 
     const room = { ...mapSnapshotDoc<QuizRoom & Record<string, unknown>>(roomSnap), roomCode: clean };
     const isHost = room.hostUid === uid;
@@ -1344,14 +1384,12 @@ class FirebaseClient {
       throw new RoomNotFoundError('Enter a valid 6-character Room PIN.');
     }
     const roomRef = doc(db, 'quiz_rooms', clean);
-    const playerRef = doc(db, 'quiz_rooms', clean, 'players', uid);
-    const [roomSnap, existing] = await Promise.all([
-      this.getLiveRoomDoc(roomRef, isGuest, `quiz_rooms/${clean}`),
-      getDoc(playerRef),
-    ]);
+    const roomSnap = await this.getLiveRoomDoc(roomRef, isGuest, `quiz_rooms/${clean}`);
     if (!roomSnap.exists()) {
       throw new RoomNotFoundError(`No active room found for PIN ${clean}.`);
     }
+    const playerRef = doc(db, 'quiz_rooms', clean, 'players', uid);
+    const existing = await this.getLiveRoomDoc(playerRef, isGuest, `quiz_rooms/${clean}/players/${uid}`);
     const room = { ...mapSnapshotDoc<QuizRoom & Record<string, unknown>>(roomSnap), roomCode: clean };
     if (room.status === RoomStatus.PODIUM && room.hostUid !== uid && !existing.exists()) {
       throw new RoomClosedError('This quiz round has already finished.');
@@ -1446,7 +1484,10 @@ class FirebaseClient {
     try {
       await runTransaction(db, async (tx) => {
         const snap = await tx.get(playerRef);
-        const existing = snap.exists() ? (snap.data() as Record<string, unknown>) : {};
+        if (!snap.exists()) {
+          throw new RoomNotFoundError('Player session expired. Rejoin the room to submit answers.');
+        }
+        const existing = snap.data() as Record<string, unknown>;
         const delta = applyQuizAnswerScoreDelta(
           {
             score: existing.score,
@@ -1492,6 +1533,7 @@ class FirebaseClient {
         tx.update(playerRef, payload);
       });
     } catch (err) {
+      if (err instanceof RoomNotFoundError || err instanceof RoomClosedError) throw err;
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
   }
@@ -2227,16 +2269,35 @@ class FirebaseClient {
     return onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs
-          .map((d) => mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(d))
-          .filter((r) => r.status !== 'FINISHED');
-        onData(list);
+        const mapped = snap.docs.map((d) => mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(d));
+        onData(filterActiveCloudRooms(mapped, ['FINISHED']));
       },
       (err) => {
         if (onError) onError(err);
         else handleFirestoreError(err, OperationType.LIST, 'arcade_rooms');
       }
     );
+  }
+
+  async closeHostOpenCloudArcadeRooms(excludeCode?: string): Promise<void> {
+    const uid = this.getCurrentUser()?.uid;
+    if (!uid) return;
+    const cleanExclude = String(excludeCode || '').trim().toUpperCase();
+    try {
+      const snap = await getDocsFromServer(
+        query(collection(db, 'arcade_rooms'), where('hostUid', '==', uid), limit(15))
+      );
+      const toClose = snap.docs.filter((d) => {
+        const code = String(d.data()?.roomCode || d.id).trim().toUpperCase();
+        const status = String(d.data()?.status || '');
+        return code !== cleanExclude && status !== 'FINISHED';
+      });
+      await Promise.allSettled(
+        toClose.map((d) => this.closeCloudArcadeRoom(String(d.data()?.roomCode || d.id)))
+      );
+    } catch {
+      // Ignore cleanup errors
+    }
   }
 
   async createCloudArcadeRoom({
@@ -2258,22 +2319,22 @@ class FirebaseClient {
     let code = '';
     const cleanPref = String(preferredRoomCode || '').trim().toUpperCase();
     if (/^[A-Z0-9]{6}$/.test(cleanPref)) {
-      const prefSnap = await getDoc(doc(db, 'arcade_rooms', cleanPref));
-      if (!prefSnap.exists()) {
+      if (await this.isRoomPinAvailable(doc(db, 'arcade_rooms', cleanPref))) {
         code = cleanPref;
       }
     }
     if (!code) {
       for (let i = 0; i < 5; i++) {
         const candidate = generatePin6();
-        const snap = await getDoc(doc(db, 'arcade_rooms', candidate));
-        if (!snap.exists()) {
+        if (await this.isRoomPinAvailable(doc(db, 'arcade_rooms', candidate))) {
           code = candidate;
           break;
         }
       }
     }
     if (!code) throw new Error('Busy room codes right now. Please tap Host again.');
+
+    await this.closeHostOpenCloudArcadeRooms(code).catch(() => {});
 
     const clampedCount = Math.max(2, Math.min(4, teamCount));
     const safeTarget = Math.max(1, Math.min(50, Math.round(targetTasks || 8)));
@@ -2348,7 +2409,9 @@ class FirebaseClient {
           fromCache: snap.metadata.fromCache,
         });
         if (!snap.exists()) {
-          onData(null);
+          if (!snap.metadata.fromCache) {
+            onData(null);
+          }
           return;
         }
         const mapped = mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(snap);
@@ -2418,14 +2481,12 @@ class FirebaseClient {
       throw new RoomNotFoundError('Enter a valid 6-character Room PIN.');
     }
     const ref = doc(db, 'arcade_rooms', clean);
-    const msgsQ = query(collection(db, 'arcade_rooms', clean, 'messages'), where('roomCode', '==', clean));
-    const [snap, msgsSnap] = await Promise.all([
-      this.getLiveRoomDoc(ref, isGuest, `arcade_rooms/${clean}`),
-      getDocs(msgsQ),
-    ]);
+    const snap = await this.getLiveRoomDoc(ref, isGuest, `arcade_rooms/${clean}`);
     if (!snap.exists()) {
       throw new RoomNotFoundError(`No Cloud Arcade room found for PIN ${clean}.`);
     }
+    const msgsQ = query(collection(db, 'arcade_rooms', clean, 'messages'), where('roomCode', '==', clean));
+    const msgsSnap = await getDocsFromServer(msgsQ).catch(() => getDocs(msgsQ));
     const room = { ...mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(snap), roomCode: clean };
     const messages = msgsSnap.docs
       .map((d) => mapSnapshotDoc<RoomChatMessage & Record<string, unknown>>(d))
@@ -2632,58 +2693,72 @@ class FirebaseClient {
     if (!serverCheckSnap.exists()) throw new RoomNotFoundError(`No Cloud Arcade room found for PIN ${clean}.`);
 
     let updatedRoomSnapshot: HostArcadeRoom | null = null;
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(ref);
-      if (!snap.exists()) throw new RoomNotFoundError(`No Cloud Arcade room found for PIN ${clean}.`);
-      const room = mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(snap);
-      const players = { ...(room.players || {}) };
-      const existing = players[uid];
-      if (room.status === 'FINISHED' && room.hostUid !== uid && !existing) {
-        throw new RoomClosedError('This Cloud Arcade room has already finished.');
-      }
-      let chosenTeamId = existing?.teamId || '';
-      if (preferredTeamId && room.teams.some((t) => t.id === preferredTeamId)) {
-        chosenTeamId = preferredTeamId;
-      } else if (!chosenTeamId || !room.teams.some((t) => t.id === chosenTeamId)) {
-        const counts = room.teams.map((t) => ({
-          id: t.id,
-          count: Object.values(players).filter((p) => p.teamId === t.id).length,
-        }));
-        counts.sort((a, b) => a.count - b.count);
-        chosenTeamId = counts[0]?.id || room.teams[0].id;
-      }
-      players[uid] = {
-        playerUid: uid,
-        nickname: String(nickname || 'Player').trim().slice(0, 24) || 'Player',
-        avatarColor: avatarColor || 'INDIGO',
-        teamId: chosenTeamId,
-        points: existing?.points || 0,
-        completedTasks: existing?.completedTasks || 0,
-        correctTasks: existing?.correctTasks || 0,
-        attemptedTasks: existing?.attemptedTasks || 0,
-      };
-      const nextMetrics: HostArcadeRoom['teamMetrics'] = { ...(room.teamMetrics || {}) };
-      for (const t of room.teams) {
-        const members = Object.values(players).filter((p) => p.teamId === t.id);
-        const prevM = nextMetrics[t.id];
-        nextMetrics[t.id] = {
-          teamId: t.id,
-          teamName: t.name,
-          accentColor: t.accentColor,
-          points: members.reduce((s, p) => s + Number(p.points || 0), 0) || prevM?.points || 0,
-          completedTasks: members.reduce((s, p) => s + Number(p.completedTasks || 0), 0) || prevM?.completedTasks || 0,
-          targetTasks: Math.max(1, room.targetTasks || 8),
-          attemptedTasks: members.reduce((s, p) => s + Number(p.attemptedTasks || 0), 0) || prevM?.attemptedTasks || 0,
-          correctTasks: members.reduce((s, p) => s + Number(p.correctTasks || 0), 0) || prevM?.correctTasks || 0,
-          accuracyPct: prevM?.accuracyPct ?? 100,
-          streak: prevM?.streak || 0,
-          memberNames: members.map((m) => m.nickname),
-          lastEvent: members.length > 0 ? `${members.length} ready` : 'Waiting for players',
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw new RoomNotFoundError(`No Cloud Arcade room found for PIN ${clean}.`);
+        const room = mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(snap);
+        const players = { ...(room.players || {}) };
+        const existing = players[uid];
+        if (room.status === 'FINISHED' && room.hostUid !== uid && !existing) {
+          throw new RoomClosedError('This Cloud Arcade room has already finished.');
+        }
+        let chosenTeamId = existing?.teamId || '';
+        if (preferredTeamId && room.teams.some((t) => t.id === preferredTeamId)) {
+          chosenTeamId = preferredTeamId;
+        } else if (!chosenTeamId || !room.teams.some((t) => t.id === chosenTeamId)) {
+          const counts = room.teams.map((t) => ({
+            id: t.id,
+            count: Object.values(players).filter((p) => p.teamId === t.id).length,
+          }));
+          counts.sort((a, b) => a.count - b.count);
+          chosenTeamId = counts[0]?.id || room.teams[0].id;
+        }
+        players[uid] = {
+          playerUid: uid,
+          nickname: String(nickname || 'Player').trim().slice(0, 24) || 'Player',
+          avatarColor: avatarColor || 'INDIGO',
+          teamId: chosenTeamId,
+          points: existing?.points || 0,
+          completedTasks: existing?.completedTasks || 0,
+          correctTasks: existing?.correctTasks || 0,
+          attemptedTasks: existing?.attemptedTasks || 0,
         };
+        const nextMetrics: HostArcadeRoom['teamMetrics'] = { ...(room.teamMetrics || {}) };
+        for (const t of room.teams) {
+          const members = Object.values(players).filter((p) => p.teamId === t.id);
+          const prevM = nextMetrics[t.id];
+          nextMetrics[t.id] = {
+            teamId: t.id,
+            teamName: t.name,
+            accentColor: t.accentColor,
+            points: members.reduce((s, p) => s + Number(p.points || 0), 0) || prevM?.points || 0,
+            completedTasks: members.reduce((s, p) => s + Number(p.completedTasks || 0), 0) || prevM?.completedTasks || 0,
+            targetTasks: Math.max(1, room.targetTasks || 8),
+            attemptedTasks: members.reduce((s, p) => s + Number(p.attemptedTasks || 0), 0) || prevM?.attemptedTasks || 0,
+            correctTasks: members.reduce((s, p) => s + Number(p.correctTasks || 0), 0) || prevM?.correctTasks || 0,
+            accuracyPct: prevM?.accuracyPct ?? 100,
+            streak: prevM?.streak || 0,
+            memberNames: members.map((m) => m.nickname),
+            lastEvent: members.length > 0 ? `${members.length} ready` : 'Waiting for players',
+          };
+        }
+        tx.update(ref, { players, teamMetrics: nextMetrics, updatedAt: serverTimestamp() });
+        updatedRoomSnapshot = { ...room, roomCode: clean, players, teamMetrics: nextMetrics, updatedAtMs: Date.now() };
+      });
+    } catch (err) {
+      if (err instanceof RoomNotFoundError || err instanceof RoomClosedError) throw err;
+      const code = getFirebaseErrorCode(err);
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (
+        code === 'unavailable' ||
+        code === 'failed-precondition' ||
+        /client is offline|unavailable|network/i.test(`${code} ${msg}`)
+      ) {
+        throw new Error(CLOUD_JOIN_OFFLINE_ERROR);
       }
-      tx.update(ref, { players, teamMetrics: nextMetrics, updatedAt: serverTimestamp() });
-      updatedRoomSnapshot = { ...room, roomCode: clean, players, teamMetrics: nextMetrics, updatedAtMs: Date.now() };
-    });
+      handleFirestoreError(err, OperationType.UPDATE, `arcade_rooms/${clean}`);
+    }
 
     if (!updatedRoomSnapshot) {
       throw new RoomNotFoundError(`No Cloud Arcade room found for PIN ${clean}.`);
@@ -2794,6 +2869,47 @@ class FirebaseClient {
 
   // --- Cloud Speaking Competition Rooms ---
 
+  observeCloudSpeakingRooms(
+    onData: (rooms: LocalSpeakingRoom[]) => void,
+    onError?: (err: unknown) => void
+  ): () => void {
+    const q = query(collection(db, 'speaking_rooms'), where('visibility', '==', 'CLUB'), limit(20));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const mapped = snap.docs.map((d) =>
+          mapSnapshotDoc<LocalSpeakingRoom & Record<string, unknown>>(d)
+        );
+        onData(filterActiveCloudRooms(mapped, ['FINISHED']));
+      },
+      (err) => {
+        if (onError) onError(err);
+        else handleFirestoreError(err, OperationType.LIST, 'speaking_rooms');
+      }
+    );
+  }
+
+  async closeHostOpenCloudSpeakingRooms(excludeCode?: string): Promise<void> {
+    const uid = this.getCurrentUser()?.uid;
+    if (!uid) return;
+    const cleanExclude = String(excludeCode || '').trim().toUpperCase();
+    try {
+      const snap = await getDocsFromServer(
+        query(collection(db, 'speaking_rooms'), where('hostUid', '==', uid), limit(15))
+      );
+      const toClose = snap.docs.filter((d) => {
+        const code = String(d.data()?.roomCode || d.id).trim().toUpperCase();
+        const status = String(d.data()?.status || '');
+        return code !== cleanExclude && status !== 'FINISHED';
+      });
+      await Promise.allSettled(
+        toClose.map((d) => this.deleteCloudSpeakingRoom(String(d.data()?.roomCode || d.id)))
+      );
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+
   async createCloudSpeakingRoom({
     hostName,
     avatarColor,
@@ -2817,22 +2933,22 @@ class FirebaseClient {
     let code = '';
     const cleanPref = String(preferredRoomCode || '').trim().toUpperCase();
     if (/^[A-Z0-9]{6}$/.test(cleanPref)) {
-      const prefSnap = await getDoc(doc(db, 'speaking_rooms', cleanPref));
-      if (!prefSnap.exists()) {
+      if (await this.isRoomPinAvailable(doc(db, 'speaking_rooms', cleanPref))) {
         code = cleanPref;
       }
     }
     if (!code) {
       for (let i = 0; i < 5; i++) {
         const candidate = generatePin6();
-        const snap = await getDoc(doc(db, 'speaking_rooms', candidate));
-        if (!snap.exists()) {
+        if (await this.isRoomPinAvailable(doc(db, 'speaking_rooms', candidate))) {
           code = candidate;
           break;
         }
       }
     }
     if (!code) throw new Error('Busy room codes right now. Please tap Host again.');
+
+    await this.closeHostOpenCloudSpeakingRooms(code).catch(() => {});
 
     const payload = {
       visibility: 'CLUB',
@@ -2921,34 +3037,48 @@ class FirebaseClient {
     if (!serverCheckSnap.exists()) throw new RoomNotFoundError(`No Speaking Competition room found for PIN ${clean}.`);
 
     let updatedRoomSnapshot: LocalSpeakingRoom | null = null;
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(ref);
-      if (!snap.exists()) throw new RoomNotFoundError(`No Speaking Competition room found for PIN ${clean}.`);
-      const room = mapSnapshotDoc<LocalSpeakingRoom & Record<string, unknown>>(snap);
-      const players = { ...(room.players || {}) };
-      if (room.status === 'FINISHED' && room.hostUid !== uid && !players[uid]) {
-        throw new RoomClosedError('This Speaking Competition room has already finished.');
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw new RoomNotFoundError(`No Speaking Competition room found for PIN ${clean}.`);
+        const room = mapSnapshotDoc<LocalSpeakingRoom & Record<string, unknown>>(snap);
+        const players = { ...(room.players || {}) };
+        if (room.status === 'FINISHED' && room.hostUid !== uid && !players[uid]) {
+          throw new RoomClosedError('This Speaking Competition room has already finished.');
+        }
+        if (!players[uid]) {
+          players[uid] = {
+            playerUid: uid,
+            nickname: String(nickname || 'Speaker').trim().slice(0, 24) || 'Speaker',
+            avatarColor: avatarColor || 'CORAL',
+            totalScore: 0,
+            turnsPlayed: 0,
+            bestTurnScore: 0,
+            bonusWordsMatched: 0,
+          };
+        } else {
+          players[uid] = {
+            ...players[uid],
+            nickname: String(nickname || players[uid].nickname).trim().slice(0, 24),
+            avatarColor: avatarColor || players[uid].avatarColor,
+          };
+        }
+        tx.update(ref, { players, updatedAt: serverTimestamp() });
+        updatedRoomSnapshot = { ...room, roomCode: clean, players, updatedAtMs: Date.now() };
+      });
+    } catch (err) {
+      if (err instanceof RoomNotFoundError || err instanceof RoomClosedError) throw err;
+      const code = getFirebaseErrorCode(err);
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (
+        code === 'unavailable' ||
+        code === 'failed-precondition' ||
+        /client is offline|unavailable|network/i.test(`${code} ${msg}`)
+      ) {
+        throw new Error(CLOUD_JOIN_OFFLINE_ERROR);
       }
-      if (!players[uid]) {
-        players[uid] = {
-          playerUid: uid,
-          nickname: String(nickname || 'Speaker').trim().slice(0, 24) || 'Speaker',
-          avatarColor: avatarColor || 'CORAL',
-          totalScore: 0,
-          turnsPlayed: 0,
-          bestTurnScore: 0,
-          bonusWordsMatched: 0,
-        };
-      } else {
-        players[uid] = {
-          ...players[uid],
-          nickname: String(nickname || players[uid].nickname).trim().slice(0, 24),
-          avatarColor: avatarColor || players[uid].avatarColor,
-        };
-      }
-      tx.update(ref, { players, updatedAt: serverTimestamp() });
-      updatedRoomSnapshot = { ...room, roomCode: clean, players, updatedAtMs: Date.now() };
-    });
+      handleFirestoreError(err, OperationType.UPDATE, `speaking_rooms/${clean}`);
+    }
 
     if (!updatedRoomSnapshot) {
       throw new RoomNotFoundError(`No Speaking Competition room found for PIN ${clean}.`);
@@ -3046,7 +3176,9 @@ class FirebaseClient {
           fromCache: snap.metadata.fromCache,
         });
         if (!snap.exists()) {
-          onData(null);
+          if (!snap.metadata.fromCache) {
+            onData(null);
+          }
           return;
         }
         const mapped = mapSnapshotDoc<LocalSpeakingRoom & Record<string, unknown>>(snap);

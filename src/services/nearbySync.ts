@@ -334,6 +334,11 @@ class NearbySyncService {
     };
     room.teamMetrics = rebuildTeamMetrics(room);
 
+    for (const [existingCode, existingRoom] of Object.entries(state.hostArcadeRooms || {})) {
+      if (existingRoom.hostUid === hostUid && existingRoom.status !== 'FINISHED') {
+        delete state.hostArcadeRooms[existingCode];
+      }
+    }
     state.hostArcadeRooms[code] = room;
     writeHubState(state);
     this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: code });
@@ -748,6 +753,11 @@ class NearbySyncService {
       messages: [],
       updatedAtMs: Date.now(),
     };
+    for (const [existingCode, existingRoom] of Object.entries(state.rooms || {})) {
+      if (existingRoom.hostUid === hostUid && existingRoom.status !== RoomStatus.PODIUM) {
+        delete state.rooms[existingCode];
+      }
+    }
     state.rooms[code] = room;
     writeHubState(state);
     this.broadcast({ type: 'ROOM_UPDATED', roomCode: code });
@@ -1129,6 +1139,11 @@ class NearbySyncService {
       updatedAtMs: Date.now(),
     };
 
+    for (const [existingCode, existingRoom] of Object.entries(state.speakingRooms || {})) {
+      if (existingRoom.hostUid === hostUid && existingRoom.status !== 'FINISHED') {
+        delete state.speakingRooms[existingCode];
+      }
+    }
     state.speakingRooms[code] = room;
     writeHubState(state);
     this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: code });

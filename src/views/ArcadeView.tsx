@@ -49,6 +49,7 @@ import { TranslatableText } from '../components/TranslatableText';
 import { ArcadeTeamProgress } from '../components/ArcadeTeamProgress';
 import { RobloxArcadeStage, RobloxModeId } from '../components/RobloxArcadeStages';
 import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
+import { filterActiveCloudRooms, formatRoomErrorMessage } from '../utils/roomAccess';
 
 type ArcadeModeId =
   | 'BALLOON'
@@ -464,6 +465,7 @@ export const ArcadeView: React.FC = () => {
     signInWithGoogle,
     hostArcadeRoom,
     hostArcadeMode,
+    activeHostArcadeRooms,
     createHostArcadeRoom,
     connectLocalArcadeToCloud,
     joinHostArcadeRoom,
@@ -1337,7 +1339,7 @@ export const ArcadeView: React.FC = () => {
                     if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
                       setCloudPromptAction('BRIDGE');
                     } else {
-                      toast(err instanceof Error ? err.message : 'Unable to connect to Cloud.', 'error');
+                      toast(formatRoomErrorMessage(err, 'Unable to connect to Cloud.'), 'error');
                     }
                   } finally {
                     setBridgingCloud(false);
@@ -1401,7 +1403,7 @@ export const ArcadeView: React.FC = () => {
                     preferredMode: 'CLOUD',
                   });
                 } catch (err) {
-                  toast(err instanceof Error ? err.message : 'Unable to switch to Cloud room.', 'error');
+                  toast(formatRoomErrorMessage(err, 'Unable to switch to Cloud room.'), 'error');
                 }
               }}
             >
@@ -2954,7 +2956,7 @@ export const ArcadeView: React.FC = () => {
                             if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
                               setCloudPromptAction('BRIDGE');
                             } else {
-                              toast(err instanceof Error ? err.message : 'Unable to connect to Cloud.', 'error');
+                              toast(formatRoomErrorMessage(err, 'Unable to connect to Cloud.'), 'error');
                             }
                           } finally {
                             setBridgingCloud(false);
@@ -3027,7 +3029,7 @@ export const ArcadeView: React.FC = () => {
                       preferredMode: 'CLOUD',
                     });
                   } catch (err) {
-                    toast(err instanceof Error ? err.message : 'Unable to switch to Cloud room.', 'error');
+                    toast(formatRoomErrorMessage(err, 'Unable to switch to Cloud room.'), 'error');
                   }
                 }}
               >
@@ -3212,7 +3214,7 @@ export const ArcadeView: React.FC = () => {
                   if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
                     setCloudPromptAction('HOST');
                   } else {
-                    toast(err instanceof Error ? err.message : 'Could not open host lobby.', 'error');
+                    toast(formatRoomErrorMessage(err, 'Could not open host lobby.'), 'error');
                   }
                 } finally {
                   setHostActionBusy(false);
@@ -3246,7 +3248,7 @@ export const ArcadeView: React.FC = () => {
                 if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
                   setCloudPromptAction('JOIN');
                 } else {
-                  toast(err instanceof Error ? err.message : 'Unable to join room PIN.', 'error');
+                  toast(formatRoomErrorMessage(err, 'Unable to join room PIN.'), 'error');
                 }
               } finally {
                 setHostActionBusy(false);
@@ -3321,7 +3323,7 @@ export const ArcadeView: React.FC = () => {
                     }
                     setCloudPromptAction(null);
                   } catch (err) {
-                    toast(err instanceof Error ? err.message : 'Google Sign-In did not complete.', 'error');
+                    toast(formatRoomErrorMessage(err, 'Google Sign-In did not complete.'), 'error');
                   } finally {
                     setSigningInCloud(false);
                   }
@@ -3339,6 +3341,49 @@ export const ArcadeView: React.FC = () => {
             </div>
           </div>
         ) : null}
+
+        {!hostArcadeRoom
+          ? (() => {
+              const discoverableArcadeRooms = filterActiveCloudRooms(activeHostArcadeRooms, ['FINISHED']);
+              if (discoverableArcadeRooms.length === 0) return null;
+              return (
+                <div className="card card-soft-mint stack-xs" data-testid="arcade-open-rooms-list" style={{ padding: 12 }}>
+                  <div className="row-between row-wrap">
+                    <span className="small" style={{ fontWeight: 800 }}>
+                      🟢 Open Live Arcade Rooms ({discoverableArcadeRooms.length})
+                    </span>
+                    <span className="xs muted">Works for both signed-in accounts &amp; online guests</span>
+                  </div>
+                  <div className="row-wrap" style={{ gap: 8 }}>
+                    {discoverableArcadeRooms.slice(0, 6).map((rm) => (
+                      <button
+                        key={rm.roomCode}
+                        type="button"
+                        className="chip"
+                        disabled={hostActionBusy}
+                        onClick={async () => {
+                          setHostActionBusy(true);
+                          try {
+                            await joinHostArcadeRoom({
+                              roomCode: rm.roomCode,
+                              nickname: joinNickInput || profile.displayName || 'Challenger',
+                            });
+                            setMultiplayerPanel('NONE');
+                          } catch (err) {
+                            toast(formatRoomErrorMessage(err, 'Unable to join live room.'), 'error');
+                          } finally {
+                            setHostActionBusy(false);
+                          }
+                        }}
+                      >
+                        🕹️ <span className="mono">{rm.roomCode}</span> · {rm.gameTitle} ({rm.playerCount} online)
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()
+          : null}
 
         <div className="row-between row-wrap">
           <div className="row-wrap">

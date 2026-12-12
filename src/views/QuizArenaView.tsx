@@ -41,6 +41,7 @@ import {
   summarizeQuizComposition,
   summarizeTypeAnswerResponses,
 } from '../utils/quizLogic';
+import { formatRoomErrorMessage } from '../utils/roomAccess';
 import {
   encodeStickerMessage,
   hasArabicChars,
@@ -449,7 +450,7 @@ export const QuizArenaView: React.FC = () => {
       );
       void advanceRoomPhase(RoomStatus.REVEAL, roomQuestionIndex).catch((err) => {
         autoRevealTriggeredKeyRef.current = '';
-        toast(err instanceof Error ? err.message : 'Could not auto-reveal answer.', 'error');
+        toast(formatRoomErrorMessage(err, 'Could not auto-reveal answer.'), 'error');
       });
     };
 
@@ -692,7 +693,7 @@ export const QuizArenaView: React.FC = () => {
       if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
         setCloudPromptAction({ kind: 'HOST', pack });
       } else {
-        toast(err instanceof Error ? err.message : 'Could not host room.', 'error');
+        toast(formatRoomErrorMessage(err, 'Could not host room.'), 'error');
       }
     }
   };
@@ -716,7 +717,7 @@ export const QuizArenaView: React.FC = () => {
       if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
         setCloudPromptAction({ kind: 'JOIN' });
       } else {
-        toast(err instanceof Error ? err.message : 'Could not join room.', 'error');
+        toast(formatRoomErrorMessage(err, 'Could not join room.'), 'error');
       }
     } finally {
       setJoining(false);
@@ -737,7 +738,7 @@ export const QuizArenaView: React.FC = () => {
       sfx.playSuccess();
       toast(`Imported ${parsed.questions.length} items from CSV!`, 'info');
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Invalid Kahoot CSV.', 'error');
+      toast(formatRoomErrorMessage(err, 'Invalid Kahoot CSV.'), 'error');
     } finally {
       e.target.value = '';
     }
@@ -832,7 +833,11 @@ export const QuizArenaView: React.FC = () => {
           cefrLevel: String(room.cefrLevel),
         });
       }
-      await submitRoomAnswer(optIdx, isCorrect, points, nextStreak);
+      try {
+        await submitRoomAnswer(optIdx, isCorrect, points, nextStreak);
+      } catch (err) {
+        toast(formatRoomErrorMessage(err, 'Could not submit answer.'), 'error');
+      }
     };
 
     const handleRoomTypeSubmit = async (e: React.FormEvent) => {
@@ -859,7 +864,11 @@ export const QuizArenaView: React.FC = () => {
           cefrLevel: String(room.cefrLevel),
         });
       }
-      await submitRoomAnswer(isCorrect ? 0 : -1, isCorrect, points, nextStreak, typed);
+      try {
+        await submitRoomAnswer(isCorrect ? 0 : -1, isCorrect, points, nextStreak, typed);
+      } catch (err) {
+        toast(formatRoomErrorMessage(err, 'Could not submit typed answer.'), 'error');
+      }
     };
 
     const handleCopyPin = () => {
@@ -884,7 +893,7 @@ export const QuizArenaView: React.FC = () => {
         await sendRoomChatMessage(payload, 'TEXT');
       } catch (err) {
         setRoomChatText((prev) => prev || payload);
-        toast(err instanceof Error ? err.message : 'Unable to send room message.', 'error');
+        toast(formatRoomErrorMessage(err, 'Unable to send room message.'), 'error');
       } finally {
         setSendingRoomChat(false);
         roomChatInputRef.current?.focus();
@@ -942,7 +951,7 @@ export const QuizArenaView: React.FC = () => {
                     if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
                       setCloudPromptAction({ kind: 'BRIDGE' });
                     } else {
-                      toast(err instanceof Error ? err.message : 'Could not connect room to Cloud.', 'error');
+                      toast(formatRoomErrorMessage(err, 'Could not connect room to Cloud.'), 'error');
                     }
                   } finally {
                     setBridgingCloud(false);
@@ -988,7 +997,7 @@ export const QuizArenaView: React.FC = () => {
                     preferredMode: 'CLOUD',
                   });
                 } catch (err) {
-                  toast(err instanceof Error ? err.message : 'Could not switch to Cloud room.', 'error');
+                  toast(formatRoomErrorMessage(err, 'Could not switch to Cloud room.'), 'error');
                 }
               }}
             >
@@ -1023,7 +1032,7 @@ export const QuizArenaView: React.FC = () => {
                     }
                     setCloudPromptAction(null);
                   } catch (err) {
-                    toast(err instanceof Error ? err.message : 'Google Sign-In did not complete.', 'error');
+                    toast(formatRoomErrorMessage(err, 'Google Sign-In did not complete.'), 'error');
                   } finally {
                     setSigningInCloud(false);
                   }
@@ -2379,7 +2388,7 @@ export const QuizArenaView: React.FC = () => {
                   }
                   setCloudPromptAction(null);
                 } catch (err) {
-                  toast(err instanceof Error ? err.message : 'Google Sign-In did not complete.', 'error');
+                  toast(formatRoomErrorMessage(err, 'Google Sign-In did not complete.'), 'error');
                 } finally {
                   setSigningInCloud(false);
                 }
