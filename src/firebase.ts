@@ -52,12 +52,31 @@ function createFirebaseAuth() {
   }
 }
 
+export const WORKSPACE_SCOPES = [
+  'https://www.googleapis.com/auth/gmail.send',
+] as const;
+
 export const db = createFirestoreDb();
 export const auth = createFirebaseAuth();
 export const googleProvider = new GoogleAuthProvider();
+for (const scope of WORKSPACE_SCOPES) {
+  googleProvider.addScope(scope);
+}
 googleProvider.setCustomParameters(
   buildGoogleOAuthCustomParams(extractGoogleOAuthClientId(firebaseConfig))
 );
+
+export function createGmailConsentProvider(): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  for (const scope of WORKSPACE_SCOPES) {
+    provider.addScope(scope);
+  }
+  provider.setCustomParameters({
+    ...buildGoogleOAuthCustomParams(extractGoogleOAuthClientId(firebaseConfig)),
+    prompt: 'consent select_account',
+  });
+  return provider;
+}
 
 export enum OperationType {
   CREATE = 'create',

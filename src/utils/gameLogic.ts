@@ -645,9 +645,20 @@ const VALID_APP_ROUTES = new Set<AppRoute>([
   'roleplay',
   'speaking',
   'dictionary',
+  'owner_visits',
 ]);
 
-export function resolveInitialRouteFromSearch(search: string): { route: AppRoute; autostart: boolean } {
+export function resolveInitialRouteFromSearch(
+  search: string,
+  pathname: string = ''
+): { route: AppRoute; autostart: boolean } {
+  const normalizedPath = String(pathname || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\/+$/, '');
+  if (normalizedPath === '/_owner/visitors' || normalizedPath === '/__visitors') {
+    return { route: 'owner_visits', autostart: false };
+  }
   const params = new URLSearchParams(search);
   const viewParam = params.get('view') as AppRoute | null;
   const autostart = params.get('autostart') === '1';

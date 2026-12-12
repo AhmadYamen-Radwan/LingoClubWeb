@@ -586,6 +586,7 @@ const EN_STRINGS: UiStrings = {
       roleplay: 'Roleplay Stage',
       speaking: 'Speaking Clash Arena',
       dictionary: '18.6K Bilingual Dictionary',
+      owner_visits: 'Owner Visitor Digest',
     },
   },
   sync: {
@@ -1100,6 +1101,7 @@ const AR_STRINGS: UiStrings = {
       roleplay: 'مسرح المحادثة والتمثيل',
       speaking: 'حلبة منافسات التحدّث',
       dictionary: 'القاموس الثنائي 18.6 ألف كلمة',
+      owner_visits: 'سجل زوّار الموقع (للمالك)',
     },
   },
   sync: {

@@ -1077,4 +1077,152 @@ test("Unauthenticated guests (guest_*) can join, play, and leave PIN-addressed C
   );
 });
 
+test("Visitor logs allow Google/Local check-ins with anti-spoofing while restricting reads & digests strictly to radwana423@gmail.com", async () => {
+  const ts = new Date(Date.now() - 1000);
+  const DATE_KEY = "2026-12-12";
+  const GUEST_VISITOR = "guest_visit_abcdef123456";
+  const ALICE_EMAIL = "alice@example.com";
+
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv
+    .authenticatedContext(ALICE_UID, { email: ALICE_EMAIL, email_verified: true })
+    .firestore();
+  const unverifiedOwnerDb = testEnv
+    .authenticatedContext(TUTOR_UID, { email: TUTOR_EMAIL, email_verified: false })
+    .firestore();
+  const ownerDb = testEnv
+    .authenticatedContext(TUTOR_UID, { email: TUTOR_EMAIL, email_verified: true })
+    .firestore();
+
+  const googleVisitId = `${DATE_KEY}__${ALICE_UID}`;
+  const localVisitId = `${DATE_KEY}__${GUEST_VISITOR}`;
+
+  // Signed-in Google user can log their own check-in with matching email
+  await assertSucceeds(
+    aliceDb.collection("visitor_logs").doc(googleVisitId).set({
+      dateKey: DATE_KEY,
+      visitorId: ALICE_UID,
+      authMode: "GOOGLE",
+      email: ALICE_EMAIL,
+      displayName: "Alice",
+      cefrLevel: "B2",
+      lastRoute: "home",
+      firstSeenAtMs: 1700000000000,
+      lastSeenAtMs: 1700000000000,
+      visitCount: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Signed-in user cannot spoof someone else's email
+  await assertFails(
+    aliceDb.collection("visitor_logs").doc(`${DATE_KEY}__${ALICE_UID}`).set({
+      dateKey: DATE_KEY,
+      visitorId: ALICE_UID,
+      authMode: "GOOGLE",
+      email: "victim@gmail.com",
+      displayName: "Alice",
+      cefrLevel: "B2",
+      lastRoute: "home",
+      firstSeenAtMs: 1700000000000,
+      lastSeenAtMs: 1700000000000,
+      visitCount: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Unauthenticated local visitor can log with guest_ ID and empty email
+  await assertSucceeds(
+    unauthDb.collection("visitor_logs").doc(localVisitId).set({
+      dateKey: DATE_KEY,
+      visitorId: GUEST_VISITOR,
+      authMode: "LOCAL",
+      email: "",
+      displayName: "سارة محلية",
+      cefrLevel: "B1",
+      lastRoute: "quiz",
+      firstSeenAtMs: 1700000001000,
+      lastSeenAtMs: 1700000001000,
+      visitCount: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Local visitor cannot spoof an email or masquerade as GOOGLE
+  await assertFails(
+    unauthDb.collection("visitor_logs").doc(`${DATE_KEY}__guest_spoof_1234567890`).set({
+      dateKey: DATE_KEY,
+      visitorId: "guest_spoof_1234567890",
+      authMode: "LOCAL",
+      email: "spoof@gmail.com",
+      displayName: "Spoofer",
+      cefrLevel: "A1",
+      lastRoute: "home",
+      firstSeenAtMs: 1700000001000,
+      lastSeenAtMs: 1700000001000,
+      visitCount: 1,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Local visitor can update visitCount & lastRoute for their own guest doc
+  await assertSucceeds(
+    unauthDb.collection("visitor_logs").doc(localVisitId).update({
+      lastRoute: "arcade",
+      lastSeenAtMs: 1700000005000,
+      visitCount: 2,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Strictly block reads/lists by non-owners and unverified accounts
+  await assertFails(unauthDb.collection("visitor_logs").get());
+  await assertFails(unauthDb.collection("visitor_logs").doc(googleVisitId).get());
+  await assertFails(aliceDb.collection("visitor_logs").get());
+  await assertFails(aliceDb.collection("visitor_logs").doc(googleVisitId).get());
+  await assertFails(unverifiedOwnerDb.collection("visitor_logs").get());
+
+  // Verified site owner radwana423@gmail.com can read visitor logs and record email digests
+  await assertSucceeds(ownerDb.collection("visitor_logs").where("dateKey", "==", DATE_KEY).get());
+  await assertSucceeds(
+    ownerDb.collection("visitor_digests").doc(DATE_KEY).set({
+      dateKey: DATE_KEY,
+      recipientEmail: TUTOR_EMAIL,
+      triggeredByEmail: TUTOR_EMAIL,
+      triggerMode: "DAILY",
+      totalVisitors: 2,
+      googleCount: 1,
+      localCount: 1,
+      totalVisits: 3,
+      gmailMessageId: "msg_123",
+      status: "SENT",
+      sentAtMs: 1700000010000,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(aliceDb.collection("visitor_digests").doc(DATE_KEY).get());
+  await assertFails(
+    aliceDb.collection("visitor_digests").doc("fake_digest").set({
+      dateKey: DATE_KEY,
+      recipientEmail: TUTOR_EMAIL,
+      triggeredByEmail: TUTOR_EMAIL,
+      triggerMode: "MANUAL_HIDDEN",
+      totalVisitors: 1,
+      googleCount: 0,
+      localCount: 1,
+      totalVisits: 1,
+      status: "SENT",
+      sentAtMs: 1700000010000,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+
+
 

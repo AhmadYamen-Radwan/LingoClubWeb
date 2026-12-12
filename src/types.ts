@@ -55,7 +55,44 @@ export type AppRoute =
   | 'guessing'
   | 'roleplay'
   | 'speaking'
-  | 'dictionary';
+  | 'dictionary'
+  | 'owner_visits';
+
+export type VisitorAuthMode = 'GOOGLE' | 'LOCAL';
+export type VisitorDigestTriggerMode = 'DAILY' | 'MANUAL_HIDDEN';
+
+export interface VisitorLogRecord {
+  id?: string;
+  dateKey: string;
+  visitorId: string;
+  authMode: VisitorAuthMode;
+  email: string;
+  displayName: string;
+  cefrLevel: string;
+  lastRoute: string;
+  firstSeenAtMs: number;
+  lastSeenAtMs: number;
+  visitCount: number;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface VisitorDigestRecord {
+  id?: string;
+  dateKey: string;
+  recipientEmail: string;
+  triggeredByEmail: string;
+  triggerMode: VisitorDigestTriggerMode;
+  totalVisitors: number;
+  googleCount: number;
+  localCount: number;
+  totalVisits: number;
+  gmailMessageId?: string;
+  status: 'SENT';
+  sentAtMs: number;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
 
 export interface DifficultyPreset {
   id: DifficultyLevel;

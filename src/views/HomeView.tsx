@@ -76,12 +76,15 @@ export const HomeView: React.FC = () => {
     openTeamBuzzer,
     isArabic,
     uiStrings,
+    isSiteOwner,
+    dailyDigestPending,
   } = useApp();
   const { play: playGameSound } = useSound();
   const h = uiStrings.home;
   const [pinInput, setPinInput] = useState('');
   const [joining, setJoining] = useState(false);
   const [mistakesOpen, setMistakesOpen] = useState(false);
+  const [dailyNoticeDismissed, setDailyNoticeDismissed] = useState(false);
 
   const todayEpoch = epochDayNow();
   const dailyXpToday =
@@ -322,6 +325,44 @@ export const HomeView: React.FC = () => {
               className="btn-icon"
               aria-label={h.dismissBookmarkAria}
               onClick={() => setRoomBookmark(null)}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Owner-Only Pending Daily Visitor Digest Reminder (never rendered for non-owners) */}
+      {isSiteOwner && dailyDigestPending && !dailyNoticeDismissed ? (
+        <div
+          className="card card-soft-mint row-between row-wrap"
+          data-testid="owner-daily-digest-banner"
+        >
+          <div className="stack-xs" style={{ gap: 2 }}>
+            <strong className={isArabic ? 'arabic-text' : ''}>
+              {isArabic
+                ? 'ملخص زوار اليوم جاهز للمراجعة والإرسال'
+                : 'Daily Visitor Summary Ready for Review'}
+            </strong>
+            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+              {isArabic
+                ? 'اضغط لمراجعة زوار اليوم وتأكيد إرسال التقرير بالبريد.'
+                : 'Open the private summary view to review today’s visitors and confirm sending your daily email report.'}
+            </span>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className={`btn btn-mint btn-sm ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => navigate('owner_visits')}
+            >
+              {isArabic ? 'مراجعة وإرسال التقرير' : 'Review & Send Digest'}
+            </button>
+            <button
+              type="button"
+              className="btn-icon"
+              aria-label={isArabic ? 'إخفاء التذكير' : 'Dismiss reminder'}
+              onClick={() => setDailyNoticeDismissed(true)}
             >
               ✕
             </button>

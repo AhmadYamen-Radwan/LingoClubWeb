@@ -1,4 +1,5 @@
 import {
+  GoogleAuthProvider,
   User,
   getRedirectResult,
   onAuthStateChanged,
@@ -35,7 +36,14 @@ import {
 } from 'firebase/firestore';
 import { filterActiveCloudRooms } from '../utils/roomAccess';
 import { applyQuizAnswerScoreDelta } from '../utils/gameScoreTransactions';
-import { OperationType, auth, db, googleProvider, handleFirestoreError } from '../firebase';
+import {
+  OperationType,
+  auth,
+  createGmailConsentProvider,
+  db,
+  googleProvider,
+  handleFirestoreError,
+} from '../firebase';
 import {
   CardMasteryState,
   CefrLevel,
@@ -56,8 +64,16 @@ import {
   TeamContribution,
   TeamMember,
   UserProfile,
+  VisitorDigestRecord,
+  VisitorDigestTriggerMode,
+  VisitorLogRecord,
   WeeklyProgressRecord,
 } from '../types';
+import {
+  OWNER_DIGEST_EMAIL,
+  isAuthorizedVisitorOwner,
+  sanitizeVisitorCheckInInput,
+} from '../utils/visitorTracking';
 import {
   DEFAULT_BATTLE_TEAMS,
   DEFAULT_CLUB_LOUNGE_ID,
@@ -164,11 +180,84 @@ function mapGoogleAuthError(err: unknown): Error {
   return err instanceof Error ? err : new Error('Google Sign-In could not be completed.');
 }
 
+const VISIT_CHECKED_STORAGE_KEY = 'lingoclub_v1_visit_checked';
+
+function readCheckedVisitDocIds(dateKey: string): Set<string> {
+  try {
+    if (typeof localStorage === 'undefined') return new Set();
+    const raw = localStorage.getItem(VISIT_CHECKED_STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as { dateKey?: string; docIds?: string[] };
+    if (parsed?.dateKey !== dateKey || !Array.isArray(parsed.docIds)) {
+      return new Set();
+    }
+    return new Set(parsed.docIds.filter((id) => typeof id === 'string'));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeCheckedVisitDocIds(dateKey: string, ids: Set<string>): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(
+      VISIT_CHECKED_STORAGE_KEY,
+      JSON.stringify({
+        dateKey,
+        docIds: Array.from(ids).slice(-20),
+      })
+    );
+  } catch {
+    // Ignore storage quota or private mode issues
+  }
+}
+
 class FirebaseClient {
   public currentUser: User | null = null;
+  private gmailAccessToken: string | null = null;
+  private gmailTokenListeners = new Set<(connected: boolean) => void>();
+
+  private setGmailAccessToken(token: string | null): void {
+    const clean = token && token.trim() ? token.trim() : null;
+    if (this.gmailAccessToken === clean) return;
+    this.gmailAccessToken = clean;
+    const connected = Boolean(clean);
+    this.gmailTokenListeners.forEach((cb) => {
+      try {
+        cb(connected);
+      } catch {
+        // Ignore subscriber errors
+      }
+    });
+  }
+
+  hasGmailAccessToken(): boolean {
+    return Boolean(this.gmailAccessToken && isAuthorizedVisitorOwner(this.getCurrentUser()));
+  }
+
+  getGmailAccessToken(): string | null {
+    if (!isAuthorizedVisitorOwner(this.getCurrentUser())) return null;
+    return this.gmailAccessToken;
+  }
+
+  clearGmailAccessToken(): void {
+    this.setGmailAccessToken(null);
+  }
+
+  subscribeGmailTokenState(cb: (connected: boolean) => void): () => void {
+    this.gmailTokenListeners.add(cb);
+    return () => {
+      this.gmailTokenListeners.delete(cb);
+    };
+  }
 
   init(onAuthStateChange: (user: User | null) => void): () => void {
     return onAuthStateChanged(auth, (user) => {
+      const prevUid = this.currentUser?.uid || null;
+      const nextUid = user?.uid || null;
+      if (!user || !isAuthorizedVisitorOwner(user) || (prevUid && prevUid !== nextUid)) {
+        this.setGmailAccessToken(null);
+      }
       this.currentUser = user;
       onAuthStateChange(user);
     });
@@ -244,6 +333,10 @@ class FirebaseClient {
     try {
       const cred = await signInWithPopup(auth, googleProvider);
       this.currentUser = cred.user;
+      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+      if (oauthCred?.accessToken && isAuthorizedVisitorOwner(cred.user)) {
+        this.setGmailAccessToken(oauthCred.accessToken);
+      }
       return cred.user;
     } catch (err: unknown) {
       const code = getFirebaseErrorCode(err);
@@ -271,6 +364,10 @@ class FirebaseClient {
       const result = await getRedirectResult(auth);
       if (result?.user) {
         this.currentUser = result.user;
+        const oauthCred = GoogleAuthProvider.credentialFromResult(result);
+        if (oauthCred?.accessToken && isAuthorizedVisitorOwner(result.user)) {
+          this.setGmailAccessToken(oauthCred.accessToken);
+        }
         return result.user;
       }
       return null;
@@ -279,7 +376,31 @@ class FirebaseClient {
     }
   }
 
+  async requestGmailSendAccess(): Promise<string> {
+    try {
+      const cred = await signInWithPopup(auth, createGmailConsentProvider());
+      this.currentUser = cred.user;
+      if (!isAuthorizedVisitorOwner(cred.user)) {
+        this.setGmailAccessToken(null);
+        throw new Error(
+          `Only the verified site owner (${OWNER_DIGEST_EMAIL}) can authorize sending visitor reports.`
+        );
+      }
+      const oauthCred = GoogleAuthProvider.credentialFromResult(cred);
+      if (!oauthCred?.accessToken) {
+        throw new Error(
+          'Google did not return a Gmail send token. Please allow Gmail send permission in the consent popup.'
+        );
+      }
+      this.setGmailAccessToken(oauthCred.accessToken);
+      return oauthCred.accessToken;
+    } catch (err: unknown) {
+      throw mapGoogleAuthError(err);
+    }
+  }
+
   async signOut(): Promise<void> {
+    this.setGmailAccessToken(null);
     await firebaseSignOut(auth);
     this.currentUser = null;
   }
@@ -3216,6 +3337,218 @@ class FirebaseClient {
       await deleteDoc(doc(db, 'speaking_rooms', clean));
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `speaking_rooms/${clean}`);
+    }
+  }
+
+  async recordVisitorCheckIn(input: {
+    authMode: 'GOOGLE' | 'LOCAL';
+    visitorId: string;
+    email?: string | null;
+    displayName?: string | null;
+    cefrLevel?: string | null;
+    lastRoute?: string | null;
+    nowMs?: number;
+  }): Promise<string | null> {
+    const activeAuthUser = this.getCurrentUser();
+    if (input.authMode === 'GOOGLE' && !activeAuthUser?.uid) {
+      return null;
+    }
+    if (input.authMode === 'LOCAL' && activeAuthUser?.uid) {
+      return null;
+    }
+
+    const sanitized = sanitizeVisitorCheckInInput({
+      visitorId:
+        input.authMode === 'GOOGLE' ? activeAuthUser!.uid : input.visitorId,
+      authMode: input.authMode,
+      email:
+        input.authMode === 'GOOGLE' ? activeAuthUser!.email || '' : '',
+      displayName: input.displayName,
+      cefrLevel: input.cefrLevel,
+      lastRoute: input.lastRoute,
+      nowMs: input.nowMs,
+    });
+
+    const ref = doc(db, 'visitor_logs', sanitized.docId);
+    const knownIds = readCheckedVisitDocIds(sanitized.dateKey);
+
+    const createVisitDoc = async () => {
+      await setDoc(ref, {
+        dateKey: sanitized.dateKey,
+        visitorId: sanitized.visitorId,
+        authMode: sanitized.authMode,
+        email: sanitized.email,
+        displayName: sanitized.displayName,
+        cefrLevel: sanitized.cefrLevel,
+        lastRoute: sanitized.lastRoute,
+        firstSeenAtMs: sanitized.nowMs,
+        lastSeenAtMs: sanitized.nowMs,
+        visitCount: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      knownIds.add(sanitized.docId);
+      writeCheckedVisitDocIds(sanitized.dateKey, knownIds);
+    };
+
+    const incrementVisitDoc = async () => {
+      await updateDoc(ref, {
+        displayName: sanitized.displayName,
+        cefrLevel: sanitized.cefrLevel,
+        lastRoute: sanitized.lastRoute,
+        lastSeenAtMs: sanitized.nowMs,
+        visitCount: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+      knownIds.add(sanitized.docId);
+      writeCheckedVisitDocIds(sanitized.dateKey, knownIds);
+    };
+
+    try {
+      if (!knownIds.has(sanitized.docId)) {
+        try {
+          await createVisitDoc();
+        } catch (createErr) {
+          const code = getFirebaseErrorCode(createErr);
+          const msg = createErr instanceof Error ? createErr.message : String(createErr || '');
+          if (code === 'permission-denied' || code === 'already-exists' || /permission-denied|already exists/i.test(`${code} ${msg}`)) {
+            await incrementVisitDoc();
+          } else {
+            throw createErr;
+          }
+        }
+      } else {
+        try {
+          await incrementVisitDoc();
+        } catch (updateErr) {
+          const code = getFirebaseErrorCode(updateErr);
+          const msg = updateErr instanceof Error ? updateErr.message : String(updateErr || '');
+          if (code === 'not-found' || code === 'permission-denied' || /not-found|no document to update/i.test(`${code} ${msg}`)) {
+            knownIds.delete(sanitized.docId);
+            writeCheckedVisitDocIds(sanitized.dateKey, knownIds);
+            await createVisitDoc();
+          } else {
+            throw updateErr;
+          }
+        }
+      }
+      return sanitized.docId;
+    } catch (err) {
+      const code = getFirebaseErrorCode(err);
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (
+        code === 'unavailable' ||
+        code === 'failed-precondition' ||
+        /offline|unavailable|network|failed to get document/i.test(`${code} ${msg}`)
+      ) {
+        throw err;
+      }
+      return null;
+    }
+  }
+
+  private requireVerifiedSiteOwner(): User {
+    const user = this.getCurrentUser();
+    if (!isAuthorizedVisitorOwner(user)) {
+      throw new Error(
+        `Access restricted to verified site owner (${OWNER_DIGEST_EMAIL}).`
+      );
+    }
+    return user!;
+  }
+
+  async fetchVisitorLogsByDate(dateKey: string): Promise<VisitorLogRecord[]> {
+    this.requireVerifiedSiteOwner();
+    const cleanDate = /^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || '').trim())
+      ? String(dateKey).trim()
+      : new Date().toISOString().slice(0, 10);
+    try {
+      const q = query(
+        collection(db, 'visitor_logs'),
+        where('dateKey', '==', cleanDate),
+        limit(500)
+      );
+      const snap = await getDocsFromServer(q);
+      const rows = snap.docs.map((d) => mapSnapshotDoc<VisitorLogRecord & Record<string, unknown>>(d));
+      return rows.sort((a, b) => Number(b.lastSeenAtMs || 0) - Number(a.lastSeenAtMs || 0));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, `visitor_logs?dateKey=${cleanDate}`);
+    }
+  }
+
+  async fetchVisitorDigests(maxRows = 25): Promise<VisitorDigestRecord[]> {
+    this.requireVerifiedSiteOwner();
+    try {
+      const q = query(
+        collection(db, 'visitor_digests'),
+        orderBy('sentAtMs', 'desc'),
+        limit(Math.max(1, Math.min(50, maxRows)))
+      );
+      const snap = await getDocsFromServer(q);
+      return snap.docs.map((d) => mapSnapshotDoc<VisitorDigestRecord & Record<string, unknown>>(d));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'visitor_digests');
+    }
+  }
+
+  async saveVisitorDigestRecord(params: {
+    dateKey: string;
+    triggerMode: VisitorDigestTriggerMode;
+    totalVisitors: number;
+    googleCount: number;
+    localCount: number;
+    totalVisits: number;
+    gmailMessageId?: string;
+    sentAtMs?: number;
+  }): Promise<VisitorDigestRecord> {
+    const owner = this.requireVerifiedSiteOwner();
+    const sentAtMs =
+      typeof params.sentAtMs === 'number' && Number.isFinite(params.sentAtMs) && params.sentAtMs > 0
+        ? Math.round(params.sentAtMs)
+        : Date.now();
+    const triggeredByEmail = String(owner.email || OWNER_DIGEST_EMAIL).trim().toLowerCase();
+    const basePayload = {
+      dateKey: params.dateKey,
+      recipientEmail: OWNER_DIGEST_EMAIL,
+      triggeredByEmail,
+      triggerMode: params.triggerMode,
+      totalVisitors: Math.max(0, Math.round(Number(params.totalVisitors || 0))),
+      googleCount: Math.max(0, Math.round(Number(params.googleCount || 0))),
+      localCount: Math.max(0, Math.round(Number(params.localCount || 0))),
+      totalVisits: Math.max(0, Math.round(Number(params.totalVisits || 0))),
+      ...(params.gmailMessageId ? { gmailMessageId: String(params.gmailMessageId).slice(0, 128) } : {}),
+      status: 'SENT' as const,
+      sentAtMs,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    const primaryDocId =
+      params.triggerMode === 'DAILY'
+        ? params.dateKey
+        : `${params.dateKey}__manual_${sentAtMs}`;
+
+    try {
+      await setDoc(doc(db, 'visitor_digests', primaryDocId), basePayload);
+      return {
+        id: primaryDocId,
+        ...basePayload,
+        createdAtMs: sentAtMs,
+        updatedAtMs: sentAtMs,
+      };
+    } catch (err) {
+      const code = getFirebaseErrorCode(err);
+      if (params.triggerMode === 'DAILY' && (code === 'permission-denied' || code === 'already-exists')) {
+        const fallbackId = `${params.dateKey}__daily_${sentAtMs}`;
+        await setDoc(doc(db, 'visitor_digests', fallbackId), basePayload);
+        return {
+          id: fallbackId,
+          ...basePayload,
+          createdAtMs: sentAtMs,
+          updatedAtMs: sentAtMs,
+        };
+      }
+      handleFirestoreError(err, OperationType.CREATE, `visitor_digests/${primaryDocId}`);
     }
   }
 }

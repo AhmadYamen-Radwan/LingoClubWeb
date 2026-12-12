@@ -17,6 +17,7 @@ import { GuessingView } from './views/GuessingView';
 import { RoleplayView } from './views/RoleplayView';
 import { SpeakingView } from './views/SpeakingView';
 import { DictionaryView } from './views/DictionaryView';
+import { OwnerVisitorsView } from './views/OwnerVisitorsView';
 
 const ActiveRouteView: React.FC = () => {
   const { route, autostart, navigate } = useApp();
@@ -58,6 +59,8 @@ const ActiveRouteView: React.FC = () => {
       return <SpeakingView />;
     case 'dictionary':
       return <DictionaryView />;
+    case 'owner_visits':
+      return <OwnerVisitorsView />;
     default:
       return <HomeView />;
   }

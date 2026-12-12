@@ -34,6 +34,9 @@ import {
   TeamContribution,
   ToastItem,
   UserProfile,
+  VisitorDigestRecord,
+  VisitorDigestTriggerMode,
+  VisitorLogRecord,
   WeeklyProgressRecord,
 } from '../types';
 import { SoundEffectsApi, useSoundEffects } from '../hooks/useSoundEffects';
@@ -44,6 +47,7 @@ import { soundManager } from '../hooks/useSound';
 import { HapticPatternName } from '../utils/haptics';
 import { testConnection } from '../firebase';
 import { RoomClosedError, RoomNotFoundError, firebaseClient } from '../services/firebaseClient';
+import { GmailAuthRequiredError, sendVisitorDigestViaGmail } from '../services/gmailService';
 import { LocalArcadeRoom, LocalSpeakingRoom, nearbySync } from '../services/nearbySync';
 import { PersistedSessionMode, offlineStore } from '../services/offlineStore';
 import { loadFullDictionary } from '../data/dictionary';
@@ -89,16 +93,25 @@ import {
   shouldAcceptRoomSnapshot,
   shouldRestoreBookmarkedRoom,
 } from '../utils/roomAccess';
+import {
+  OWNER_ROUTE_ID,
+  formatVisitDateKey,
+  isAuthorizedVisitorOwner,
+  isDailyDigestPending,
+  isHiddenOwnerPath,
+  summarizeVisitors,
+} from '../utils/visitorTracking';
 
 export { resolveInitialRouteFromSearch };
 
 function readInitialRoute(): { route: AppRoute; autostart: boolean; explicitViewParam: string | null } {
   if (typeof window === 'undefined') return { route: 'auth', autostart: false, explicitViewParam: null };
   const params = new URLSearchParams(window.location.search);
-  const parsed = resolveInitialRouteFromSearch(window.location.search);
+  const parsed = resolveInitialRouteFromSearch(window.location.search, window.location.pathname);
   return {
     ...parsed,
-    explicitViewParam: params.get('view'),
+    explicitViewParam:
+      parsed.route === OWNER_ROUTE_ID ? OWNER_ROUTE_ID : params.get('view'),
   };
 }
 
@@ -134,6 +147,17 @@ export interface AppContextValue {
   user: User | null;
   isOfflineMode: boolean;
   currentUid: string;
+  isSiteOwner: boolean;
+  gmailConnected: boolean;
+  dailyDigestPending: boolean;
+  connectGmailForOwner: () => Promise<boolean>;
+  fetchOwnerVisitorLogs: (dateKey?: string) => Promise<VisitorLogRecord[]>;
+  fetchOwnerDigestHistory: () => Promise<VisitorDigestRecord[]>;
+  sendOwnerVisitorDigest: (params: {
+    dateKey: string;
+    visitors: VisitorLogRecord[];
+    triggerMode: VisitorDigestTriggerMode;
+  }) => Promise<VisitorDigestRecord>;
   profile: UserProfile;
   sessions: SessionRecord[];
   weeklyProgress: Record<string, WeeklyProgressRecord>;
@@ -487,6 +511,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     profileUserId: guestActorId,
   });
 
+  const isSiteOwner = Boolean(authReady && !isOfflineMode && isAuthorizedVisitorOwner(user));
+  const [gmailConnected, setGmailConnected] = useState<boolean>(() =>
+    firebaseClient.hasGmailAccessToken()
+  );
+  const [dailyDigestPending, setDailyDigestPending] = useState<boolean>(false);
+  const lastVisitSigRef = useRef<{ sig: string; atMs: number }>({ sig: '', atMs: 0 });
+
   useEffect(() => {
     document.documentElement.classList.toggle('reduce-effects', reduceEffects);
     offlineStore.setReduceEffects(reduceEffects);
@@ -713,6 +744,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       sfx.playClick();
       if (typeof window !== 'undefined') {
         const url = new URL(window.location.href);
+        if (next !== OWNER_ROUTE_ID && isHiddenOwnerPath(url.pathname, '')) {
+          url.pathname = '/';
+        }
         url.searchParams.set('view', next);
         window.history.replaceState({}, '', url.toString());
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1582,6 +1616,148 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [cleanupArcadeSessionSnapshot, cleanupBookmarkOnlySpeaking, cleanupQuizSessionSnapshot]
   );
 
+  const recordCurrentVisitorVisit = useCallback(
+    async (override?: {
+      displayName?: string;
+      route?: AppRoute;
+      cefrLevel?: string;
+      authModeOverride?: 'GOOGLE' | 'LOCAL';
+    }) => {
+      const targetRoute = override?.route ?? route;
+      if (targetRoute === OWNER_ROUTE_ID) return;
+
+      const effectiveAuthMode: 'GOOGLE' | 'LOCAL' =
+        override?.authModeOverride || (user?.uid && !isOfflineMode ? 'GOOGLE' : 'LOCAL');
+      const visitorId = effectiveAuthMode === 'GOOGLE' ? user?.uid || '' : guestActorId;
+      if (!visitorId) return;
+
+      const dateKey = formatVisitDateKey();
+      const displayName = (override?.displayName ?? profileRef.current.displayName ?? '').trim();
+      const cefrLevel = String(override?.cefrLevel ?? profileRef.current.learningLevel ?? 'B1');
+      const sig = `${dateKey}:${effectiveAuthMode}:${visitorId}:${displayName}:${targetRoute}:${cefrLevel}`;
+      const nowMs = Date.now();
+      if (
+        !override &&
+        lastVisitSigRef.current.sig === sig &&
+        nowMs - lastVisitSigRef.current.atMs < 5 * 60 * 1000
+      ) {
+        return;
+      }
+
+      const payload = {
+        authMode: effectiveAuthMode,
+        visitorId,
+        email: effectiveAuthMode === 'GOOGLE' ? user?.email || '' : '',
+        displayName,
+        cefrLevel,
+        lastRoute: targetRoute,
+        nowMs,
+      };
+
+      const savePendingVisit = () => {
+        try {
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('lingoclub_v1_pending_visit', JSON.stringify(payload));
+          }
+        } catch {
+          // Ignore storage errors
+        }
+      };
+
+      if (!browserOnline) {
+        savePendingVisit();
+        return;
+      }
+
+      try {
+        const savedId = await firebaseClient.recordVisitorCheckIn(payload);
+        if (savedId) {
+          lastVisitSigRef.current = { sig, atMs: nowMs };
+          try {
+            if (typeof localStorage !== 'undefined') {
+              localStorage.removeItem('lingoclub_v1_pending_visit');
+            }
+          } catch {
+            // Ignore storage errors
+          }
+        }
+      } catch (err) {
+        if (isTransientNetworkOrOfflineError(err)) {
+          savePendingVisit();
+        }
+      }
+    },
+    [browserOnline, guestActorId, isOfflineMode, route, user?.email, user?.uid]
+  );
+
+  // Sync Gmail OAuth token state & check whether today's daily digest is pending for the site owner
+  useEffect(() => {
+    setGmailConnected(firebaseClient.hasGmailAccessToken());
+    const unsub = firebaseClient.subscribeGmailTokenState(setGmailConnected);
+    return unsub;
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!isSiteOwner || !browserOnline) {
+      if (!isSiteOwner) setDailyDigestPending(false);
+      return;
+    }
+    let cancelled = false;
+    void firebaseClient
+      .fetchVisitorDigests(10)
+      .then((list) => {
+        if (!cancelled) {
+          setDailyDigestPending(isDailyDigestPending(formatVisitDateKey(), list));
+        }
+      })
+      .catch(() => {
+        // Leave pending indicator unchanged on transient fetch errors
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [browserOnline, isSiteOwner]);
+
+  // Automatic daily visitor check-in (both Google Auth email & Local non-signed-in display name)
+  useEffect(() => {
+    if (!authReady) return;
+    const timer = setTimeout(() => {
+      void recordCurrentVisitorVisit();
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [authReady, recordCurrentVisitorVisit, route, user?.uid, isOfflineMode]);
+
+  // Flush queued offline visitor check-in once connectivity returns
+  useEffect(() => {
+    if (!authReady || !browserOnline) return;
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const raw = localStorage.getItem('lingoclub_v1_pending_visit');
+      if (!raw) return;
+      const pending = JSON.parse(raw) as {
+        authMode: 'GOOGLE' | 'LOCAL';
+        visitorId: string;
+        email?: string;
+        displayName?: string;
+        cefrLevel?: string;
+        lastRoute?: string;
+        nowMs?: number;
+      };
+      if (pending.authMode === 'GOOGLE' && !user?.uid) return;
+      if (pending.authMode === 'LOCAL' && user?.uid) return;
+      void firebaseClient
+        .recordVisitorCheckIn(pending)
+        .then((saved) => {
+          if (saved && typeof localStorage !== 'undefined') {
+            localStorage.removeItem('lingoclub_v1_pending_visit');
+          }
+        })
+        .catch(() => {});
+    } catch {
+      // Ignore malformed stored item
+    }
+  }, [authReady, browserOnline, user?.uid]);
+
   const enterOfflineMode = useCallback(
     (name?: string) => {
       manualSignedOutRef.current = false;
@@ -1614,6 +1790,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSavedSessionMode('OFFLINE');
       setProfile(next);
       setIsOfflineMode(true);
+      void recordCurrentVisitorVisit({
+        displayName: cleanName,
+        route: 'home',
+        cefrLevel: next.learningLevel,
+        authModeOverride: 'LOCAL',
+      });
       toast(
         isArabic
           ? `يا أهلاً ${cleanName}! النادي المحلي جاهز.`
@@ -1628,6 +1810,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isArabic,
       navigate,
       profile.displayName,
+      recordCurrentVisitorVisit,
       setRoomBookmark,
       sfx,
       toast,
@@ -1708,12 +1891,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
         }
       }
+      void recordCurrentVisitorVisit({ displayName: clean });
       toast(
         isArabic ? `تم تحديث الاسم إلى ${clean}` : `Display name updated to ${clean}`,
         'info'
       );
     },
-    [browserOnline, enqueueCloudMutation, firestoreConnected, isArabic, isOfflineMode, toast, uiStrings.auth.defaultOfflineName]
+    [
+      browserOnline,
+      enqueueCloudMutation,
+      firestoreConnected,
+      isArabic,
+      isOfflineMode,
+      recordCurrentVisitorVisit,
+      toast,
+      uiStrings.auth.defaultOfflineName,
+    ]
   );
 
   const setLearningLevel = useCallback(
@@ -4578,6 +4771,83 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     storageDiagnostics.serviceWorkerReady,
   ]);
 
+  const connectGmailForOwner = useCallback(async () => {
+    const token = await firebaseClient.requestGmailSendAccess();
+    const ok = Boolean(token);
+    setGmailConnected(ok);
+    if (ok) {
+      toast('Gmail report authorization active for this session.', 'info');
+    }
+    return ok;
+  }, [toast]);
+
+  const fetchOwnerVisitorLogs = useCallback(
+    async (dateKey?: string) => {
+      if (!isSiteOwner) {
+        throw new Error('Verified owner sign-in required.');
+      }
+      return firebaseClient.fetchVisitorLogsByDate(dateKey || formatVisitDateKey());
+    },
+    [isSiteOwner]
+  );
+
+  const fetchOwnerDigestHistory = useCallback(async () => {
+    if (!isSiteOwner) {
+      throw new Error('Verified owner sign-in required.');
+    }
+    const list = await firebaseClient.fetchVisitorDigests(25);
+    setDailyDigestPending(isDailyDigestPending(formatVisitDateKey(), list));
+    return list;
+  }, [isSiteOwner]);
+
+  const sendOwnerVisitorDigest = useCallback<AppContextValue['sendOwnerVisitorDigest']>(
+    async ({ dateKey, visitors, triggerMode }) => {
+      if (!isSiteOwner) {
+        throw new Error('Verified owner sign-in required.');
+      }
+      const token = firebaseClient.getGmailAccessToken();
+      if (!token) {
+        throw new GmailAuthRequiredError(
+          'Authorize Gmail send access before emailing this report.',
+          401
+        );
+      }
+
+      try {
+        const sent = await sendVisitorDigestViaGmail({
+          accessToken: token,
+          dateKey,
+          visitors,
+          triggerMode,
+          triggeredByEmail: user?.email || undefined,
+          siteUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+        });
+        const stats = summarizeVisitors(visitors);
+        const record = await firebaseClient.saveVisitorDigestRecord({
+          dateKey,
+          triggerMode,
+          totalVisitors: stats.totalVisitors,
+          googleCount: stats.googleCount,
+          localCount: stats.localCount,
+          totalVisits: stats.totalVisits,
+          gmailMessageId: sent.id,
+          sentAtMs: Date.now(),
+        });
+        if (triggerMode === 'DAILY' && dateKey === formatVisitDateKey()) {
+          setDailyDigestPending(false);
+        }
+        return record;
+      } catch (err) {
+        if (err instanceof GmailAuthRequiredError) {
+          firebaseClient.clearGmailAccessToken();
+          setGmailConnected(false);
+        }
+        throw err;
+      }
+    },
+    [isSiteOwner, user?.email]
+  );
+
   const value: AppContextValue = {
     route,
     autostart,
@@ -4610,6 +4880,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     user,
     isOfflineMode,
     currentUid,
+    isSiteOwner,
+    gmailConnected,
+    dailyDigestPending,
+    connectGmailForOwner,
+    fetchOwnerVisitorLogs,
+    fetchOwnerDigestHistory,
+    sendOwnerVisitorDigest,
     profile,
     sessions,
     weeklyProgress,

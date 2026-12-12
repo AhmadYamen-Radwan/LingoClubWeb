@@ -1,870 +1,583 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Global default-deny safety net
     match /{document=**} {
       allow read, write: if false;
     }
 
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
-    }
-
-    function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function isGuestActorId(id) {
-      return id is string && id.size() >= 14 && id.size() <= 128 && id.matches('^guest_[a-zA-Z0-9_\\-]+$');
-    }
-
-    function isRoomActor(uid) {
-      return (isSignedIn() && request.auth.uid == uid) ||
-             (!isSignedIn() && isGuestActorId(uid));
-    }
-
-    function isValidRoomCode(code) {
-      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
-    }
-
-    function incoming() {
-      return request.resource.data;
-    }
-
-    function existing() {
-      return resource.data;
-    }
-
-    function isValidCefrLevel(level) {
-      return level is string && level in ['A1', 'A2', 'B1', 'B2'];
-    }
-
-    function isValidRoomStatus(status) {
-      return status is string && status in ['LOBBY', 'QUESTION', 'REVEAL', 'PODIUM'];
-    }
-
-    function isValidActivityType(t) {
-      return t is string && t in ['QUIZ', 'PUZZLE', 'CARDS', 'GUESSING', 'ROLEPLAY', 'SPEAKING', 'AUDIOBOOK', 'WEEKLY_SESSION', 'GAME'];
-    }
-
-    function isValidRoleplaySource(src) {
-      return src is string && src in ['AI', 'OFFLINE'];
-    }
-
-    function isValidClubContentType(t) {
-      return t is string && t in ['QUIZ', 'DECK', 'PUZZLE', 'ROLEPLAY', 'WEEKLY_PACK', 'ANNOUNCEMENT'];
-    }
-
-    function isValidUserProfile(data) {
-      return data.userId is string &&
-             data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.displayName is string &&
-             data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
-             (!('learningLevel' in data) || isValidCefrLevel(data.learningLevel)) &&
-             data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
-             data.streak is int && data.streak >= 0 && data.streak <= 10000 &&
-             data.quizzesHosted is int && data.quizzesHosted >= 0 && data.quizzesHosted <= 100000 &&
-             (!('quizzesPlayed' in data) || (data.quizzesPlayed is int && data.quizzesPlayed >= 0 && data.quizzesPlayed <= 100000)) &&
-             data.cardsMastered is int && data.cardsMastered >= 0 && data.cardsMastered <= 100000 &&
-             (!('sessionsCompleted' in data) || (data.sessionsCompleted is int && data.sessionsCompleted >= 0 && data.sessionsCompleted <= 10000)) &&
-             (!('audiobooksFinished' in data) || (data.audiobooksFinished is int && data.audiobooksFinished >= 0 && data.audiobooksFinished <= 10000)) &&
-             (!('weeklyWordsMastered' in data) || (data.weeklyWordsMastered is int && data.weeklyWordsMastered >= 0 && data.weeklyWordsMastered <= 100000)) &&
-             (!('bestLiveQuizScore' in data) || (data.bestLiveQuizScore is int && data.bestLiveQuizScore >= 0 && data.bestLiveQuizScore <= 500000)) &&
-             (!('earnedBadges' in data) || (
-               data.earnedBadges is list &&
-               data.earnedBadges.size() <= 30 &&
-               (data.earnedBadges.size() == 0 || data.earnedBadges[0] is string)
-             )) &&
-             (!('pinnedEvidenceIds' in data) || (
-               data.pinnedEvidenceIds is list &&
-               data.pinnedEvidenceIds.size() <= 50 &&
-               (data.pinnedEvidenceIds.size() == 0 || data.pinnedEvidenceIds[0] is string)
-             )) &&
-             (!('completedAudiobookChapters' in data) || (
-               data.completedAudiobookChapters is list &&
-               data.completedAudiobookChapters.size() <= 200 &&
-               (data.completedAudiobookChapters.size() == 0 || data.completedAudiobookChapters[0] is string)
-             )) &&
-             (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128)) &&
-             (!('teamName' in data) || (data.teamName is string && data.teamName.size() <= 50)) &&
-             (!('sfxMuted' in data) || data.sfxMuted is bool) &&
-             (!('sfxVolume' in data) || (data.sfxVolume is int && data.sfxVolume >= 0 && data.sfxVolume <= 100)) &&
-             (!('reduceEffects' in data) || data.reduceEffects is bool) &&
-             (!('dailyXp' in data) || (data.dailyXp is int && data.dailyXp >= 0 && data.dailyXp <= 1000000)) &&
-             (!('dailyXpEpochDay' in data) || (data.dailyXpEpochDay is int && data.dailyXpEpochDay >= 0 && data.dailyXpEpochDay <= 100000)) &&
-             (!('pronunciationStreak' in data) || (data.pronunciationStreak is int && data.pronunciationStreak >= 0 && data.pronunciationStreak <= 10000)) &&
-             (!('lastActiveEpochDay' in data) || (data.lastActiveEpochDay is int && data.lastActiveEpochDay >= 0 && data.lastActiveEpochDay <= 100000)) &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidTeam(data) {
-      return data.visibility == 'CLUB' &&
-             data.name is string && data.name.size() >= 2 && data.name.size() <= 50 &&
-             isValidCefrLevel(data.cefrLevel) &&
-             data.motto is string && data.motto.size() <= 120 &&
-             data.accentColor is string && data.accentColor in ['INDIGO', 'CORAL', 'AMBER', 'MINT', 'PURPLE'] &&
-             data.leaderUid is string && data.leaderUid.size() >= 1 && data.leaderUid.size() <= 128 &&
-             data.leaderName is string && data.leaderName.size() >= 1 && data.leaderName.size() <= 50 &&
-             data.channelKind is string && data.channelKind in ['TEAM', 'CLUB'] &&
-             data.memberCount is int && data.memberCount >= 0 && data.memberCount <= 10000 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidTeamMember(data) {
-      return data.teamId is string && data.teamId.size() >= 1 && data.teamId.size() <= 128 &&
-             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
-             data.avatarColor is string && data.avatarColor in ['INDIGO', 'CORAL', 'AMBER', 'MINT', 'BLUE', 'PURPLE'] &&
-             data.role is string && data.role in ['CAPTAIN', 'PLAYER'] &&
-             data.memberUid is string && data.memberUid.size() <= 128 &&
-             data.addedByUid is string && data.addedByUid.size() >= 1 && data.addedByUid.size() <= 128 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidChatMessage(data) {
-      return data.teamId is string && data.teamId.size() >= 1 && data.teamId.size() <= 128 &&
-             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
-             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
-             data.senderTeamName is string && data.senderTeamName.size() <= 50 &&
-             data.senderRole is string && data.senderRole in ['LEADER', 'PLAYER'] &&
-             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
-             data.pinned is bool &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidClubContent(data) {
-      return data.visibility == 'CLUB' &&
-             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
-             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 50 &&
-             isValidClubContentType(data.contentType) &&
-             data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
-             data.description is string && data.description.size() <= 300 &&
-             isValidCefrLevel(data.cefrLevel) &&
-             data.topic is string && data.topic.size() <= 50 &&
-             data.puzzleKind is string && data.puzzleKind in ['', 'SCRAMBLE', 'GAP_FILL', 'MATCH'] &&
-             data.tokens is list && data.tokens.size() <= 30 &&
-             (data.tokens.size() == 0 || data.tokens[0] is string) &&
-             data.clozeBefore is string && data.clozeBefore.size() <= 200 &&
-             data.clozeAfter is string && data.clozeAfter.size() <= 200 &&
-             data.clozeAnswer is string && data.clozeAnswer.size() <= 50 &&
-             data.clozeOptions is list && data.clozeOptions.size() <= 6 &&
-             (data.clozeOptions.size() == 0 || data.clozeOptions[0] is string) &&
-             data.matchPairs is list && data.matchPairs.size() <= 10 &&
-             (data.matchPairs.size() == 0 || data.matchPairs[0] is string) &&
-             data.questions is list && data.questions.size() <= 20 &&
-             (data.questions.size() == 0 || data.questions[0] is map) &&
-             data.cards is list && data.cards.size() <= 40 &&
-             (data.cards.size() == 0 || data.cards[0] is map) &&
-             data.roleAName is string && data.roleAName.size() <= 40 &&
-             data.roleBName is string && data.roleBName.size() <= 40 &&
-             data.goal is string && data.goal.size() <= 200 &&
-             data.lines is list && data.lines.size() <= 20 &&
-             (data.lines.size() == 0 || data.lines[0] is map) &&
-             data.plotTwists is list && data.plotTwists.size() <= 10 &&
-             (data.plotTwists.size() == 0 || data.plotTwists[0] is string) &&
-             data.weekNumber is int && data.weekNumber >= 0 && data.weekNumber <= 52 &&
-             data.sessionNumber is int && data.sessionNumber >= 0 && data.sessionNumber <= 3 &&
-             data.vocabWords is list && data.vocabWords.size() <= 30 &&
-             (data.vocabWords.size() == 0 || data.vocabWords[0] is map) &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidSessionRecord(data) {
-      return isValidActivityType(data.activityType) &&
-             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
-             isValidCefrLevel(data.cefrLevel) &&
-             data.score is int && data.score >= 0 && data.score <= 500000 &&
-             data.accuracyPct is int && data.accuracyPct >= 0 && data.accuracyPct <= 100 &&
-             data.wordsPracticed is int && data.wordsPracticed >= 0 && data.wordsPracticed <= 200 &&
-             data.durationMinutes is int && data.durationMinutes >= 0 && data.durationMinutes <= 300 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidWeeklyProgress(data) {
-      return data.weekNumber is int && data.weekNumber >= 1 && data.weekNumber <= 52 &&
-             data.masteredWordIds is list && data.masteredWordIds.size() <= 200 &&
-             (data.masteredWordIds.size() == 0 || data.masteredWordIds[0] is string) &&
-             data.completedSessions is list && data.completedSessions.size() <= 3 &&
-             (data.completedSessions.size() == 0 || data.completedSessions[0] is int) &&
-             data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 100000 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidCustomRoleplay(data) {
-      return data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
-             data.setting is string && data.setting.size() >= 1 && data.setting.size() <= 160 &&
-             isValidCefrLevel(data.cefrLevel) &&
-             data.roleAName is string && data.roleAName.size() >= 1 && data.roleAName.size() <= 40 &&
-             data.roleBName is string && data.roleBName.size() >= 1 && data.roleBName.size() <= 40 &&
-             data.goal is string && data.goal.size() >= 1 && data.goal.size() <= 200 &&
-             isValidRoleplaySource(data.source) &&
-             data.lines is list && data.lines.size() >= 1 && data.lines.size() <= 20 &&
-             data.lines[0] is map &&
-             data.plotTwists is list && data.plotTwists.size() <= 10 &&
-             (data.plotTwists.size() == 0 || data.plotTwists[0] is string) &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidCustomQuiz(data) {
-      return data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
-             data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 40 &&
-             isValidCefrLevel(data.cefrLevel) &&
-             (!('customPrompt' in data) || (data.customPrompt is string && data.customPrompt.size() <= 400)) &&
-             (!('language' in data) || (data.language is string && data.language in ['EN', 'AR'])) &&
-             (!('isStoryline' in data) || data.isStoryline is bool) &&
-             data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 60 &&
-             data.questions[0] is map &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidCustomDeck(data) {
-      return data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
-             isValidCefrLevel(data.cefrLevel) &&
-             data.cards is list && data.cards.size() >= 1 && data.cards.size() <= 40 &&
-             data.cards[0] is map &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidCardMastery(data) {
-      return (!('cardKey' in data) || (data.cardKey is string && data.cardKey.size() >= 1 && data.cardKey.size() <= 128)) &&
-             data.deckId is string && data.deckId.size() >= 1 && data.deckId.size() <= 128 &&
-             data.mastered is bool &&
-             (!('srsBox' in data) || (data.srsBox is int && data.srsBox >= 0 && data.srsBox <= 10)) &&
-             (!('nextReviewAtMs' in data) || (data.nextReviewAtMs is int && data.nextReviewAtMs >= 0)) &&
-             (!('lastReviewedAtMs' in data) || (data.lastReviewedAtMs is int && data.lastReviewedAtMs >= 0)) &&
-             data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 100000 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidQuizRoom(data) {
-      return data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
-             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 50 &&
-             data.quizTitle is string && data.quizTitle.size() >= 1 && data.quizTitle.size() <= 80 &&
-             isValidCefrLevel(data.cefrLevel) &&
-             isValidRoomStatus(data.status) &&
-             data.currentQuestionIndex is int && data.currentQuestionIndex >= 0 && data.currentQuestionIndex <= 60 &&
-             data.questionStartedAtMs is int && data.questionStartedAtMs >= 0 &&
-             data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 60 &&
-             data.questions[0] is map &&
-             data.leaderboard is list && data.leaderboard.size() <= 25 &&
-             (data.leaderboard.size() == 0 || data.leaderboard[0] is map) &&
-             (!('paused' in data) || data.paused is bool) &&
-             (!('pausedRemainingSec' in data) || (data.pausedRemainingSec is int && data.pausedRemainingSec >= 0 && data.pausedRemainingSec <= 120)) &&
-             (!('isStoryline' in data) || data.isStoryline is bool) &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidRoomPlayer(data) {
-      return data.playerUid is string && data.playerUid.size() >= 1 && data.playerUid.size() <= 128 &&
-             isValidRoomCode(data.roomCode) &&
-             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
-             data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 24 &&
-             data.avatarColor is string && data.avatarColor.size() >= 1 && data.avatarColor.size() <= 20 &&
-             (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128)) &&
-             (!('teamName' in data) || (data.teamName is string && data.teamName.size() <= 50)) &&
-             data.score is int && data.score >= 0 && data.score <= 500000 &&
-             data.streak is int && data.streak >= 0 && data.streak <= 50 &&
-             data.lastAnswerIndex is int && data.lastAnswerIndex >= -1 && data.lastAnswerIndex <= 3 &&
-             (!('lastAnswerText' in data) || (data.lastAnswerText is string && data.lastAnswerText.size() <= 120)) &&
-             data.lastAnsweredQuestion is int && data.lastAnsweredQuestion >= -1 && data.lastAnsweredQuestion <= 60 &&
-             data.lastAnswerCorrect is bool &&
-             data.lastPointsEarned is int && data.lastPointsEarned >= 0 && data.lastPointsEarned <= 2000 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidRoomChatMessage(data) {
-      return isValidRoomCode(data.roomCode) &&
-             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
-             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
-             data.avatarColor is string && data.avatarColor.size() >= 1 && data.avatarColor.size() <= 20 &&
-             data.hostSender is bool &&
-             data.messageType is string && data.messageType in ['TEXT', 'REACTION'] &&
-             data.text is string && data.text.size() >= 1 && data.text.size() <= 240 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidScoreRecord(data) {
-      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 50 &&
-             data.avatarColor is string && data.avatarColor.size() >= 1 && data.avatarColor.size() <= 24 &&
-             (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128)) &&
-             (!('teamName' in data) || (data.teamName is string && data.teamName.size() <= 50)) &&
-             data.quizTitle is string && data.quizTitle.size() >= 1 && data.quizTitle.size() <= 100 &&
-             isValidCefrLevel(data.cefrLevel) &&
-             data.score is int && data.score >= 0 && data.score <= 500000 &&
-             data.accuracyPct is int && data.accuracyPct >= 0 && data.accuracyPct <= 100 &&
-             data.streak is int && data.streak >= 0 && data.streak <= 100 &&
-             data.gameMode is string && data.gameMode.size() >= 1 && data.gameMode.size() <= 40 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidTeamContribution(data) {
-      return data.visibility == 'CLUB' &&
-             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
-             data.teamId is string && data.teamId.size() >= 1 && data.teamId.size() <= 128 &&
-             data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 50 &&
-             data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 50 &&
-             data.avatarColor is string && data.avatarColor.size() >= 1 && data.avatarColor.size() <= 24 &&
-             data.points is int && data.points >= 1 && data.points <= 500000 &&
-             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
-             data.gameMode is string && data.gameMode.size() >= 1 && data.gameMode.size() <= 40 &&
-             isValidCefrLevel(data.cefrLevel) &&
-             data.accuracyPct is int && data.accuracyPct >= 0 && data.accuracyPct <= 100 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidArcadeRoom(data) {
-      return data.visibility == 'CLUB' &&
-             isValidRoomCode(data.roomCode) &&
-             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
-             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 50 &&
-             data.gameMode is string && data.gameMode.size() >= 1 && data.gameMode.size() <= 40 &&
-             data.gameTitle is string && data.gameTitle.size() >= 1 && data.gameTitle.size() <= 80 &&
-             data.status is string && data.status in ['LOBBY', 'PLAYING', 'FINISHED'] &&
-             data.teamCount is int && data.teamCount >= 2 && data.teamCount <= 4 &&
-             data.targetTasks is int && data.targetTasks >= 1 && data.targetTasks <= 50 &&
-             data.teams is list && data.teams.size() >= 2 && data.teams.size() <= 4 &&
-             data.teams[0] is map &&
-             data.teamMetrics is map &&
-             data.players is map &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
-    function isValidSpeakingRoom(data) {
-      return data.visibility == 'CLUB' &&
-             isValidRoomCode(data.roomCode) &&
-             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
-             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 50 &&
-             data.status is string && data.status in ['LOBBY', 'ACTIVE', 'FINISHED'] &&
-             data.roundNumber is int && data.roundNumber >= 1 && data.roundNumber <= 10 &&
-             data.totalRounds is int && data.totalRounds >= 1 && data.totalRounds <= 5 &&
-             data.turnDurationSec is int && data.turnDurationSec >= 15 && data.turnDurationSec <= 120 &&
-             data.cefrFilter is string && data.cefrFilter.size() >= 1 && data.cefrFilter.size() <= 16 &&
-             data.categoryFilter is string && data.categoryFilter.size() >= 1 && data.categoryFilter.size() <= 40 &&
-             data.challengeId is string && data.challengeId.size() >= 1 && data.challengeId.size() <= 80 &&
-             data.players is map &&
-             data.turns is list && data.turns.size() <= 80 &&
-             (data.turns.size() == 0 || data.turns[0] is map) &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
-    }
-
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if isOwner(userId);
+      allow get, list, delete: if request.auth != null && request.auth.uid == userId;
 
-      allow create: if isValidId(userId) &&
-                       isOwner(userId) &&
-                       incoming().userId == request.auth.uid &&
-                       incoming().keys().hasAll(['userId', 'displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'teamId', 'teamName', 'lastActiveEpochDay', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'pinnedEvidenceIds', 'completedAudiobookChapters', 'teamId', 'teamName', 'sfxMuted', 'sfxVolume', 'reduceEffects', 'dailyXp', 'dailyXpEpochDay', 'pronunciationStreak', 'lastActiveEpochDay', 'createdAt', 'updatedAt']) &&
-                       isValidUserProfile(incoming());
+      allow create: if userId.size() <= 128 &&
+                       request.auth != null && request.auth.uid == userId &&
+                       request.resource.data.userId == request.auth.uid &&
+                       request.resource.data.keys().hasAll(['userId', 'displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'teamId', 'teamName', 'lastActiveEpochDay', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['userId', 'displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'pinnedEvidenceIds', 'completedAudiobookChapters', 'teamId', 'teamName', 'sfxMuted', 'sfxVolume', 'reduceEffects', 'dailyXp', 'dailyXpEpochDay', 'pronunciationStreak', 'lastActiveEpochDay', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.displayName is string && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 50 &&
+                       request.resource.data.learningLevel in ['A1', 'A2', 'B1', 'B2'] &&
+                       request.resource.data.xp is int && request.resource.data.xp >= 0 &&
+                       request.resource.data.streak is int && request.resource.data.streak >= 0 &&
+                       request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
-      allow update: if isValidId(userId) &&
-                       isOwner(userId) &&
-                       isValidUserProfile(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'pinnedEvidenceIds', 'completedAudiobookChapters', 'teamId', 'teamName', 'sfxMuted', 'sfxVolume', 'reduceEffects', 'dailyXp', 'dailyXpEpochDay', 'pronunciationStreak', 'lastActiveEpochDay', 'updatedAt']);
-
-      allow delete: if isValidId(userId) && isOwner(userId);
+      allow update: if request.auth != null && request.auth.uid == userId &&
+                       request.resource.data.userId == resource.data.userId &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.displayName is string && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 50 &&
+                       (!('learningLevel' in request.resource.data) || request.resource.data.learningLevel in ['A1', 'A2', 'B1', 'B2']) &&
+                       request.resource.data.xp is int && request.resource.data.xp >= 0 &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'pinnedEvidenceIds', 'completedAudiobookChapters', 'teamId', 'teamName', 'sfxMuted', 'sfxVolume', 'reduceEffects', 'dailyXp', 'dailyXpEpochDay', 'pronunciationStreak', 'lastActiveEpochDay', 'updatedAt']);
 
       match /session_history/{recordId} {
-        allow get: if isValidId(recordId) && isOwner(userId);
-        allow list: if isOwner(userId);
+        allow get, list, delete: if request.auth != null && request.auth.uid == userId;
 
-        allow create: if isValidId(recordId) &&
-                         isOwner(userId) &&
-                         incoming().keys().hasAll(['activityType', 'title', 'cefrLevel', 'score', 'accuracyPct', 'wordsPracticed', 'durationMinutes', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['activityType', 'title', 'cefrLevel', 'score', 'accuracyPct', 'wordsPracticed', 'durationMinutes', 'createdAt', 'updatedAt']) &&
-                         isValidSessionRecord(incoming());
+        allow create: if recordId.size() <= 128 &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.keys().hasAll(['activityType', 'title', 'cefrLevel', 'score', 'accuracyPct', 'wordsPracticed', 'durationMinutes', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['activityType', 'title', 'cefrLevel', 'score', 'accuracyPct', 'wordsPracticed', 'durationMinutes', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.activityType in ['QUIZ', 'PUZZLE', 'CARDS', 'GUESSING', 'ROLEPLAY', 'SPEAKING', 'AUDIOBOOK', 'WEEKLY_SESSION', 'GAME'] &&
+                         request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 100 &&
+                         request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+                         request.resource.data.score is int && request.resource.data.score >= 0 &&
+                         request.resource.data.accuracyPct is int && request.resource.data.accuracyPct >= 0 && request.resource.data.accuracyPct <= 100 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
         allow update: if false;
-        allow delete: if isValidId(recordId) && isOwner(userId);
       }
 
       match /weekly_progress/{weekId} {
-        allow get: if isValidId(weekId) && isOwner(userId);
-        allow list: if isOwner(userId);
+        allow get, list, delete: if request.auth != null && request.auth.uid == userId;
 
-        allow create: if isValidId(weekId) &&
-                         isOwner(userId) &&
-                         incoming().keys().hasAll(['weekNumber', 'masteredWordIds', 'completedSessions', 'gamesPlayed', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['weekNumber', 'masteredWordIds', 'completedSessions', 'gamesPlayed', 'createdAt', 'updatedAt']) &&
-                         isValidWeeklyProgress(incoming());
+        allow create: if weekId.size() <= 128 &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.keys().hasAll(['weekNumber', 'masteredWordIds', 'completedSessions', 'gamesPlayed', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['weekNumber', 'masteredWordIds', 'completedSessions', 'gamesPlayed', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.weekNumber is int && request.resource.data.weekNumber >= 1 && request.resource.data.weekNumber <= 52 &&
+                         request.resource.data.masteredWordIds is list && request.resource.data.completedSessions is list &&
+                         request.resource.data.gamesPlayed is int && request.resource.data.gamesPlayed >= 0 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
-        allow update: if isValidId(weekId) &&
-                         isOwner(userId) &&
-                         isValidWeeklyProgress(incoming()) &&
-                         incoming().weekNumber == existing().weekNumber &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['masteredWordIds', 'completedSessions', 'gamesPlayed', 'updatedAt']);
-
-        allow delete: if isValidId(weekId) && isOwner(userId);
+        allow update: if request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.weekNumber == resource.data.weekNumber &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.masteredWordIds is list && request.resource.data.completedSessions is list &&
+                         request.resource.data.gamesPlayed is int && request.resource.data.gamesPlayed >= 0 &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['masteredWordIds', 'completedSessions', 'gamesPlayed', 'updatedAt']);
       }
 
       match /custom_roleplays/{roleplayId} {
-        allow get: if isValidId(roleplayId) && isOwner(userId);
-        allow list: if isOwner(userId);
+        allow get, list, delete: if request.auth != null && request.auth.uid == userId;
 
-        allow create: if isValidId(roleplayId) &&
-                         isOwner(userId) &&
-                         incoming().keys().hasAll(['title', 'setting', 'cefrLevel', 'roleAName', 'roleBName', 'goal', 'source', 'lines', 'plotTwists', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['title', 'setting', 'cefrLevel', 'roleAName', 'roleBName', 'goal', 'source', 'lines', 'plotTwists', 'createdAt', 'updatedAt']) &&
-                         isValidCustomRoleplay(incoming());
+        allow create: if roleplayId.size() <= 128 &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.keys().hasAll(['title', 'setting', 'cefrLevel', 'roleAName', 'roleBName', 'goal', 'source', 'lines', 'plotTwists', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['title', 'setting', 'cefrLevel', 'roleAName', 'roleBName', 'goal', 'source', 'lines', 'plotTwists', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 80 &&
+                         request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+                         request.resource.data.source in ['AI', 'OFFLINE'] &&
+                         request.resource.data.lines is list && request.resource.data.lines.size() >= 1 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
-        allow update: if isValidId(roleplayId) &&
-                         isOwner(userId) &&
-                         isValidCustomRoleplay(incoming()) &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'setting', 'cefrLevel', 'roleAName', 'roleBName', 'goal', 'source', 'lines', 'plotTwists', 'updatedAt']);
-
-        allow delete: if isValidId(roleplayId) && isOwner(userId);
+        allow update: if request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.lines is list && request.resource.data.lines.size() >= 1 &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'setting', 'cefrLevel', 'roleAName', 'roleBName', 'goal', 'source', 'lines', 'plotTwists', 'updatedAt']);
       }
 
       match /custom_quizzes/{quizId} {
-        allow get: if isValidId(quizId) && isOwner(userId);
-        allow list: if isOwner(userId);
+        allow get, list, delete: if request.auth != null && request.auth.uid == userId;
 
-        allow create: if isValidId(quizId) &&
-                         isOwner(userId) &&
-                         incoming().keys().hasAll(['title', 'topic', 'cefrLevel', 'questions', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['title', 'topic', 'cefrLevel', 'customPrompt', 'language', 'isStoryline', 'questions', 'createdAt', 'updatedAt']) &&
-                         isValidCustomQuiz(incoming());
+        allow create: if quizId.size() <= 128 &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.keys().hasAll(['title', 'topic', 'cefrLevel', 'questions', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['title', 'topic', 'cefrLevel', 'customPrompt', 'language', 'isStoryline', 'questions', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 80 &&
+                         request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+                         (!('isStoryline' in request.resource.data) || request.resource.data.isStoryline is bool) &&
+                         request.resource.data.questions is list && request.resource.data.questions.size() >= 1 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
-        allow update: if isValidId(quizId) &&
-                         isOwner(userId) &&
-                         isValidCustomQuiz(incoming()) &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'topic', 'cefrLevel', 'customPrompt', 'language', 'isStoryline', 'questions', 'updatedAt']);
-
-        allow delete: if isValidId(quizId) && isOwner(userId);
+        allow update: if request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         (!('isStoryline' in request.resource.data) || request.resource.data.isStoryline is bool) &&
+                         request.resource.data.questions is list && request.resource.data.questions.size() >= 1 &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'topic', 'cefrLevel', 'customPrompt', 'language', 'isStoryline', 'questions', 'updatedAt']);
       }
 
       match /custom_decks/{deckId} {
-        allow get: if isValidId(deckId) && isOwner(userId);
-        allow list: if isOwner(userId);
+        allow get, list, delete: if request.auth != null && request.auth.uid == userId;
 
-        allow create: if isValidId(deckId) &&
-                         isOwner(userId) &&
-                         incoming().keys().hasAll(['title', 'cefrLevel', 'cards', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['title', 'cefrLevel', 'cards', 'createdAt', 'updatedAt']) &&
-                         isValidCustomDeck(incoming());
+        allow create: if deckId.size() <= 128 &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.keys().hasAll(['title', 'cefrLevel', 'cards', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['title', 'cefrLevel', 'cards', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.title is string && request.resource.data.title.size() >= 1 && request.resource.data.title.size() <= 80 &&
+                         request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+                         request.resource.data.cards is list && request.resource.data.cards.size() >= 1 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
-        allow update: if isValidId(deckId) &&
-                         isOwner(userId) &&
-                         isValidCustomDeck(incoming()) &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'cefrLevel', 'cards', 'updatedAt']);
-
-        allow delete: if isValidId(deckId) && isOwner(userId);
+        allow update: if request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.cards is list && request.resource.data.cards.size() >= 1 &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'cefrLevel', 'cards', 'updatedAt']);
       }
 
       match /card_mastery/{cardKey} {
-        allow get: if isValidId(cardKey) && isOwner(userId);
-        allow list: if isOwner(userId);
+        allow get, list, delete: if request.auth != null && request.auth.uid == userId;
 
-        allow create: if isValidId(cardKey) &&
-                         isOwner(userId) &&
-                         incoming().keys().hasAll(['deckId', 'mastered', 'reviewCount', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['cardKey', 'deckId', 'mastered', 'srsBox', 'nextReviewAtMs', 'lastReviewedAtMs', 'reviewCount', 'createdAt', 'updatedAt']) &&
-                         isValidCardMastery(incoming());
+        allow create: if cardKey.size() <= 128 &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.keys().hasAll(['deckId', 'mastered', 'reviewCount', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['cardKey', 'deckId', 'mastered', 'srsBox', 'nextReviewAtMs', 'lastReviewedAtMs', 'reviewCount', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.deckId is string && request.resource.data.mastered is bool &&
+                         request.resource.data.reviewCount is int && request.resource.data.reviewCount >= 0 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
-        allow update: if isValidId(cardKey) &&
-                         isOwner(userId) &&
-                         isValidCardMastery(incoming()) &&
-                         incoming().deckId == existing().deckId &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['cardKey', 'mastered', 'srsBox', 'nextReviewAtMs', 'lastReviewedAtMs', 'reviewCount', 'updatedAt']);
-
-        allow delete: if isValidId(cardKey) && isOwner(userId);
+        allow update: if request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.deckId == resource.data.deckId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.mastered is bool &&
+                         request.resource.data.reviewCount is int && request.resource.data.reviewCount >= 0 &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cardKey', 'mastered', 'srsBox', 'nextReviewAtMs', 'lastReviewedAtMs', 'reviewCount', 'updatedAt']);
       }
     }
 
     match /teams/{teamId} {
-      allow get: if isValidId(teamId) && isSignedIn() && (resource == null || existing().visibility == 'CLUB');
-      allow list: if isSignedIn() && existing().visibility == 'CLUB';
+      allow get: if request.auth != null && (resource == null || resource.data.visibility == 'CLUB');
+      allow list: if request.auth != null && resource.data.visibility == 'CLUB';
 
-      allow create: if isValidId(teamId) &&
-                       isSignedIn() &&
-                       incoming().leaderUid == request.auth.uid &&
-                       incoming().channelKind in ['TEAM', 'CLUB'] &&
-                       incoming().keys().hasAll(['visibility', 'name', 'cefrLevel', 'motto', 'accentColor', 'leaderUid', 'leaderName', 'channelKind', 'memberCount', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['visibility', 'name', 'cefrLevel', 'motto', 'accentColor', 'leaderUid', 'leaderName', 'channelKind', 'memberCount', 'createdAt', 'updatedAt']) &&
-                       isValidTeam(incoming());
+      allow create: if teamId.size() <= 128 &&
+                       request.auth != null &&
+                       request.resource.data.leaderUid == request.auth.uid &&
+                       request.resource.data.keys().hasAll(['visibility', 'name', 'cefrLevel', 'motto', 'accentColor', 'leaderUid', 'leaderName', 'channelKind', 'memberCount', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['visibility', 'name', 'cefrLevel', 'motto', 'accentColor', 'leaderUid', 'leaderName', 'channelKind', 'memberCount', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.visibility == 'CLUB' &&
+                       request.resource.data.name is string && request.resource.data.name.size() >= 2 && request.resource.data.name.size() <= 50 &&
+                       request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+                       request.resource.data.accentColor in ['INDIGO', 'CORAL', 'AMBER', 'MINT', 'PURPLE'] &&
+                       request.resource.data.channelKind in ['TEAM', 'CLUB'] &&
+                       request.resource.data.memberCount is int && request.resource.data.memberCount >= 0 &&
+                       request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
-      allow update: if isValidId(teamId) &&
-                       isSignedIn() &&
-                       isValidTeam(incoming()) &&
-                       incoming().visibility == existing().visibility &&
-                       incoming().leaderUid == existing().leaderUid &&
-                       incoming().channelKind == existing().channelKind &&
-                       incoming().createdAt == existing().createdAt &&
+      allow update: if request.auth != null &&
+                       request.resource.data.visibility == resource.data.visibility &&
+                       request.resource.data.leaderUid == resource.data.leaderUid &&
+                       request.resource.data.channelKind == resource.data.channelKind &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.memberCount is int && request.resource.data.memberCount >= 0 &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
                        (
-                         (existing().leaderUid == request.auth.uid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'cefrLevel', 'motto', 'accentColor', 'memberCount', 'updatedAt'])) ||
-                         (incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']) &&
-                          (incoming().memberCount == existing().memberCount + 1 ||
-                           incoming().memberCount == existing().memberCount - 1) &&
-                          incoming().name == existing().name &&
-                          incoming().cefrLevel == existing().cefrLevel &&
-                          incoming().motto == existing().motto &&
-                          incoming().accentColor == existing().accentColor &&
-                          incoming().leaderName == existing().leaderName)
+                         (resource.data.leaderUid == request.auth.uid &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'cefrLevel', 'motto', 'accentColor', 'memberCount', 'updatedAt'])) ||
+                         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberCount', 'updatedAt']) &&
+                          (request.resource.data.memberCount == resource.data.memberCount + 1 ||
+                           request.resource.data.memberCount == resource.data.memberCount - 1))
                        );
 
-      allow delete: if isValidId(teamId) &&
-                       isSignedIn() &&
-                       existing().leaderUid == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.leaderUid == request.auth.uid;
 
       match /messages/{messageId} {
-        allow get: if isValidId(teamId) &&
-                      isValidId(messageId) &&
-                      isSignedIn() &&
-                      (resource == null || existing().teamId == teamId);
+        allow get: if request.auth != null && (resource == null || resource.data.teamId == teamId);
+        allow list: if request.auth != null && resource.data.teamId == teamId;
 
-        allow list: if isSignedIn() && existing().teamId == teamId;
-
-        allow create: if isValidId(teamId) &&
-                         isValidId(messageId) &&
-                         isSignedIn() &&
-                         incoming().senderUid == request.auth.uid &&
-                         incoming().teamId == teamId &&
-                         incoming().keys().hasAll(['teamId', 'senderUid', 'senderName', 'senderTeamName', 'senderRole', 'text', 'pinned', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['teamId', 'senderUid', 'senderName', 'senderTeamName', 'senderRole', 'text', 'pinned', 'createdAt', 'updatedAt']) &&
-                         isValidChatMessage(incoming()) &&
+        allow create: if messageId.size() <= 128 &&
+                         request.auth != null &&
+                         request.resource.data.senderUid == request.auth.uid &&
+                         request.resource.data.teamId == teamId &&
+                         request.resource.data.keys().hasAll(['teamId', 'senderUid', 'senderName', 'senderTeamName', 'senderRole', 'text', 'pinned', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['teamId', 'senderUid', 'senderName', 'senderTeamName', 'senderRole', 'text', 'pinned', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.senderRole in ['LEADER', 'PLAYER'] &&
+                         request.resource.data.text is string && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 500 &&
+                         request.resource.data.pinned is bool &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
                          exists(/databases/$(database)/documents/teams/$(teamId)) &&
-                         (
-                           incoming().senderRole == 'PLAYER' ||
-                           (incoming().senderRole == 'LEADER' && get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid)
-                         ) &&
-                         (!incoming().pinned || get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid);
+                         (request.resource.data.senderRole == 'PLAYER' || get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid) &&
+                         (!request.resource.data.pinned || get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid);
 
-        allow update: if isValidId(teamId) &&
-                         isValidId(messageId) &&
-                         isSignedIn() &&
-                         (existing().senderUid == request.auth.uid || get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid) &&
-                         isValidChatMessage(incoming()) &&
-                         incoming().teamId == existing().teamId &&
-                         incoming().senderUid == existing().senderUid &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt']);
+        allow update: if request.auth != null &&
+                         (resource.data.senderUid == request.auth.uid || get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid) &&
+                         request.resource.data.teamId == resource.data.teamId &&
+                         request.resource.data.senderUid == resource.data.senderUid &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.pinned is bool &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pinned', 'updatedAt']);
 
-        allow delete: if isValidId(teamId) &&
-                         isValidId(messageId) &&
-                         isSignedIn() &&
-                         (existing().senderUid == request.auth.uid || get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid);
+        allow delete: if request.auth != null &&
+                         (resource.data.senderUid == request.auth.uid || get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid);
       }
 
       match /members/{memberId} {
-        allow get: if isValidId(teamId) &&
-                      isValidId(memberId) &&
-                      isSignedIn() &&
-                      (resource == null || existing().teamId == teamId);
+        allow get: if request.auth != null && (resource == null || resource.data.teamId == teamId);
+        allow list: if request.auth != null && resource.data.teamId == teamId;
 
-        allow list: if isSignedIn() && existing().teamId == teamId;
-
-        allow create: if isValidId(teamId) &&
-                         isValidId(memberId) &&
-                         isSignedIn() &&
-                         incoming().addedByUid == request.auth.uid &&
-                         incoming().teamId == teamId &&
-                         incoming().keys().hasAll(['teamId', 'displayName', 'avatarColor', 'role', 'memberUid', 'addedByUid', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['teamId', 'displayName', 'avatarColor', 'role', 'memberUid', 'addedByUid', 'createdAt', 'updatedAt']) &&
-                         isValidTeamMember(incoming()) &&
+        allow create: if memberId.size() <= 128 &&
+                         request.auth != null &&
+                         request.resource.data.addedByUid == request.auth.uid &&
+                         request.resource.data.teamId == teamId &&
+                         request.resource.data.keys().hasAll(['teamId', 'displayName', 'avatarColor', 'role', 'memberUid', 'addedByUid', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['teamId', 'displayName', 'avatarColor', 'role', 'memberUid', 'addedByUid', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.displayName is string && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 40 &&
+                         request.resource.data.avatarColor in ['INDIGO', 'CORAL', 'AMBER', 'MINT', 'BLUE', 'PURPLE'] &&
+                         request.resource.data.role in ['CAPTAIN', 'PLAYER'] &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
                          exists(/databases/$(database)/documents/teams/$(teamId)) &&
-                         (
-                           incoming().role == 'PLAYER' ||
-                           get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid
-                         );
+                         (request.resource.data.role == 'PLAYER' || get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid);
 
-        allow update: if isValidId(teamId) &&
-                         isValidId(memberId) &&
-                         isSignedIn() &&
-                         isValidTeamMember(incoming()) &&
-                         (existing().addedByUid == request.auth.uid || existing().memberUid == request.auth.uid || get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid) &&
-                         incoming().teamId == existing().teamId &&
-                         incoming().addedByUid == existing().addedByUid &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarColor', 'role', 'updatedAt']);
+        allow update: if request.auth != null &&
+                         (resource.data.addedByUid == request.auth.uid || resource.data.memberUid == request.auth.uid || get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid) &&
+                         request.resource.data.teamId == resource.data.teamId &&
+                         request.resource.data.addedByUid == resource.data.addedByUid &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'avatarColor', 'role', 'updatedAt']);
 
-        allow delete: if isValidId(teamId) &&
-                         isValidId(memberId) &&
-                         isSignedIn() &&
-                         (existing().addedByUid == request.auth.uid || existing().memberUid == request.auth.uid || get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid);
+        allow delete: if request.auth != null &&
+                         (resource.data.addedByUid == request.auth.uid || resource.data.memberUid == request.auth.uid || get(/databases/$(database)/documents/teams/$(teamId)).data.leaderUid == request.auth.uid);
       }
     }
 
     match /club_content/{contentId} {
-      allow get: if isValidId(contentId) && isSignedIn() && (resource == null || existing().visibility == 'CLUB');
-      allow list: if isSignedIn() && existing().visibility == 'CLUB';
+      allow get: if request.auth != null && (resource == null || resource.data.visibility == 'CLUB');
+      allow list: if request.auth != null && resource.data.visibility == 'CLUB';
 
-      allow create: if isValidId(contentId) &&
-                       isSignedIn() &&
-                       incoming().authorUid == request.auth.uid &&
-                       incoming().keys().hasAll(['visibility', 'authorUid', 'authorName', 'contentType', 'title', 'description', 'cefrLevel', 'topic', 'puzzleKind', 'tokens', 'clozeBefore', 'clozeAfter', 'clozeAnswer', 'clozeOptions', 'matchPairs', 'questions', 'cards', 'roleAName', 'roleBName', 'goal', 'lines', 'plotTwists', 'weekNumber', 'sessionNumber', 'vocabWords', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['visibility', 'authorUid', 'authorName', 'contentType', 'title', 'description', 'cefrLevel', 'topic', 'puzzleKind', 'tokens', 'clozeBefore', 'clozeAfter', 'clozeAnswer', 'clozeOptions', 'matchPairs', 'questions', 'cards', 'roleAName', 'roleBName', 'goal', 'lines', 'plotTwists', 'weekNumber', 'sessionNumber', 'vocabWords', 'createdAt', 'updatedAt']) &&
-                       isValidClubContent(incoming());
+      allow create: if contentId.size() <= 128 &&
+                       request.auth != null &&
+                       request.resource.data.authorUid == request.auth.uid &&
+                       request.resource.data.visibility == 'CLUB' &&
+                       request.resource.data.contentType in ['QUIZ', 'DECK', 'PUZZLE', 'ROLEPLAY', 'WEEKLY_PACK', 'ANNOUNCEMENT'] &&
+                       request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+                       request.resource.data.title is string && request.resource.data.title.size() >= 2 && request.resource.data.title.size() <= 80 &&
+                       request.resource.data.keys().hasAll(['visibility', 'authorUid', 'authorName', 'contentType', 'title', 'description', 'cefrLevel', 'topic', 'puzzleKind', 'tokens', 'clozeBefore', 'clozeAfter', 'clozeAnswer', 'clozeOptions', 'matchPairs', 'questions', 'cards', 'roleAName', 'roleBName', 'goal', 'lines', 'plotTwists', 'weekNumber', 'sessionNumber', 'vocabWords', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['visibility', 'authorUid', 'authorName', 'contentType', 'title', 'description', 'cefrLevel', 'topic', 'puzzleKind', 'tokens', 'clozeBefore', 'clozeAfter', 'clozeAnswer', 'clozeOptions', 'matchPairs', 'questions', 'cards', 'roleAName', 'roleBName', 'goal', 'lines', 'plotTwists', 'weekNumber', 'sessionNumber', 'vocabWords', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
-      allow update: if isValidId(contentId) &&
-                       isSignedIn() &&
-                       existing().authorUid == request.auth.uid &&
-                       isValidClubContent(incoming()) &&
-                       incoming().authorUid == existing().authorUid &&
-                       incoming().visibility == existing().visibility &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['contentType', 'title', 'description', 'cefrLevel', 'topic', 'puzzleKind', 'tokens', 'clozeBefore', 'clozeAfter', 'clozeAnswer', 'clozeOptions', 'matchPairs', 'questions', 'cards', 'roleAName', 'roleBName', 'goal', 'lines', 'plotTwists', 'weekNumber', 'sessionNumber', 'vocabWords', 'updatedAt']);
+      allow update: if request.auth != null &&
+                       resource.data.authorUid == request.auth.uid &&
+                       request.resource.data.authorUid == resource.data.authorUid &&
+                       request.resource.data.visibility == resource.data.visibility &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['contentType', 'title', 'description', 'cefrLevel', 'topic', 'puzzleKind', 'tokens', 'clozeBefore', 'clozeAfter', 'clozeAnswer', 'clozeOptions', 'matchPairs', 'questions', 'cards', 'roleAName', 'roleBName', 'goal', 'lines', 'plotTwists', 'weekNumber', 'sessionNumber', 'vocabWords', 'updatedAt']);
 
-      allow delete: if isValidId(contentId) && isSignedIn() && existing().authorUid == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.authorUid == request.auth.uid;
     }
 
     match /quiz_rooms/{roomCode} {
-      allow get: if isValidRoomCode(roomCode);
-      allow list: if isSignedIn() && existing().hostUid == request.auth.uid;
+      allow get: if roomCode.size() == 6;
+      allow list: if request.auth != null && resource.data.hostUid == request.auth.uid;
 
-      allow create: if isValidRoomCode(roomCode) &&
-                       isSignedIn() &&
-                       incoming().hostUid == request.auth.uid &&
-                       incoming().status == 'LOBBY' &&
-                       incoming().currentQuestionIndex == 0 &&
-                       incoming().keys().hasAll(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'paused', 'pausedRemainingSec', 'isStoryline', 'createdAt', 'updatedAt']) &&
-                       isValidQuizRoom(incoming());
+      allow create: if roomCode.size() == 6 && roomCode.matches('^[A-Z0-9]{6}$') &&
+                       request.auth != null &&
+                       request.resource.data.hostUid == request.auth.uid &&
+                       request.resource.data.status == 'LOBBY' &&
+                       request.resource.data.currentQuestionIndex == 0 &&
+                       request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+                       (!('isStoryline' in request.resource.data) || request.resource.data.isStoryline is bool) &&
+                       request.resource.data.questions is list && request.resource.data.questions.size() >= 1 &&
+                       request.resource.data.keys().hasAll(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'paused', 'pausedRemainingSec', 'isStoryline', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
-      allow update: if isValidRoomCode(roomCode) &&
-                       isSignedIn() &&
-                       isValidQuizRoom(incoming()) &&
-                       existing().hostUid == request.auth.uid &&
-                       existing().status != 'PODIUM' &&
-                       incoming().hostUid == existing().hostUid &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentQuestionIndex', 'questionStartedAtMs', 'paused', 'pausedRemainingSec', 'leaderboard', 'updatedAt']);
+      allow update: if request.auth != null &&
+                       resource.data.hostUid == request.auth.uid &&
+                       resource.data.status != 'PODIUM' &&
+                       request.resource.data.status in ['LOBBY', 'QUESTION', 'REVEAL', 'PODIUM'] &&
+                       request.resource.data.hostUid == resource.data.hostUid &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'currentQuestionIndex', 'questionStartedAtMs', 'paused', 'pausedRemainingSec', 'leaderboard', 'updatedAt']);
 
-      allow delete: if isValidRoomCode(roomCode) &&
-                       isSignedIn() &&
-                       existing().hostUid == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.hostUid == request.auth.uid;
 
       match /players/{playerId} {
-        allow get: if isValidRoomCode(roomCode) &&
-                      isValidId(playerId) &&
-                      (resource == null || existing().roomCode == roomCode);
+        allow get: if roomCode.size() == 6 && (resource == null || resource.data.roomCode == roomCode);
+        allow list: if roomCode.size() == 6 && resource.data.roomCode == roomCode;
 
-        allow list: if isValidRoomCode(roomCode) &&
-                       existing().roomCode == roomCode;
-
-        allow create: if isValidRoomCode(roomCode) &&
-                         isValidId(playerId) &&
-                         isRoomActor(playerId) &&
-                         incoming().playerUid == playerId &&
-                         incoming().roomCode == roomCode &&
-                         incoming().score == 0 &&
-                         incoming().streak == 0 &&
-                         incoming().lastAnswerIndex == -1 &&
-                         incoming().lastAnsweredQuestion == -1 &&
-                         incoming().keys().hasAll(['playerUid', 'roomCode', 'hostUid', 'nickname', 'avatarColor', 'score', 'streak', 'lastAnswerIndex', 'lastAnsweredQuestion', 'lastAnswerCorrect', 'lastPointsEarned', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['playerUid', 'roomCode', 'hostUid', 'nickname', 'avatarColor', 'teamId', 'teamName', 'score', 'streak', 'lastAnswerIndex', 'lastAnswerText', 'lastAnsweredQuestion', 'lastAnswerCorrect', 'lastPointsEarned', 'createdAt', 'updatedAt']) &&
-                         isValidRoomPlayer(incoming()) &&
+        allow create: if playerId.size() <= 128 &&
+                         ((request.auth != null && request.auth.uid == playerId) || (request.auth == null && playerId.size() >= 14 && playerId.matches('^guest_[a-zA-Z0-9_\\-]+$'))) &&
+                         request.resource.data.playerUid == playerId &&
+                         request.resource.data.roomCode == roomCode &&
+                         request.resource.data.score == 0 &&
+                         request.resource.data.streak == 0 &&
+                         request.resource.data.lastAnswerIndex == -1 &&
+                         request.resource.data.lastAnsweredQuestion == -1 &&
+                         request.resource.data.nickname is string && request.resource.data.nickname.size() >= 1 && request.resource.data.nickname.size() <= 24 &&
+                         request.resource.data.keys().hasAll(['playerUid', 'roomCode', 'hostUid', 'nickname', 'avatarColor', 'score', 'streak', 'lastAnswerIndex', 'lastAnsweredQuestion', 'lastAnswerCorrect', 'lastPointsEarned', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['playerUid', 'roomCode', 'hostUid', 'nickname', 'avatarColor', 'teamId', 'teamName', 'score', 'streak', 'lastAnswerIndex', 'lastAnswerText', 'lastAnsweredQuestion', 'lastAnswerCorrect', 'lastPointsEarned', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
                          exists(/databases/$(database)/documents/quiz_rooms/$(roomCode)) &&
-                         get(/databases/$(database)/documents/quiz_rooms/$(roomCode)).data.hostUid == incoming().hostUid &&
+                         get(/databases/$(database)/documents/quiz_rooms/$(roomCode)).data.hostUid == request.resource.data.hostUid &&
                          get(/databases/$(database)/documents/quiz_rooms/$(roomCode)).data.status != 'PODIUM';
 
-        allow update: if isValidRoomCode(roomCode) &&
-                         isValidId(playerId) &&
-                         isValidRoomPlayer(incoming()) &&
-                         isRoomActor(playerId) &&
-                         incoming().playerUid == existing().playerUid &&
-                         incoming().roomCode == existing().roomCode &&
-                         incoming().hostUid == existing().hostUid &&
-                         incoming().createdAt == existing().createdAt &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'avatarColor', 'teamId', 'teamName', 'score', 'streak', 'lastAnswerIndex', 'lastAnswerText', 'lastAnsweredQuestion', 'lastAnswerCorrect', 'lastPointsEarned', 'updatedAt']) &&
+        allow update: if ((request.auth != null && request.auth.uid == playerId) || (request.auth == null && playerId.size() >= 14 && playerId.matches('^guest_[a-zA-Z0-9_\\-]+$'))) &&
+                         request.resource.data.playerUid == resource.data.playerUid &&
+                         request.resource.data.roomCode == resource.data.roomCode &&
+                         request.resource.data.hostUid == resource.data.hostUid &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.score is int && request.resource.data.score >= 0 &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nickname', 'avatarColor', 'teamId', 'teamName', 'score', 'streak', 'lastAnswerIndex', 'lastAnswerText', 'lastAnsweredQuestion', 'lastAnswerCorrect', 'lastPointsEarned', 'updatedAt']) &&
                          get(/databases/$(database)/documents/quiz_rooms/$(roomCode)).data.status != 'PODIUM';
 
-        allow delete: if isValidRoomCode(roomCode) &&
-                         isValidId(playerId) &&
-                         (
-                           (isSignedIn() && (request.auth.uid == playerId || existing().hostUid == request.auth.uid)) ||
-                           (!isSignedIn() && isGuestActorId(playerId) && existing().playerUid == playerId)
-                         );
+        allow delete: if (request.auth != null && (request.auth.uid == playerId || resource.data.hostUid == request.auth.uid)) ||
+                         (request.auth == null && playerId.size() >= 14 && playerId.matches('^guest_[a-zA-Z0-9_\\-]+$') && resource.data.playerUid == playerId);
       }
 
       match /messages/{messageId} {
-        allow get: if isValidRoomCode(roomCode) &&
-                      isValidId(messageId) &&
-                      (resource == null || existing().roomCode == roomCode);
+        allow get: if roomCode.size() == 6 && (resource == null || resource.data.roomCode == roomCode);
+        allow list: if roomCode.size() == 6 && resource.data.roomCode == roomCode;
 
-        allow list: if isValidRoomCode(roomCode) &&
-                       existing().roomCode == roomCode;
-
-        allow create: if isValidRoomCode(roomCode) &&
-                         isValidId(messageId) &&
-                         isRoomActor(incoming().senderUid) &&
-                         incoming().roomCode == roomCode &&
-                         incoming().keys().hasAll(['roomCode', 'senderUid', 'senderName', 'avatarColor', 'hostSender', 'messageType', 'text', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['roomCode', 'senderUid', 'senderName', 'avatarColor', 'hostSender', 'messageType', 'text', 'createdAt', 'updatedAt']) &&
-                         isValidRoomChatMessage(incoming()) &&
+        allow create: if messageId.size() <= 128 &&
+                         ((request.auth != null && request.auth.uid == request.resource.data.senderUid) || (request.auth == null && request.resource.data.senderUid is string && request.resource.data.senderUid.size() >= 14 && request.resource.data.senderUid.matches('^guest_[a-zA-Z0-9_\\-]+$'))) &&
+                         request.resource.data.roomCode == roomCode &&
+                         request.resource.data.keys().hasAll(['roomCode', 'senderUid', 'senderName', 'avatarColor', 'hostSender', 'messageType', 'text', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['roomCode', 'senderUid', 'senderName', 'avatarColor', 'hostSender', 'messageType', 'text', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.messageType in ['TEXT', 'REACTION'] &&
+                         request.resource.data.text is string && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 240 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
                          exists(/databases/$(database)/documents/quiz_rooms/$(roomCode)) &&
-                         (!incoming().hostSender || (isSignedIn() && get(/databases/$(database)/documents/quiz_rooms/$(roomCode)).data.hostUid == request.auth.uid));
+                         (!request.resource.data.hostSender || (request.auth != null && get(/databases/$(database)/documents/quiz_rooms/$(roomCode)).data.hostUid == request.auth.uid));
 
         allow update: if false;
 
-        allow delete: if isValidRoomCode(roomCode) &&
-                         isValidId(messageId) &&
-                         isSignedIn() &&
-                         (existing().senderUid == request.auth.uid || get(/databases/$(database)/documents/quiz_rooms/$(roomCode)).data.hostUid == request.auth.uid);
+        allow delete: if request.auth != null &&
+                         (resource.data.senderUid == request.auth.uid || get(/databases/$(database)/documents/quiz_rooms/$(roomCode)).data.hostUid == request.auth.uid);
       }
     }
 
     match /arcade_rooms/{roomCode} {
-      allow get: if isValidRoomCode(roomCode);
-      allow list: if existing().visibility == 'CLUB' || (isSignedIn() && existing().hostUid == request.auth.uid);
+      allow get: if roomCode.size() == 6;
+      allow list: if resource.data.visibility == 'CLUB' || (request.auth != null && resource.data.hostUid == request.auth.uid);
 
-      allow create: if isValidRoomCode(roomCode) &&
-                       isSignedIn() &&
-                       incoming().hostUid == request.auth.uid &&
-                       incoming().roomCode == roomCode &&
-                       incoming().status == 'LOBBY' &&
-                       incoming().keys().hasAll(['visibility', 'roomCode', 'hostUid', 'hostName', 'gameMode', 'gameTitle', 'status', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['visibility', 'roomCode', 'hostUid', 'hostName', 'gameMode', 'gameTitle', 'status', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'createdAt', 'updatedAt']) &&
-                       isValidArcadeRoom(incoming());
+      allow create: if roomCode.size() == 6 && roomCode.matches('^[A-Z0-9]{6}$') &&
+                       request.auth != null &&
+                       request.resource.data.hostUid == request.auth.uid &&
+                       request.resource.data.visibility == 'CLUB' &&
+                       request.resource.data.roomCode == roomCode &&
+                       request.resource.data.status == 'LOBBY' &&
+                       request.resource.data.keys().hasAll(['visibility', 'roomCode', 'hostUid', 'hostName', 'gameMode', 'gameTitle', 'status', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['visibility', 'roomCode', 'hostUid', 'hostName', 'gameMode', 'gameTitle', 'status', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
-      allow update: if isValidRoomCode(roomCode) &&
-                       isValidArcadeRoom(incoming()) &&
-                       existing().status != 'FINISHED' &&
-                       incoming().visibility == existing().visibility &&
-                       incoming().roomCode == existing().roomCode &&
-                       incoming().hostUid == existing().hostUid &&
-                       incoming().hostName == existing().hostName &&
-                       incoming().createdAt == existing().createdAt &&
+      allow update: if resource.data.status != 'FINISHED' &&
+                       request.resource.data.visibility == resource.data.visibility &&
+                       request.resource.data.roomCode == resource.data.roomCode &&
+                       request.resource.data.hostUid == resource.data.hostUid &&
+                       request.resource.data.hostName == resource.data.hostName &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
                        (
-                         (isSignedIn() &&
-                          existing().hostUid == request.auth.uid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['gameMode', 'gameTitle', 'status', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'updatedAt'])) ||
-                         incoming().diff(existing()).affectedKeys().hasOnly(['players', 'teamMetrics', 'updatedAt'])
+                         (request.auth != null &&
+                          resource.data.hostUid == request.auth.uid &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['gameMode', 'gameTitle', 'status', 'teamCount', 'targetTasks', 'teams', 'teamMetrics', 'players', 'updatedAt'])) ||
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players', 'teamMetrics', 'updatedAt'])
                        );
 
-      allow delete: if isValidRoomCode(roomCode) &&
-                       isSignedIn() &&
-                       existing().hostUid == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.hostUid == request.auth.uid;
 
       match /messages/{messageId} {
-        allow get: if isValidRoomCode(roomCode) &&
-                      isValidId(messageId) &&
-                      (resource == null || existing().roomCode == roomCode);
+        allow get: if roomCode.size() == 6 && (resource == null || resource.data.roomCode == roomCode);
+        allow list: if roomCode.size() == 6 && resource.data.roomCode == roomCode;
 
-        allow list: if isValidRoomCode(roomCode) &&
-                       existing().roomCode == roomCode;
-
-        allow create: if isValidRoomCode(roomCode) &&
-                         isValidId(messageId) &&
-                         isRoomActor(incoming().senderUid) &&
-                         incoming().roomCode == roomCode &&
-                         incoming().keys().hasAll(['roomCode', 'senderUid', 'senderName', 'avatarColor', 'hostSender', 'messageType', 'text', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['roomCode', 'senderUid', 'senderName', 'avatarColor', 'hostSender', 'messageType', 'text', 'createdAt', 'updatedAt']) &&
-                         isValidRoomChatMessage(incoming()) &&
+        allow create: if messageId.size() <= 128 &&
+                         ((request.auth != null && request.auth.uid == request.resource.data.senderUid) || (request.auth == null && request.resource.data.senderUid is string && request.resource.data.senderUid.size() >= 14 && request.resource.data.senderUid.matches('^guest_[a-zA-Z0-9_\\-]+$'))) &&
+                         request.resource.data.roomCode == roomCode &&
+                         request.resource.data.keys().hasAll(['roomCode', 'senderUid', 'senderName', 'avatarColor', 'hostSender', 'messageType', 'text', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['roomCode', 'senderUid', 'senderName', 'avatarColor', 'hostSender', 'messageType', 'text', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.messageType in ['TEXT', 'REACTION'] &&
+                         request.resource.data.text is string && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 240 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
                          exists(/databases/$(database)/documents/arcade_rooms/$(roomCode)) &&
-                         (!incoming().hostSender || (isSignedIn() && get(/databases/$(database)/documents/arcade_rooms/$(roomCode)).data.hostUid == request.auth.uid));
+                         (!request.resource.data.hostSender || (request.auth != null && get(/databases/$(database)/documents/arcade_rooms/$(roomCode)).data.hostUid == request.auth.uid));
 
         allow update: if false;
 
-        allow delete: if isValidRoomCode(roomCode) &&
-                         isValidId(messageId) &&
-                         isSignedIn() &&
-                         (existing().senderUid == request.auth.uid || get(/databases/$(database)/documents/arcade_rooms/$(roomCode)).data.hostUid == request.auth.uid);
+        allow delete: if request.auth != null &&
+                         (resource.data.senderUid == request.auth.uid || get(/databases/$(database)/documents/arcade_rooms/$(roomCode)).data.hostUid == request.auth.uid);
       }
     }
 
     match /speaking_rooms/{roomCode} {
-      allow get: if isValidRoomCode(roomCode);
-      allow list: if existing().visibility == 'CLUB' || (isSignedIn() && existing().hostUid == request.auth.uid);
+      allow get: if roomCode.size() == 6;
+      allow list: if resource.data.visibility == 'CLUB' || (request.auth != null && resource.data.hostUid == request.auth.uid);
 
-      allow create: if isValidRoomCode(roomCode) &&
-                       isSignedIn() &&
-                       incoming().hostUid == request.auth.uid &&
-                       incoming().roomCode == roomCode &&
-                       incoming().status in ['LOBBY', 'ACTIVE'] &&
-                       incoming().keys().hasAll(['visibility', 'roomCode', 'hostUid', 'hostName', 'status', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['visibility', 'roomCode', 'hostUid', 'hostName', 'status', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'createdAt', 'updatedAt']) &&
-                       isValidSpeakingRoom(incoming());
+      allow create: if roomCode.size() == 6 && roomCode.matches('^[A-Z0-9]{6}$') &&
+                       request.auth != null &&
+                       request.resource.data.hostUid == request.auth.uid &&
+                       request.resource.data.visibility == 'CLUB' &&
+                       request.resource.data.roomCode == roomCode &&
+                       request.resource.data.status in ['LOBBY', 'ACTIVE'] &&
+                       request.resource.data.keys().hasAll(['visibility', 'roomCode', 'hostUid', 'hostName', 'status', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['visibility', 'roomCode', 'hostUid', 'hostName', 'status', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
-      allow update: if isValidRoomCode(roomCode) &&
-                       isValidSpeakingRoom(incoming()) &&
-                       existing().status != 'FINISHED' &&
-                       incoming().visibility == existing().visibility &&
-                       incoming().roomCode == existing().roomCode &&
-                       incoming().hostUid == existing().hostUid &&
-                       incoming().hostName == existing().hostName &&
-                       incoming().createdAt == existing().createdAt &&
+      allow update: if resource.data.status != 'FINISHED' &&
+                       request.resource.data.visibility == resource.data.visibility &&
+                       request.resource.data.roomCode == resource.data.roomCode &&
+                       request.resource.data.hostUid == resource.data.hostUid &&
+                       request.resource.data.hostName == resource.data.hostName &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
                        (
-                         (isSignedIn() &&
-                          existing().hostUid == request.auth.uid &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'updatedAt'])) ||
-                         incoming().diff(existing()).affectedKeys().hasOnly(['players', 'turns', 'updatedAt'])
+                         (request.auth != null &&
+                          resource.data.hostUid == request.auth.uid &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'roundNumber', 'totalRounds', 'turnDurationSec', 'cefrFilter', 'categoryFilter', 'challengeId', 'players', 'turns', 'updatedAt'])) ||
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players', 'turns', 'updatedAt'])
                        );
 
-      allow delete: if isValidRoomCode(roomCode) &&
-                       isSignedIn() &&
-                       existing().hostUid == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.hostUid == request.auth.uid;
     }
 
     match /team_contributions/{contribId} {
-      allow get: if isValidId(contribId) && isSignedIn() && (resource == null || existing().visibility == 'CLUB');
-      allow list: if isSignedIn() && existing().visibility == 'CLUB';
+      allow get: if request.auth != null && (resource == null || resource.data.visibility == 'CLUB');
+      allow list: if request.auth != null && resource.data.visibility == 'CLUB';
 
-      allow create: if isValidId(contribId) &&
-                       isSignedIn() &&
-                       incoming().userId == request.auth.uid &&
-                       incoming().keys().hasAll(['visibility', 'userId', 'teamId', 'teamName', 'playerName', 'avatarColor', 'points', 'title', 'gameMode', 'cefrLevel', 'accuracyPct', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['visibility', 'userId', 'teamId', 'teamName', 'playerName', 'avatarColor', 'points', 'title', 'gameMode', 'cefrLevel', 'accuracyPct', 'createdAt', 'updatedAt']) &&
-                       isValidTeamContribution(incoming());
+      allow create: if contribId.size() <= 128 &&
+                       request.auth != null &&
+                       request.resource.data.userId == request.auth.uid &&
+                       request.resource.data.visibility == 'CLUB' &&
+                       request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+                       request.resource.data.points is int && request.resource.data.points >= 1 &&
+                       request.resource.data.keys().hasAll(['visibility', 'userId', 'teamId', 'teamName', 'playerName', 'avatarColor', 'points', 'title', 'gameMode', 'cefrLevel', 'accuracyPct', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['visibility', 'userId', 'teamId', 'teamName', 'playerName', 'avatarColor', 'points', 'title', 'gameMode', 'cefrLevel', 'accuracyPct', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
       allow update: if false;
-
-      allow delete: if isValidId(contribId) &&
-                       isSignedIn() &&
-                       isOwner(existing().userId);
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
     }
 
     match /scores/{scoreId} {
-      allow get, list: if isSignedIn();
+      allow get, list: if request.auth != null;
 
-      allow create: if isValidId(scoreId) &&
-                       isSignedIn() &&
-                       incoming().userId == request.auth.uid &&
-                       incoming().keys().hasAll(['userId', 'playerName', 'avatarColor', 'quizTitle', 'cefrLevel', 'score', 'accuracyPct', 'streak', 'gameMode', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'playerName', 'avatarColor', 'teamId', 'teamName', 'quizTitle', 'cefrLevel', 'score', 'accuracyPct', 'streak', 'gameMode', 'createdAt', 'updatedAt']) &&
-                       isValidScoreRecord(incoming());
+      allow create: if scoreId.size() <= 128 &&
+                       request.auth != null &&
+                       request.resource.data.userId == request.auth.uid &&
+                       request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+                       request.resource.data.score is int && request.resource.data.score >= 0 &&
+                       request.resource.data.keys().hasAll(['userId', 'playerName', 'avatarColor', 'quizTitle', 'cefrLevel', 'score', 'accuracyPct', 'streak', 'gameMode', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['userId', 'playerName', 'avatarColor', 'teamId', 'teamName', 'quizTitle', 'cefrLevel', 'score', 'accuracyPct', 'streak', 'gameMode', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
-      allow update: if isValidId(scoreId) &&
-                       isSignedIn() &&
-                       isOwner(existing().userId) &&
-                       isValidScoreRecord(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['playerName', 'avatarColor', 'teamId', 'teamName', 'quizTitle', 'cefrLevel', 'score', 'accuracyPct', 'streak', 'gameMode', 'updatedAt']);
+      allow update: if request.auth != null &&
+                       resource.data.userId == request.auth.uid &&
+                       request.resource.data.userId == resource.data.userId &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.score is int && request.resource.data.score >= 0 &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playerName', 'avatarColor', 'teamId', 'teamName', 'quizTitle', 'cefrLevel', 'score', 'accuracyPct', 'streak', 'gameMode', 'updatedAt']);
 
-      allow delete: if isValidId(scoreId) &&
-                       isSignedIn() &&
-                       isOwner(existing().userId);
+      allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    match /visitor_logs/{visitId} {
+      allow get, list, delete: if request.auth != null &&
+                                request.auth.token.email == 'radwana423@gmail.com' &&
+                                request.auth.token.email_verified == true;
+
+      allow create: if visitId == request.resource.data.dateKey + '__' + request.resource.data.visitorId &&
+                       request.resource.data.visitCount == 1 &&
+                       request.resource.data.keys().hasAll(['dateKey', 'visitorId', 'authMode', 'email', 'displayName', 'cefrLevel', 'lastRoute', 'firstSeenAtMs', 'lastSeenAtMs', 'visitCount', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['dateKey', 'visitorId', 'authMode', 'email', 'displayName', 'cefrLevel', 'lastRoute', 'firstSeenAtMs', 'lastSeenAtMs', 'visitCount', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.dateKey is string && request.resource.data.dateKey.size() == 10 && request.resource.data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+                       request.resource.data.visitorId is string && request.resource.data.visitorId.size() >= 1 && request.resource.data.visitorId.size() <= 110 &&
+                       request.resource.data.email is string && request.resource.data.email.size() <= 120 &&
+                       request.resource.data.displayName is string && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 50 &&
+                       request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+                       request.resource.data.lastRoute is string && request.resource.data.lastRoute.size() >= 1 && request.resource.data.lastRoute.size() <= 30 &&
+                       request.resource.data.firstSeenAtMs is int && request.resource.data.firstSeenAtMs >= 0 &&
+                       request.resource.data.lastSeenAtMs is int && request.resource.data.lastSeenAtMs >= request.resource.data.firstSeenAtMs &&
+                       request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                       (
+                         (request.auth != null &&
+                          request.resource.data.authMode == 'GOOGLE' &&
+                          request.resource.data.visitorId == request.auth.uid &&
+                          request.resource.data.email == (request.auth.token.email != null ? request.auth.token.email : '')) ||
+                         (request.auth == null &&
+                          request.resource.data.authMode == 'LOCAL' &&
+                          request.resource.data.visitorId.size() >= 14 &&
+                          request.resource.data.visitorId.matches('^guest_[a-zA-Z0-9_\\-]+$') &&
+                          request.resource.data.email == '')
+                       );
+
+      allow update: if visitId == resource.data.dateKey + '__' + resource.data.visitorId &&
+                       (
+                         (request.auth != null &&
+                          resource.data.authMode == 'GOOGLE' &&
+                          resource.data.visitorId == request.auth.uid) ||
+                         (request.auth == null &&
+                          resource.data.authMode == 'LOCAL' &&
+                          resource.data.visitorId.size() >= 14 &&
+                          resource.data.visitorId.matches('^guest_[a-zA-Z0-9_\\-]+$'))
+                       ) &&
+                       request.resource.data.dateKey == resource.data.dateKey &&
+                       request.resource.data.visitorId == resource.data.visitorId &&
+                       request.resource.data.authMode == resource.data.authMode &&
+                       request.resource.data.email == resource.data.email &&
+                       request.resource.data.firstSeenAtMs == resource.data.firstSeenAtMs &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.displayName is string && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 50 &&
+                       request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+                       request.resource.data.lastRoute is string && request.resource.data.lastRoute.size() >= 1 && request.resource.data.lastRoute.size() <= 30 &&
+                       request.resource.data.lastSeenAtMs is int && request.resource.data.lastSeenAtMs >= resource.data.firstSeenAtMs &&
+                       request.resource.data.visitCount is int &&
+                       request.resource.data.visitCount >= resource.data.visitCount &&
+                       request.resource.data.visitCount <= resource.data.visitCount + 10 &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'cefrLevel', 'lastRoute', 'lastSeenAtMs', 'visitCount', 'updatedAt']);
+    }
+
+    match /visitor_digests/{digestId} {
+      allow get, list, delete: if request.auth != null &&
+                                request.auth.token.email == 'radwana423@gmail.com' &&
+                                request.auth.token.email_verified == true;
+
+      allow create: if digestId.size() <= 128 &&
+                       request.auth != null &&
+                       request.auth.token.email == 'radwana423@gmail.com' &&
+                       request.auth.token.email_verified == true &&
+                       request.resource.data.keys().hasAll(['dateKey', 'recipientEmail', 'triggeredByEmail', 'triggerMode', 'totalVisitors', 'googleCount', 'localCount', 'totalVisits', 'status', 'sentAtMs', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['dateKey', 'recipientEmail', 'triggeredByEmail', 'triggerMode', 'totalVisitors', 'googleCount', 'localCount', 'totalVisits', 'gmailMessageId', 'status', 'sentAtMs', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.dateKey is string && request.resource.data.dateKey.size() == 10 && request.resource.data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+                       request.resource.data.recipientEmail == 'radwana423@gmail.com' &&
+                       request.resource.data.triggeredByEmail == 'radwana423@gmail.com' &&
+                       request.resource.data.triggerMode in ['DAILY', 'MANUAL_HIDDEN'] &&
+                       request.resource.data.totalVisitors is int && request.resource.data.totalVisitors >= 0 &&
+                       request.resource.data.googleCount is int && request.resource.data.googleCount >= 0 &&
+                       request.resource.data.localCount is int && request.resource.data.localCount >= 0 &&
+                       request.resource.data.totalVisits is int && request.resource.data.totalVisits >= 0 &&
+                       (!('gmailMessageId' in request.resource.data) || (request.resource.data.gmailMessageId is string && request.resource.data.gmailMessageId.size() <= 128)) &&
+                       request.resource.data.status == 'SENT' &&
+                       request.resource.data.sentAtMs is int && request.resource.data.sentAtMs >= 0 &&
+                       request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
+
+      allow update: if false;
     }
   }
 }

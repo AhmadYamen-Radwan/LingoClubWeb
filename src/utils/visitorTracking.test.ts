@@ -1,0 +1,239 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  OWNER_DIGEST_EMAIL,
+  buildVisitorDigestEmailRaw,
+  buildVisitorDocId,
+  encodeBase64UrlUtf8,
+  formatVisitDateKey,
+  isAuthorizedVisitorOwner,
+  isDailyDigestPending,
+  isHiddenOwnerPath,
+  sanitizeVisitorCheckInInput,
+  summarizeVisitors,
+} from './visitorTracking';
+import { resolveInitialRouteFromSearch } from './gameLogic';
+
+function decodeBase64UrlUtf8(b64u: string): string {
+  const b64 = b64u.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+  const binary = atob(b64 + pad);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+test('formatVisitDateKey and buildVisitorDocId produce deterministic Firestore-safe keys', () => {
+  const dateKey = formatVisitDateKey(Date.UTC(2026, 11, 12, 14, 30, 0));
+  assert.equal(dateKey, '2026-12-12');
+
+  const docId = buildVisitorDocId(dateKey, 'guest_abc123456789');
+  assert.equal(docId, '2026-12-12__guest_abc123456789');
+  assert.ok(docId.length <= 128);
+  assert.match(docId, /^[a-zA-Z0-9_-]+$/);
+
+  const longId = buildVisitorDocId(dateKey, 'uid_' + 'x'.repeat(200));
+  assert.ok(longId.length <= 128);
+});
+
+test('isAuthorizedVisitorOwner enforces verified radwana423@gmail.com only', () => {
+  assert.equal(isAuthorizedVisitorOwner(null), false);
+  assert.equal(
+    isAuthorizedVisitorOwner({ email: OWNER_DIGEST_EMAIL, emailVerified: false }),
+    false
+  );
+  assert.equal(
+    isAuthorizedVisitorOwner({ email: 'other@gmail.com', emailVerified: true }),
+    false
+  );
+  assert.equal(
+    isAuthorizedVisitorOwner({ email: '  RadwanA423@gmail.com ', emailVerified: true }),
+    true
+  );
+});
+
+test('hidden owner paths and ?view=owner_visits resolve to owner_visits cleanly', () => {
+  assert.equal(isHiddenOwnerPath('/_owner/visitors', ''), true);
+  assert.equal(isHiddenOwnerPath('/_owner/visitors/', ''), true);
+  assert.equal(isHiddenOwnerPath('/__visitors', ''), true);
+  assert.equal(isHiddenOwnerPath('/', '?view=owner_visits'), true);
+  assert.equal(isHiddenOwnerPath('/', '?view=home'), false);
+
+  assert.deepEqual(resolveInitialRouteFromSearch('', '/_owner/visitors'), {
+    route: 'owner_visits',
+    autostart: false,
+  });
+  assert.deepEqual(resolveInitialRouteFromSearch('?view=owner_visits', '/'), {
+    route: 'owner_visits',
+    autostart: false,
+  });
+  assert.deepEqual(resolveInitialRouteFromSearch('?view=quiz', '/'), {
+    route: 'quiz',
+    autostart: false,
+  });
+});
+
+test('sanitizeVisitorCheckInInput strips spoofed email for LOCAL visitors and prevents owner_visits leakage', () => {
+  const localSanitized = sanitizeVisitorCheckInInput({
+    dateKey: '2026-12-12',
+    visitorId: 'guest_9876543210abcd',
+    authMode: 'LOCAL',
+    email: 'attacker@gmail.com',
+    displayName: '  ليث الدمشقي  ',
+    cefrLevel: 'invalid',
+    lastRoute: 'owner_visits',
+    nowMs: 1_700_000_000_000,
+  });
+
+  assert.equal(localSanitized.authMode, 'LOCAL');
+  assert.equal(localSanitized.email, '');
+  assert.equal(localSanitized.displayName, 'ليث الدمشقي');
+  assert.equal(localSanitized.cefrLevel, 'B1');
+  assert.equal(localSanitized.lastRoute, 'home');
+  assert.equal(localSanitized.docId, '2026-12-12__guest_9876543210abcd');
+
+  const googleSanitized = sanitizeVisitorCheckInInput({
+    dateKey: '2026-12-12',
+    visitorId: 'googleUid12345',
+    authMode: 'GOOGLE',
+    email: 'Student@Example.com',
+    displayName: 'Student Name',
+    cefrLevel: 'b2',
+    lastRoute: 'arcade',
+    nowMs: 1_700_000_000_500,
+  });
+  assert.equal(googleSanitized.email, 'Student@Example.com');
+  assert.equal(googleSanitized.cefrLevel, 'B2');
+  assert.equal(googleSanitized.lastRoute, 'arcade');
+});
+
+test('summarizeVisitors and isDailyDigestPending separate Google vs Local visitors and track daily task state', () => {
+  const logs = [
+    {
+      dateKey: '2026-12-12',
+      visitorId: 'u1',
+      authMode: 'GOOGLE' as const,
+      email: 'maya@example.com',
+      displayName: 'Maya',
+      cefrLevel: 'B1',
+      lastRoute: 'quiz',
+      firstSeenAtMs: 1000,
+      lastSeenAtMs: 2000,
+      visitCount: 3,
+    },
+    {
+      dateKey: '2026-12-12',
+      visitorId: 'guest_111111111111',
+      authMode: 'LOCAL' as const,
+      email: '',
+      displayName: 'Omar Local',
+      cefrLevel: 'A2',
+      lastRoute: 'home',
+      firstSeenAtMs: 1500,
+      lastSeenAtMs: 3000,
+      visitCount: 2,
+    },
+  ];
+  const stats = summarizeVisitors(logs);
+  assert.equal(stats.totalVisitors, 2);
+  assert.equal(stats.googleCount, 1);
+  assert.equal(stats.localCount, 1);
+  assert.equal(stats.totalVisits, 5);
+  assert.equal(stats.localVisitors[0].displayName, 'Omar Local');
+
+  assert.equal(isDailyDigestPending('2026-12-12', []), true);
+  assert.equal(
+    isDailyDigestPending('2026-12-12', [
+      {
+        dateKey: '2026-12-12',
+        recipientEmail: OWNER_DIGEST_EMAIL,
+        triggeredByEmail: OWNER_DIGEST_EMAIL,
+        triggerMode: 'MANUAL_HIDDEN',
+        totalVisitors: 2,
+        googleCount: 1,
+        localCount: 1,
+        totalVisits: 5,
+        status: 'SENT',
+        sentAtMs: 4000,
+      },
+    ]),
+    true,
+    'Manual hidden trigger should not mark daily task completed unless DAILY mode sent'
+  );
+  assert.equal(
+    isDailyDigestPending('2026-12-12', [
+      {
+        dateKey: '2026-12-12',
+        recipientEmail: OWNER_DIGEST_EMAIL,
+        triggeredByEmail: OWNER_DIGEST_EMAIL,
+        triggerMode: 'DAILY',
+        totalVisitors: 2,
+        googleCount: 1,
+        localCount: 1,
+        totalVisits: 5,
+        status: 'SENT',
+        sentAtMs: 5000,
+      },
+    ]),
+    false
+  );
+});
+
+test('buildVisitorDigestEmailRaw builds base64url UTF-8 RFC 2822 email locked to radwana423@gmail.com and escapes HTML', () => {
+  const { raw, textBody, summary } = buildVisitorDigestEmailRaw({
+    dateKey: '2026-12-12',
+    triggerMode: 'MANUAL_HIDDEN',
+    triggeredByEmail: OWNER_DIGEST_EMAIL,
+    siteUrl: 'https://lingoclub.example',
+    visitors: [
+      {
+        dateKey: '2026-12-12',
+        visitorId: 'u_google_1',
+        authMode: 'GOOGLE',
+        email: 'learner@gmail.com',
+        displayName: 'سارة الشامية',
+        cefrLevel: 'B2',
+        lastRoute: 'speaking',
+        firstSeenAtMs: Date.UTC(2026, 11, 12, 8, 0, 0),
+        lastSeenAtMs: Date.UTC(2026, 11, 12, 9, 30, 0),
+        visitCount: 2,
+      },
+      {
+        dateKey: '2026-12-12',
+        visitorId: 'guest_xss_123456',
+        authMode: 'LOCAL',
+        email: '',
+        displayName: '<script>alert(1)</script>',
+        cefrLevel: 'A1',
+        lastRoute: 'home',
+        firstSeenAtMs: Date.UTC(2026, 11, 12, 10, 0, 0),
+        lastSeenAtMs: Date.UTC(2026, 11, 12, 10, 15, 0),
+        visitCount: 1,
+      },
+    ],
+  });
+
+  assert.equal(summary.totalVisitors, 2);
+  assert.ok(!raw.includes('+') && !raw.includes('/') && !raw.includes('='));
+
+  const decodedMime = decodeBase64UrlUtf8(raw);
+  assert.ok(decodedMime.startsWith(`To: ${OWNER_DIGEST_EMAIL}\r\n`));
+  assert.match(textBody, /learner@gmail\.com/);
+  assert.match(textBody, /سارة الشامية/);
+
+  // Verify HTML section escapes script tag cleanly
+  const htmlMatch = decodedMime.match(
+    /Content-Type: text\/html; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n([A-Za-z0-9+/=]+)/
+  );
+  assert.ok(htmlMatch, 'HTML base64 MIME part should be present');
+  const htmlBytes = Buffer.from(htmlMatch[1], 'base64').toString('utf8');
+  assert.ok(htmlBytes.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(!htmlBytes.includes('<script>alert(1)</script>'));
+  assert.ok(htmlBytes.includes('سارة الشامية'));
+
+  // Confirm base64url helper preserves Arabic UTF-8 directly
+  const rt = decodeBase64UrlUtf8(encodeBase64UrlUtf8('أهلاً سارة'));
+  assert.equal(rt, 'أهلاً سارة');
+});

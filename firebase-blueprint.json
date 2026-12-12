@@ -520,6 +520,47 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["visibility", "roomCode", "hostUid", "hostName", "status", "roundNumber", "totalRounds", "turnDurationSec", "cefrFilter", "categoryFilter", "challengeId", "players", "turns", "createdAt", "updatedAt"]
+    },
+    "VisitorLog": {
+      "title": "VisitorLog",
+      "description": "Daily website visitor check-in log capturing signed-in Google email or local non-signed-in display name.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "maxLength": 10 },
+        "visitorId": { "type": "string", "maxLength": 110 },
+        "authMode": { "type": "string", "enum": ["GOOGLE", "LOCAL"] },
+        "email": { "type": "string", "maxLength": 120 },
+        "displayName": { "type": "string", "maxLength": 50 },
+        "cefrLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2"] },
+        "lastRoute": { "type": "string", "maxLength": 30 },
+        "firstSeenAtMs": { "type": "integer" },
+        "lastSeenAtMs": { "type": "integer" },
+        "visitCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "visitorId", "authMode", "email", "displayName", "cefrLevel", "lastRoute", "firstSeenAtMs", "lastSeenAtMs", "visitCount", "createdAt", "updatedAt"]
+    },
+    "VisitorDigest": {
+      "title": "VisitorDigest",
+      "description": "Record of daily or manual hidden-path visitor summary emails dispatched to radwana423@gmail.com.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "maxLength": 10 },
+        "recipientEmail": { "type": "string", "maxLength": 120 },
+        "triggeredByEmail": { "type": "string", "maxLength": 120 },
+        "triggerMode": { "type": "string", "enum": ["DAILY", "MANUAL_HIDDEN"] },
+        "totalVisitors": { "type": "integer" },
+        "googleCount": { "type": "integer" },
+        "localCount": { "type": "integer" },
+        "totalVisits": { "type": "integer" },
+        "gmailMessageId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["SENT"] },
+        "sentAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "recipientEmail", "triggeredByEmail", "triggerMode", "totalVisitors", "googleCount", "localCount", "totalVisits", "status", "sentAtMs", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -598,6 +639,14 @@
     "/speaking_rooms/{roomCode}": {
       "schema": { "$ref": "#/entities/SpeakingRoom" },
       "description": "Cross-device multiplayer Speaking Competition rooms."
+    },
+    "/visitor_logs/{visitId}": {
+      "schema": { "$ref": "#/entities/VisitorLog" },
+      "description": "Daily visitor check-ins (Google Auth email or Local explorer display name) readable strictly by site owner radwana423@gmail.com."
+    },
+    "/visitor_digests/{digestId}": {
+      "schema": { "$ref": "#/entities/VisitorDigest" },
+      "description": "Daily and manual visitor digest dispatch history accessible strictly by site owner radwana423@gmail.com."
     }
   }
 }
