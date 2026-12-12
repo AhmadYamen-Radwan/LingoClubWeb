@@ -413,6 +413,7 @@ export interface ActiveRoomBookmark {
   mode: 'LOCAL' | 'CLOUD';
   roomCode: string;
   title: string;
+  isHost?: boolean;
   updatedAtMs: number;
 }
 

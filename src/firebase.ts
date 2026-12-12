@@ -1,5 +1,13 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  browserSessionPersistence,
+  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
+} from 'firebase/auth';
 import {
   doc,
   getDocFromServer,
@@ -9,6 +17,7 @@ import {
   persistentMultipleTabManager,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import { buildGoogleOAuthCustomParams, extractGoogleOAuthClientId } from './utils/authConfig';
 
 const app = initializeApp(firebaseConfig);
 
@@ -28,10 +37,27 @@ function createFirestoreDb() {
   }
 }
 
+function createFirebaseAuth() {
+  try {
+    return initializeAuth(app, {
+      persistence: [
+        indexedDBLocalPersistence,
+        browserLocalPersistence,
+        browserSessionPersistence,
+      ],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
 export const db = createFirestoreDb();
-export const auth = getAuth(app);
+export const auth = createFirebaseAuth();
 export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+googleProvider.setCustomParameters(
+  buildGoogleOAuthCustomParams(extractGoogleOAuthClientId(firebaseConfig))
+);
 
 export enum OperationType {
   CREATE = 'create',
@@ -85,16 +111,38 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function testConnection(): Promise<boolean> {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-    return true;
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-    }
-    return false;
-  }
-}
+let inFlightConnectionCheck: Promise<boolean> | null = null;
 
-void testConnection();
+export async function testConnection(): Promise<boolean> {
+  if (inFlightConnectionCheck) return inFlightConnectionCheck;
+
+  inFlightConnectionCheck = (async () => {
+    try {
+      const uid = auth.currentUser?.uid;
+      const probeRef = uid ? doc(db, 'users', uid) : doc(db, 'test', 'connection');
+      await getDocFromServer(probeRef);
+      return true;
+    } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code || '')
+          : '';
+      const msg = error instanceof Error ? error.message : String(error || '');
+      if (
+        code === 'permission-denied' ||
+        /permission-denied|insufficient permissions/i.test(msg)
+      ) {
+        // Server explicitly evaluated security rules and responded -> network & Firestore are reachable
+        return true;
+      }
+      if (/client is offline|unavailable|network/i.test(`${code} ${msg}`)) {
+        return false;
+      }
+      return false;
+    } finally {
+      inFlightConnectionCheck = null;
+    }
+  })();
+
+  return inFlightConnectionCheck;
+}

@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CefrLevel, RoomStatus } from '../types';
 import { buildGoogleOAuthCustomParams, extractGoogleOAuthClientId } from './authConfig';
+import { resolveAutoResumeRoute } from './gameLogic';
+import { offlineStore } from '../services/offlineStore';
 import { nearbySync, rebuildTeamMetrics } from '../services/nearbySync';
 
 function createMemoryStorage(): Storage {
@@ -244,4 +246,96 @@ test('Host Arcade enrolls host, allows team switching, and never wipes Host poin
   // Rebuilding metrics preserves summed total
   const rebuilt = rebuildTeamMetrics(afterGuest);
   assert.equal(rebuilt[firstTeamId].points, 200);
+});
+
+test('resolveAutoResumeRoute resumes authenticated or offline sessions without bypassing explicit auth or manual sign-out', () => {
+  assert.equal(
+    resolveAutoResumeRoute({
+      currentRoute: 'auth',
+      hasAuthenticatedUser: true,
+      savedSessionMode: null,
+    }),
+    'home'
+  );
+
+  assert.equal(
+    resolveAutoResumeRoute({
+      currentRoute: 'auth',
+      hasAuthenticatedUser: true,
+      savedSessionMode: 'CLOUD',
+      activeRoomBookmark: { kind: 'QUIZ' },
+    }),
+    'quiz'
+  );
+
+  assert.equal(
+    resolveAutoResumeRoute({
+      currentRoute: 'auth',
+      hasAuthenticatedUser: false,
+      savedSessionMode: 'OFFLINE',
+      activeRoomBookmark: { kind: 'ARCADE' },
+    }),
+    'arcade'
+  );
+
+  assert.equal(
+    resolveAutoResumeRoute({
+      currentRoute: 'auth',
+      hasAuthenticatedUser: true,
+      savedSessionMode: 'CLOUD',
+      activeRoomBookmark: { kind: 'SPEAKING' },
+    }),
+    'speaking'
+  );
+
+  assert.equal(
+    resolveAutoResumeRoute({
+      currentRoute: 'auth',
+      explicitViewParam: 'auth',
+      hasAuthenticatedUser: true,
+      savedSessionMode: 'CLOUD',
+    }),
+    null
+  );
+
+  assert.equal(
+    resolveAutoResumeRoute({
+      currentRoute: 'auth',
+      manualSignedOut: true,
+      hasAuthenticatedUser: true,
+      savedSessionMode: 'CLOUD',
+    }),
+    null
+  );
+
+  assert.equal(
+    resolveAutoResumeRoute({
+      currentRoute: 'home',
+      hasAuthenticatedUser: true,
+      savedSessionMode: 'CLOUD',
+    }),
+    null
+  );
+});
+
+test('offlineStore persists and clears sessionMode cleanly', (t) => {
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const storage = createMemoryStorage();
+  (globalThis as Record<string, unknown>).localStorage = storage;
+
+  t.after(() => {
+    if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+    else (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  });
+
+  assert.equal(offlineStore.getSessionMode(), null);
+
+  offlineStore.setSessionMode('CLOUD');
+  assert.equal(offlineStore.getSessionMode(), 'CLOUD');
+
+  offlineStore.setSessionMode('OFFLINE');
+  assert.equal(offlineStore.getSessionMode(), 'OFFLINE');
+
+  offlineStore.setSessionMode(null);
+  assert.equal(offlineStore.getSessionMode(), null);
 });

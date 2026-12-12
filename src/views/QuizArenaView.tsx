@@ -350,8 +350,17 @@ export const QuizArenaView: React.FC = () => {
     };
     update();
     if (roomPaused) return;
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') update();
+    };
+    window.addEventListener('focus', update);
+    document.addEventListener('visibilitychange', handleVisibility);
     const id = window.setInterval(update, 400);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', update);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [roomCurrentQuestion, roomPaused, roomPausedRemainingSec, roomQuestionStartedAtMs, roomStatus]);
 
   // Host auto-reveal: triggers automatically on question timeout OR as soon as every contender answers
@@ -467,9 +476,17 @@ export const QuizArenaView: React.FC = () => {
     };
 
     evaluateNow();
+    const handleFocus = () => evaluateNow();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') evaluateNow();
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
     const intervalId = window.setInterval(evaluateNow, 250);
     return () => {
       window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (timeoutId !== undefined) window.clearTimeout(timeoutId);
     };
   }, [

@@ -220,10 +220,21 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        runCatching { CookieManager.getInstance().flush() }
+    }
+
+    override fun onStop() {
+        runCatching { CookieManager.getInstance().flush() }
+        super.onStop()
+    }
+
     override fun onDestroy() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
         }
+        runCatching { CookieManager.getInstance().flush() }
         if (::webView.isInitialized) {
             webView.destroy()
         }

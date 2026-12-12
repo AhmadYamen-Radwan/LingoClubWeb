@@ -657,6 +657,28 @@ export function resolveInitialRouteFromSearch(search: string): { route: AppRoute
   return { route: autostart ? 'home' : 'auth', autostart };
 }
 
+export function resolveAutoResumeRoute(params: {
+  currentRoute: AppRoute;
+  explicitViewParam?: string | null;
+  manualSignedOut?: boolean;
+  hasAuthenticatedUser: boolean;
+  savedSessionMode: 'CLOUD' | 'OFFLINE' | null;
+  activeRoomBookmark?: { kind: 'QUIZ' | 'ARCADE' | 'SPEAKING' } | null;
+}): AppRoute | null {
+  if (params.currentRoute !== 'auth') return null;
+  if (params.manualSignedOut) return null;
+  if (params.explicitViewParam === 'auth') return null;
+
+  const canResume =
+    params.hasAuthenticatedUser || params.savedSessionMode === 'OFFLINE';
+  if (!canResume) return null;
+
+  if (params.activeRoomBookmark?.kind === 'QUIZ') return 'quiz';
+  if (params.activeRoomBookmark?.kind === 'ARCADE') return 'arcade';
+  if (params.activeRoomBookmark?.kind === 'SPEAKING') return 'speaking';
+  return 'home';
+}
+
 export function sanitizePinCode(raw: string): string {
   return String(raw || '')
     .toUpperCase()

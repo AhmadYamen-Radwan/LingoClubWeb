@@ -93,6 +93,7 @@ export interface UiStrings {
     welcomeBack: (name: string) => string;
     signedInViaGoogle: (email: string) => string;
     continueToStudio: string;
+    restoringSession: string;
     cloudTitle: string;
     cloudDesc: string;
     continueWithGoogle: string;
@@ -469,6 +470,7 @@ const EN_STRINGS: UiStrings = {
     welcomeBack: (name) => `Welcome back, ${name}!`,
     signedInViaGoogle: (email) => `Signed in via Google (${email})`,
     continueToStudio: 'Continue to Studio →',
+    restoringSession: 'Restoring your saved session...',
     cloudTitle: 'Cloud Account (Firebase Sync)',
     cloudDesc:
       'Save your XP, badges, 200-word quest progress, and live multiplayer rooms across devices.',
@@ -982,6 +984,7 @@ const AR_STRINGS: UiStrings = {
     welcomeBack: (name) => `يا أهلاً وسهلاً، ${name}!`,
     signedInViaGoogle: (email) => `مسجّل الدخول عبر Google (${email})`,
     continueToStudio: 'كمّل للستوديو ←',
+    restoringSession: 'عم نسترجع جلستك المحفوظة...',
     cloudTitle: 'الحساب السحابي (مزامنة Firebase)',
     cloudDesc:
       'احفظ نقاط XP والشارات وتقدّم مسار 200 كلمة وغرف اللعب الجماعي المباشر على كل أجهزتك.',

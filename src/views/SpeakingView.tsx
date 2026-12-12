@@ -12,7 +12,7 @@ import {
   ttsSpeaker,
 } from '../services/speechMedia';
 import { LocalSpeakingRoom, nearbySync } from '../services/nearbySync';
-import { firebaseClient } from '../services/firebaseClient';
+import { RoomClosedError, RoomNotFoundError, firebaseClient } from '../services/firebaseClient';
 import { useSoundEffects } from '../hooks/useSoundEffects';
 import { shouldCelebrateSpeakingTurn } from '../utils/confetti';
 import {
@@ -212,7 +212,8 @@ export const SpeakingView: React.FC = () => {
   const attemptedBookmarkRef = useRef<string>('');
   useEffect(() => {
     if (speakingRoom || !activeRoomBookmark || activeRoomBookmark.kind !== 'SPEAKING') return;
-    const key = `${activeRoomBookmark.mode}:${activeRoomBookmark.roomCode}`;
+    if (activeRoomBookmark.mode === 'CLOUD' && isOfflineMode) return;
+    const key = `${activeRoomBookmark.mode}:${activeRoomBookmark.roomCode}:${isOfflineMode ? 'off' : 'cloud'}`;
     if (attemptedBookmarkRef.current === key) return;
     attemptedBookmarkRef.current = key;
 
@@ -220,20 +221,24 @@ export const SpeakingView: React.FC = () => {
       if (activeRoomBookmark.mode === 'LOCAL') {
         const local = nearbySync.getSpeakingRoom(activeRoomBookmark.roomCode);
         if (local) {
-          const joined = nearbySync.joinSpeakingRoom({
-            roomCode: local.roomCode,
-            playerUid: currentUid,
-            nickname: profile.displayName || 'Speaker',
-            avatarColor: 'CORAL',
-          });
+          const resolved =
+            local.hostUid === currentUid || local.players?.[currentUid]
+              ? local
+              : nearbySync.joinSpeakingRoom({
+                  roomCode: local.roomCode,
+                  playerUid: currentUid,
+                  nickname: profile.displayName || 'Speaker',
+                  avatarColor: 'CORAL',
+                });
           setSpeakingRoomMode('LOCAL');
-          setSpeakingRoom(joined);
+          setSpeakingRoom(resolved);
           setArenaMode('ROOM');
           return;
         }
+        setRoomBookmark(null);
       } else if (!isOfflineMode) {
         try {
-          const cloud = await firebaseClient.joinCloudSpeakingRoom({
+          const cloud = await firebaseClient.reconnectCloudSpeakingRoom({
             roomCode: activeRoomBookmark.roomCode,
             nickname: profile.displayName || 'Speaker',
             avatarColor: 'CORAL',
@@ -242,11 +247,14 @@ export const SpeakingView: React.FC = () => {
           setSpeakingRoom(cloud);
           setArenaMode('ROOM');
           return;
-        } catch {
-          // Room ended
+        } catch (err) {
+          if (err instanceof RoomNotFoundError || err instanceof RoomClosedError) {
+            setRoomBookmark(null);
+          } else {
+            attemptedBookmarkRef.current = '';
+          }
         }
       }
-      setRoomBookmark(null);
     };
     void restore();
   }, [activeRoomBookmark, currentUid, isOfflineMode, profile.displayName, setRoomBookmark, speakingRoom]);

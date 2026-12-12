@@ -44,7 +44,10 @@ const KEYS = {
   activeTeamId: 'lingoclub_v1_active_team',
   recentStickers: 'lingoclub_v1_recent_stickers',
   hiddenClubIds: 'lingoclub_v1_hidden_clubs',
+  sessionMode: 'lingoclub_v1_session_mode',
 };
+
+export type PersistedSessionMode = 'CLOUD' | 'OFFLINE';
 
 function createDefaultLocalClubs(): Team[] {
   const now = Date.now();
@@ -127,6 +130,7 @@ export interface HydratedOfflineSnapshot {
   activeRoom: ActiveRoomBookmark | null;
   recentStickers: string[] | null;
   hiddenClubIds: string[] | null;
+  sessionMode: PersistedSessionMode | null;
 }
 
 export const offlineStore = {
@@ -183,6 +187,10 @@ export const offlineStore = {
       hiddenClubIds: Array.isArray(all[KEYS.hiddenClubIds])
         ? (all[KEYS.hiddenClubIds] as string[])
         : null,
+      sessionMode:
+        all[KEYS.sessionMode] === 'CLOUD' || all[KEYS.sessionMode] === 'OFFLINE'
+          ? (all[KEYS.sessionMode] as PersistedSessionMode)
+          : null,
     };
   },
 
@@ -612,5 +620,26 @@ export const offlineStore = {
 
   saveActiveRoomBookmark(bookmark: ActiveRoomBookmark | null): void {
     safeSet(KEYS.activeRoom, bookmark);
+  },
+
+  getSessionMode(): PersistedSessionMode | null {
+    const raw = safeGet<string | null>(KEYS.sessionMode, null);
+    if (raw === 'CLOUD' || raw === 'OFFLINE') return raw;
+    return null;
+  },
+
+  setSessionMode(mode: PersistedSessionMode | null): void {
+    if (!mode) {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem(KEYS.sessionMode);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      void idbStorage.setState(KEYS.sessionMode, null);
+      return;
+    }
+    safeSet(KEYS.sessionMode, mode);
   },
 };

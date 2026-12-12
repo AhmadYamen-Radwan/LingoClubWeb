@@ -17,6 +17,7 @@ export const AuthView: React.FC = () => {
     enterOfflineMode,
     profile,
     setLearningLevel,
+    authReady,
     user,
     isOfflineMode,
     navigate,
@@ -184,8 +185,21 @@ export const AuthView: React.FC = () => {
           </div>
         </div>
 
-        {/* Right Column: Signed-in Resume Card + Cloud / Instant Local Entry Deck */}
+        {/* Right Column: Restoring Pill / Signed-in Resume Card + Cloud / Instant Local Entry Deck */}
         <div className="auth-entry-col stack-md">
+          {!authReady ? (
+            <div
+              className="card card-soft-primary row"
+              data-testid="auth-restoring-banner"
+              style={{ gap: 10, padding: '10px 14px' }}
+            >
+              <span aria-hidden="true">⏳</span>
+              <span className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+                {a.restoringSession}
+              </span>
+            </div>
+          ) : null}
+
           {user && !isOfflineMode ? (
             <div className="card card-soft-mint row-between row-wrap">
               <div className="stack-xs" style={{ gap: 2 }}>
