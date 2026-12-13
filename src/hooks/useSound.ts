@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { soundEngine, SoundPreferencesState } from './useSoundEffects';
+import { unlockWebAudioContext } from '../utils/iosCompat';
 
 export type SoundEventName =
   | 'answer-correct'
@@ -77,6 +78,33 @@ class PreloadedSoundManager {
   private preloadPromise: Promise<void> | null = null;
   private readyListeners = new Set<(ready: boolean) => void>();
   private ready = false;
+  private unlockAttached = false;
+
+  constructor() {
+    this.attachUnlockListeners();
+  }
+
+  private attachUnlockListeners(): void {
+    if (this.unlockAttached || typeof window === 'undefined') return;
+    this.unlockAttached = true;
+    const unlock = () => {
+      if (soundEngine.isMuted() || soundEngine.getVolume() <= 0) return;
+      const ctx = this.getAudioContext();
+      if (!ctx) return;
+      void unlockWebAudioContext(ctx).then((running) => {
+        if (running) {
+          window.removeEventListener('touchstart', unlock, true);
+          window.removeEventListener('touchend', unlock, true);
+          window.removeEventListener('pointerdown', unlock, true);
+          window.removeEventListener('keydown', unlock, true);
+        }
+      });
+    };
+    window.addEventListener('touchstart', unlock, { capture: true, passive: true });
+    window.addEventListener('touchend', unlock, { capture: true, passive: true });
+    window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    window.addEventListener('keydown', unlock, { capture: true, passive: true });
+  }
 
   private getAudioContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -133,6 +161,7 @@ class PreloadedSoundManager {
             if (typeof Audio !== 'undefined' && !this.htmlElements.has(event)) {
               const el = new Audio(url);
               el.preload = 'auto';
+              el.setAttribute('playsinline', 'true');
               this.htmlElements.set(event, el);
             }
           } catch {

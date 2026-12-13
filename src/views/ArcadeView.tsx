@@ -42,6 +42,7 @@ import {
   shuffleWithRng,
 } from '../utils/randomization';
 import { ttsSpeaker } from '../services/speechMedia';
+import { isGenericVisitorName } from '../utils/visitorTracking';
 import { CefrBadge } from '../components/CefrBadge';
 import { SpinWheelCanvas, WordStageCanvas } from '../components/Canvas3D';
 import { InGameChatModal } from '../components/InGameChatModal';
@@ -496,7 +497,9 @@ export const ArcadeView: React.FC = () => {
   const [signingInCloud, setSigningInCloud] = useState<boolean>(false);
   const [bridgingCloud, setBridgingCloud] = useState<boolean>(false);
   const [joinPinInput, setJoinPinInput] = useState('');
-  const [joinNickInput, setJoinNickInput] = useState(profile.displayName || 'Explorer');
+  const [joinNickInput, setJoinNickInput] = useState(
+    !isGenericVisitorName(profile.displayName) ? profile.displayName : ''
+  );
   const [showLiveDashInGame, setShowLiveDashInGame] = useState(false);
   const [showRoomChatInGame, setShowRoomChatInGame] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -513,9 +516,9 @@ export const ArcadeView: React.FC = () => {
   }, [hostArcadeRoom?.messages?.length, showRoomChatInGame]);
 
   useEffect(() => {
-    if (profile.displayName) {
+    if (profile.displayName && !isGenericVisitorName(profile.displayName)) {
       setJoinNickInput((prev) =>
-        !prev || prev === 'Explorer' || prev === 'Offline Explorer' ? profile.displayName : prev
+        !prev || isGenericVisitorName(prev) ? profile.displayName : prev
       );
     }
   }, [profile.displayName]);

@@ -1,3 +1,5 @@
+import { isIosDevice } from '../utils/iosCompat';
+
 interface SpeakOptions {
   lang?: string;
   rate?: number;
@@ -127,10 +129,13 @@ class TtsService {
       return;
     }
     this.seqCancelled = true;
-    try {
-      this.synth.cancel();
-    } catch {
-      // Ignore
+    const wasActive = Boolean(this.synth.speaking || this.synth.pending);
+    if (wasActive) {
+      try {
+        this.synth.cancel();
+      } catch {
+        // Ignore
+      }
     }
 
     const utt = new SpeechSynthesisUtterance(clean);
@@ -148,11 +153,21 @@ class TtsService {
       this.isSpeaking = false;
       onEnd?.();
     };
-    try {
-      this.synth.speak(utt);
-    } catch {
-      this.isSpeaking = false;
-      onEnd?.();
+
+    const runSpeak = () => {
+      try {
+        this.synth?.speak(utt);
+      } catch {
+        this.isSpeaking = false;
+        onEnd?.();
+      }
+    };
+
+    // On iOS WebKit, calling speak() synchronously in the same tick as cancel() drops the new utterance.
+    if (wasActive && isIosDevice()) {
+      setTimeout(runSpeak, 40);
+    } else {
+      runSpeak();
     }
   }
 
@@ -240,7 +255,11 @@ export class SpeechInputController {
       return;
     }
 
-    if (navigator.mediaDevices?.getUserMedia) {
+    const ios = isIosDevice();
+
+    // On iOS Safari, opening getUserMedia before webkitSpeechRecognition steals the
+    // single iOS audio capture session and breaks gesture activation for rec.start().
+    if (!ios && navigator.mediaDevices?.getUserMedia) {
       try {
         this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
         const win = window as unknown as {
@@ -250,6 +269,9 @@ export class SpeechInputController {
         const Ctx = win.AudioContext || win.webkitAudioContext;
         if (Ctx) {
           this.audioCtx = new Ctx();
+          if (this.audioCtx.state === 'suspended') {
+            void this.audioCtx.resume().catch(() => {});
+          }
           const src = this.audioCtx.createMediaStreamSource(this.mediaStream);
           const analyser = this.audioCtx.createAnalyser();
           analyser.fftSize = 256;
@@ -288,7 +310,7 @@ export class SpeechInputController {
     const rec = new Rec();
     rec.lang = lang;
     rec.interimResults = true;
-    rec.continuous = true;
+    rec.continuous = !ios;
     this.recognition = rec;
     this.isListening = true;
 

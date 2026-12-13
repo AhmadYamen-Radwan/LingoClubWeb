@@ -104,13 +104,38 @@ import {
   formatVisitDateKey,
   isAuthorizedVisitorOwner,
   isDailyDigestPending,
+  isGenericVisitorName,
   isHiddenOwnerPath,
+  pickPreferredVisitorDisplayName,
   summarizeVisitors,
 } from '../utils/visitorTracking';
 
 export { resolveInitialRouteFromSearch };
 
 const PENDING_ROUTE_STORAGE_KEY = 'lingoclub_v1_pending_route';
+const GUEST_WRITTEN_NAME_STORAGE_KEY = 'lingoclub_v1_guest_written_name';
+
+function readStoredGuestWrittenName(): string {
+  try {
+    if (typeof localStorage === 'undefined') return '';
+    const val = String(localStorage.getItem(GUEST_WRITTEN_NAME_STORAGE_KEY) || '').trim().slice(0, 40);
+    return isGenericVisitorName(val) ? '' : val;
+  } catch {
+    return '';
+  }
+}
+
+function writeStoredGuestWrittenName(name: string): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const clean = String(name || '').trim().slice(0, 40);
+    if (clean && !isGenericVisitorName(clean)) {
+      localStorage.setItem(GUEST_WRITTEN_NAME_STORAGE_KEY, clean);
+    }
+  } catch {
+    // Ignore storage quota or private mode issues
+  }
+}
 
 function readPendingRoute(): string | null {
   try {
@@ -1893,7 +1918,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!visitorId) return;
 
       const dateKey = formatVisitDateKey();
-      const displayName = (override?.displayName ?? profileRef.current.displayName ?? '').trim();
+      const rawProfileName = (profileRef.current.displayName ?? '').trim();
+      const storedGuestName = effectiveAuthMode === 'LOCAL' ? readStoredGuestWrittenName() : '';
+      const displayName =
+        effectiveAuthMode === 'LOCAL'
+          ? pickPreferredVisitorDisplayName(
+              override?.displayName,
+              !isGenericVisitorName(rawProfileName) ? rawProfileName : storedGuestName,
+              rawProfileName || 'Local Explorer'
+            )
+          : (override?.displayName ?? rawProfileName).trim();
+
+      // Wait until a signed-out visitor either enters a real name or leaves the auth screen
+      // so we do not prematurely log generic "Offline Explorer" before they finish typing.
+      if (
+        effectiveAuthMode === 'LOCAL' &&
+        !override &&
+        targetRoute === 'auth' &&
+        isGenericVisitorName(displayName)
+      ) {
+        return;
+      }
+
+      if (effectiveAuthMode === 'LOCAL' && !isGenericVisitorName(displayName)) {
+        writeStoredGuestWrittenName(displayName);
+      }
+
       const cefrLevel = String(override?.cefrLevel ?? profileRef.current.learningLevel ?? 'B1');
       const sig = `${dateKey}:${effectiveAuthMode}:${visitorId}:${displayName}:${targetRoute}:${cefrLevel}`;
       const nowMs = Date.now();
@@ -2032,8 +2082,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       manualSignedOutRef.current = false;
       const cleanName =
         (name || '').trim().slice(0, 40) ||
-        profile.displayName ||
+        (!isGenericVisitorName(profile.displayName) ? profile.displayName : '') ||
+        readStoredGuestWrittenName() ||
         uiStrings.auth.defaultOfflineName;
+      if (!isGenericVisitorName(cleanName)) {
+        writeStoredGuestWrittenName(cleanName);
+      }
       const next = {
         ...offlineStore.getProfile(cleanName),
         displayName: cleanName,
@@ -2060,6 +2114,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       offlineStore.saveProfile(next);
       offlineStore.setSessionMode('OFFLINE');
       setSavedSessionMode('OFFLINE');
+      profileRef.current = next;
       setProfile(next);
       setIsOfflineMode(true);
       void recordCurrentVisitorVisit({
@@ -2143,9 +2198,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ]
   );
 
+  const syncSignedOutPlayerName = useCallback(
+    (rawName: string, targetRoute?: AppRoute) => {
+      if (!isOfflineMode && firebaseClient.isSignedIn()) return;
+      const clean = String(rawName || '').trim().slice(0, 40);
+      if (!clean || isGenericVisitorName(clean)) return;
+      writeStoredGuestWrittenName(clean);
+      if (isGenericVisitorName(profileRef.current.displayName)) {
+        const updated = { ...profileRef.current, displayName: clean };
+        profileRef.current = updated;
+        offlineStore.saveProfile(updated);
+        setProfile(updated);
+      }
+      void recordCurrentVisitorVisit({
+        displayName: clean,
+        route: targetRoute ?? route,
+        authModeOverride: 'LOCAL',
+      });
+    },
+    [isOfflineMode, recordCurrentVisitorVisit, route]
+  );
+
   const updateDisplayName = useCallback(
     (name: string) => {
       const clean = name.trim().slice(0, 40) || uiStrings.auth.defaultOfflineName;
+      if (isOfflineMode && !isGenericVisitorName(clean)) {
+        writeStoredGuestWrittenName(clean);
+      }
+      const updated = { ...profileRef.current, displayName: clean };
+      profileRef.current = updated;
       setProfile((prev) => {
         const next = { ...prev, displayName: clean };
         offlineStore.saveProfile(next);
@@ -3254,6 +3335,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new RoomNotFoundError('Enter a valid 6-character Room PIN.');
       }
       const nick = nickname || profileRef.current.displayName;
+      syncSignedOutPlayerName(nick, 'arcade');
       const localCheck = nearbySync.getHostArcadeRoom(clean);
 
       const joinLocal = async () => {
@@ -3796,6 +3878,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new RoomNotFoundError('Enter a valid 6-character Speaking Room PIN.');
       }
       const nick = (nickname || profileRef.current.displayName || 'Speaker').trim().slice(0, 24) || 'Speaker';
+      syncSignedOutPlayerName(nick, 'speaking');
       const localCheck = nearbySync.getSpeakingRoom(clean);
 
       const joinLocal = async () => {
@@ -4153,6 +4236,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         throw new RoomNotFoundError('Enter a valid 6-character Room PIN.');
       }
       const nick = nickname.trim().slice(0, 24) || profileRef.current.displayName || 'Friend';
+      syncSignedOutPlayerName(nick, 'quiz');
 
       const tryLocal = async () => {
         await prepareEnterRoomSession('QUIZ', clean);

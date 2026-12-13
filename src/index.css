@@ -205,13 +205,15 @@ html, body {
   font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
   text-rendering: optimizeLegibility;
   overflow-x: hidden;
 }
 
-button, input, select, textarea {
+button, input, select, textarea, a {
   font-family: inherit;
   color: inherit;
+  touch-action: manipulation;
 }
 
 input, select, textarea {
@@ -4115,3 +4117,21 @@ textarea.field {
   border: 1px solid var(--accent);
 }
 
+/* iPhone / iOS Safari Zoom & Scroll Polish */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea,
+  .field,
+  select.field,
+  select.field.field-compact,
+  .app-topbar-controls select.field.field-compact {
+    font-size: max(16px, 1rem);
+  }
+}
+
+.modal-panel,
+.chat-feed-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}

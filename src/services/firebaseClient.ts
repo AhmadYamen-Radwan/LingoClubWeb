@@ -75,9 +75,11 @@ import {
   isAuthorizedVisitorOwner,
   mergeVisitorDigests,
   mergeVisitorLogs,
+  pickPreferredVisitorDisplayName,
   sanitizeVisitorCheckInInput,
   upsertLocalVisitorLogRecord,
 } from '../utils/visitorTracking';
+import { isIosDevice, isIosStandaloneMode } from '../utils/iosCompat';
 import {
   DEFAULT_BATTLE_TEAMS,
   DEFAULT_CLUB_LOUNGE_ID,
@@ -158,9 +160,14 @@ function mapGoogleAuthError(err: unknown): Error {
   const code = getFirebaseErrorCode(err);
   if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
     const inIframe = isEmbeddedIframe();
+    const iosMessage = isIosStandaloneMode()
+      ? 'Google Sign-In popups are restricted in iPhone Home Screen mode or Safari settings. Open in Safari or allow popups for this site.'
+      : 'On iPhone/iPad, tap Allow when Safari asks to open the Google Sign-In popup (or enable Pop-ups for this site in Safari Settings).';
     return new AuthPopupBlockedError(
       inIframe
         ? 'Your browser blocked the Google Sign-In popup inside this embedded view. Allow popups for this site or open the app in a new tab to sign in.'
+        : isIosDevice()
+        ? iosMessage
         : 'Your browser blocked the Google Sign-In popup. Use Full-Page Sign-In or allow popups for this site.',
       inIframe
     );
@@ -423,7 +430,8 @@ class FirebaseClient {
       const code = getFirebaseErrorCode(err);
       if (
         (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') &&
-        !isEmbeddedIframe()
+        !isEmbeddedIframe() &&
+        !isIosDevice()
       ) {
         await this.signInWithGoogleRedirect();
         throw new Error('Redirecting to Google Sign-In...');
@@ -3509,46 +3517,60 @@ class FirebaseClient {
       nowMs: input.nowMs,
     });
 
-    const updatedLocal = upsertLocalVisitorLogRecord(readLocalVisitorLogs(), sanitized);
+    const existingLocalLogs = readLocalVisitorLogs();
+    const existingForVisitor = existingLocalLogs.find(
+      (row) => row.id === sanitized.docId || row.visitorId === sanitized.visitorId
+    );
+    const effectiveDisplayName = pickPreferredVisitorDisplayName(
+      sanitized.displayName,
+      existingForVisitor?.displayName,
+      sanitized.displayName
+    );
+    const resolvedSanitized = {
+      ...sanitized,
+      displayName: effectiveDisplayName,
+    };
+
+    const updatedLocal = upsertLocalVisitorLogRecord(existingLocalLogs, resolvedSanitized);
     writeLocalVisitorLogs(updatedLocal);
 
     if (!isFirestoreAvailable()) {
-      return sanitized.docId;
+      return resolvedSanitized.docId;
     }
 
-    const ref = doc(db, 'visitor_logs', sanitized.docId);
-    const knownIds = readCheckedVisitDocIds(sanitized.dateKey);
+    const ref = doc(db, 'visitor_logs', resolvedSanitized.docId);
+    const knownIds = readCheckedVisitDocIds(resolvedSanitized.dateKey);
 
     const createVisitDoc = async () => {
       await setDoc(ref, {
-        dateKey: sanitized.dateKey,
-        visitorId: sanitized.visitorId,
-        authMode: sanitized.authMode,
-        email: sanitized.email,
-        displayName: sanitized.displayName,
-        cefrLevel: sanitized.cefrLevel,
-        lastRoute: sanitized.lastRoute,
-        firstSeenAtMs: sanitized.nowMs,
-        lastSeenAtMs: sanitized.nowMs,
+        dateKey: resolvedSanitized.dateKey,
+        visitorId: resolvedSanitized.visitorId,
+        authMode: resolvedSanitized.authMode,
+        email: resolvedSanitized.email,
+        displayName: resolvedSanitized.displayName,
+        cefrLevel: resolvedSanitized.cefrLevel,
+        lastRoute: resolvedSanitized.lastRoute,
+        firstSeenAtMs: resolvedSanitized.nowMs,
+        lastSeenAtMs: resolvedSanitized.nowMs,
         visitCount: 1,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      knownIds.add(sanitized.docId);
-      writeCheckedVisitDocIds(sanitized.dateKey, knownIds);
+      knownIds.add(resolvedSanitized.docId);
+      writeCheckedVisitDocIds(resolvedSanitized.dateKey, knownIds);
     };
 
     const incrementVisitDoc = async () => {
       await updateDoc(ref, {
-        displayName: sanitized.displayName,
-        cefrLevel: sanitized.cefrLevel,
-        lastRoute: sanitized.lastRoute,
-        lastSeenAtMs: sanitized.nowMs,
+        displayName: resolvedSanitized.displayName,
+        cefrLevel: resolvedSanitized.cefrLevel,
+        lastRoute: resolvedSanitized.lastRoute,
+        lastSeenAtMs: resolvedSanitized.nowMs,
         visitCount: increment(1),
         updatedAt: serverTimestamp(),
       });
-      knownIds.add(sanitized.docId);
-      writeCheckedVisitDocIds(sanitized.dateKey, knownIds);
+      knownIds.add(resolvedSanitized.docId);
+      writeCheckedVisitDocIds(resolvedSanitized.dateKey, knownIds);
     };
 
     try {

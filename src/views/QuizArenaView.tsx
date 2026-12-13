@@ -42,6 +42,7 @@ import {
   summarizeTypeAnswerResponses,
 } from '../utils/quizLogic';
 import { filterActiveCloudRooms, formatRoomErrorMessage } from '../utils/roomAccess';
+import { isGenericVisitorName } from '../utils/visitorTracking';
 import {
   encodeStickerMessage,
   hasArabicChars,
@@ -239,14 +240,16 @@ export const QuizArenaView: React.FC = () => {
 
   // Join form
   const [joinPin, setJoinPin] = useState('');
-  const [joinNick, setJoinNick] = useState(profile.displayName || 'Explorer');
+  const [joinNick, setJoinNick] = useState(
+    !isGenericVisitorName(profile.displayName) ? profile.displayName : ''
+  );
   const [joinColor, setJoinColor] = useState('INDIGO');
   const [joining, setJoining] = useState(false);
 
   useEffect(() => {
-    if (profile.displayName) {
+    if (profile.displayName && !isGenericVisitorName(profile.displayName)) {
       setJoinNick((prev) =>
-        !prev || prev === 'Explorer' || prev === 'Offline Explorer' ? profile.displayName : prev
+        !prev || isGenericVisitorName(prev) ? profile.displayName : prev
       );
     }
   }, [profile.displayName]);

@@ -8,13 +8,16 @@ import {
   formatVisitDateKey,
   isAuthorizedVisitorOwner,
   isDailyDigestPending,
+  isGenericVisitorName,
   isHiddenOwnerPath,
   mergeVisitorDigests,
   mergeVisitorLogs,
+  pickPreferredVisitorDisplayName,
   sanitizeVisitorCheckInInput,
   summarizeVisitors,
   upsertLocalVisitorLogRecord,
 } from './visitorTracking';
+import { isIosUserAgent } from './iosCompat';
 import { resolveInitialRouteFromSearch } from './gameLogic';
 
 function decodeBase64UrlUtf8(b64u: string): string {
@@ -333,3 +336,67 @@ test('buildVisitorDigestEmailRaw builds base64url UTF-8 RFC 2822 email locked to
   const rt = decodeBase64UrlUtf8(encodeBase64UrlUtf8('أهلاً سارة'));
   assert.equal(rt, 'أهلاً سارة');
 });
+
+test('Visitor tracking preserves written player names instead of overwriting with Offline Explorer', () => {
+  assert.equal(isGenericVisitorName('Offline Explorer'), true);
+  assert.equal(isGenericVisitorName('متصفّح محلي'), true);
+  assert.equal(isGenericVisitorName('Sara'), false);
+  assert.equal(
+    pickPreferredVisitorDisplayName('Offline Explorer', 'Sara', 'Local Explorer'),
+    'Sara'
+  );
+  assert.equal(
+    pickPreferredVisitorDisplayName('عمر', 'Offline Explorer', 'Local Explorer'),
+    'عمر'
+  );
+
+  const initialWritten = sanitizeVisitorCheckInInput({
+    dateKey: '2026-12-13',
+    visitorId: 'guest_player_abc',
+    authMode: 'LOCAL',
+    displayName: 'Youssef',
+    cefrLevel: 'B1',
+    lastRoute: 'quiz',
+    nowMs: 1000,
+  });
+  const laterGeneric = sanitizeVisitorCheckInInput({
+    dateKey: '2026-12-13',
+    visitorId: 'guest_player_abc',
+    authMode: 'LOCAL',
+    displayName: 'Offline Explorer',
+    cefrLevel: 'B1',
+    lastRoute: 'home',
+    nowMs: 2000,
+  });
+
+  let rows = upsertLocalVisitorLogRecord([], initialWritten);
+  rows = upsertLocalVisitorLogRecord(rows, laterGeneric);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].displayName, 'Youssef');
+
+  const merged = mergeVisitorLogs(rows, [
+    {
+      ...rows[0],
+      displayName: 'Offline Explorer',
+      lastSeenAtMs: 5000,
+      visitCount: 3,
+    },
+  ]);
+  assert.equal(merged[0].displayName, 'Youssef');
+  assert.equal(merged[0].visitCount, 3);
+});
+
+test('isIosUserAgent identifies iPhone, iPad, iPod, and touch-enabled iPadOS cleanly', () => {
+  assert.equal(
+    isIosUserAgent(
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+      'iPhone',
+      5
+    ),
+    true
+  );
+  assert.equal(isIosUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'MacIntel', 5), true);
+  assert.equal(isIosUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'MacIntel', 0), false);
+  assert.equal(isIosUserAgent('Mozilla/5.0 (Linux; Android 14; Pixel 8)', 'Linux armv8l', 5), false);
+});
+

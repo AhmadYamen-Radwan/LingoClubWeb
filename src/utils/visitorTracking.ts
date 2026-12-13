@@ -17,6 +17,43 @@ const VALID_CEFR_SET = new Set<string>([
   CefrLevel.B2,
 ]);
 
+const GENERIC_VISITOR_NAMES = new Set<string>([
+  'offline explorer',
+  'local explorer',
+  'explorer',
+  'guest',
+  'friend',
+  'speaker',
+  'player',
+  'lingo member',
+  'google learner',
+  'متصفّح محلي',
+  'متصفح محلي',
+  'مستكشف محلي',
+]);
+
+export function isGenericVisitorName(name?: string | null): boolean {
+  const clean = String(name || '').trim().toLowerCase();
+  if (!clean) return true;
+  return GENERIC_VISITOR_NAMES.has(clean);
+}
+
+export function pickPreferredVisitorDisplayName(
+  incoming?: string | null,
+  existing?: string | null,
+  fallbackName = 'Local Explorer'
+): string {
+  const cleanIncoming = String(incoming || '').trim().slice(0, 50);
+  const cleanExisting = String(existing || '').trim().slice(0, 50);
+  if (cleanIncoming && !isGenericVisitorName(cleanIncoming)) {
+    return cleanIncoming;
+  }
+  if (cleanExisting && !isGenericVisitorName(cleanExisting)) {
+    return cleanExisting;
+  }
+  return cleanIncoming || cleanExisting || String(fallbackName || 'Local Explorer').trim().slice(0, 50);
+}
+
 export function formatVisitDateKey(nowMs: number = Date.now()): string {
   const safeMs = Number.isFinite(nowMs) && nowMs > 0 ? nowMs : Date.now();
   return new Date(safeMs).toISOString().slice(0, 10);
@@ -175,7 +212,11 @@ export function upsertLocalVisitorLogRecord(
       visitorId: sanitized.visitorId,
       authMode: sanitized.authMode,
       email: sanitized.authMode === 'GOOGLE' ? sanitized.email || prev.email || '' : '',
-      displayName: sanitized.displayName || prev.displayName,
+      displayName: pickPreferredVisitorDisplayName(
+        sanitized.displayName,
+        prev.displayName,
+        sanitized.displayName
+      ),
       cefrLevel: sanitized.cefrLevel || prev.cefrLevel,
       lastRoute: sanitized.lastRoute || prev.lastRoute,
       firstSeenAtMs: Number(prev.firstSeenAtMs || sanitized.nowMs),
@@ -226,6 +267,11 @@ export function mergeVisitorLogs(
     const other = useIncoming ? existing : row;
     byKey.set(key, {
       ...base,
+      displayName: pickPreferredVisitorDisplayName(
+        base.displayName,
+        other.displayName,
+        base.displayName
+      ),
       email: base.authMode === 'GOOGLE' ? base.email || other.email || '' : '',
       firstSeenAtMs: Math.min(
         Number(existing.firstSeenAtMs || base.firstSeenAtMs || 0) || Number(base.lastSeenAtMs || 0),

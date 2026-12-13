@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { unlockWebAudioContext } from '../utils/iosCompat';
 
 const MUTE_STORAGE_KEY = 'lingoclub_sfx_muted_v1';
 const VOLUME_STORAGE_KEY = 'lingoclub_sfx_volume_v1';
@@ -58,11 +59,18 @@ class SoundEffectsEngine {
     const unlock = () => {
       if (this.muted || this.volume <= 0) return;
       const ctx = this.ensureContext();
-      if (ctx && ctx.state === 'running') {
-        window.removeEventListener('pointerdown', unlock, true);
-        window.removeEventListener('keydown', unlock, true);
-      }
+      if (!ctx) return;
+      void unlockWebAudioContext(ctx).then((running) => {
+        if (running) {
+          window.removeEventListener('touchstart', unlock, true);
+          window.removeEventListener('touchend', unlock, true);
+          window.removeEventListener('pointerdown', unlock, true);
+          window.removeEventListener('keydown', unlock, true);
+        }
+      });
     };
+    window.addEventListener('touchstart', unlock, { capture: true, passive: true });
+    window.addEventListener('touchend', unlock, { capture: true, passive: true });
     window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
     window.addEventListener('keydown', unlock, { capture: true, passive: true });
   }
@@ -127,6 +135,7 @@ class SoundEffectsEngine {
             if (typeof Audio !== 'undefined' && !this.preloadedElements.has(event)) {
               const audio = new Audio(url);
               audio.preload = 'auto';
+              audio.setAttribute('playsinline', 'true');
               this.preloadedElements.set(event, audio);
             }
           } catch {
