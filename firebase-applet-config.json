@@ -1,12 +1,12 @@
 {
-  "projectId": "gen-lang-client-0912881991",
-  "appId": "1:1076407803902:web:4d80ce003a67a6bb37eaaf",
-  "apiKey": "AIzaSyACNjIuF5XkvB00pbhaSGM_YTJc8wiJO4Q",
-  "authDomain": "gen-lang-client-0912881991.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-lingoclubweb-9b35ce2d-0b1b-4288-a04c-c05dc5f41617",
-  "storageBucket": "gen-lang-client-0912881991.firebasestorage.app",
-  "messagingSenderId": "1076407803902",
-  "measurementId": "",
-  "oAuthClientId": "1076407803902-3epr07elr0bhr33ai6umkj3jbcgh4jbh.apps.googleusercontent.com",
+  "projectId": "lingoclubweb",
+  "appId": "1:211239131239:web:4e212a1b6366856e52dcc2",
+  "apiKey": "AIzaSyAMwA9e1Dvv_So3coOqAGYrfXbbkbo0uW0",
+  "authDomain": "lingoclubweb.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "lingoclubweb.firebasestorage.app",
+  "messagingSenderId": "211239131239",
+  "measurementId": "G-39K2GL46Y1",
+  "oAuthClientId": "211239131239-c1id7b115ebjtgj1o6v2a8d3gvtd84p4.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

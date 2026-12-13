@@ -66,9 +66,6 @@ export const WORKSPACE_SCOPES = [
 export const db = createFirestoreDb();
 export const auth = createFirebaseAuth();
 export const googleProvider = new GoogleAuthProvider();
-for (const scope of WORKSPACE_SCOPES) {
-  googleProvider.addScope(scope);
-}
 googleProvider.setCustomParameters(
   buildGoogleOAuthCustomParams(extractGoogleOAuthClientId(firebaseConfig))
 );
