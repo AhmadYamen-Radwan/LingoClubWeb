@@ -120,7 +120,7 @@ export function normalizeGeneratedQuizQuestion(
     const firstOpt = Array.isArray(q.options) ? clampStr(q.options[0], 80) : '';
     const primary = explicitAnswer || firstOpt || accepted[0] || '';
     if (!primary) return null;
-    if (!accepted.some((a) => a.toLowerCase() === primary.toLowerCase())) {
+    if (!accepted.some((a: string) => a.toLowerCase() === primary.toLowerCase())) {
       accepted.unshift(primary);
     }
     return {

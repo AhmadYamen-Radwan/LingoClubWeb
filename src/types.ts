@@ -524,6 +524,7 @@ export interface RoomChatMessage {
 
 export interface QuizRoom {
   roomCode: string;
+  visibility?: 'CLUB';
   hostUid: string;
   hostName: string;
   quizTitle: string;

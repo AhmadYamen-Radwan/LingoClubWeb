@@ -569,4 +569,68 @@ test('shouldRestoreBookmarkedRoom blocks Cloud bookmarks belonging to a differen
   );
 });
 
+test('filterActiveCloudRooms filters Quiz/Arcade/Speaking discovery rooms cleanly and local rooms stay non-stacked', (t) => {
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const storage = createMemoryStorage();
+  (globalThis as Record<string, unknown>).window = { localStorage: storage };
+  (globalThis as Record<string, unknown>).localStorage = storage;
+
+  t.after(() => {
+    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWindow;
+    if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+    else (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  });
+
+  const now = 1_700_000_000_000;
+  const quizRooms = [
+    { roomCode: 'QZ0001', status: RoomStatus.LOBBY, updatedAtMs: now - 5_000 },
+    { roomCode: 'QZ0002', status: RoomStatus.QUESTION, updatedAtMs: now - 5_000 },
+    { roomCode: 'QZ0003', status: RoomStatus.PODIUM, updatedAtMs: now - 1_000 },
+  ];
+  assert.deepEqual(
+    filterActiveCloudRooms(quizRooms, [RoomStatus.PODIUM, 'PODIUM', 'FINISHED'], STALE_CLOUD_ROOM_MAX_AGE_MS, now).map(
+      (r) => r.roomCode
+    ),
+    ['QZ0001', 'QZ0002']
+  );
+
+  // Creating Quiz, Arcade, and Speaking local rooms keeps clean distinct snapshots without polluting closed rooms
+  const qRoom = nearbySync.createLocalQuizRoom({
+    hostUid: 'host_clean_1',
+    hostName: 'Maya',
+    quizTitle: 'Clean Quiz',
+    cefrLevel: CefrLevel.B1,
+    questions: [{ type: 'MULTIPLE_CHOICE', prompt: 'Q1', options: ['A', 'B'], correctIndex: 0 }],
+  });
+  const aRoom = nearbySync.createHostArcadeRoom({
+    hostUid: 'host_clean_1',
+    hostName: 'Maya',
+    gameMode: 'ROCKET',
+    gameTitle: 'Clean Arcade',
+  });
+  const sRoom = nearbySync.createSpeakingRoom({
+    hostUid: 'host_clean_1',
+    hostName: 'Maya',
+    avatarColor: 'INDIGO',
+    challengeId: 'sp_1',
+    cefrFilter: 'ALL',
+    categoryFilter: 'ALL',
+  });
+
+  assert.ok(nearbySync.getLocalQuizRoom(qRoom.roomCode));
+  assert.ok(nearbySync.getHostArcadeRoom(aRoom.roomCode));
+  assert.ok(nearbySync.getSpeakingRoom(sRoom.roomCode));
+
+  nearbySync.closeLocalQuizRoom(qRoom.roomCode);
+  nearbySync.closeHostArcadeRoom(aRoom.roomCode);
+  nearbySync.leaveSpeakingRoom({ roomCode: sRoom.roomCode, playerUid: 'host_clean_1' });
+
+  assert.equal(nearbySync.getLocalQuizRoom(qRoom.roomCode), null);
+  assert.equal(nearbySync.getHostArcadeRoom(aRoom.roomCode), null);
+  assert.equal(nearbySync.getSpeakingRoom(sRoom.roomCode), null);
+});
+
+
 

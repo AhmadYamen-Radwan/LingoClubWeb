@@ -814,8 +814,25 @@ test("Unauthenticated guests (guest_*) can join, play, and leave PIN-addressed C
   const GUEST_ID = "guest_device_alpha1";
 
   // 1. Quiz Room (create must start in LOBBY, then host advances to QUESTION)
+  await assertFails(
+    aliceDb.collection("quiz_rooms").doc("BADVIS1").set({
+      visibility: "PRIVATE",
+      hostUid: ALICE_UID,
+      hostName: "Alice",
+      quizTitle: "Invalid Visibility",
+      cefrLevel: "B1",
+      status: "LOBBY",
+      currentQuestionIndex: 0,
+      questionStartedAtMs: Date.now() - 2000,
+      questions: [sampleQuestion()],
+      leaderboard: [],
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
   await assertSucceeds(
     aliceDb.collection("quiz_rooms").doc(ROOM_CODE).set({
+      visibility: "CLUB",
       hostUid: ALICE_UID,
       hostName: "Alice",
       quizTitle: "Storyline Case #1",
@@ -855,6 +872,10 @@ test("Unauthenticated guests (guest_*) can join, play, and leave PIN-addressed C
   );
 
   await assertSucceeds(unauthDb.collection("quiz_rooms").doc(ROOM_CODE).get());
+  await assertSucceeds(unauthDb.collection("quiz_rooms").where("visibility", "==", "CLUB").get());
+  await assertSucceeds(bobDb.collection("quiz_rooms").where("visibility", "==", "CLUB").get());
+  await assertFails(unauthDb.collection("quiz_rooms").get());
+  await assertFails(bobDb.collection("quiz_rooms").get());
   await assertFails(
     unauthDb.collection("quiz_rooms").doc(ROOM_CODE).collection("players").doc("short_bad").set({
       playerUid: "short_bad",

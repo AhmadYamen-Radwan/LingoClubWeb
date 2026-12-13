@@ -264,6 +264,7 @@ class FirebaseClient {
   public currentUser: User | null = null;
   private gmailAccessToken: string | null = null;
   private gmailTokenListeners = new Set<(connected: boolean) => void>();
+  private signOutInFlight: Promise<void> | null = null;
 
   private setGmailAccessToken(token: string | null): void {
     const clean = token && token.trim() ? token.trim() : null;
@@ -325,6 +326,12 @@ class FirebaseClient {
     return uid;
   }
 
+  async waitForAuthSettled(): Promise<void> {
+    if (this.signOutInFlight) {
+      await this.signOutInFlight.catch(() => {});
+    }
+  }
+
   resolveRoomActorUid(actorUid?: string): { uid: string; isGuest: boolean } {
     const authUid = this.getCurrentUser()?.uid;
     if (authUid) {
@@ -335,6 +342,32 @@ class FirebaseClient {
       return { uid: cleanGuest, isGuest: true };
     }
     throw new Error('Sign in with Google or connect online as a guest to join Cloud rooms.');
+  }
+
+  async checkCloudRoomExists(
+    kind: 'QUIZ' | 'ARCADE' | 'SPEAKING',
+    roomCode: string
+  ): Promise<'FOUND' | 'NOT_FOUND' | 'OFFLINE'> {
+    await this.waitForAuthSettled();
+    const clean = String(roomCode || '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(clean)) return 'NOT_FOUND';
+    const colName =
+      kind === 'QUIZ' ? 'quiz_rooms' : kind === 'ARCADE' ? 'arcade_rooms' : 'speaking_rooms';
+    try {
+      const snap = await getDocFromServer(doc(db, colName, clean));
+      return snap.exists() ? 'FOUND' : 'NOT_FOUND';
+    } catch (err) {
+      const code = getFirebaseErrorCode(err);
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (
+        code === 'unavailable' ||
+        code === 'failed-precondition' ||
+        /client is offline|unavailable|network|failed to get document from server/i.test(`${code} ${msg}`)
+      ) {
+        return 'OFFLINE';
+      }
+      throw err;
+    }
   }
 
   private async getLiveRoomDoc(
@@ -448,9 +481,20 @@ class FirebaseClient {
   }
 
   async signOut(): Promise<void> {
+    if (this.signOutInFlight) {
+      return this.signOutInFlight;
+    }
     this.setGmailAccessToken(null);
-    await firebaseSignOut(auth);
-    this.currentUser = null;
+    const task = (async () => {
+      try {
+        await firebaseSignOut(auth);
+      } finally {
+        this.currentUser = null;
+        this.signOutInFlight = null;
+      }
+    })();
+    this.signOutInFlight = task;
+    return task;
   }
 
   async ensureUserProfile(displayName?: string): Promise<void> {
@@ -1235,6 +1279,39 @@ class FirebaseClient {
     }
   }
 
+  async closeAllHostOpenCloudRooms(
+    excludeKind?: 'QUIZ' | 'ARCADE' | 'SPEAKING',
+    excludeCode?: string
+  ): Promise<void> {
+    const cleanExclude = String(excludeCode || '').trim().toUpperCase();
+    await Promise.allSettled([
+      this.closeHostOpenQuizRooms(excludeKind === 'QUIZ' ? cleanExclude : undefined),
+      this.closeHostOpenCloudArcadeRooms(excludeKind === 'ARCADE' ? cleanExclude : undefined),
+      this.closeHostOpenCloudSpeakingRooms(excludeKind === 'SPEAKING' ? cleanExclude : undefined),
+    ]);
+  }
+
+  observeCloudQuizRooms(
+    onData: (rooms: QuizRoom[]) => void,
+    onError?: (err: unknown) => void
+  ): () => void {
+    const q = query(collection(db, 'quiz_rooms'), where('visibility', '==', 'CLUB'), limit(20));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const mapped = snap.docs.map((d) => {
+          const item = mapSnapshotDoc<QuizRoom & Record<string, unknown>>(d);
+          return { ...item, roomCode: item.roomCode || d.id };
+        });
+        onData(filterActiveCloudRooms(mapped, [RoomStatus.PODIUM, 'PODIUM']));
+      },
+      (err) => {
+        if (onError) onError(err);
+        else handleFirestoreError(err, OperationType.LIST, 'quiz_rooms');
+      }
+    );
+  }
+
   async createQuizRoom({
     hostName,
     quizTitle,
@@ -1269,11 +1346,12 @@ class FirebaseClient {
     }
     if (!code) throw new Error('Busy quiz room codes right now. Please tap Host again.');
 
-    await this.closeHostOpenQuizRooms(code).catch(() => {});
+    await this.closeAllHostOpenCloudRooms('QUIZ', code).catch(() => {});
 
     const path = `quiz_rooms/${code}`;
     try {
       const payload: Record<string, unknown> = {
+        visibility: 'CLUB',
         hostUid: uid,
         hostName: String(hostName || 'Host').trim().slice(0, 50) || 'Host',
         quizTitle: String(quizTitle || 'Quiz Clash').trim().slice(0, 80),
@@ -1421,6 +1499,7 @@ class FirebaseClient {
     answeredQuestionIndex: number;
     selectedOptionIndex: number | null;
   }> {
+    await this.waitForAuthSettled();
     const { uid, isGuest } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) {
@@ -1547,6 +1626,7 @@ class FirebaseClient {
     teamName?: string;
     actorUid?: string;
   }): Promise<QuizRoom> {
+    await this.waitForAuthSettled();
     const { uid, isGuest } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) {
@@ -1646,6 +1726,7 @@ class FirebaseClient {
     preserveStreak?: boolean;
     actorUid?: string;
   }): Promise<void> {
+    await this.waitForAuthSettled();
     const { uid } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     const path = `quiz_rooms/${clean}/players/${uid}`;
@@ -1808,6 +1889,7 @@ class FirebaseClient {
     text: string;
     actorUid?: string;
   }): Promise<void> {
+    await this.waitForAuthSettled();
     const { uid, isGuest } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     const cleanText = String(text || '').trim().slice(0, 240);
@@ -1852,6 +1934,7 @@ class FirebaseClient {
     roomCode: string;
     actorUid?: string;
   }): Promise<void> {
+    await this.waitForAuthSettled();
     const { uid } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) return;
@@ -2503,7 +2586,7 @@ class FirebaseClient {
     }
     if (!code) throw new Error('Busy room codes right now. Please tap Host again.');
 
-    await this.closeHostOpenCloudArcadeRooms(code).catch(() => {});
+    await this.closeAllHostOpenCloudRooms('ARCADE', code).catch(() => {});
 
     const clampedCount = Math.max(2, Math.min(4, teamCount));
     const safeTarget = Math.max(1, Math.min(50, Math.round(targetTasks || 8)));
@@ -2644,6 +2727,7 @@ class FirebaseClient {
     preferredTeamId?: string;
     actorUid?: string;
   }): Promise<{ room: HostArcadeRoom; messages: RoomChatMessage[] }> {
+    await this.waitForAuthSettled();
     const { uid, isGuest } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) {
@@ -2758,6 +2842,7 @@ class FirebaseClient {
     teamIdFallback?: string;
     actorUid?: string;
   }): Promise<void> {
+    await this.waitForAuthSettled();
     const { uid } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     const ref = doc(db, 'arcade_rooms', clean);
@@ -2854,6 +2939,7 @@ class FirebaseClient {
     preferredTeamId?: string;
     actorUid?: string;
   }): Promise<HostArcadeRoom> {
+    await this.waitForAuthSettled();
     const { uid, isGuest } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) throw new RoomNotFoundError('Enter a valid 6-character Room PIN.');
@@ -2942,6 +3028,7 @@ class FirebaseClient {
     roomCode: string;
     actorUid?: string;
   }): Promise<void> {
+    await this.waitForAuthSettled();
     const { uid } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) return;
@@ -2989,6 +3076,7 @@ class FirebaseClient {
     text: string;
     actorUid?: string;
   }): Promise<void> {
+    await this.waitForAuthSettled();
     const { uid, isGuest } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     const cleanText = String(text || '').trim().slice(0, 240);
@@ -3117,7 +3205,7 @@ class FirebaseClient {
     }
     if (!code) throw new Error('Busy room codes right now. Please tap Host again.');
 
-    await this.closeHostOpenCloudSpeakingRooms(code).catch(() => {});
+    await this.closeAllHostOpenCloudRooms('SPEAKING', code).catch(() => {});
 
     const payload = {
       visibility: 'CLUB',
@@ -3167,6 +3255,7 @@ class FirebaseClient {
     avatarColor?: string;
     actorUid?: string;
   }): Promise<LocalSpeakingRoom> {
+    await this.waitForAuthSettled();
     const { uid, isGuest } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) {
@@ -3198,6 +3287,7 @@ class FirebaseClient {
     avatarColor?: string;
     actorUid?: string;
   }): Promise<LocalSpeakingRoom> {
+    await this.waitForAuthSettled();
     const { uid, isGuest } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) throw new RoomNotFoundError('Enter a valid 6-character Room PIN.');
@@ -3268,6 +3358,7 @@ class FirebaseClient {
     avatarColor?: string;
     actorUid?: string;
   }): Promise<void> {
+    await this.waitForAuthSettled();
     const { uid } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     const ref = doc(db, 'speaking_rooms', clean);
@@ -3310,6 +3401,7 @@ class FirebaseClient {
     roomCode: string;
     actorUid?: string;
   }): Promise<void> {
+    await this.waitForAuthSettled();
     const { uid } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) return;

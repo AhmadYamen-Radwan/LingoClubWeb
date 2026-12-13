@@ -651,7 +651,8 @@ const VALID_APP_ROUTES = new Set<AppRoute>([
 export function resolveInitialRouteFromSearch(
   search: string,
   pathname: string = '',
-  hash: string = ''
+  hash: string = '',
+  pendingRoute: string | null = null
 ): { route: AppRoute; autostart: boolean } {
   const normalizedPath = String(pathname || '')
     .trim()
@@ -686,6 +687,9 @@ export function resolveInitialRouteFromSearch(
   const autostart = params.get('autostart') === '1';
   if (viewParam && VALID_APP_ROUTES.has(viewParam)) {
     return { route: viewParam, autostart };
+  }
+  if (pendingRoute === 'owner_visits') {
+    return { route: 'owner_visits', autostart: false };
   }
   return { route: autostart ? 'home' : 'auth', autostart };
 }

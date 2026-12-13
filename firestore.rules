@@ -281,18 +281,19 @@ service cloud.firestore {
 
     match /quiz_rooms/{roomCode} {
       allow get: if roomCode.size() == 6;
-      allow list: if request.auth != null && resource.data.hostUid == request.auth.uid;
+      allow list: if resource.data.visibility == 'CLUB' || (request.auth != null && resource.data.hostUid == request.auth.uid);
 
       allow create: if roomCode.size() == 6 && roomCode.matches('^[A-Z0-9]{6}$') &&
                        request.auth != null &&
                        request.resource.data.hostUid == request.auth.uid &&
+                       (!('visibility' in request.resource.data) || request.resource.data.visibility == 'CLUB') &&
                        request.resource.data.status == 'LOBBY' &&
                        request.resource.data.currentQuestionIndex == 0 &&
                        request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
                        (!('isStoryline' in request.resource.data) || request.resource.data.isStoryline is bool) &&
                        request.resource.data.questions is list && request.resource.data.questions.size() >= 1 &&
                        request.resource.data.keys().hasAll(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'createdAt', 'updatedAt']) &&
-                       request.resource.data.keys().hasOnly(['hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'paused', 'pausedRemainingSec', 'isStoryline', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['visibility', 'hostUid', 'hostName', 'quizTitle', 'cefrLevel', 'status', 'currentQuestionIndex', 'questionStartedAtMs', 'questions', 'leaderboard', 'paused', 'pausedRemainingSec', 'isStoryline', 'createdAt', 'updatedAt']) &&
                        request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
                        request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 

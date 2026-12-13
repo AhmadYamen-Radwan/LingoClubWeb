@@ -40,7 +40,7 @@ function createFirestoreDb() {
       databaseId
     );
   } catch {
-    return getFirestore(app, databaseId);
+    return databaseId ? getFirestore(app, databaseId) : getFirestore(app);
   }
 }
 

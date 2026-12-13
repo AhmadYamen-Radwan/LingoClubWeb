@@ -191,6 +191,7 @@ class MainActivity : Activity() {
         }
     }
 
+    @SuppressLint("GestureBackNavigation")
     @Deprecated("Required for API < 33 back compatibility")
     override fun onBackPressed() {
         if (::webView.isInitialized && webView.canGoBack()) {

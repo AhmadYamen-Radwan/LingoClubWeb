@@ -3376,7 +3376,7 @@ export const ArcadeView: React.FC = () => {
                           }
                         }}
                       >
-                        🕹️ <span className="mono">{rm.roomCode}</span> · {rm.gameTitle} ({rm.playerCount} online)
+                        🕹️ <span className="mono">{rm.roomCode}</span> · {rm.gameTitle} ({Object.keys(rm.players || {}).length} online)
                       </button>
                     ))}
                   </div>

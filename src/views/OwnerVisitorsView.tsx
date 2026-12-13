@@ -316,7 +316,7 @@ export const OwnerVisitorsView: React.FC = () => {
                 <button
                   type="button"
                   className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                  onClick={() => void signOut()}
+                  onClick={() => void signOut(true)}
                 >
                   {copy.signOutSwitch}
                 </button>

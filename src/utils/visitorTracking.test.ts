@@ -88,6 +88,14 @@ test('hidden owner paths and ?view=owner_visits resolve to owner_visits cleanly'
     route: 'quiz',
     autostart: false,
   });
+  assert.deepEqual(resolveInitialRouteFromSearch('', '/', '', 'owner_visits'), {
+    route: 'owner_visits',
+    autostart: false,
+  });
+  assert.deepEqual(resolveInitialRouteFromSearch('?view=home', '/', '', 'owner_visits'), {
+    route: 'home',
+    autostart: false,
+  });
 });
 
 test('upsertLocalVisitorLogRecord, mergeVisitorLogs, and mergeVisitorDigests keep local fallback accurate', () => {

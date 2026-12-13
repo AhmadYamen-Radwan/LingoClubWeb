@@ -41,7 +41,7 @@ import {
   summarizeQuizComposition,
   summarizeTypeAnswerResponses,
 } from '../utils/quizLogic';
-import { formatRoomErrorMessage } from '../utils/roomAccess';
+import { filterActiveCloudRooms, formatRoomErrorMessage } from '../utils/roomAccess';
 import {
   encodeStickerMessage,
   hasArabicChars,
@@ -198,6 +198,7 @@ export const QuizArenaView: React.FC = () => {
     currentUid,
     signInWithGoogle,
     roomSession,
+    cloudQuizRooms,
     hostRoom,
     connectLocalQuizRoomToCloud,
     joinRoomByPin,
@@ -2464,6 +2465,51 @@ export const QuizArenaView: React.FC = () => {
               {joining ? '...' : uiStrings.views.quizJoinRoomBtn}
             </button>
           </div>
+
+          {(() => {
+            const discoverableQuiz = filterActiveCloudRooms(cloudQuizRooms, [
+              RoomStatus.PODIUM,
+              'PODIUM',
+              'FINISHED',
+            ]);
+            if (discoverableQuiz.length === 0) return null;
+            return (
+              <div className="stack-xs" data-testid="quiz-open-rooms-list" style={{ marginTop: 4 }}>
+                <span className="xs muted" style={{ fontWeight: 700 }}>
+                  🟢 Open Cloud Quiz Rooms ({discoverableQuiz.length}):
+                </span>
+                <div className="row-wrap" style={{ gap: 6 }}>
+                  {discoverableQuiz.slice(0, 6).map((rm) => (
+                    <button
+                      key={rm.roomCode}
+                      type="button"
+                      className="chip"
+                      disabled={joining}
+                      onClick={async () => {
+                        setJoining(true);
+                        try {
+                          await joinRoomByPin({
+                            roomCode: rm.roomCode,
+                            nickname: joinNick,
+                            avatarColor: joinColor,
+                            preferredMode: 'CLOUD',
+                          });
+                          setCloudPromptAction(null);
+                          sfx.playSuccess();
+                        } catch (err) {
+                          toast(formatRoomErrorMessage(err, 'Could not join room.'), 'error');
+                        } finally {
+                          setJoining(false);
+                        }
+                      }}
+                    >
+                      ⚡ <span className="mono">{rm.roomCode}</span> · {rm.quizTitle} ({rm.hostName})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
         </form>
 
         <div className="card stack-sm">
