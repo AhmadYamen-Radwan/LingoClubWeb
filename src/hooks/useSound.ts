@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { soundEngine, SoundPreferencesState } from './useSoundEffects';
-import { unlockWebAudioContext } from '../utils/iosCompat';
 
 export type SoundEventName =
   | 'answer-correct'
@@ -70,7 +69,6 @@ function playSynthFallback(event: SoundEventName): void {
 }
 
 class PreloadedSoundManager {
-  private audioCtx: AudioContext | null = null;
   private decodedBuffers = new Map<SoundEventName, AudioBuffer>();
   private rawBytesCache = new Map<SoundEventName, ArrayBuffer>();
   private htmlElements = new Map<SoundEventName, HTMLAudioElement>();
@@ -78,51 +76,9 @@ class PreloadedSoundManager {
   private preloadPromise: Promise<void> | null = null;
   private readyListeners = new Set<(ready: boolean) => void>();
   private ready = false;
-  private unlockAttached = false;
 
-  constructor() {
-    this.attachUnlockListeners();
-  }
-
-  private attachUnlockListeners(): void {
-    if (this.unlockAttached || typeof window === 'undefined') return;
-    this.unlockAttached = true;
-    const unlock = () => {
-      if (soundEngine.isMuted() || soundEngine.getVolume() <= 0) return;
-      const ctx = this.getAudioContext();
-      if (!ctx) return;
-      void unlockWebAudioContext(ctx).then((running) => {
-        if (running) {
-          window.removeEventListener('touchstart', unlock, true);
-          window.removeEventListener('touchend', unlock, true);
-          window.removeEventListener('pointerdown', unlock, true);
-          window.removeEventListener('keydown', unlock, true);
-        }
-      });
-    };
-    window.addEventListener('touchstart', unlock, { capture: true, passive: true });
-    window.addEventListener('touchend', unlock, { capture: true, passive: true });
-    window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
-    window.addEventListener('keydown', unlock, { capture: true, passive: true });
-  }
-
-  private getAudioContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
-    try {
-      if (!this.audioCtx) {
-        const Ctx =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (!Ctx) return null;
-        this.audioCtx = new Ctx();
-      }
-      if (this.audioCtx.state === 'suspended' && !soundEngine.isMuted()) {
-        this.audioCtx.resume().catch(() => {});
-      }
-      return this.audioCtx;
-    } catch {
-      return null;
-    }
+  getAudioContext(allowWhenMuted = false): AudioContext | null {
+    return soundEngine.getAudioContext({ allowWhenMuted });
   }
 
   isReady(): boolean {
@@ -175,7 +131,7 @@ class PreloadedSoundManager {
             const buf = await resp.arrayBuffer();
             this.rawBytesCache.set(event, buf);
 
-            const ctx = this.getAudioContext();
+            const ctx = this.getAudioContext(true);
             if (ctx && typeof ctx.decodeAudioData === 'function') {
               const decoded = await ctx.decodeAudioData(buf.slice(0));
               this.decodedBuffers.set(event, decoded);

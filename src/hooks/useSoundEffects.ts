@@ -94,8 +94,10 @@ class SoundEffectsEngine {
     this.listeners.forEach((fn) => fn(snapshot));
   }
 
-  private ensureContext(): AudioContext | null {
-    if (this.muted || this.volume <= 0 || typeof window === 'undefined') return null;
+  getAudioContext(options: { allowWhenMuted?: boolean } = {}): AudioContext | null {
+    const allowWhenMuted = Boolean(options.allowWhenMuted);
+    if (!allowWhenMuted && (this.muted || this.volume <= 0)) return null;
+    if (typeof window === 'undefined') return null;
     try {
       if (!this.ctx) {
         const Ctx =
@@ -104,13 +106,17 @@ class SoundEffectsEngine {
         if (!Ctx) return null;
         this.ctx = new Ctx();
       }
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state === 'suspended' && !this.muted && this.volume > 0) {
         this.ctx.resume().catch(() => {});
       }
       return this.ctx;
     } catch {
       return null;
     }
+  }
+
+  private ensureContext(): AudioContext | null {
+    return this.getAudioContext({ allowWhenMuted: false });
   }
 
   isPreloaded(): boolean {
@@ -229,7 +235,12 @@ class SoundEffectsEngine {
         changed = true;
       }
     }
-    if (changed) this.notify();
+    if (changed) {
+      if (!this.muted && this.volume > 0) {
+        this.ensureContext();
+      }
+      this.notify();
+    }
   }
 
   toggleMute(): boolean {

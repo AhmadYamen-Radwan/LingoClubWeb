@@ -2677,6 +2677,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isOfflineMode,
       sfx,
       toast,
+      trackCloudSync,
       triggerConfetti,
       uiStrings.sync.offlineQueuedToast,
     ]
@@ -3409,7 +3410,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toast(`Joined Cloud Arcade Room ${joinedCloud.roomCode}!`, 'info');
       return joinedCloud;
     },
-    [currentUid, ensureOnlineForCloudRoomJoin, prepareEnterRoomSession, setRoomBookmark, sfx, toast, trackCloudSync]
+    [currentUid, ensureOnlineForCloudRoomJoin, prepareEnterRoomSession, setRoomBookmark, sfx, syncSignedOutPlayerName, toast, trackCloudSync]
   );
 
   const switchHostArcadeTeam = useCallback(
@@ -3946,7 +3947,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toast(`Joined Cloud Speaking Room ${joined.roomCode}!`, 'info');
       return joined;
     },
-    [currentUid, ensureOnlineForCloudRoomJoin, prepareEnterRoomSession, setRoomBookmark, sfx, toast, trackCloudSync]
+    [currentUid, ensureOnlineForCloudRoomJoin, prepareEnterRoomSession, setRoomBookmark, sfx, syncSignedOutPlayerName, toast, trackCloudSync]
   );
 
   const updateSpeakingRoomChallenge = useCallback<AppContextValue['updateSpeakingRoomChallenge']>(
@@ -4334,7 +4335,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatedAtMs: Date.now(),
       });
     },
-    [currentUid, ensureOnlineForCloudRoomJoin, prepareEnterRoomSession, setRoomBookmark, trackCloudSync]
+    [currentUid, ensureOnlineForCloudRoomJoin, prepareEnterRoomSession, setRoomBookmark, syncSignedOutPlayerName, trackCloudSync]
   );
 
   const restoreBookmarkedRoomSession = useCallback(

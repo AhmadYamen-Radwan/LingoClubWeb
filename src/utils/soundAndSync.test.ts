@@ -4,8 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SOUND_FILE_MAP, SoundEventName, soundManager } from '../hooks/useSound';
 import { SOUND_EFFECT_PRELOAD_MAP, SoundEffectEvent, soundEngine } from '../hooks/useSoundEffects';
+import { computeSyntheticVoiceBands } from '../services/speechMedia';
 import { resolveInitialRouteFromSearch, sanitizePinCode } from './gameLogic';
 import { nearbySync } from '../services/nearbySync';
+import { handleWorkerRequest, resetWorkerRateLimitsForTesting } from '../../worker';
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -177,4 +179,113 @@ test('nearbySync supports live player chat inside Host Arcade rooms', (t) => {
     messageId: msgId,
   });
   assert.equal(afterDel?.messages?.length, 0);
+});
+
+test('soundManager and soundEngine share one AudioContext instance when AudioContext is available', (t) => {
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const storage = createMemoryStorage();
+  let createdCount = 0;
+
+  class FakeAudioContext {
+    state = 'suspended';
+    currentTime = 0;
+    destination = {};
+    constructor() {
+      createdCount += 1;
+    }
+    async resume() {
+      this.state = 'running';
+    }
+  }
+
+  (globalThis as Record<string, unknown>).window = {
+    localStorage: storage,
+    AudioContext: FakeAudioContext,
+  };
+  (globalThis as Record<string, unknown>).localStorage = storage;
+
+  t.after(() => {
+    soundEngine.setMuted(false);
+    soundEngine.setVolume(85);
+    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWindow;
+    if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+    else (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  });
+
+  soundEngine.setMuted(false);
+  soundEngine.setVolume(80);
+  const ctxA = soundEngine.getAudioContext();
+  const ctxB = soundManager.getAudioContext();
+  assert.ok(ctxA);
+  assert.equal(ctxA, ctxB);
+  assert.equal(createdCount, 1);
+});
+
+test('computeSyntheticVoiceBands generates bounded speech-reactive bands for iOS meters', () => {
+  const idle = computeSyntheticVoiceBands(0.5, 0, 10);
+  const active = computeSyntheticVoiceBands(0.5, 1, 10);
+  assert.equal(idle.length, 10);
+  assert.equal(active.length, 10);
+  for (let i = 0; i < 10; i++) {
+    assert.ok(idle[i] >= 0.14 && idle[i] <= 0.98);
+    assert.ok(active[i] >= idle[i]);
+    assert.ok(active[i] <= 0.98);
+  }
+});
+
+test('Cloudflare worker exposes /api/health, /api/firestore-status, and enforces /api/ai rate limits', async (t) => {
+  resetWorkerRateLimitsForTesting();
+  const prevFetch = globalThis.fetch;
+
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ name: 'test/connection' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })) as typeof fetch;
+
+  t.after(() => {
+    globalThis.fetch = prevFetch;
+    resetWorkerRateLimitsForTesting();
+  });
+
+  const healthRes = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/health', { method: 'GET' }),
+    {}
+  );
+  assert.equal(healthRes.status, 200);
+  const healthBody = (await healthRes.json()) as { ok: boolean; runtime: string };
+  assert.equal(healthBody.ok, true);
+  assert.equal(healthBody.runtime, 'cloudflare-worker');
+
+  const fsRes = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/firestore-status', { method: 'GET' }),
+    {}
+  );
+  assert.equal(fsRes.status, 200);
+  const fsBody = (await fsRes.json()) as { configured: boolean; available: boolean };
+  assert.equal(fsBody.available, true);
+
+  for (let i = 0; i < 25; i++) {
+    const okRes = await handleWorkerRequest(
+      new Request('https://lingoclub.example/api/ai/quiz', {
+        method: 'POST',
+        headers: { 'cf-connecting-ip': '203.0.113.9', 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      }),
+      {}
+    );
+    assert.equal(okRes.status, 400);
+  }
+
+  const limitedRes = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/ai/quiz', {
+      method: 'POST',
+      headers: { 'cf-connecting-ip': '203.0.113.9', 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }),
+    {}
+  );
+  assert.equal(limitedRes.status, 429);
 });

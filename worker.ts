@@ -1,3 +1,4 @@
+import firebaseConfig from './firebase-applet-config.json';
 import {
   extractJsonPayload,
   isTransientGeminiError,
@@ -55,6 +56,36 @@ async function resolveWorkerGeminiKey(env: CloudflareWorkerEnv): Promise<string>
 
 const MODEL_NAME = 'gemini-4-hydrogen';
 const VALID_CEFR_LEVELS = new Set(['A1', 'A2', 'B1', 'B2']);
+const AI_RATE_LIMIT_WINDOW_MS = 60_000;
+const AI_RATE_LIMIT_MAX_REQUESTS = 25;
+const aiRateBuckets = new Map<string, number[]>();
+
+let cachedFirestoreStatus: { key: string; available: boolean; checkedAt: number; reason?: string } | null =
+  null;
+
+export function checkWorkerAiRateLimit(ip: string): boolean {
+  const now = Date.now();
+  if (aiRateBuckets.size > 500) {
+    for (const [k, stamps] of aiRateBuckets.entries()) {
+      const fresh = stamps.filter((t) => now - t < AI_RATE_LIMIT_WINDOW_MS);
+      if (fresh.length === 0) aiRateBuckets.delete(k);
+      else aiRateBuckets.set(k, fresh);
+    }
+  }
+  const stamps = (aiRateBuckets.get(ip) || []).filter((t) => now - t < AI_RATE_LIMIT_WINDOW_MS);
+  if (stamps.length >= AI_RATE_LIMIT_MAX_REQUESTS) {
+    aiRateBuckets.set(ip, stamps);
+    return false;
+  }
+  stamps.push(now);
+  aiRateBuckets.set(ip, stamps);
+  return true;
+}
+
+export function resetWorkerRateLimitsForTesting(): void {
+  aiRateBuckets.clear();
+  cachedFirestoreStatus = null;
+}
 
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
@@ -87,13 +118,16 @@ function clampQuestionCount(n: unknown): number {
 async function callGeminiRest(
   apiKey: string,
   body: Record<string, unknown>,
-  maxRetries = 2
+  maxRetries = 2,
+  timeoutMs = 22_000
 ): Promise<string> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL_NAME}:generateContent`;
   let attempt = 0;
   let lastError: unknown;
 
   while (attempt <= maxRetries) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -103,6 +137,7 @@ async function callGeminiRest(
           'User-Agent': 'aistudio-build',
         },
         body: JSON.stringify(body),
+        signal: controller.signal,
       });
 
       const data = (await res.json().catch(() => ({}))) as any;
@@ -126,6 +161,8 @@ async function callGeminiRest(
       const delayMs = 450 * Math.pow(2, attempt);
       await new Promise((resolve) => setTimeout(resolve, delayMs));
       attempt += 1;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -210,14 +247,18 @@ async function handleQuizPost(request: Request, apiKey: string): Promise<Respons
   };
 
   try {
-    const batchSize = 18;
-    const maxPasses = Math.ceil(count / batchSize) + 2;
+    const requestStartedAt = Date.now();
+    const batchSize = 24;
+    const maxPasses = Math.min(4, Math.ceil(count / batchSize) + 1);
     let allQuestions: NonNullable<ReturnType<typeof normalizeGeneratedQuizQuestion>>[] = [];
     let detectedTitle =
       resolvedTopic ||
       (sourceText ? 'Study Notes Challenge' : domainLabels[subjectDomain] || 'Interactive Quiz');
 
     for (let b = 0; b < maxPasses && allQuestions.length < count; b++) {
+      if (b > 0 && allQuestions.length > 0 && Date.now() - requestStartedAt > 36_000) {
+        break;
+      }
       const remaining = count - allQuestions.length;
       const askCount =
         b === 0 && count <= batchSize
@@ -506,6 +547,93 @@ export async function handleWorkerRequest(
       model: MODEL_NAME,
       runtime: 'cloudflare-worker',
     });
+  }
+
+  if (url.pathname === '/api/firestore-status' && request.method === 'GET') {
+    try {
+      const cfg = firebaseConfig as {
+        projectId?: string;
+        apiKey?: string;
+        firestoreDatabaseId?: string;
+      };
+      const projectId = String(cfg?.projectId || '').trim();
+      const fbApiKey = String(cfg?.apiKey || '').trim();
+      const explicitDbId = String(cfg?.firestoreDatabaseId || '').trim();
+      const databaseId = explicitDbId || '(default)';
+      if (!projectId || !fbApiKey) {
+        return jsonResponse({ configured: false, available: false, reason: 'incomplete_config' });
+      }
+
+      const cacheKey = `${projectId}:${databaseId}`;
+      if (
+        cachedFirestoreStatus &&
+        cachedFirestoreStatus.key === cacheKey &&
+        Date.now() - cachedFirestoreStatus.checkedAt < 30_000
+      ) {
+        return jsonResponse({
+          configured: Boolean(explicitDbId),
+          available: cachedFirestoreStatus.available,
+          ...(cachedFirestoreStatus.reason ? { reason: cachedFirestoreStatus.reason } : {}),
+        });
+      }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+      try {
+        const probeRes = await fetch(
+          `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+            projectId
+          )}/databases/${encodeURIComponent(databaseId)}/documents/test/connection`,
+          {
+            method: 'GET',
+            headers: { 'x-goog-api-key': fbApiKey },
+            signal: controller.signal,
+          }
+        );
+        if (probeRes.status === 404) {
+          const text = await probeRes.text().catch(() => '');
+          if (/does not exist|database\b.*\bnot found/i.test(text)) {
+            cachedFirestoreStatus = {
+              key: cacheKey,
+              available: false,
+              checkedAt: Date.now(),
+              reason: 'database_not_found',
+            };
+            return jsonResponse({
+              configured: Boolean(explicitDbId),
+              available: false,
+              reason: 'database_not_found',
+            });
+          }
+        }
+        cachedFirestoreStatus = {
+          key: cacheKey,
+          available: true,
+          checkedAt: Date.now(),
+        };
+        return jsonResponse({ configured: Boolean(explicitDbId), available: true });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    } catch {
+      return jsonResponse({ configured: false, available: false, reason: 'probe_error' });
+    }
+  }
+
+  if (url.pathname.startsWith('/api/ai/')) {
+    const clientIp =
+      request.headers.get('cf-connecting-ip') ||
+      request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+      'unknown';
+    if (!checkWorkerAiRateLimit(clientIp)) {
+      return jsonResponse(
+        {
+          code: 'RATE_LIMITED',
+          error: 'Too many AI requests right now. Please wait a minute and try again.',
+        },
+        429
+      );
+    }
   }
 
   if (url.pathname === '/api/ai/quiz' && request.method === 'POST') {

@@ -68,10 +68,28 @@ export function isSpeechRecognitionAvailable(): boolean {
   return Boolean(getSpeechRecCtor());
 }
 
+export function computeSyntheticVoiceBands(
+  phase: number,
+  energyBoost = 0,
+  bandCount = 10
+): number[] {
+  const clampedBoost = Math.max(0, Math.min(1, Number(energyBoost) || 0));
+  const bands: number[] = [];
+  for (let i = 0; i < bandCount; i++) {
+    const wave = 0.5 + 0.5 * Math.sin(phase + i * 0.72);
+    const centerBias = 1 - Math.abs(i - (bandCount - 1) / 2) / (bandCount * 0.75);
+    const baseLevel = 0.18 + wave * 0.24 * centerBias;
+    const boostLevel = clampedBoost * (0.28 + wave * 0.36) * Math.max(0.45, centerBias);
+    bands.push(Math.min(0.98, Math.max(0.14, baseLevel + boostLevel)));
+  }
+  return bands;
+}
+
 class TtsService {
   private synth: SpeechSynthesis | null;
   private voices: SpeechSynthesisVoice[] = [];
   private seqCancelled = false;
+  private pendingSpeakTimer: ReturnType<typeof setTimeout> | null = null;
   public isSpeaking = false;
 
   constructor() {
@@ -110,9 +128,17 @@ class TtsService {
     );
   }
 
+  private clearPendingSpeakTimer(): void {
+    if (this.pendingSpeakTimer !== null) {
+      clearTimeout(this.pendingSpeakTimer);
+      this.pendingSpeakTimer = null;
+    }
+  }
+
   stop(): void {
     this.seqCancelled = true;
     this.isSpeaking = false;
+    this.clearPendingSpeakTimer();
     if (this.synth) {
       try {
         this.synth.cancel();
@@ -129,6 +155,7 @@ class TtsService {
       return;
     }
     this.seqCancelled = true;
+    this.clearPendingSpeakTimer();
     const wasActive = Boolean(this.synth.speaking || this.synth.pending);
     if (wasActive) {
       try {
@@ -155,6 +182,7 @@ class TtsService {
     };
 
     const runSpeak = () => {
+      this.pendingSpeakTimer = null;
       try {
         this.synth?.speak(utt);
       } catch {
@@ -165,7 +193,7 @@ class TtsService {
 
     // On iOS WebKit, calling speak() synchronously in the same tick as cancel() drops the new utterance.
     if (wasActive && isIosDevice()) {
-      setTimeout(runSpeak, 40);
+      this.pendingSpeakTimer = setTimeout(runSpeak, 40);
     } else {
       runSpeak();
     }
@@ -179,6 +207,7 @@ class TtsService {
       onComplete?.();
       return;
     }
+    const wasActive = Boolean(this.synth.speaking || this.synth.pending);
     this.stop();
     this.seqCancelled = false;
 
@@ -210,7 +239,19 @@ class TtsService {
       }
     };
 
-    speakNext(Math.max(0, startIndex));
+    const firstIndex = Math.max(0, startIndex);
+    // On iOS WebKit, delay slightly after cancel() so the first queued paragraph is not dropped.
+    if (wasActive && isIosDevice()) {
+      this.isSpeaking = true;
+      this.pendingSpeakTimer = setTimeout(() => {
+        this.pendingSpeakTimer = null;
+        if (!this.seqCancelled) {
+          speakNext(firstIndex);
+        }
+      }, 40);
+    } else {
+      speakNext(firstIndex);
+    }
   }
 }
 
@@ -221,6 +262,9 @@ export class SpeechInputController {
   private audioCtx: AudioContext | null = null;
   private mediaStream: MediaStream | null = null;
   private rafId: number | null = null;
+  private pulseTimer: ReturnType<typeof setInterval> | null = null;
+  private pulsePhase = 0;
+  private speechEnergyBoost = 0;
   public isListening = false;
 
   isSpeechApiSupported(): boolean {
@@ -314,6 +358,21 @@ export class SpeechInputController {
     this.recognition = rec;
     this.isListening = true;
 
+    // On iOS (or if getUserMedia analyser was unavailable), emit a live speech-reactive waveform pulse
+    if ((ios || !this.mediaStream) && (onFrequencyBands || onMicLevel)) {
+      this.pulsePhase = 0;
+      this.speechEnergyBoost = 0.25;
+      this.pulseTimer = setInterval(() => {
+        if (!this.isListening) return;
+        this.pulsePhase += 0.42;
+        this.speechEnergyBoost *= 0.82;
+        const bands = computeSyntheticVoiceBands(this.pulsePhase, this.speechEnergyBoost, 10);
+        onFrequencyBands?.(bands);
+        const avg = bands.reduce((s, b) => s + b, 0) / bands.length;
+        onMicLevel?.(avg);
+      }, 85);
+    }
+
     let finalPrefix = existingText ? `${existingText.trim()} ` : '';
     const confidenceSamples: number[] = [];
     let lastConfidence: number | null = null;
@@ -331,6 +390,7 @@ export class SpeechInputController {
     });
 
     rec.onresult = (ev) => {
+      this.speechEnergyBoost = 1.0;
       let interim = '';
       let finals = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -403,6 +463,11 @@ export class SpeechInputController {
 
   stop(): void {
     this.isListening = false;
+    this.speechEnergyBoost = 0;
+    if (this.pulseTimer !== null) {
+      clearInterval(this.pulseTimer);
+      this.pulseTimer = null;
+    }
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
