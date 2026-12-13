@@ -11,6 +11,7 @@ import {
   ScoreRecord,
 } from '../types';
 import { DIFFICULTY_CONFIG } from './constants';
+import { stripRichTextMarkersRaw } from './richText';
 
 const VALID_QUESTION_TYPES = new Set<QuizQuestionType>([
   'MULTIPLE_CHOICE',
@@ -361,37 +362,43 @@ export function convertQuizToFlashcardDeck(pack: QuizPack): Omit<FlashcardDeck, 
     if (qType === 'POLL') continue;
 
     if (qType === 'SLIDE') {
-      const term = String(q.prompt || '').trim().slice(0, 120);
-      const translation =
+      const term = stripRichTextMarkersRaw(String(q.prompt || '').trim()).slice(0, 120);
+      const translation = stripRichTextMarkersRaw(
         String(q.slideArabicNote || '').trim() ||
-        String(q.slideSubtitle || '').trim() ||
-        String(q.bullets?.[0] || '').trim() ||
-        String(q.tip || '').trim();
-      const exampleSentence = (q.bullets || []).slice(0, 2).join(' • ') || String(q.tip || '').trim();
+          String(q.slideSubtitle || '').trim() ||
+          String(q.bullets?.[0] || '').trim() ||
+          String(q.tip || '').trim()
+      );
+      const exampleSentence = stripRichTextMarkersRaw(
+        (q.bullets || []).slice(0, 2).join(' • ') || String(q.tip || '').trim()
+      );
       if (term && translation && !seen.has(term.toLowerCase())) {
         seen.add(term.toLowerCase());
         cards.push({
           term,
           translation: translation.slice(0, 220),
           exampleSentence: exampleSentence.slice(0, 240),
-          teachingTip: String(q.tip || '').trim().slice(0, 180) || undefined,
+          teachingTip: stripRichTextMarkersRaw(String(q.tip || '').trim()).slice(0, 180) || undefined,
         });
       }
       continue;
     }
 
-    const answer =
+    const answer = stripRichTextMarkersRaw(
       qType === 'TYPE_ANSWER'
         ? String(q.acceptedAnswers?.[0] || q.options?.[0] || '').trim()
-        : String(q.options?.[Number(q.correctIndex) || 0] || q.options?.[0] || '').trim();
-    const term = String(q.prompt || '').trim().slice(0, 160);
+        : String(q.options?.[Number(q.correctIndex) || 0] || q.options?.[0] || '').trim()
+    );
+    const term = stripRichTextMarkersRaw(String(q.prompt || '').trim()).slice(0, 160);
     if (!term || !answer || seen.has(term.toLowerCase())) continue;
     seen.add(term.toLowerCase());
     cards.push({
       term,
       translation: answer.slice(0, 200),
-      exampleSentence: String(q.tip || q.slideSubtitle || `Topic: ${pack.topic || pack.title}`).trim().slice(0, 220),
-      teachingTip: String(q.tip || '').trim().slice(0, 180) || undefined,
+      exampleSentence: stripRichTextMarkersRaw(
+        String(q.tip || q.slideSubtitle || `Topic: ${pack.topic || pack.title}`).trim()
+      ).slice(0, 220),
+      teachingTip: stripRichTextMarkersRaw(String(q.tip || '').trim()).slice(0, 180) || undefined,
     });
   }
 

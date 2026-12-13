@@ -57,7 +57,9 @@ import { downloadQuizCsv, parseKahootCsv } from '../services/csvQuiz';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge, AppHeroBanner } from '../components/CefrBadge';
 import { QuizGeneratorCard } from '../components/QuizGeneratorCard';
-import { QuizBuilderModal } from '../components/QuizBuilderModal';
+import { QuizEditorStudio } from '../components/QuizEditorStudio';
+import { FormattedText } from '../components/FormattedText';
+import { stripRichTextFormatting } from '../utils/richText';
 import { SyriaLiberationFlag } from '../components/SyriaLiberationFlag';
 import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
 import { TrophyCanvas } from '../components/Canvas3D';
@@ -228,9 +230,16 @@ export const QuizArenaView: React.FC = () => {
   const [soloTypedAnswer, setSoloTypedAnswer] = useState('');
   const [roomTypedAnswer, setRoomTypedAnswer] = useState('');
 
-  // Builder Modal & Cloud Sign-In Prompt state
+  // Full-page Quiz Studio & Cloud Sign-In Prompt state
   const [builderOpen, setBuilderOpen] = useState(false);
   const [builderPack, setBuilderPack] = useState<QuizPack | null>(null);
+  const openQuizStudio = (pack: QuizPack | null) => {
+    setBuilderPack(pack);
+    setBuilderOpen(true);
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
   const [cloudPromptAction, setCloudPromptAction] = useState<{
     kind: 'HOST' | 'JOIN' | 'BRIDGE';
     pack?: QuizPack;
@@ -310,10 +319,10 @@ export const QuizArenaView: React.FC = () => {
     loggedTimeoutKeyRef.current = key;
     recordMistake({
       source: 'QUIZ',
-      prompt: q.prompt,
-      correctAnswer: q.acceptedAnswers?.[0] || q.options[Number(q.correctIndex)] || '',
+      prompt: stripRichTextFormatting(q.prompt),
+      correctAnswer: stripRichTextFormatting(q.acceptedAnswers?.[0] || q.options[Number(q.correctIndex)] || ''),
       userAnswer: 'Time expired',
-      explanation: q.tip || `Quiz: ${soloRun.quiz.title}`,
+      explanation: stripRichTextFormatting(q.tip || `Quiz: ${soloRun.quiz.title}`),
       cefrLevel: String(soloRun.quiz.cefrLevel),
     });
   }, [recordMistake, soloRun]);
@@ -561,10 +570,10 @@ export const QuizArenaView: React.FC = () => {
       play('answer-wrong');
       recordMistake({
         source: 'QUIZ',
-        prompt: q.prompt,
-        correctAnswer: q.options[Number(q.correctIndex)] || '',
-        userAnswer: q.options[optIdx] || '',
-        explanation: q.tip || `Quiz: ${soloRun.quiz.title}`,
+        prompt: stripRichTextFormatting(q.prompt),
+        correctAnswer: stripRichTextFormatting(q.options[Number(q.correctIndex)] || ''),
+        userAnswer: stripRichTextFormatting(q.options[optIdx] || ''),
+        explanation: stripRichTextFormatting(q.tip || `Quiz: ${soloRun.quiz.title}`),
         cefrLevel: String(soloRun.quiz.cefrLevel),
       });
     }
@@ -612,10 +621,10 @@ export const QuizArenaView: React.FC = () => {
       play('answer-wrong');
       recordMistake({
         source: 'QUIZ',
-        prompt: q.prompt,
-        correctAnswer: q.acceptedAnswers?.[0] || q.options?.[0] || '',
+        prompt: stripRichTextFormatting(q.prompt),
+        correctAnswer: stripRichTextFormatting(q.acceptedAnswers?.[0] || q.options?.[0] || ''),
         userAnswer: typed,
-        explanation: q.tip || `Quiz: ${soloRun.quiz.title}`,
+        explanation: stripRichTextFormatting(q.tip || `Quiz: ${soloRun.quiz.title}`),
         cefrLevel: String(soloRun.quiz.cefrLevel),
       });
     }
@@ -830,10 +839,10 @@ export const QuizArenaView: React.FC = () => {
       if (!isCorrect && !isPoll) {
         recordMistake({
           source: 'QUIZ',
-          prompt: q.prompt,
-          correctAnswer: q.options[Number(q.correctIndex)] || '',
-          userAnswer: q.options[optIdx] || '',
-          explanation: q.tip || `Room Quiz: ${room.quizTitle}`,
+          prompt: stripRichTextFormatting(q.prompt),
+          correctAnswer: stripRichTextFormatting(q.options[Number(q.correctIndex)] || ''),
+          userAnswer: stripRichTextFormatting(q.options[optIdx] || ''),
+          explanation: stripRichTextFormatting(q.tip || `Room Quiz: ${room.quizTitle}`),
           cefrLevel: String(room.cefrLevel),
         });
       }
@@ -861,10 +870,10 @@ export const QuizArenaView: React.FC = () => {
       if (!isCorrect) {
         recordMistake({
           source: 'QUIZ',
-          prompt: q.prompt,
-          correctAnswer: q.acceptedAnswers?.[0] || q.options?.[0] || '',
+          prompt: stripRichTextFormatting(q.prompt),
+          correctAnswer: stripRichTextFormatting(q.acceptedAnswers?.[0] || q.options?.[0] || ''),
           userAnswer: typed,
-          explanation: q.tip || `Room Quiz: ${room.quizTitle}`,
+          explanation: stripRichTextFormatting(q.tip || `Room Quiz: ${room.quizTitle}`),
           cefrLevel: String(room.cefrLevel),
         });
       }
@@ -1185,7 +1194,7 @@ export const QuizArenaView: React.FC = () => {
                         type="button"
                         className="btn btn-outline btn-sm"
                         onClick={() =>
-                          ttsSpeaker.speak(q.prompt, {
+                          ttsSpeaker.speak(stripRichTextFormatting(q.prompt), {
                             lang: hasArabicChars(q.prompt) ? 'ar-SA' : 'en-US',
                           })
                         }
@@ -1204,7 +1213,7 @@ export const QuizArenaView: React.FC = () => {
                         className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
                         style={{ margin: 0 }}
                       >
-                        {q.prompt}
+                        <FormattedText text={q.prompt} />
                       </h2>
                       {q.slideSubtitle ? (
                         <p
@@ -1212,7 +1221,7 @@ export const QuizArenaView: React.FC = () => {
                           className={`small muted bidi-auto ${hasArabicChars(q.slideSubtitle) ? 'arabic-text' : ''}`}
                           style={{ margin: 0 }}
                         >
-                          {q.slideSubtitle}
+                          <FormattedText text={q.slideSubtitle} />
                         </p>
                       ) : null}
                     </div>
@@ -1226,14 +1235,14 @@ export const QuizArenaView: React.FC = () => {
                           dir={resolveTextDirection(b)}
                           className={hasArabicChars(b) ? 'arabic-text' : 'bidi-auto'}
                         >
-                          {b}
+                          <FormattedText text={b} />
                         </li>
                       ))}
                     </ul>
                   ) : null}
                   {q.slideArabicNote ? (
                     <div className="quiz-slide-arabic-note arabic-text" dir="rtl">
-                      {q.slideArabicNote}
+                      <FormattedText text={q.slideArabicNote} />
                     </div>
                   ) : null}
                   {q.tip ? (
@@ -1241,7 +1250,7 @@ export const QuizArenaView: React.FC = () => {
                       dir={resolveTextDirection(q.tip)}
                       className={`xs muted bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
                     >
-                      💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
+                      💡 <bdi dir={resolveTextDirection(q.tip)}><FormattedText text={q.tip} /></bdi>
                     </span>
                   ) : null}
                   {/* Player "Finished Reading" confirmation + Host readiness controls */}
@@ -1464,7 +1473,7 @@ export const QuizArenaView: React.FC = () => {
                     className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
                     style={{ margin: 0 }}
                   >
-                    {q.prompt}
+                    <FormattedText text={q.prompt} />
                   </h2>
 
                   {renderQuestionMedia(q)}
@@ -1516,7 +1525,7 @@ export const QuizArenaView: React.FC = () => {
                           <span className="tf-tile-badge" aria-hidden="true">
                             {idx === 0 ? '✓' : '✕'}
                           </span>
-                          <span>{opt}</span>
+                          <span><FormattedText text={opt} /></span>
                         </button>
                       ))}
                     </div>
@@ -1539,7 +1548,7 @@ export const QuizArenaView: React.FC = () => {
                           <span className="kahoot-shape-badge" aria-hidden="true">
                             {KAHOOT_SHAPES[idx % 4]}
                           </span>
-                          <span>{opt}</span>
+                          <span><FormattedText text={opt} /></span>
                         </button>
                       ))}
                     </div>
@@ -1593,7 +1602,7 @@ export const QuizArenaView: React.FC = () => {
                           className={`badge-pill ${hasArabicChars(correctOpt) ? 'arabic-text' : ''}`}
                           style={{ background: 'var(--tertiary-soft)', color: 'var(--on-tertiary-soft)' }}
                         >
-                          ✓ <bdi dir={resolveTextDirection(correctOpt)}>{correctOpt}</bdi>
+                          ✓ <bdi dir={resolveTextDirection(correctOpt)}><FormattedText text={correctOpt} /></bdi>
                         </span>
                       );
                     })()}
@@ -1604,7 +1613,7 @@ export const QuizArenaView: React.FC = () => {
                     className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
                     style={{ margin: 0 }}
                   >
-                    {q.prompt}
+                    <FormattedText text={q.prompt} />
                   </h2>
 
                   {renderQuestionMedia(q)}
@@ -1656,7 +1665,7 @@ export const QuizArenaView: React.FC = () => {
                             <div key={idx} className="poll-bar-row">
                               <div className="row-between">
                                 <span dir={resolveTextDirection(opt)} className={`small ${hasArabicChars(opt) ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
-                                  {KAHOOT_SHAPES[idx % 4]} {opt}
+                                  {KAHOOT_SHAPES[idx % 4]} <FormattedText text={opt} />
                                 </span>
                                 <span className="mono xs tabular-nums" style={{ fontWeight: 800 }}>
                                   {votes} ({pct}%)
@@ -1707,7 +1716,7 @@ export const QuizArenaView: React.FC = () => {
                                   whiteSpace: 'nowrap',
                                 }}
                               >
-                                {KAHOOT_SHAPES[idx % 4]} {opt}
+                                {KAHOOT_SHAPES[idx % 4]} <FormattedText text={opt} />
                               </span>
                             </div>
                           );
@@ -1723,7 +1732,7 @@ export const QuizArenaView: React.FC = () => {
                         className={`small bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
                         style={{ display: 'block' }}
                       >
-                        💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
+                        💡 <bdi dir={resolveTextDirection(q.tip)}><FormattedText text={q.tip} /></bdi>
                       </span>
                     </div>
                   ) : null}
@@ -2095,7 +2104,7 @@ export const QuizArenaView: React.FC = () => {
                 type="button"
                 className="btn btn-outline btn-sm"
                 onClick={() =>
-                  ttsSpeaker.speak(q.prompt, {
+                  ttsSpeaker.speak(stripRichTextFormatting(q.prompt), {
                     lang: hasArabicChars(q.prompt) ? 'ar-SA' : 'en-US',
                   })
                 }
@@ -2113,7 +2122,7 @@ export const QuizArenaView: React.FC = () => {
                   className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
                   style={{ margin: 0 }}
                 >
-                  {q.prompt}
+                  <FormattedText text={q.prompt} />
                 </h2>
                 {q.slideSubtitle ? (
                   <p
@@ -2121,7 +2130,7 @@ export const QuizArenaView: React.FC = () => {
                     className={`small muted bidi-auto ${hasArabicChars(q.slideSubtitle) ? 'arabic-text' : ''}`}
                     style={{ margin: 0 }}
                   >
-                    {q.slideSubtitle}
+                    <FormattedText text={q.slideSubtitle} />
                   </p>
                 ) : null}
               </div>
@@ -2131,14 +2140,14 @@ export const QuizArenaView: React.FC = () => {
               <ul className="quiz-slide-bullets">
                 {q.bullets.map((b, bi) => (
                   <li key={bi} dir={resolveTextDirection(b)} className={hasArabicChars(b) ? 'arabic-text' : 'bidi-auto'}>
-                    {b}
+                    <FormattedText text={b} />
                   </li>
                 ))}
               </ul>
             ) : null}
             {q.slideArabicNote ? (
               <div className="quiz-slide-arabic-note arabic-text" dir="rtl">
-                {q.slideArabicNote}
+                <FormattedText text={q.slideArabicNote} />
               </div>
             ) : null}
             {q.tip ? (
@@ -2146,7 +2155,7 @@ export const QuizArenaView: React.FC = () => {
                 dir={resolveTextDirection(q.tip)}
                 className={`xs muted bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
               >
-                💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
+                💡 <bdi dir={resolveTextDirection(q.tip)}><FormattedText text={q.tip} /></bdi>
               </span>
             ) : null}
             <button
@@ -2171,7 +2180,7 @@ export const QuizArenaView: React.FC = () => {
               className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
               style={{ margin: 0 }}
             >
-              {q.prompt}
+              <FormattedText text={q.prompt} />
             </h2>
 
             {renderQuestionMedia(q)}
@@ -2239,7 +2248,7 @@ export const QuizArenaView: React.FC = () => {
                       <span className="tf-tile-badge" aria-hidden="true">
                         {idx === 0 ? '✓' : '✕'}
                       </span>
-                      <span>{opt}</span>
+                      <span><FormattedText text={opt} /></span>
                     </button>
                   );
                 })}
@@ -2266,7 +2275,7 @@ export const QuizArenaView: React.FC = () => {
                       <span className="kahoot-shape-badge" aria-hidden="true">
                         {KAHOOT_SHAPES[idx % 4]}
                       </span>
-                      <span>{opt}</span>
+                      <span><FormattedText text={opt} /></span>
                     </button>
                   );
                 })}
@@ -2284,7 +2293,7 @@ export const QuizArenaView: React.FC = () => {
                         className={`small bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
                         style={{ margin: 0 }}
                       >
-                        💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
+                        💡 <bdi dir={resolveTextDirection(q.tip)}><FormattedText text={q.tip} /></bdi>
                       </p>
                     ) : null}
                   </div>
@@ -2300,7 +2309,7 @@ export const QuizArenaView: React.FC = () => {
                         <>
                           <bdi dir="ltr">✕ Correct answer:</bdi>{' '}
                           <bdi dir={resolveTextDirection(q.acceptedAnswers?.[0] || q.options[q.correctIndex])}>
-                            {q.acceptedAnswers?.[0] || q.options[q.correctIndex]}
+                            <FormattedText text={q.acceptedAnswers?.[0] || q.options[q.correctIndex]} />
                           </bdi>
                         </>
                       )}
@@ -2311,7 +2320,7 @@ export const QuizArenaView: React.FC = () => {
                         className={`small bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
                         style={{ margin: '6px 0 0' }}
                       >
-                        💡 <bdi dir={resolveTextDirection(q.tip)}>{q.tip}</bdi>
+                        💡 <bdi dir={resolveTextDirection(q.tip)}><FormattedText text={q.tip} /></bdi>
                       </p>
                     ) : null}
                   </div>
@@ -2332,6 +2341,27 @@ export const QuizArenaView: React.FC = () => {
           </div>
         )}
       </div>
+    );
+  }
+
+  // --- FULL-PAGE QUIZ & SLIDE AUTHORING STUDIO ---
+  if (builderOpen) {
+    return (
+      <QuizEditorStudio
+        key={builderPack?.id || 'new'}
+        initialPack={builderPack}
+        onClose={() => setBuilderOpen(false)}
+        onPlaySolo={(pack) => {
+          setBuilderOpen(false);
+          setTab('CUSTOM');
+          startSoloBlitz(pack);
+        }}
+        onHostLive={(pack) => {
+          setBuilderOpen(false);
+          setTab('CUSTOM');
+          void handleHostQuiz(pack, isOfflineMode ? 'LOCAL' : 'CLOUD');
+        }}
+      />
     );
   }
 
@@ -2541,8 +2571,7 @@ export const QuizArenaView: React.FC = () => {
               data-testid="open-quiz-builder-btn"
               onClick={() => {
                 sfx.playClick();
-                setBuilderPack(null);
-                setBuilderOpen(true);
+                openQuizStudio(null);
               }}
             >
               {uiStrings.views.quizCreateSlidesBtn}
@@ -2748,8 +2777,7 @@ export const QuizArenaView: React.FC = () => {
                     className="btn btn-outline btn-sm"
                     onClick={() => {
                       sfx.playClick();
-                      setBuilderPack(pack);
-                      setBuilderOpen(true);
+                      openQuizStudio(pack);
                     }}
                   >
                     {tab === 'CUSTOM' ? '✏️ Edit' : '✏️ Remix'}
@@ -2783,25 +2811,9 @@ export const QuizArenaView: React.FC = () => {
       <QuizGeneratorCard
         onStartNow={(draft) => startSoloBlitz(draft)}
         onEditDraft={(draft) => {
-          setBuilderPack(draft);
-          setBuilderOpen(true);
+          openQuizStudio(draft);
         }}
         onCreateFlashcards={(draft) => void handleConvertToFlashcards(draft)}
-      />
-
-      <QuizBuilderModal
-        key={builderPack?.id || (builderOpen ? 'new' : 'closed')}
-        open={builderOpen}
-        initialPack={builderPack}
-        onClose={() => setBuilderOpen(false)}
-        onPlaySolo={(pack) => {
-          setTab('CUSTOM');
-          startSoloBlitz(pack);
-        }}
-        onHostLive={(pack) => {
-          setTab('CUSTOM');
-          void handleHostQuiz(pack, isOfflineMode ? 'LOCAL' : 'CLOUD');
-        }}
       />
     </div>
   );
