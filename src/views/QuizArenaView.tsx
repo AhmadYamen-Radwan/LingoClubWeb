@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityType,
-  ArcadeTeamMetric,
   DifficultyLevel,
   QuizPack,
   QuizQuestion,
@@ -15,7 +14,6 @@ import { useSoundEffects } from '../hooks/useSoundEffects';
 import { ARABIC_QUIZ_PACKS, QUIZ_PACKS } from '../data/curatedContent';
 import {
   AVATAR_COLOR_HEX,
-  DEFAULT_BATTLE_TEAMS,
   DIFFICULTY_CONFIG,
   DIFFICULTY_LEVELS,
   avatarColorForTag,
@@ -63,7 +61,6 @@ import { stripRichTextFormatting } from '../utils/richText';
 import { SyriaLiberationFlag } from '../components/SyriaLiberationFlag';
 import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
 import { TrophyCanvas } from '../components/Canvas3D';
-import { ArcadeTeamProgress } from '../components/ArcadeTeamProgress';
 
 const KAHOOT_SHAPES = ['▲', '◆', '●', '■'];
 
@@ -205,7 +202,6 @@ export const QuizArenaView: React.FC = () => {
     hostRoom,
     connectLocalQuizRoomToCloud,
     joinRoomByPin,
-    setRoomPlayerTeam,
     leaveRoom,
     advanceRoomPhase,
     toggleRoomPause,
@@ -428,36 +424,6 @@ export const QuizArenaView: React.FC = () => {
         : [],
     [roomCurrentQuestion, roomPlayersList, roomQuestionIndex]
   );
-
-  const lobbyTeamMetricsMemo = useMemo<Record<string, ArcadeTeamMetric>>(() => {
-    const lobbyTeams = DEFAULT_BATTLE_TEAMS.slice(0, 2);
-    const metrics: Record<string, ArcadeTeamMetric> = {};
-    const qTotal = Math.max(1, roomSession?.room?.questions?.length || 1);
-    lobbyTeams.forEach((lt, idx) => {
-      const members = roomPlayersList.filter((pl, pIdx) => (pl.teamId ? pl.teamId === lt.id : pIdx % 2 === idx));
-      const pts = members.reduce((s, pl) => s + Number(pl.score || 0), 0);
-      const attempted = members.reduce(
-        (s, pl) => s + Math.max(0, Number(pl.lastAnsweredQuestion ?? -1) + 1),
-        0
-      );
-      const completed = members.filter((pl) => pl.lastAnswerCorrect).length;
-      metrics[lt.id] = {
-        teamId: lt.id,
-        teamName: lt.name,
-        accentColor: lt.accentColor,
-        points: pts,
-        completedTasks: completed,
-        targetTasks: qTotal,
-        attemptedTasks: attempted,
-        correctTasks: completed,
-        accuracyPct: attempted > 0 ? Math.round((completed / attempted) * 100) : 100,
-        streak: members.reduce((mx, pl) => Math.max(mx, pl.streak || 0), 0),
-        memberNames: members.map((m) => m.nickname),
-        lastEvent: members.length > 0 ? `${members.length} contender(s) in lobby` : 'Open team slot',
-      };
-    });
-    return metrics;
-  }, [roomPlayersList, roomSession?.room?.questions?.length]);
 
   useEffect(() => {
     if (!roomCodeForEffect || roomStatus === RoomStatus.LOBBY) {
@@ -1225,36 +1191,11 @@ export const QuizArenaView: React.FC = () => {
                           <span dir={resolveTextDirection(p.nickname)} className="bidi-auto">
                             {p.nickname}
                           </span>
-                          {p.teamName ? <span className="xs muted">· {p.teamName}</span> : null}
                         </div>
                       ))}
                     </div>
                   )}
                 </div>
-
-                {(() => {
-                  const lobbyTeams = DEFAULT_BATTLE_TEAMS.slice(0, 2);
-                  const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
-                  return (
-                    <ArcadeTeamProgress
-                      title="Quiz Lobby Team Progress"
-                      roomCode={room.roomCode}
-                      hostName={room.hostName}
-                      status="LOBBY"
-                      teams={lobbyTeams}
-                      teamMetrics={lobbyTeamMetricsMemo}
-                      myTeamId={me?.teamId}
-                      onSelectTeam={
-                        !isHost && me
-                          ? (tid) => {
-                              const target = lobbyTeams.find((lt) => lt.id === tid);
-                              if (target) setRoomPlayerTeam(currentUid, target.id, target.name);
-                            }
-                          : undefined
-                      }
-                    />
-                  );
-                })()}
               </div>
             ) : null}
 
@@ -1489,14 +1430,27 @@ export const QuizArenaView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="progress-track">
-                    <div
-                      className="progress-fill"
-                      style={{
-                        width: `${Math.min(100, Math.round((roomTimeLeft / Math.max(1, resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM))) * 100))}%`,
-                      }}
-                    />
-                  </div>
+                  {(() => {
+                    const limitSec = Math.max(1, resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM));
+                    const pct = Math.max(0, Math.min(100, Math.round((roomTimeLeft / limitSec) * 100)));
+                    const urgencyClass = roomTimeLeft <= 5 || pct <= 25 ? 'is-urgent' : pct <= 50 ? 'is-warning' : '';
+                    return (
+                      <div
+                        className="quiz-countdown-track"
+                        role="progressbar"
+                        aria-label="Question countdown timer"
+                        aria-valuemin={0}
+                        aria-valuemax={limitSec}
+                        aria-valuenow={Math.max(0, Math.min(limitSec, roomTimeLeft))}
+                        data-testid="room-countdown-progress"
+                      >
+                        <div
+                          className={`quiz-countdown-fill ${urgencyClass} ${room.paused ? 'is-paused' : ''}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    );
+                  })()}
 
                   {isHost ? (
                     <div className="row-wrap" style={{ gap: 8 }} data-testid="room-host-controls">
@@ -2141,14 +2095,27 @@ export const QuizArenaView: React.FC = () => {
           </div>
         </div>
 
-        {!isSlide ? (
-          <div className="progress-track">
+        {!isSlide ? (() => {
+          const limitSec = Math.max(1, limit);
+          const pct = Math.max(0, Math.min(100, Math.round((soloRun.timeRemaining / limitSec) * 100)));
+          const urgencyClass = soloRun.timeRemaining <= 5 || pct <= 25 ? 'is-urgent' : pct <= 50 ? 'is-warning' : '';
+          return (
             <div
-              className="progress-fill"
-              style={{ width: `${Math.min(100, Math.round((soloRun.timeRemaining / Math.max(1, limit)) * 100))}%` }}
-            />
-          </div>
-        ) : null}
+              className="quiz-countdown-track"
+              role="progressbar"
+              aria-label="Question countdown timer"
+              aria-valuemin={0}
+              aria-valuemax={limitSec}
+              aria-valuenow={Math.max(0, Math.min(limitSec, soloRun.timeRemaining))}
+              data-testid="solo-countdown-progress"
+            >
+              <div
+                className={`quiz-countdown-fill ${urgencyClass} ${soloRun.paused || soloRun.revealed ? 'is-paused' : ''}`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          );
+        })() : null}
 
         {!isSlide && soloRun.paused ? (
           <div

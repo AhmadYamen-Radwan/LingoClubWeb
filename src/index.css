@@ -4117,6 +4117,98 @@ textarea.field {
   border: 1px solid var(--accent);
 }
 
+/* Smooth Pulsing Countdown Progress Bar in QuizArenaView */
+.quiz-countdown-track {
+  position: relative;
+  width: 100%;
+  height: 11px;
+  background: var(--surface-variant);
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  box-shadow: inset 0 1px 2px rgba(23, 22, 37, 0.08);
+}
+
+.quiz-countdown-fill {
+  position: relative;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--primary) 0%, #7C63FF 100%);
+  transition: width 0.85s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.35s ease, filter 0.35s ease;
+  animation: quizCountdownPulse 1.6s ease-in-out infinite;
+  will-change: width, filter, box-shadow;
+}
+
+.quiz-countdown-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.36) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translateX(-100%);
+  animation: quizCountdownShimmer 1.8s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.quiz-countdown-fill.is-warning {
+  background: linear-gradient(90deg, var(--accent) 0%, #FBBF24 100%);
+  animation-duration: 1.15s;
+}
+
+.quiz-countdown-fill.is-urgent {
+  background: linear-gradient(90deg, var(--secondary) 0%, #FF3B5C 100%);
+  animation: quizCountdownUrgentPulse 0.72s ease-in-out infinite;
+}
+
+.quiz-countdown-fill.is-urgent::after {
+  animation-duration: 0.95s;
+}
+
+.quiz-countdown-fill.is-paused {
+  animation-play-state: paused;
+  opacity: 0.72;
+}
+
+.quiz-countdown-fill.is-paused::after {
+  animation-play-state: paused;
+  opacity: 0;
+}
+
+@keyframes quizCountdownPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(86, 58, 228, 0.3), 0 0 8px rgba(86, 58, 228, 0.22);
+    filter: brightness(1);
+  }
+  50% {
+    box-shadow: 0 0 0 3px rgba(86, 58, 228, 0.14), 0 0 15px rgba(124, 99, 255, 0.52);
+    filter: brightness(1.12);
+  }
+}
+
+@keyframes quizCountdownUrgentPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(255, 90, 95, 0.42), 0 0 10px rgba(255, 90, 95, 0.32);
+    filter: brightness(1);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(255, 90, 95, 0.16), 0 0 18px rgba(255, 59, 92, 0.72);
+    filter: brightness(1.18);
+  }
+}
+
+@keyframes quizCountdownShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
 /* iPhone / iOS Safari Zoom & Scroll Polish */
 @media (max-width: 767px) {
   input,

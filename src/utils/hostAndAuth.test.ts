@@ -749,6 +749,48 @@ test('buildRoomPlayersSignature and buildRoomMessagesSignature detect identical 
   assert.notEqual(msgA, msgC);
 });
 
+test('joinLocalQuizRoom keeps quiz contenders individual without team assignment', (t) => {
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const storage = createMemoryStorage();
+  (globalThis as Record<string, unknown>).window = { localStorage: storage };
+  (globalThis as Record<string, unknown>).localStorage = storage;
+
+  t.after(() => {
+    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWindow;
+    if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+    else (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  });
+
+  const room = nearbySync.createLocalQuizRoom({
+    hostUid: 'host_quiz_noteam',
+    hostName: 'Lina',
+    quizTitle: 'Solo Contenders Quiz',
+    cefrLevel: 'B1',
+    questions: [
+      {
+        type: 'MULTIPLE_CHOICE',
+        prompt: 'Pick A',
+        options: ['A', 'B', 'C', 'D'],
+        correctIndex: 0,
+      },
+    ],
+  });
+
+  const updated = nearbySync.joinLocalQuizRoom({
+    roomCode: room.roomCode,
+    playerUid: 'player_noteam_1',
+    nickname: 'Ziad',
+    avatarColor: 'MINT',
+  });
+
+  const player = updated.players.player_noteam_1;
+  assert.ok(player);
+  assert.equal(player.teamId, undefined);
+  assert.equal(player.teamName, undefined);
+});
+
 
 
 

@@ -785,15 +785,11 @@ class NearbySyncService {
     playerUid,
     nickname,
     avatarColor,
-    teamId = '',
-    teamName = '',
   }: {
     roomCode: string;
     playerUid: string;
     nickname: string;
     avatarColor: string;
-    teamId?: string;
-    teamName?: string;
   }): LocalQuizRoomState {
     const clean = String(roomCode || '').trim().toUpperCase();
     const state = readHubState();
@@ -803,8 +799,6 @@ class NearbySyncService {
       throw new Error('This quiz round has already finished.');
     }
     if (!room.players[playerUid]) {
-      const autoIdx = Object.keys(room.players).length % 2;
-      const defaultTeam = DEFAULT_BATTLE_TEAMS[autoIdx];
       room.players[playerUid] = {
         uid: playerUid,
         playerUid,
@@ -812,8 +806,6 @@ class NearbySyncService {
         hostUid: room.hostUid,
         nickname: nickname || 'Explorer',
         avatarColor: avatarColor || 'INDIGO',
-        teamId: String(teamId || defaultTeam.id),
-        teamName: String(teamName || defaultTeam.name),
         score: 0,
         streak: 0,
         lastAnswerIndex: -1,
@@ -824,35 +816,11 @@ class NearbySyncService {
     } else {
       room.players[playerUid].nickname = nickname || room.players[playerUid].nickname;
       room.players[playerUid].avatarColor = avatarColor || room.players[playerUid].avatarColor;
-      if (teamId) room.players[playerUid].teamId = String(teamId);
-      if (teamName) room.players[playerUid].teamName = String(teamName);
     }
     room.updatedAtMs = Date.now();
     writeHubState(state);
     this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
     return room;
-  }
-
-  setLocalQuizPlayerTeam({
-    roomCode,
-    playerUid,
-    teamId,
-    teamName,
-  }: {
-    roomCode: string;
-    playerUid: string;
-    teamId: string;
-    teamName: string;
-  }): void {
-    const clean = String(roomCode || '').trim().toUpperCase();
-    const state = readHubState();
-    const room = state.rooms[clean];
-    if (!room || !room.players[playerUid]) return;
-    room.players[playerUid].teamId = teamId;
-    room.players[playerUid].teamName = teamName;
-    room.updatedAtMs = Date.now();
-    writeHubState(state);
-    this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
   }
 
   /**

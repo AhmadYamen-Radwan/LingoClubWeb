@@ -1515,15 +1515,11 @@ class FirebaseClient {
     roomCode,
     nickname,
     avatarColor = 'INDIGO',
-    teamId = '',
-    teamName = '',
     actorUid,
   }: {
     roomCode: string;
     nickname: string;
     avatarColor?: string;
-    teamId?: string;
-    teamName?: string;
     actorUid?: string;
   }): Promise<{
     room: QuizRoom;
@@ -1580,8 +1576,6 @@ class FirebaseClient {
     if (!isHost && !existingPlayer && room.status !== RoomStatus.PODIUM) {
       const cleanNick = String(nickname || 'Friend').trim().slice(0, 24) || 'Friend';
       const cleanColor = String(avatarColor || 'INDIGO').slice(0, 20);
-      const cleanTeamId = String(teamId || '').trim().slice(0, 60);
-      const cleanTeamName = String(teamName || '').trim().slice(0, 50);
       const playerRef = doc(db, 'quiz_rooms', clean, 'players', uid);
       try {
         await setDoc(playerRef, {
@@ -1590,8 +1584,6 @@ class FirebaseClient {
           hostUid: room.hostUid,
           nickname: cleanNick,
           avatarColor: cleanColor,
-          teamId: cleanTeamId,
-          teamName: cleanTeamName,
           score: 0,
           streak: 0,
           lastAnswerIndex: -1,
@@ -1610,8 +1602,6 @@ class FirebaseClient {
           hostUid: room.hostUid,
           nickname: cleanNick,
           avatarColor: cleanColor,
-          teamId: cleanTeamId,
-          teamName: cleanTeamName,
           score: 0,
           streak: 0,
           lastAnswerIndex: -1,
@@ -1657,15 +1647,11 @@ class FirebaseClient {
     roomCode,
     nickname,
     avatarColor,
-    teamId = '',
-    teamName = '',
     actorUid,
   }: {
     roomCode: string;
     nickname: string;
     avatarColor: string;
-    teamId?: string;
-    teamName?: string;
     actorUid?: string;
   }): Promise<{
     room: QuizRoom;
@@ -1722,8 +1708,6 @@ class FirebaseClient {
     const path = `quiz_rooms/${clean}/players/${uid}`;
     const cleanNick = String(nickname || 'Friend').trim().slice(0, 24) || 'Friend';
     const cleanColor = String(avatarColor || 'INDIGO').slice(0, 20);
-    const cleanTeamId = String(teamId || '').trim().slice(0, 60);
-    const cleanTeamName = String(teamName || '').trim().slice(0, 50);
 
     let existingPlayer: RoomPlayer | null =
       existingSnap.exists()
@@ -1741,8 +1725,6 @@ class FirebaseClient {
           hostUid: room.hostUid,
           nickname: cleanNick,
           avatarColor: cleanColor,
-          teamId: cleanTeamId,
-          teamName: cleanTeamName,
           score: 0,
           streak: 0,
           lastAnswerIndex: -1,
@@ -1759,8 +1741,6 @@ class FirebaseClient {
           hostUid: room.hostUid,
           nickname: cleanNick,
           avatarColor: cleanColor,
-          teamId: cleanTeamId,
-          teamName: cleanTeamName,
           score: 0,
           streak: 0,
           lastAnswerIndex: -1,
@@ -1778,15 +1758,11 @@ class FirebaseClient {
         const unchanged =
           existingPlayer &&
           existingPlayer.nickname === cleanNick &&
-          existingPlayer.avatarColor === cleanColor &&
-          (existingPlayer.teamId || '') === cleanTeamId &&
-          (existingPlayer.teamName || '') === cleanTeamName;
+          existingPlayer.avatarColor === cleanColor;
         if (!unchanged) {
           await updateDoc(playerRef, {
             nickname: cleanNick,
             avatarColor: cleanColor,
-            teamId: cleanTeamId,
-            teamName: cleanTeamName,
             updatedAt: serverTimestamp(),
           });
           if (existingPlayer) {
@@ -1794,8 +1770,6 @@ class FirebaseClient {
               ...existingPlayer,
               nickname: cleanNick,
               avatarColor: cleanColor,
-              teamId: cleanTeamId,
-              teamName: cleanTeamName,
             };
           }
         }
@@ -1830,26 +1804,6 @@ class FirebaseClient {
       answeredQuestionIndex,
       selectedOptionIndex,
     };
-  }
-
-  async updateRoomPlayerTeam(
-    roomCode: string,
-    teamId: string,
-    teamName: string,
-    actorUid?: string
-  ): Promise<void> {
-    const { uid } = this.resolveRoomActorUid(actorUid);
-    const clean = String(roomCode || '').trim().toUpperCase();
-    const path = `quiz_rooms/${clean}/players/${uid}`;
-    try {
-      await updateDoc(doc(db, 'quiz_rooms', clean, 'players', uid), {
-        teamId: String(teamId || '').trim().slice(0, 60),
-        teamName: String(teamName || '').trim().slice(0, 50),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
-    }
   }
 
   async submitRoomAnswer({

@@ -337,7 +337,6 @@ export interface AppContextValue {
     avatarColor: string;
     preferredMode?: 'AUTO' | 'LOCAL' | 'CLOUD';
   }) => Promise<void>;
-  setRoomPlayerTeam: (playerUid: string, teamId: string, teamName: string) => void;
   leaveRoom: () => Promise<void>;
   advanceRoomPhase: (newStatus: RoomStatus | string, nextQuestionIndex?: number) => Promise<void>;
   toggleRoomPause: () => Promise<void>;
@@ -4101,25 +4100,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   }, [cleanupSpeakingSessionSnapshot, currentUid, toast]);
 
-  const setRoomPlayerTeam = useCallback(
-    (playerUid: string, teamId: string, teamName: string) => {
-      if (!roomSession) return;
-      if (roomSession.mode === 'LOCAL') {
-        nearbySync.setLocalQuizPlayerTeam({
-          roomCode: roomSession.roomCode,
-          playerUid,
-          teamId,
-          teamName,
-        });
-      } else if (playerUid === currentUid) {
-        void firebaseClient
-          .updateRoomPlayerTeam(roomSession.roomCode, teamId, teamName, currentUid)
-          .catch(() => {});
-      }
-    },
-    [currentUid, roomSession]
-  );
-
   // Live Quiz Rooms
   const hostRoom = useCallback<AppContextValue['hostRoom']>(
     async ({ mode, quizTitle, cefrLevel, questions, isStoryline }) => {
@@ -4300,8 +4280,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           playerUid: currentUid,
           nickname: nick,
           avatarColor,
-          teamId: profileRef.current.teamId,
-          teamName: profileRef.current.teamName,
         });
         const players = Object.values(local.players || {}).sort((a, b) => (b.score || 0) - (a.score || 0));
         const me = local.players?.[currentUid];
@@ -4364,8 +4342,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           roomCode: targetCloudPin,
           nickname: nick,
           avatarColor,
-          teamId: profileRef.current.teamId,
-          teamName: profileRef.current.teamName,
           actorUid: currentUid,
         })
       );
@@ -4418,8 +4394,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   playerUid: currentUid,
                   nickname: nick,
                   avatarColor: 'INDIGO',
-                  teamId: profileRef.current.teamId,
-                  teamName: profileRef.current.teamName,
                 });
           const players = Object.values(resolvedLocal.players || {}).sort(
             (a, b) => (b.score || 0) - (a.score || 0)
@@ -4452,8 +4426,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             roomCode: bm.roomCode,
             nickname: nick,
             avatarColor: 'INDIGO',
-            teamId: profileRef.current.teamId,
-            teamName: profileRef.current.teamName,
             actorUid: currentUid,
           })
         );
@@ -4732,8 +4704,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 roomCode: code,
                 nickname: activeQuiz.nickname || profileRef.current.displayName,
                 avatarColor: activeQuiz.avatarColor || 'INDIGO',
-                teamId: profileRef.current.teamId,
-                teamName: profileRef.current.teamName,
                 actorUid,
               })
               .then((res) => {
@@ -5862,7 +5832,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hostRoom,
       connectLocalQuizRoomToCloud,
       joinRoomByPin,
-      setRoomPlayerTeam,
       leaveRoom,
       advanceRoomPhase,
       toggleRoomPause,
@@ -5995,7 +5964,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setLanguage,
       setLearningLevel,
       setRoomBookmark,
-      setRoomPlayerTeam,
       setSfxVolume,
       setThemePreference,
       sfx,
