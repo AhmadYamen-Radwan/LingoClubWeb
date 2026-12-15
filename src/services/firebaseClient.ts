@@ -34,7 +34,12 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { filterActiveCloudRooms } from '../utils/roomAccess';
+import {
+  buildRoomMessagesSignature,
+  buildRoomPlayersSignature,
+  filterActiveCloudRooms,
+  shouldAcceptCollectionSnapshot,
+} from '../utils/roomAccess';
 import { applyQuizAnswerScoreDelta } from '../utils/gameScoreTransactions';
 import {
   OperationType,
@@ -1436,23 +1441,44 @@ class FirebaseClient {
   observeRoomPlayers(
     roomCode: string,
     _hostUid: string,
-    onData: (players: RoomPlayer[]) => void,
+    onData: (players: RoomPlayer[], meta?: { fromCache: boolean }) => void,
     onError?: (err: unknown) => void
   ): () => void {
     const clean = String(roomCode || '').trim().toUpperCase();
     const path = `quiz_rooms/${clean}/players`;
     const q = query(collection(db, 'quiz_rooms', clean, 'players'), where('roomCode', '==', clean));
+    let hasSettledServer = false;
+    let lastEmitKey = '';
     return onSnapshot(
       q,
-      { includeMetadataChanges: true },
       (snap: QuerySnapshot<DocumentData>) => {
+        const fromCache = snap.metadata.fromCache;
+        if (!fromCache) {
+          hasSettledServer = true;
+        }
+        if (
+          !shouldAcceptCollectionSnapshot({
+            fromCache,
+            isEmpty: snap.empty,
+            hasSettledServerSnapshot: hasSettledServer,
+          })
+        ) {
+          return;
+        }
         const list = snap.docs
           .map((d) => {
             const mapped = mapSnapshotDoc<RoomPlayer & Record<string, unknown>>(d);
             return { ...mapped, uid: mapped.playerUid || mapped.id };
           })
-          .sort((a, b) => (b.score || 0) - (a.score || 0));
-        onData(list);
+          .sort(
+            (a, b) =>
+              (b.score || 0) - (a.score || 0) ||
+              String(a.playerUid || a.uid || '').localeCompare(String(b.playerUid || b.uid || ''))
+          );
+        const emitKey = `${hasSettledServer ? 'S' : 'C'}:${buildRoomPlayersSignature(list)}`;
+        if (emitKey === lastEmitKey) return;
+        lastEmitKey = emitKey;
+        onData(list, { fromCache });
       },
       (err) => {
         if (onError) onError(err);
@@ -1515,17 +1541,17 @@ class FirebaseClient {
     }
 
     const roomRef = doc(db, 'quiz_rooms', clean);
-    const roomSnap = await this.getLiveRoomDoc(roomRef, isGuest, `quiz_rooms/${clean}`);
-    if (!roomSnap.exists()) {
-      throw new RoomNotFoundError(`No active room found for PIN ${clean}.`);
-    }
-
     const playersQ = query(collection(db, 'quiz_rooms', clean, 'players'), where('roomCode', '==', clean));
     const messagesQ = query(collection(db, 'quiz_rooms', clean, 'messages'), where('roomCode', '==', clean));
-    const [playersSnap, messagesSnap] = await Promise.all([
+    const [roomSnap, playersSnap, messagesSnap] = await Promise.all([
+      this.getLiveRoomDoc(roomRef, isGuest, `quiz_rooms/${clean}`),
       getDocsFromServer(playersQ).catch(() => getDocs(playersQ)),
       getDocsFromServer(messagesQ).catch(() => getDocs(messagesQ)),
     ]);
+
+    if (!roomSnap.exists()) {
+      throw new RoomNotFoundError(`No active room found for PIN ${clean}.`);
+    }
 
     const room = { ...mapSnapshotDoc<QuizRoom & Record<string, unknown>>(roomSnap), roomCode: clean };
     const isHost = room.hostUid === uid;
@@ -1534,7 +1560,11 @@ class FirebaseClient {
         const mapped = mapSnapshotDoc<RoomPlayer & Record<string, unknown>>(d);
         return { ...mapped, uid: mapped.playerUid || mapped.id };
       })
-      .sort((a, b) => (b.score || 0) - (a.score || 0));
+      .sort(
+        (a, b) =>
+          (b.score || 0) - (a.score || 0) ||
+          String(a.playerUid || a.uid || '').localeCompare(String(b.playerUid || b.uid || ''))
+      );
 
     const messages = messagesSnap.docs
       .map((d) => mapSnapshotDoc<RoomChatMessage & Record<string, unknown>>(d))
@@ -1546,7 +1576,7 @@ class FirebaseClient {
       throw new RoomClosedError('This quiz round has already finished.');
     }
 
-    // Only create/update player roster entry if player is joining fresh (non-host)
+    // Only create player roster entry if player is joining fresh (non-host)
     if (!isHost && !existingPlayer && room.status !== RoomStatus.PODIUM) {
       const cleanNick = String(nickname || 'Friend').trim().slice(0, 24) || 'Friend';
       const cleanColor = String(avatarColor || 'INDIGO').slice(0, 20);
@@ -1592,7 +1622,11 @@ class FirebaseClient {
           updatedAtMs: nowMs,
         };
         existingPlayer = createdPlayer;
-        players = [...players, createdPlayer].sort((a, b) => (b.score || 0) - (a.score || 0));
+        players = [...players, createdPlayer].sort(
+          (a, b) =>
+            (b.score || 0) - (a.score || 0) ||
+            String(a.playerUid || a.uid || '').localeCompare(String(b.playerUid || b.uid || ''))
+        );
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `quiz_rooms/${clean}/players/${uid}`);
       }
@@ -1633,32 +1667,74 @@ class FirebaseClient {
     teamId?: string;
     teamName?: string;
     actorUid?: string;
-  }): Promise<QuizRoom> {
+  }): Promise<{
+    room: QuizRoom;
+    players: RoomPlayer[];
+    messages: RoomChatMessage[];
+    isHost: boolean;
+    answeredQuestionIndex: number;
+    selectedOptionIndex: number | null;
+  }> {
     await this.waitForAuthSettled();
     const { uid, isGuest } = this.resolveRoomActorUid(actorUid);
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) {
       throw new RoomNotFoundError('Enter a valid 6-character Room PIN.');
     }
+
     const roomRef = doc(db, 'quiz_rooms', clean);
-    const roomSnap = await this.getLiveRoomDoc(roomRef, isGuest, `quiz_rooms/${clean}`);
+    const playerRef = doc(db, 'quiz_rooms', clean, 'players', uid);
+    const playersQ = query(collection(db, 'quiz_rooms', clean, 'players'), where('roomCode', '==', clean));
+    const messagesQ = query(collection(db, 'quiz_rooms', clean, 'messages'), where('roomCode', '==', clean));
+
+    const [roomSnap, existingSnap, playersSnap, messagesSnap] = await Promise.all([
+      this.getLiveRoomDoc(roomRef, isGuest, `quiz_rooms/${clean}`),
+      getDocFromServer(playerRef).catch(() => getDoc(playerRef)),
+      getDocsFromServer(playersQ).catch(() => getDocs(playersQ)),
+      getDocsFromServer(messagesQ).catch(() => getDocs(messagesQ)),
+    ]);
+
     if (!roomSnap.exists()) {
       throw new RoomNotFoundError(`No active room found for PIN ${clean}.`);
     }
-    const playerRef = doc(db, 'quiz_rooms', clean, 'players', uid);
-    const existing = await this.getLiveRoomDoc(playerRef, isGuest, `quiz_rooms/${clean}/players/${uid}`);
+
     const room = { ...mapSnapshotDoc<QuizRoom & Record<string, unknown>>(roomSnap), roomCode: clean };
-    if (room.status === RoomStatus.PODIUM && room.hostUid !== uid && !existing.exists()) {
+    const isHost = room.hostUid === uid;
+    if (room.status === RoomStatus.PODIUM && !isHost && !existingSnap.exists()) {
       throw new RoomClosedError('This quiz round has already finished.');
     }
+
+    let players: RoomPlayer[] = playersSnap.docs
+      .map((d): RoomPlayer => {
+        const mapped = mapSnapshotDoc<RoomPlayer & Record<string, unknown>>(d);
+        return { ...mapped, uid: mapped.playerUid || mapped.id };
+      })
+      .sort(
+        (a, b) =>
+          (b.score || 0) - (a.score || 0) ||
+          String(a.playerUid || a.uid || '').localeCompare(String(b.playerUid || b.uid || ''))
+      );
+
+    const messages = messagesSnap.docs
+      .map((d) => mapSnapshotDoc<RoomChatMessage & Record<string, unknown>>(d))
+      .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+
     const path = `quiz_rooms/${clean}/players/${uid}`;
     const cleanNick = String(nickname || 'Friend').trim().slice(0, 24) || 'Friend';
     const cleanColor = String(avatarColor || 'INDIGO').slice(0, 20);
     const cleanTeamId = String(teamId || '').trim().slice(0, 60);
     const cleanTeamName = String(teamName || '').trim().slice(0, 50);
 
+    let existingPlayer: RoomPlayer | null =
+      existingSnap.exists()
+        ? {
+            ...mapSnapshotDoc<RoomPlayer & Record<string, unknown>>(existingSnap),
+            uid,
+          }
+        : players.find((p) => (p.playerUid || p.uid) === uid) ?? null;
+
     try {
-      if (!existing.exists()) {
+      if (!existingSnap.exists()) {
         await setDoc(playerRef, {
           playerUid: uid,
           roomCode: clean,
@@ -1676,19 +1752,84 @@ class FirebaseClient {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-      } else if (room.status !== RoomStatus.PODIUM) {
-        await updateDoc(playerRef, {
+        const createdPlayer: RoomPlayer = {
+          uid,
+          playerUid: uid,
+          roomCode: clean,
+          hostUid: room.hostUid,
           nickname: cleanNick,
           avatarColor: cleanColor,
           teamId: cleanTeamId,
           teamName: cleanTeamName,
-          updatedAt: serverTimestamp(),
-        });
+          score: 0,
+          streak: 0,
+          lastAnswerIndex: -1,
+          lastAnsweredQuestion: -1,
+          lastAnswerCorrect: false,
+          lastPointsEarned: 0,
+        };
+        existingPlayer = createdPlayer;
+        players = [...players.filter((p) => (p.playerUid || p.uid) !== uid), createdPlayer].sort(
+          (a, b) =>
+            (b.score || 0) - (a.score || 0) ||
+            String(a.playerUid || a.uid || '').localeCompare(String(b.playerUid || b.uid || ''))
+        );
+      } else if (room.status !== RoomStatus.PODIUM) {
+        const unchanged =
+          existingPlayer &&
+          existingPlayer.nickname === cleanNick &&
+          existingPlayer.avatarColor === cleanColor &&
+          (existingPlayer.teamId || '') === cleanTeamId &&
+          (existingPlayer.teamName || '') === cleanTeamName;
+        if (!unchanged) {
+          await updateDoc(playerRef, {
+            nickname: cleanNick,
+            avatarColor: cleanColor,
+            teamId: cleanTeamId,
+            teamName: cleanTeamName,
+            updatedAt: serverTimestamp(),
+          });
+          if (existingPlayer) {
+            existingPlayer = {
+              ...existingPlayer,
+              nickname: cleanNick,
+              avatarColor: cleanColor,
+              teamId: cleanTeamId,
+              teamName: cleanTeamName,
+            };
+          }
+        }
+        if (existingPlayer) {
+          players = [...players.filter((p) => (p.playerUid || p.uid) !== uid), existingPlayer].sort(
+            (a, b) =>
+              (b.score || 0) - (a.score || 0) ||
+              String(a.playerUid || a.uid || '').localeCompare(String(b.playerUid || b.uid || ''))
+          );
+        }
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, path);
     }
-    return room;
+
+    const answeredQuestionIndex =
+      typeof existingPlayer?.lastAnsweredQuestion === 'number'
+        ? existingPlayer.lastAnsweredQuestion
+        : -1;
+    const selectedOptionIndex =
+      answeredQuestionIndex >= 0 &&
+      typeof existingPlayer?.lastAnswerIndex === 'number' &&
+      existingPlayer.lastAnswerIndex >= 0
+        ? existingPlayer.lastAnswerIndex
+        : null;
+
+    return {
+      room,
+      players,
+      messages,
+      isHost,
+      answeredQuestionIndex,
+      selectedOptionIndex,
+    };
   }
 
   async updateRoomPlayerTeam(
@@ -1864,13 +2005,30 @@ class FirebaseClient {
     const clean = String(roomCode || '').trim().toUpperCase();
     const path = `quiz_rooms/${clean}/messages`;
     const q = query(collection(db, 'quiz_rooms', clean, 'messages'), where('roomCode', '==', clean));
+    let hasSettledServer = false;
+    let lastEmitKey = '';
     return onSnapshot(
       q,
-      { includeMetadataChanges: true },
       (snap) => {
+        const fromCache = snap.metadata.fromCache;
+        if (!fromCache) {
+          hasSettledServer = true;
+        }
+        if (
+          !shouldAcceptCollectionSnapshot({
+            fromCache,
+            isEmpty: snap.empty,
+            hasSettledServerSnapshot: hasSettledServer,
+          })
+        ) {
+          return;
+        }
         const list = snap.docs
           .map((d) => mapSnapshotDoc<RoomChatMessage & Record<string, unknown>>(d))
           .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+        const emitKey = `${hasSettledServer ? 'S' : 'C'}:${buildRoomMessagesSignature(list)}`;
+        if (emitKey === lastEmitKey) return;
+        lastEmitKey = emitKey;
         onData(list);
       },
       (err) => {
@@ -2690,13 +2848,30 @@ class FirebaseClient {
   ): () => void {
     const clean = String(roomCode || '').trim().toUpperCase();
     const q = query(collection(db, 'arcade_rooms', clean, 'messages'), where('roomCode', '==', clean));
+    let hasSettledServer = false;
+    let lastEmitKey = '';
     return onSnapshot(
       q,
-      { includeMetadataChanges: true },
       (snap) => {
+        const fromCache = snap.metadata.fromCache;
+        if (!fromCache) {
+          hasSettledServer = true;
+        }
+        if (
+          !shouldAcceptCollectionSnapshot({
+            fromCache,
+            isEmpty: snap.empty,
+            hasSettledServerSnapshot: hasSettledServer,
+          })
+        ) {
+          return;
+        }
         const list = snap.docs
           .map((d) => mapSnapshotDoc<RoomChatMessage & Record<string, unknown>>(d))
           .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+        const emitKey = `${hasSettledServer ? 'S' : 'C'}:${buildRoomMessagesSignature(list)}`;
+        if (emitKey === lastEmitKey) return;
+        lastEmitKey = emitKey;
         onData(list);
       },
       () => {}
@@ -2742,12 +2917,14 @@ class FirebaseClient {
       throw new RoomNotFoundError('Enter a valid 6-character Room PIN.');
     }
     const ref = doc(db, 'arcade_rooms', clean);
-    const snap = await this.getLiveRoomDoc(ref, isGuest, `arcade_rooms/${clean}`);
+    const msgsQ = query(collection(db, 'arcade_rooms', clean, 'messages'), where('roomCode', '==', clean));
+    const [snap, msgsSnap] = await Promise.all([
+      this.getLiveRoomDoc(ref, isGuest, `arcade_rooms/${clean}`),
+      getDocsFromServer(msgsQ).catch(() => getDocs(msgsQ)),
+    ]);
     if (!snap.exists()) {
       throw new RoomNotFoundError(`No Cloud Arcade room found for PIN ${clean}.`);
     }
-    const msgsQ = query(collection(db, 'arcade_rooms', clean, 'messages'), where('roomCode', '==', clean));
-    const msgsSnap = await getDocsFromServer(msgsQ).catch(() => getDocs(msgsQ));
     const room = { ...mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(snap), roomCode: clean };
     const messages = msgsSnap.docs
       .map((d) => mapSnapshotDoc<RoomChatMessage & Record<string, unknown>>(d))

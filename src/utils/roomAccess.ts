@@ -211,3 +211,95 @@ export async function assertCloudJoinOnline(params: {
     throw new Error(CLOUD_JOIN_OFFLINE_ERROR);
   }
 }
+
+export interface FocusResumeSyncState {
+  inFlight: boolean;
+  lastCompletedAtMs: number;
+  focusLostAtMs: number;
+}
+
+export function shouldTriggerFocusResumeSync(params: {
+  nowMs: number;
+  isVisible: boolean;
+  navOnline: boolean;
+  state: FocusResumeSyncState;
+  minBurstGapMs?: number;
+}): { run: boolean; queueFollowUp: boolean } {
+  const { nowMs, isVisible, navOnline, state, minBurstGapMs = 150 } = params;
+  if (!isVisible || !navOnline) {
+    return { run: false, queueFollowUp: false };
+  }
+  if (state.inFlight) {
+    return { run: false, queueFollowUp: true };
+  }
+  if (state.focusLostAtMs > state.lastCompletedAtMs) {
+    return { run: true, queueFollowUp: false };
+  }
+  if (nowMs - state.lastCompletedAtMs < minBurstGapMs) {
+    return { run: false, queueFollowUp: false };
+  }
+  return { run: true, queueFollowUp: false };
+}
+
+export function shouldAcceptCollectionSnapshot(params: {
+  fromCache: boolean;
+  isEmpty: boolean;
+  hasSettledServerSnapshot: boolean;
+}): boolean {
+  if (!params.fromCache) return true;
+  if (params.isEmpty && !params.hasSettledServerSnapshot) return false;
+  return true;
+}
+
+export function buildRoomPlayersSignature(
+  players: ReadonlyArray<{
+    uid?: string;
+    playerUid?: string;
+    nickname?: string;
+    avatarColor?: string;
+    teamId?: string;
+    teamName?: string;
+    score?: number;
+    streak?: number;
+    lastAnswerIndex?: number;
+    lastAnsweredQuestion?: number;
+    lastAnswerCorrect?: boolean;
+    lastPointsEarned?: number;
+    lastAnswerText?: string;
+  }>
+): string {
+  return players
+    .map((p) =>
+      [
+        p.playerUid || p.uid || '',
+        p.nickname || '',
+        p.avatarColor || '',
+        p.teamId || '',
+        p.teamName || '',
+        p.score ?? 0,
+        p.streak ?? 0,
+        p.lastAnsweredQuestion ?? -1,
+        p.lastAnswerIndex ?? -1,
+        p.lastAnswerCorrect ? 1 : 0,
+        p.lastPointsEarned ?? 0,
+        p.lastAnswerText || '',
+      ].join(':')
+    )
+    .join('|');
+}
+
+export function buildRoomMessagesSignature(
+  messages: ReadonlyArray<{
+    id?: string;
+    senderUid?: string;
+    senderName?: string;
+    text?: string;
+    messageType?: string;
+    createdAtMs?: number;
+  }>
+): string {
+  return messages
+    .map((m) => `${m.id || ''}:${m.senderUid || ''}:${m.messageType || ''}:${m.text || ''}:${m.createdAtMs ?? 0}`)
+    .join('|');
+}
+

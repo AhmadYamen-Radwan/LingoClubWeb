@@ -11,6 +11,8 @@ import {
   CLOUD_JOIN_OFFLINE_ERROR,
   STALE_CLOUD_ROOM_MAX_AGE_MS,
   assertCloudJoinOnline,
+  buildRoomMessagesSignature,
+  buildRoomPlayersSignature,
   clearRoomClosed,
   ensureGuestProfileUserId,
   filterActiveCloudRooms,
@@ -20,8 +22,10 @@ import {
   isRoomNotFoundLikeError,
   markRoomClosed,
   resolveEffectiveUid,
+  shouldAcceptCollectionSnapshot,
   shouldAcceptRoomSnapshot,
   shouldRestoreBookmarkedRoom,
+  shouldTriggerFocusResumeSync,
 } from './roomAccess';
 
 function createMemoryStorage(): Storage {
@@ -631,6 +635,120 @@ test('filterActiveCloudRooms filters Quiz/Arcade/Speaking discovery rooms cleanl
   assert.equal(nearbySync.getHostArcadeRoom(aRoom.roomCode), null);
   assert.equal(nearbySync.getSpeakingRoom(sRoom.roomCode), null);
 });
+
+test('shouldTriggerFocusResumeSync immediately restores after focus loss without 1500ms drops and queues overlapping triggers', () => {
+  // 1. Even if last sync completed only 200ms ago, losing focus & returning restores immediately
+  assert.deepEqual(
+    shouldTriggerFocusResumeSync({
+      nowMs: 1200,
+      isVisible: true,
+      navOnline: true,
+      state: { inFlight: false, lastCompletedAtMs: 1000, focusLostAtMs: 1150 },
+    }),
+    { run: true, queueFollowUp: false }
+  );
+
+  // 2. Simultaneous focus + visibilitychange + pageshow within burst window coalesces when focus wasn't lost again
+  assert.deepEqual(
+    shouldTriggerFocusResumeSync({
+      nowMs: 1050,
+      isVisible: true,
+      navOnline: true,
+      state: { inFlight: false, lastCompletedAtMs: 1000, focusLostAtMs: 900 },
+    }),
+    { run: false, queueFollowUp: false }
+  );
+
+  // 3. In-flight overlap queues one immediate follow-up sync rather than silently dropping focus recovery
+  assert.deepEqual(
+    shouldTriggerFocusResumeSync({
+      nowMs: 1300,
+      isVisible: true,
+      navOnline: true,
+      state: { inFlight: true, lastCompletedAtMs: 1000, focusLostAtMs: 1250 },
+    }),
+    { run: false, queueFollowUp: true }
+  );
+
+  // 4. Hidden or offline skips sync cleanly
+  assert.deepEqual(
+    shouldTriggerFocusResumeSync({
+      nowMs: 1300,
+      isVisible: false,
+      navOnline: true,
+      state: { inFlight: false, lastCompletedAtMs: 1000, focusLostAtMs: 1250 },
+    }),
+    { run: false, queueFollowUp: false }
+  );
+  assert.deepEqual(
+    shouldTriggerFocusResumeSync({
+      nowMs: 1300,
+      isVisible: true,
+      navOnline: false,
+      state: { inFlight: false, lastCompletedAtMs: 1000, focusLostAtMs: 1250 },
+    }),
+    { run: false, queueFollowUp: false }
+  );
+});
+
+test('shouldAcceptCollectionSnapshot suppresses empty initial fromCache frames without blocking authoritative server empty updates', () => {
+  // Empty IndexedDB cache frame before server settles -> suppress so joined players are never wiped
+  assert.equal(
+    shouldAcceptCollectionSnapshot({
+      fromCache: true,
+      isEmpty: true,
+      hasSettledServerSnapshot: false,
+    }),
+    false
+  );
+
+  // Populated cache frame -> accept immediately
+  assert.equal(
+    shouldAcceptCollectionSnapshot({
+      fromCache: true,
+      isEmpty: false,
+      hasSettledServerSnapshot: false,
+    }),
+    true
+  );
+
+  // Authoritative empty server snapshot -> accept (e.g. players actually left)
+  assert.equal(
+    shouldAcceptCollectionSnapshot({
+      fromCache: false,
+      isEmpty: true,
+      hasSettledServerSnapshot: true,
+    }),
+    true
+  );
+});
+
+test('buildRoomPlayersSignature and buildRoomMessagesSignature detect identical vs changed concurrent room payloads', () => {
+  const sigA = buildRoomPlayersSignature([
+    { playerUid: 'u1', nickname: 'Ali', score: 900, lastAnsweredQuestion: 0, lastAnswerIndex: 1, lastAnswerCorrect: true },
+    { playerUid: 'u2', nickname: 'Sara', score: 0, lastAnsweredQuestion: -1, lastAnswerIndex: -1, lastAnswerCorrect: false },
+  ]);
+  const sigB = buildRoomPlayersSignature([
+    { playerUid: 'u1', nickname: 'Ali', score: 900, lastAnsweredQuestion: 0, lastAnswerIndex: 1, lastAnswerCorrect: true },
+    { playerUid: 'u2', nickname: 'Sara', score: 0, lastAnsweredQuestion: -1, lastAnswerIndex: -1, lastAnswerCorrect: false },
+  ]);
+  const sigC = buildRoomPlayersSignature([
+    { playerUid: 'u1', nickname: 'Ali', score: 900, lastAnsweredQuestion: 0, lastAnswerIndex: 1, lastAnswerCorrect: true },
+    { playerUid: 'u2', nickname: 'Sara', score: 820, lastAnsweredQuestion: 0, lastAnswerIndex: 1, lastAnswerCorrect: true },
+  ]);
+  assert.equal(sigA, sigB);
+  assert.notEqual(sigA, sigC);
+
+  const msgA = buildRoomMessagesSignature([{ id: 'm1', senderUid: 'u1', text: 'Ready!', messageType: 'TEXT', createdAtMs: 100 }]);
+  const msgB = buildRoomMessagesSignature([{ id: 'm1', senderUid: 'u1', text: 'Ready!', messageType: 'TEXT', createdAtMs: 100 }]);
+  const msgC = buildRoomMessagesSignature([
+    { id: 'm1', senderUid: 'u1', text: 'Ready!', messageType: 'TEXT', createdAtMs: 100 },
+    { id: 'm2', senderUid: 'u2', text: 'Go!', messageType: 'TEXT', createdAtMs: 105 },
+  ]);
+  assert.equal(msgA, msgB);
+  assert.notEqual(msgA, msgC);
+});
+
 
 
 

@@ -348,19 +348,18 @@ export const QuizArenaView: React.FC = () => {
   useEffect(() => {
     if (roomStatus !== RoomStatus.QUESTION) return;
     if (isSlideQuestion(roomCurrentQuestion)) {
-      setRoomTimeLeft(0);
+      setRoomTimeLeft((prev) => (prev === 0 ? prev : 0));
       return;
     }
     const limit = Math.max(5, resolveQuestionLimitSec(roomCurrentQuestion, DifficultyLevel.MEDIUM));
     const update = () => {
-      setRoomTimeLeft(
-        computeLiveQuestionRemainingSec({
-          limitSec: limit,
-          questionStartedAtMs: roomQuestionStartedAtMs,
-          paused: roomPaused,
-          pausedRemainingSec: roomPausedRemainingSec,
-        })
-      );
+      const next = computeLiveQuestionRemainingSec({
+        limitSec: limit,
+        questionStartedAtMs: roomQuestionStartedAtMs,
+        paused: roomPaused,
+        pausedRemainingSec: roomPausedRemainingSec,
+      });
+      setRoomTimeLeft((prev) => (prev === next ? prev : next));
     };
     update();
     if (roomPaused) return;
@@ -368,11 +367,13 @@ export const QuizArenaView: React.FC = () => {
       if (document.visibilityState === 'visible') update();
     };
     window.addEventListener('focus', update);
+    window.addEventListener('pageshow', update);
     document.addEventListener('visibilitychange', handleVisibility);
     const id = window.setInterval(update, 400);
     return () => {
       window.clearInterval(id);
       window.removeEventListener('focus', update);
+      window.removeEventListener('pageshow', update);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [roomCurrentQuestion, roomPaused, roomPausedRemainingSec, roomQuestionStartedAtMs, roomStatus]);
@@ -380,6 +381,8 @@ export const QuizArenaView: React.FC = () => {
   // Host auto-reveal: triggers automatically on question timeout OR as soon as every contender answers
   const autoRevealTriggeredKeyRef = useRef<string>('');
   const celebratedRoomRoundsRef = useRef<Set<string>>(new Set());
+  const allAnsweredTimeoutRef = useRef<number | undefined>(undefined);
+  const evaluateAutoRevealRef = useRef<() => void>(() => {});
   const roomPlayersList = useMemo(() => roomSession?.players || [], [roomSession?.players]);
   const roomLeaderboardList = useMemo(
     () => roomSession?.room?.leaderboard || [],
@@ -400,6 +403,61 @@ export const QuizArenaView: React.FC = () => {
       currentUid
     );
   }, [currentUid, roomLeaderboardList, roomPlayersList, roomQuestionIndex, roomStatus]);
+
+  const slideReadinessMemo = useMemo(
+    () =>
+      evaluateStorylineSlideReadiness({
+        status: roomStatus,
+        question: roomCurrentQuestion,
+        players: roomPlayersList,
+        questionIndex: roomQuestionIndex,
+        isStoryline: roomSession?.room?.isStoryline,
+      }),
+    [roomCurrentQuestion, roomPlayersList, roomQuestionIndex, roomSession?.room?.isStoryline, roomStatus]
+  );
+
+  const optionVotesMemo = useMemo(
+    () => computeAnswerDistribution(roomPlayersList, roomQuestionIndex, roomCurrentQuestion?.options?.length || 4),
+    [roomCurrentQuestion?.options?.length, roomPlayersList, roomQuestionIndex]
+  );
+
+  const typedResponsesMemo = useMemo(
+    () =>
+      isTypeAnswerQuestion(roomCurrentQuestion)
+        ? summarizeTypeAnswerResponses(roomPlayersList, roomQuestionIndex)
+        : [],
+    [roomCurrentQuestion, roomPlayersList, roomQuestionIndex]
+  );
+
+  const lobbyTeamMetricsMemo = useMemo<Record<string, ArcadeTeamMetric>>(() => {
+    const lobbyTeams = DEFAULT_BATTLE_TEAMS.slice(0, 2);
+    const metrics: Record<string, ArcadeTeamMetric> = {};
+    const qTotal = Math.max(1, roomSession?.room?.questions?.length || 1);
+    lobbyTeams.forEach((lt, idx) => {
+      const members = roomPlayersList.filter((pl, pIdx) => (pl.teamId ? pl.teamId === lt.id : pIdx % 2 === idx));
+      const pts = members.reduce((s, pl) => s + Number(pl.score || 0), 0);
+      const attempted = members.reduce(
+        (s, pl) => s + Math.max(0, Number(pl.lastAnsweredQuestion ?? -1) + 1),
+        0
+      );
+      const completed = members.filter((pl) => pl.lastAnswerCorrect).length;
+      metrics[lt.id] = {
+        teamId: lt.id,
+        teamName: lt.name,
+        accentColor: lt.accentColor,
+        points: pts,
+        completedTasks: completed,
+        targetTasks: qTotal,
+        attemptedTasks: attempted,
+        correctTasks: completed,
+        accuracyPct: attempted > 0 ? Math.round((completed / attempted) * 100) : 100,
+        streak: members.reduce((mx, pl) => Math.max(mx, pl.streak || 0), 0),
+        memberNames: members.map((m) => m.nickname),
+        lastEvent: members.length > 0 ? `${members.length} contender(s) in lobby` : 'Open team slot',
+      };
+    });
+    return metrics;
+  }, [roomPlayersList, roomSession?.room?.questions?.length]);
 
   useEffect(() => {
     if (!roomCodeForEffect || roomStatus === RoomStatus.LOBBY) {
@@ -435,88 +493,154 @@ export const QuizArenaView: React.FC = () => {
     triggerConfetti,
   ]);
 
+  const autoRevealInputsRef = useRef({
+    roomStatus,
+    roomCurrentQuestion,
+    roomQuestionStartedAtMs,
+    roomPaused,
+    roomPausedRemainingSec,
+    roomPlayersList,
+    roomQuestionIndex,
+    roomCodeForEffect,
+    isHostForEffect,
+    advanceRoomPhase,
+    playEffect,
+    toast,
+  });
+  autoRevealInputsRef.current = {
+    roomStatus,
+    roomCurrentQuestion,
+    roomQuestionStartedAtMs,
+    roomPaused,
+    roomPausedRemainingSec,
+    roomPlayersList,
+    roomQuestionIndex,
+    roomCodeForEffect,
+    isHostForEffect,
+    advanceRoomPhase,
+    playEffect,
+    toast,
+  };
+
+  const hasTimedQuestionForEffect = Boolean(roomCurrentQuestion && !isSlideQuestion(roomCurrentQuestion));
+
   useEffect(() => {
+    const clearPendingRevealTimer = () => {
+      if (allAnsweredTimeoutRef.current !== undefined) {
+        window.clearTimeout(allAnsweredTimeoutRef.current);
+        allAnsweredTimeoutRef.current = undefined;
+      }
+    };
+
     if (
       !isHostForEffect ||
       !roomCodeForEffect ||
       roomStatus !== RoomStatus.QUESTION ||
       roomPaused ||
-      !roomCurrentQuestion ||
-      isSlideQuestion(roomCurrentQuestion)
+      !hasTimedQuestionForEffect
     ) {
+      clearPendingRevealTimer();
+      evaluateAutoRevealRef.current = () => {};
       return;
     }
 
     const roundKey = `${roomCodeForEffect}:${roomQuestionIndex}`;
-    if (autoRevealTriggeredKeyRef.current === roundKey) return;
+    if (autoRevealTriggeredKeyRef.current === roundKey) {
+      clearPendingRevealTimer();
+      evaluateAutoRevealRef.current = () => {};
+      return;
+    }
 
-    let timeoutId: number | undefined;
     const triggerReveal = (reason: 'ALL_ANSWERED' | 'TIMEOUT') => {
+      const snap = autoRevealInputsRef.current;
+      if (
+        !snap.isHostForEffect ||
+        snap.roomCodeForEffect !== roomCodeForEffect ||
+        snap.roomStatus !== RoomStatus.QUESTION ||
+        snap.roomPaused ||
+        snap.roomQuestionIndex !== roomQuestionIndex
+      ) {
+        return;
+      }
       if (autoRevealTriggeredKeyRef.current === roundKey) return;
+      clearPendingRevealTimer();
       autoRevealTriggeredKeyRef.current = roundKey;
-      playEffect('answer-reveal');
-      toast(
+      snap.playEffect('answer-reveal');
+      snap.toast(
         reason === 'ALL_ANSWERED'
           ? 'Everyone answered — answer revealed!'
           : "Time's up — answer revealed!",
         'info'
       );
-      void advanceRoomPhase(RoomStatus.REVEAL, roomQuestionIndex).catch((err) => {
+      void snap.advanceRoomPhase(RoomStatus.REVEAL, roomQuestionIndex).catch((err) => {
         autoRevealTriggeredKeyRef.current = '';
-        toast(formatRoomErrorMessage(err, 'Could not auto-reveal answer.'), 'error');
+        snap.toast(formatRoomErrorMessage(err, 'Could not auto-reveal answer.'), 'error');
       });
     };
 
     const evaluateNow = () => {
+      const snap = autoRevealInputsRef.current;
+      if (
+        !snap.isHostForEffect ||
+        snap.roomCodeForEffect !== roomCodeForEffect ||
+        snap.roomStatus !== RoomStatus.QUESTION ||
+        snap.roomPaused ||
+        snap.roomQuestionIndex !== roomQuestionIndex ||
+        !snap.roomCurrentQuestion ||
+        isSlideQuestion(snap.roomCurrentQuestion)
+      ) {
+        return;
+      }
+      if (autoRevealTriggeredKeyRef.current === roundKey) return;
       const evalResult = evaluateLiveRoomAutoReveal({
-        status: roomStatus,
-        question: roomCurrentQuestion,
-        questionStartedAtMs: roomQuestionStartedAtMs,
-        paused: roomPaused,
-        pausedRemainingSec: roomPausedRemainingSec,
-        players: roomPlayersList,
-        questionIndex: roomQuestionIndex,
+        status: snap.roomStatus,
+        question: snap.roomCurrentQuestion,
+        questionStartedAtMs: snap.roomQuestionStartedAtMs,
+        paused: snap.roomPaused,
+        pausedRemainingSec: snap.roomPausedRemainingSec,
+        players: snap.roomPlayersList,
+        questionIndex: snap.roomQuestionIndex,
         difficulty: DifficultyLevel.MEDIUM,
         nowMs: Date.now(),
       });
       if (!evalResult.shouldReveal || !evalResult.reason) return;
       if (evalResult.reason === 'ALL_ANSWERED') {
-        if (timeoutId === undefined) {
-          timeoutId = window.setTimeout(() => triggerReveal('ALL_ANSWERED'), 450);
+        if (allAnsweredTimeoutRef.current === undefined) {
+          allAnsweredTimeoutRef.current = window.setTimeout(() => {
+            allAnsweredTimeoutRef.current = undefined;
+            triggerReveal('ALL_ANSWERED');
+          }, 150);
         }
       } else {
         triggerReveal('TIMEOUT');
       }
     };
 
+    evaluateAutoRevealRef.current = evaluateNow;
     evaluateNow();
+
     const handleFocus = () => evaluateNow();
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') evaluateNow();
     };
     window.addEventListener('focus', handleFocus);
+    window.addEventListener('pageshow', handleFocus);
     document.addEventListener('visibilitychange', handleVisibility);
     const intervalId = window.setInterval(evaluateNow, 250);
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('pageshow', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
-      if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+      clearPendingRevealTimer();
+      evaluateAutoRevealRef.current = () => {};
     };
-  }, [
-    advanceRoomPhase,
-    isHostForEffect,
-    playEffect,
-    roomCodeForEffect,
-    roomCurrentQuestion,
-    roomPaused,
-    roomPausedRemainingSec,
-    roomPlayersList,
-    roomQuestionIndex,
-    roomQuestionStartedAtMs,
-    roomStatus,
-    toast,
-  ]);
+  }, [hasTimedQuestionForEffect, isHostForEffect, roomCodeForEffect, roomPaused, roomQuestionIndex, roomStatus]);
+
+  // Immediately re-evaluate host auto-reveal whenever player answers or server focus recovery updates room state
+  useEffect(() => {
+    evaluateAutoRevealRef.current();
+  }, [roomPlayersList, roomQuestionStartedAtMs, roomPausedRemainingSec]);
 
   const startSoloBlitz = (pack: QuizPack) => {
     const prepared = {
@@ -809,24 +933,11 @@ export const QuizArenaView: React.FC = () => {
     const answeredCount = players.filter(
       (p) => Number(p.lastAnsweredQuestion ?? -1) === room.currentQuestionIndex
     ).length;
-    const slideReadiness = evaluateStorylineSlideReadiness({
-      status: room.status,
-      question: q,
-      players,
-      questionIndex: room.currentQuestionIndex,
-      isStoryline: room.isStoryline,
-    });
-
-    const revealStandings = buildRevealLeaderboardStandings(
-      players,
-      room.leaderboard || [],
-      room.currentQuestionIndex,
-      currentUid
-    );
-
-    const optionVotes = computeAnswerDistribution(players, room.currentQuestionIndex, q?.options?.length || 4);
+    const slideReadiness = slideReadinessMemo;
+    const revealStandings = revealStandingsForEffect;
+    const optionVotes = optionVotesMemo;
     const totalVotes = Math.max(1, optionVotes.reduce((sum, n) => sum + n, 0));
-    const typedResponses = isTypeQ ? summarizeTypeAnswerResponses(players, room.currentQuestionIndex) : [];
+    const typedResponses = typedResponsesMemo;
 
     const handlePlayerAnswer = async (optIdx: number) => {
       if (!q || !canSubmitRoomAnswer || room.status !== RoomStatus.QUESTION || isSlide) return;
@@ -1123,33 +1234,6 @@ export const QuizArenaView: React.FC = () => {
 
                 {(() => {
                   const lobbyTeams = DEFAULT_BATTLE_TEAMS.slice(0, 2);
-                  const metrics: Record<string, ArcadeTeamMetric> = {};
-                  const qTotal = Math.max(1, room.questions.length);
-                  lobbyTeams.forEach((lt, idx) => {
-                    const members = players.filter((pl, pIdx) =>
-                      pl.teamId ? pl.teamId === lt.id : pIdx % 2 === idx
-                    );
-                    const pts = members.reduce((s, pl) => s + Number(pl.score || 0), 0);
-                    const attempted = members.reduce(
-                      (s, pl) => s + Math.max(0, Number(pl.lastAnsweredQuestion ?? -1) + 1),
-                      0
-                    );
-                    const completed = members.filter((pl) => pl.lastAnswerCorrect).length;
-                    metrics[lt.id] = {
-                      teamId: lt.id,
-                      teamName: lt.name,
-                      accentColor: lt.accentColor,
-                      points: pts,
-                      completedTasks: completed,
-                      targetTasks: qTotal,
-                      attemptedTasks: attempted,
-                      correctTasks: completed,
-                      accuracyPct: attempted > 0 ? Math.round((completed / attempted) * 100) : 100,
-                      streak: members.reduce((mx, pl) => Math.max(mx, pl.streak || 0), 0),
-                      memberNames: members.map((m) => m.nickname),
-                      lastEvent: members.length > 0 ? `${members.length} contender(s) in lobby` : 'Open team slot',
-                    };
-                  });
                   const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
                   return (
                     <ArcadeTeamProgress
@@ -1158,7 +1242,7 @@ export const QuizArenaView: React.FC = () => {
                       hostName={room.hostName}
                       status="LOBBY"
                       teams={lobbyTeams}
-                      teamMetrics={metrics}
+                      teamMetrics={lobbyTeamMetricsMemo}
                       myTeamId={me?.teamId}
                       onSelectTeam={
                         !isHost && me
@@ -1808,8 +1892,8 @@ export const QuizArenaView: React.FC = () => {
               {players.length === 0 ? (
                 <span className="xs muted">Players who join with PIN {room.roomCode} appear here live.</span>
               ) : (
-                <div className="stack-xs">
-                  {players.slice(0, 8).map((p) => {
+                <div className="stack-xs chat-feed-scroll" style={{ maxHeight: 240, overflowY: 'auto' }}>
+                  {players.map((p) => {
                     const answeredNow = Number(p.lastAnsweredQuestion ?? -1) === room.currentQuestionIndex;
                     return (
                       <div key={p.playerUid || p.uid} className="row-between" style={{ gap: 8 }}>
