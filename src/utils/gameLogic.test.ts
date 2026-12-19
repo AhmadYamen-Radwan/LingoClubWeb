@@ -6,8 +6,11 @@ import {
   evaluateVaultGuess,
   filterPlayablePool,
   filterStickers,
+  formatQuizKickControlMessage,
+  formatQuizLockControlMessage,
   isSystemControlMessage,
   parseKahootCsv,
+  parseQuizRoomControlState,
   parseStickerMessage,
   quizToKahootCsv,
 } from './gameLogic';
@@ -51,11 +54,34 @@ test('filterPlayablePool returns matching CEFR items and falls back cleanly', ()
   assert.equal(filterPlayablePool(items, 'A2', (x) => x.level).length, 2);
 });
 
-test('isSystemControlMessage suppresses [LEAVE|...] and [BUZZ|...] from public chat', () => {
+test('isSystemControlMessage suppresses [LEAVE|...], [BUZZ|...], [LOCK|...], and [KICK|...] from public chat', () => {
   assert.equal(isSystemControlMessage('[LEAVE|p1|Maya]'), true);
   assert.equal(isSystemControlMessage('[BUZZ|team_falcon|Falcon Squad]'), true);
+  assert.equal(isSystemControlMessage(formatQuizLockControlMessage(true)), true);
+  assert.equal(isSystemControlMessage(formatQuizLockControlMessage(false)), true);
+  assert.equal(isSystemControlMessage(formatQuizKickControlMessage('player_42')), true);
   assert.equal(isSystemControlMessage('Great answer everyone!'), false);
   assert.equal(isSystemControlMessage(encodeStickerMessage(WHATSAPP_STICKERS[0])), false);
+});
+
+test('parseQuizRoomControlState obeys hostSender messages only and applies latest lock state', () => {
+  const control = parseQuizRoomControlState([
+    { hostSender: true, text: formatQuizLockControlMessage(true), createdAtMs: 10 },
+    // Spoofed guest messages MUST be ignored
+    { hostSender: false, text: formatQuizLockControlMessage(false), createdAtMs: 20 },
+    { hostSender: false, text: formatQuizKickControlMessage('host_uid'), createdAtMs: 25 },
+    { hostSender: true, text: formatQuizKickControlMessage('bad_actor_1'), createdAtMs: 30 },
+    { hostSender: true, text: 'Regular host message', createdAtMs: 35 },
+  ]);
+  assert.equal(control.locked, true);
+  assert.equal(control.kickedUids.has('bad_actor_1'), true);
+  assert.equal(control.kickedUids.has('host_uid'), false);
+
+  const unlocked = parseQuizRoomControlState([
+    { hostSender: true, text: formatQuizLockControlMessage(true), createdAtMs: 10 },
+    { hostSender: true, text: formatQuizLockControlMessage(false), createdAtMs: 40 },
+  ]);
+  assert.equal(unlocked.locked, false);
 });
 
 test('WhatsApp stickers encode, parse, categorize, and filter correctly', () => {

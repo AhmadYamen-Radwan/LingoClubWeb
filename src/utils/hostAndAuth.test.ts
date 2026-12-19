@@ -791,6 +791,134 @@ test('joinLocalQuizRoom keeps quiz contenders individual without team assignment
   assert.equal(player.teamName, undefined);
 });
 
+test('nearbySync setLocalQuizLocked and kickLocalQuizPlayer block fresh joins and kicked players while preserving existing players', (t) => {
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevStorage = (globalThis as Record<string, unknown>).localStorage;
+  const storage = createMemoryStorage();
+  (globalThis as Record<string, unknown>).window = { localStorage: storage };
+  (globalThis as Record<string, unknown>).localStorage = storage;
 
+  t.after(() => {
+    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWindow;
+    if (prevStorage === undefined) delete (globalThis as Record<string, unknown>).localStorage;
+    else (globalThis as Record<string, unknown>).localStorage = prevStorage;
+  });
 
+  const room = nearbySync.createLocalQuizRoom({
+    hostUid: 'host_lock_1',
+    hostName: 'Host',
+    quizTitle: 'Locked Room Quiz',
+    cefrLevel: 'B1',
+    questions: [
+      {
+        type: 'MULTIPLE_CHOICE',
+        prompt: 'Pick B',
+        options: ['A', 'B', 'C', 'D'],
+        correctIndex: 1,
+      },
+    ],
+  });
 
+  // Player 1 joins while unlocked
+  nearbySync.joinLocalQuizRoom({
+    roomCode: room.roomCode,
+    playerUid: 'p_stay',
+    nickname: 'Nadia',
+    avatarColor: 'MINT',
+  });
+
+  // Host locks room
+  const locked = nearbySync.setLocalQuizLocked(room.roomCode, true);
+  assert.equal(locked?.locked, true);
+
+  // Fresh player cannot join locked room
+  assert.throws(
+    () =>
+      nearbySync.joinLocalQuizRoom({
+        roomCode: room.roomCode,
+        playerUid: 'p_late',
+        nickname: 'Latecomer',
+        avatarColor: 'CORAL',
+      }),
+    /locked/i
+  );
+
+  // Already-joined player can still reconnect while locked
+  const reconnected = nearbySync.joinLocalQuizRoom({
+    roomCode: room.roomCode,
+    playerUid: 'p_stay',
+    nickname: 'Nadia',
+    avatarColor: 'MINT',
+  });
+  assert.ok(reconnected.players.p_stay);
+
+  // Host kicks p_stay -> removed from roster and blocked from rejoining even after unlock
+  const afterKick = nearbySync.kickLocalQuizPlayer(room.roomCode, 'p_stay');
+  assert.equal(afterKick?.players.p_stay, undefined);
+  assert.equal(afterKick?.kickedUids?.includes('p_stay'), true);
+
+  nearbySync.setLocalQuizLocked(room.roomCode, false);
+  assert.throws(
+    () =>
+      nearbySync.joinLocalQuizRoom({
+        roomCode: room.roomCode,
+        playerUid: 'p_stay',
+        nickname: 'Nadia',
+        avatarColor: 'MINT',
+      }),
+    /removed/i
+  );
+  // Host cannot kick self
+  assert.equal(nearbySync.kickLocalQuizPlayer(room.roomCode, 'host_lock_1'), null);
+});
+
+test('computeQuizStreakBonus and annotateStandingsMomentum flag streak bonuses, on-fire, rank deltas, and comebacks', async () => {
+  const { computeQuizStreakBonus, annotateStandingsMomentum } = await import('./quizLogic');
+  assert.equal(computeQuizStreakBonus(1, true), 0);
+  assert.equal(computeQuizStreakBonus(2, true), 50);
+  assert.equal(computeQuizStreakBonus(4, true), 150);
+  assert.equal(computeQuizStreakBonus(9, true), 250);
+  assert.equal(computeQuizStreakBonus(5, false), 0);
+
+  const annotated = annotateStandingsMomentum(
+    [
+      {
+        rank: 1,
+        playerUid: 'u_comeback',
+        nickname: 'Omar',
+        avatarColor: 'INDIGO',
+        score: 2100,
+        streak: 3,
+        lastPointsEarned: 950,
+        lastAnswerCorrect: true,
+        answeredThisQuestion: true,
+        isCurrentUser: true,
+      },
+      {
+        rank: 2,
+        playerUid: 'u_slip',
+        nickname: 'Sara',
+        avatarColor: 'CORAL',
+        score: 1800,
+        streak: 0,
+        lastPointsEarned: 0,
+        lastAnswerCorrect: false,
+        answeredThisQuestion: true,
+        isCurrentUser: false,
+      },
+    ],
+    { u_slip: 1, u_comeback: 4 },
+    2
+  );
+
+  assert.equal(annotated[0].rankDelta, 3);
+  assert.equal(annotated[0].streakBonus, 100);
+  assert.equal(annotated[0].isOnFire, true);
+  assert.equal(annotated[0].isComeback, true);
+
+  assert.equal(annotated[1].rankDelta, -1);
+  assert.equal(annotated[1].streakBonus, 0);
+  assert.equal(annotated[1].isOnFire, false);
+  assert.equal(annotated[1].isComeback, false);
+});

@@ -41,6 +41,7 @@ import {
   shouldAcceptCollectionSnapshot,
 } from '../utils/roomAccess';
 import { applyQuizAnswerScoreDelta } from '../utils/gameScoreTransactions';
+import { parseQuizRoomControlState } from '../utils/gameLogic';
 import {
   OperationType,
   auth,
@@ -1566,10 +1567,21 @@ class FirebaseClient {
       .map((d) => mapSnapshotDoc<RoomChatMessage & Record<string, unknown>>(d))
       .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
 
+    const control = parseQuizRoomControlState(messages);
+    room.locked = control.locked;
+
     let existingPlayer = players.find((p) => (p.playerUid || p.uid) === uid) ?? null;
+
+    if (!isHost && control.kickedUids.has(uid)) {
+      throw new RoomClosedError('You were removed from this room by the host.');
+    }
 
     if (!isHost && room.status === RoomStatus.PODIUM && !existingPlayer) {
       throw new RoomClosedError('This quiz round has already finished.');
+    }
+
+    if (!isHost && !existingPlayer && control.locked) {
+      throw new RoomClosedError('This room is locked by the host.');
     }
 
     // Only create player roster entry if player is joining fresh (non-host)
@@ -1704,6 +1716,16 @@ class FirebaseClient {
     const messages = messagesSnap.docs
       .map((d) => mapSnapshotDoc<RoomChatMessage & Record<string, unknown>>(d))
       .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
+
+    const control = parseQuizRoomControlState(messages);
+    room.locked = control.locked;
+
+    if (!isHost && control.kickedUids.has(uid)) {
+      throw new RoomClosedError('You were removed from this room by the host.');
+    }
+    if (!isHost && !existingSnap.exists() && control.locked) {
+      throw new RoomClosedError('This room is locked by the host.');
+    }
 
     const path = `quiz_rooms/${clean}/players/${uid}`;
     const cleanNick = String(nickname || 'Friend').trim().slice(0, 24) || 'Friend';

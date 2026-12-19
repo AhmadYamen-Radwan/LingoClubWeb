@@ -73,7 +73,10 @@ import {
   resolveQuestionLimitSec,
 } from '../utils/quizLogic';
 import {
+  formatQuizKickControlMessage,
+  formatQuizLockControlMessage,
   isSystemControlMessage,
+  parseQuizRoomControlState,
   resolveAutoResumeRoute,
   resolveInitialRouteFromSearch,
 } from '../utils/gameLogic';
@@ -340,6 +343,9 @@ export interface AppContextValue {
   leaveRoom: () => Promise<void>;
   advanceRoomPhase: (newStatus: RoomStatus | string, nextQuestionIndex?: number) => Promise<void>;
   toggleRoomPause: () => Promise<void>;
+  toggleRoomLock: () => Promise<void>;
+  kickRoomPlayer: (playerUid: string, nickname?: string) => Promise<void>;
+  syncQuizRoomNow: (silent?: boolean) => Promise<void>;
   extendRoomTimer: (extraSec?: number) => Promise<void>;
   submitRoomAnswer: (
     selectedIndex: number,
@@ -1250,6 +1256,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           delete prevPlayersByRoomRef.current[prev.roomCode];
           return null;
         }
+        if (!prev.isHost && localRoom.kickedUids?.includes(currentUidRef.current)) {
+          markRoomClosed(closedRoomCodesRef.current, prev.roomCode);
+          if (
+            activeRoomBookmarkRef.current?.kind === 'QUIZ' &&
+            activeRoomBookmarkRef.current.roomCode === prev.roomCode
+          ) {
+            setRoomBookmarkRef.current(null);
+          }
+          toast('You were removed from this room by the host.', 'info');
+          delete prevPlayersByRoomRef.current[prev.roomCode];
+          return null;
+        }
         const nextPlayers = Object.values(localRoom.players || {}).sort(
           (a, b) => (b.score || 0) - (a.score || 0)
         );
@@ -1467,7 +1485,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!shouldAcceptRoomSnapshot({ roomCode: room.roomCode, closedCodes: closedRoomCodesRef.current })) {
           return;
         }
-        setRoomSession((prev) => (prev && prev.roomCode === cloudRoomCode ? { ...prev, room } : prev));
+        setRoomSession((prev) =>
+          prev && prev.roomCode === cloudRoomCode
+            ? {
+                ...prev,
+                room: {
+                  ...room,
+                  locked: Boolean(prev.room?.locked),
+                },
+              }
+            : prev
+        );
       },
       () => {
         setFirestoreConnected(false);
@@ -1481,10 +1509,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!shouldAcceptRoomSnapshot({ roomCode: cloudRoomCode, closedCodes: closedRoomCodesRef.current })) {
           return;
         }
+        const control = parseQuizRoomControlState(msgs);
+        if (!cloudIsHostRef.current && control.kickedUids.has(currentUidRef.current)) {
+          markRoomClosed(closedRoomCodesRef.current, cloudRoomCode);
+          delete prevPlayersByRoomRef.current[cloudRoomCode];
+          if (
+            activeRoomBookmarkRef.current?.kind === 'QUIZ' &&
+            activeRoomBookmarkRef.current.roomCode === cloudRoomCode
+          ) {
+            setRoomBookmarkRef.current(null);
+          }
+          toastRef.current('You were removed from this room by the host.', 'info');
+          setRoomSession(null);
+          return;
+        }
         const visibleMsgs = msgs.filter((m) => !isSystemControlMessage(m.text));
-        setRoomSession((prev) =>
-          prev && prev.roomCode === cloudRoomCode ? { ...prev, roomMessages: visibleMsgs } : prev
-        );
+        setRoomSession((prev) => {
+          if (!prev || prev.roomCode !== cloudRoomCode) return prev;
+          const nextRoom =
+            prev.room && Boolean(prev.room.locked) !== control.locked
+              ? { ...prev.room, locked: control.locked }
+              : prev.room;
+          return { ...prev, room: nextRoom, roomMessages: visibleMsgs };
+        });
       },
       () => {
         setFirestoreConnected(false);
@@ -4711,6 +4758,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   return;
                 }
                 prevPlayersByRoomRef.current[code] = res.players;
+                const control = parseQuizRoomControlState(res.messages);
+                if (!res.isHost && control.kickedUids.has(actorUid)) {
+                  markRoomClosed(closedRoomCodesRef.current, code);
+                  setRoomSession((prev) => (prev?.roomCode === code ? null : prev));
+                  if (
+                    activeRoomBookmarkRef.current?.kind === 'QUIZ' &&
+                    activeRoomBookmarkRef.current.roomCode === code
+                  ) {
+                    setRoomBookmarkRef.current(null);
+                  }
+                  toastRef.current('You were removed from this room by the host.', 'info');
+                  return;
+                }
                 const nextMsgs = res.messages.filter((m) => !isSystemControlMessage(m.text));
                 setRoomSession((prev) => {
                   if (!prev || prev.roomCode !== code) return prev;
@@ -4719,7 +4779,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   return {
                     ...prev,
                     isHost: res.isHost,
-                    room: res.room,
+                    room: { ...res.room, locked: control.locked },
                     players: res.players,
                     roomMessages: nextMsgs,
                     answeredQuestionIndex: sameQuestion
@@ -4740,6 +4800,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     activeRoomBookmarkRef.current.roomCode === code
                   ) {
                     setRoomBookmarkRef.current(null);
+                  }
+                  if (err instanceof RoomClosedError && /removed/i.test(err.message)) {
+                    toastRef.current(err.message, 'info');
                   }
                 }
               })
@@ -5043,6 +5106,178 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     toast('Quiz resumed!', 'info');
   }, [roomSession, sfx, toast, trackCloudSync]);
+
+  const toggleRoomLock = useCallback(async () => {
+    if (!roomSession?.room || !roomSession.isHost) return;
+    const nextLocked = !roomSession.room.locked;
+    sfx.playClick();
+    setRoomSession((prev) =>
+      prev && prev.room && prev.roomCode === roomSession.roomCode
+        ? { ...prev, room: { ...prev.room, locked: nextLocked } }
+        : prev
+    );
+    if (roomSession.mode === 'LOCAL') {
+      nearbySync.setLocalQuizLocked(roomSession.roomCode, nextLocked);
+    } else {
+      await trackCloudSync(() =>
+        firebaseClient.sendRoomMessage({
+          roomCode: roomSession.roomCode,
+          senderName: profileRef.current.displayName || 'Host',
+          avatarColor: roomSession.avatarColor || 'INDIGO',
+          hostSender: true,
+          messageType: 'TEXT',
+          text: formatQuizLockControlMessage(nextLocked),
+          actorUid: currentUidRef.current,
+        })
+      );
+    }
+    toast(nextLocked ? 'Room locked — no new players can join.' : 'Room unlocked — open for players.', 'info');
+  }, [roomSession, sfx, toast, trackCloudSync]);
+
+  const kickRoomPlayer = useCallback(
+    async (playerUid: string, nickname?: string) => {
+      if (!roomSession?.room || !roomSession.isHost) return;
+      const targetUid = String(playerUid || '').trim();
+      if (!targetUid || targetUid === roomSession.room.hostUid || targetUid === currentUidRef.current) return;
+      const code = roomSession.roomCode;
+      const label =
+        String(nickname || '').trim() ||
+        roomSession.players.find((p) => (p.playerUid || p.uid) === targetUid)?.nickname ||
+        'Player';
+      sfx.playClick();
+
+      // Update previous roster cache first so departure diff does not show a duplicate "left" alert
+      const existingPrev = prevPlayersByRoomRef.current[code] || [];
+      prevPlayersByRoomRef.current[code] = existingPrev.filter(
+        (p) => (p.playerUid || p.uid) !== targetUid
+      );
+      setRoomSession((prev) =>
+        prev && prev.roomCode === code
+          ? {
+              ...prev,
+              players: prev.players.filter((p) => (p.playerUid || p.uid) !== targetUid),
+            }
+          : prev
+      );
+
+      if (roomSession.mode === 'LOCAL') {
+        nearbySync.kickLocalQuizPlayer(code, targetUid);
+      } else {
+        await trackCloudSync(() =>
+          Promise.all([
+            firebaseClient.kickRoomPlayer(code, targetUid),
+            firebaseClient.sendRoomMessage({
+              roomCode: code,
+              senderName: profileRef.current.displayName || 'Host',
+              avatarColor: roomSession.avatarColor || 'INDIGO',
+              hostSender: true,
+              messageType: 'TEXT',
+              text: formatQuizKickControlMessage(targetUid),
+              actorUid: currentUidRef.current,
+            }),
+          ])
+        );
+      }
+      toast(`Removed ${label} from the room.`, 'info');
+    },
+    [roomSession, sfx, toast, trackCloudSync]
+  );
+
+  const syncQuizRoomNow = useCallback(
+    async (silent = false) => {
+      const activeQuiz = roomSessionRef.current;
+      if (!activeQuiz?.roomCode) return;
+      const code = activeQuiz.roomCode;
+      if (activeQuiz.mode === 'LOCAL') {
+        try {
+          syncLocalRoomsRef.current();
+          if (!silent) toast('Local room synced.', 'info');
+        } catch {
+          if (!silent) toast('Could not refresh local room.', 'error');
+        }
+        return;
+      }
+      if (closedRoomCodesRef.current.has(code)) return;
+      if (!silent) sfx.playClick();
+      setQuizRoomListenerEpoch((e) => e + 1);
+      await recheckCloudConnection(true);
+      try {
+        const res = await firebaseClient.reconnectQuizRoom({
+          roomCode: code,
+          nickname: activeQuiz.nickname || profileRef.current.displayName,
+          avatarColor: activeQuiz.avatarColor || 'INDIGO',
+          actorUid: currentUidRef.current,
+        });
+        if (!shouldAcceptRoomSnapshot({ roomCode: code, closedCodes: closedRoomCodesRef.current })) {
+          return;
+        }
+        const control = parseQuizRoomControlState(res.messages);
+        if (!res.isHost && control.kickedUids.has(currentUidRef.current)) {
+          markRoomClosed(closedRoomCodesRef.current, code);
+          setRoomSession((prev) => (prev?.roomCode === code ? null : prev));
+          if (
+            activeRoomBookmarkRef.current?.kind === 'QUIZ' &&
+            activeRoomBookmarkRef.current.roomCode === code
+          ) {
+            setRoomBookmarkRef.current(null);
+          }
+          toastRef.current('You were removed from this room by the host.', 'info');
+          return;
+        }
+        prevPlayersByRoomRef.current[code] = res.players;
+        const nextMsgs = res.messages.filter((m) => !isSystemControlMessage(m.text));
+        setRoomSession((prev) => {
+          if (!prev || prev.roomCode !== code) return prev;
+          const sameQuestion =
+            prev.room?.currentQuestionIndex === res.room.currentQuestionIndex;
+          return {
+            ...prev,
+            isHost: res.isHost,
+            room: { ...res.room, locked: control.locked },
+            players: res.players,
+            roomMessages: nextMsgs,
+            answeredQuestionIndex: sameQuestion
+              ? Math.max(prev.answeredQuestionIndex, res.answeredQuestionIndex)
+              : res.answeredQuestionIndex,
+            selectedOptionIndex: sameQuestion
+              ? (prev.selectedOptionIndex ?? res.selectedOptionIndex)
+              : res.selectedOptionIndex,
+          };
+        });
+        if (!silent) toast('Room synced live!', 'info');
+      } catch (err) {
+        if (err instanceof RoomNotFoundError || err instanceof RoomClosedError) {
+          markRoomClosed(closedRoomCodesRef.current, code);
+          setRoomSession((prev) => (prev?.roomCode === code ? null : prev));
+          if (
+            activeRoomBookmarkRef.current?.kind === 'QUIZ' &&
+            activeRoomBookmarkRef.current.roomCode === code
+          ) {
+            setRoomBookmarkRef.current(null);
+          }
+          if (!silent) toast(formatRoomErrorMessage(err, 'Room is no longer active.'), 'info');
+        } else if (!silent) {
+          toast('Sync delayed — will retry automatically.', 'error');
+        }
+      }
+    },
+    [recheckCloudConnection, sfx, toast]
+  );
+
+  // Gentle visible-tab heartbeat to heal stalled Cloud quiz room listeners on mobile/Safari
+  useEffect(() => {
+    if (!cloudRoomCode || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const active = roomSessionRef.current;
+      if (!active || active.mode !== 'CLOUD' || active.roomCode !== cloudRoomCode) return;
+      if (active.isHost && isOfflineModeRef.current) return;
+      if (resumeSyncStateRef.current.inFlight) return;
+      void syncQuizRoomNow(true);
+    }, 12000);
+    return () => window.clearInterval(interval);
+  }, [cloudRoomCode, syncQuizRoomNow]);
 
   const extendRoomTimer = useCallback(
     async (extraSec = 10) => {
@@ -5835,6 +6070,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       leaveRoom,
       advanceRoomPhase,
       toggleRoomPause,
+      toggleRoomLock,
+      kickRoomPlayer,
+      syncQuizRoomNow,
       extendRoomTimer,
       submitRoomAnswer,
       sendRoomChatMessage,
@@ -5920,6 +6158,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       joinHostArcadeRoom,
       joinRoomByPin,
       joinSpeakingRoomByPin,
+      kickRoomPlayer,
       language,
       leaveHostArcadeRoom,
       leaveRoom,
@@ -5976,6 +6215,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       submitRoomAnswer,
       submitSpeakingRoomTurn,
       switchHostArcadeTeam,
+      syncQuizRoomNow,
       teamBuzzer,
       teamContributions,
       teams,
@@ -5985,6 +6225,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleLanguage,
       togglePinEvidence,
       toggleReduceEffects,
+      toggleRoomLock,
       toggleRoomPause,
       toggleSfxMuted,
       toggleTeamMessagePin,

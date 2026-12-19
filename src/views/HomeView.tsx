@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { AppRoute } from '../types';
 import { useApp } from '../context/AppContext';
 import { DailyGoalRingCanvas, LanguageCubeCanvas } from '../components/Canvas3D';
@@ -48,6 +48,37 @@ const MODE_TILE_CONFIGS: ModeTileConfig[] = [
   { route: 'leaderboard', icon: '🏆', accentBg: 'var(--secondary-soft)' },
 ];
 
+const HOME_SECTIONS_STORAGE_KEY = 'lingoclub_home_sections_v1';
+
+interface HomeSectionsState {
+  quests: boolean;
+  standings: boolean;
+  studios: boolean;
+}
+
+const DEFAULT_HOME_SECTIONS: HomeSectionsState = {
+  quests: true,
+  standings: false,
+  studios: true,
+};
+
+function loadHomeSectionsState(): HomeSectionsState {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return DEFAULT_HOME_SECTIONS;
+    const raw = window.localStorage.getItem(HOME_SECTIONS_STORAGE_KEY);
+    if (!raw) return DEFAULT_HOME_SECTIONS;
+    const parsed = JSON.parse(raw) as Partial<HomeSectionsState>;
+    return {
+      quests: typeof parsed.quests === 'boolean' ? parsed.quests : DEFAULT_HOME_SECTIONS.quests,
+      standings:
+        typeof parsed.standings === 'boolean' ? parsed.standings : DEFAULT_HOME_SECTIONS.standings,
+      studios: typeof parsed.studios === 'boolean' ? parsed.studios : DEFAULT_HOME_SECTIONS.studios,
+    };
+  } catch {
+    return DEFAULT_HOME_SECTIONS;
+  }
+}
+
 export const HomeView: React.FC = () => {
   const {
     profile,
@@ -81,6 +112,27 @@ export const HomeView: React.FC = () => {
   const [joining, setJoining] = useState(false);
   const [mistakesOpen, setMistakesOpen] = useState(false);
   const [dailyNoticeDismissed, setDailyNoticeDismissed] = useState(false);
+  const [openSections, setOpenSections] = useState<HomeSectionsState>(() => loadHomeSectionsState());
+
+  const toggleSection = useCallback((key: keyof HomeSectionsState) => {
+    setOpenSections((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        window.localStorage?.setItem(HOME_SECTIONS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage write failure in private browsing
+      }
+      return next;
+    });
+  }, []);
+
+  const focusJoinPinInput = useCallback(() => {
+    const el = document.getElementById('home-pin-input') as HTMLInputElement | null;
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => el.focus(), 160);
+    }
+  }, []);
 
   const todayEpoch = epochDayNow();
   const dailyXpToday =
@@ -275,6 +327,75 @@ export const HomeView: React.FC = () => {
         </div>
       </section>
 
+      {/* Compact Quick-Actions Strip */}
+      <nav
+        className="home-quick-actions"
+        aria-label={isArabic ? 'إجراءات سريعة' : 'Quick actions'}
+        data-testid="home-quick-actions"
+      >
+        <button
+          type="button"
+          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
+          data-testid="quick-action-host-quiz"
+          onClick={() => navigate('quiz')}
+        >
+          <span className="home-quick-action-icon" aria-hidden="true">⚡</span>
+          <span>{isArabic ? 'استضافة اختبار' : 'Host Quiz'}</span>
+        </button>
+        <button
+          type="button"
+          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
+          data-testid="quick-action-join-pin"
+          onClick={focusJoinPinInput}
+        >
+          <span className="home-quick-action-icon" aria-hidden="true">🔑</span>
+          <span>{isArabic ? 'دخول بالرمز' : 'Join PIN'}</span>
+        </button>
+        <button
+          type="button"
+          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
+          data-testid="quick-action-buzzer"
+          onClick={() =>
+            openTeamBuzzer({
+              contextKey: 'home_quick_buzz',
+              title: h.buzzerQuickTitle,
+              prompt: h.buzzerQuickPrompt,
+            })
+          }
+        >
+          <span className="home-quick-action-icon" aria-hidden="true">🔔</span>
+          <span>{isArabic ? 'الجرس' : 'Buzzer'}</span>
+        </button>
+        <button
+          type="button"
+          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
+          data-testid="quick-action-mistakes"
+          onClick={() => setMistakesOpen(true)}
+        >
+          <span className="home-quick-action-icon" aria-hidden="true">📝</span>
+          <span>{isArabic ? 'الأخطاء' : 'Mistakes'}</span>
+          {mistakes.length > 0 ? (
+            <span className="home-quick-action-badge tabular-nums">{mistakes.length}</span>
+          ) : null}
+        </button>
+        <button
+          type="button"
+          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
+          data-testid="quick-action-create-quiz"
+          onClick={() => {
+            try {
+              window.sessionStorage?.setItem('lingoclub_open_quiz_studio', 'new');
+            } catch {
+              // Ignore sessionStorage error
+            }
+            navigate('quiz');
+          }}
+        >
+          <span className="home-quick-action-icon" aria-hidden="true">✨</span>
+          <span>{isArabic ? 'إنشاء اختبار' : 'Create Quiz'}</span>
+        </button>
+      </nav>
+
       {/* Rejoin Bookmarked Room Banner */}
       {showBookmarkBanner && activeRoomBookmark ? (
         <div className="rejoin-banner" data-testid="rejoin-room-banner">
@@ -417,8 +538,8 @@ export const HomeView: React.FC = () => {
       ) : null}
 
       {/* Daily Progress Ring & Quick Room PIN Join */}
-      <div className="grid-2">
-        <div className="card row" style={{ gap: 14 }}>
+      <div className="grid-2 home-top-grid">
+        <div className="card home-progress-card">
           <DailyGoalRingCanvas
             progressPct={dailyPct}
             centerLabel={`${dailyXpToday}/${DAILY_XP_TARGET}`}
@@ -568,108 +689,163 @@ export const HomeView: React.FC = () => {
         </form>
       </div>
 
-      {/* Today's Quests */}
-      <section className="stack-sm" aria-label={h.todaysQuestsHeading} data-testid="daily-quests-section">
-        <div className="row-between">
-          <h2 className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-            {h.todaysQuestsHeading}
-          </h2>
-          <span className={`badge-pill card-soft-primary ${isArabic ? 'arabic-text' : 'mono'}`}>
-            {h.questsDoneBadge(dailyQuests.filter((q) => q.completed).length, dailyQuests.length)}
+      {/* Today's Quests (Collapsible) */}
+      <section className="card home-collapsible-card" aria-label={h.todaysQuestsHeading} data-testid="daily-quests-section">
+        <button
+          type="button"
+          className="home-collapsible-trigger"
+          aria-expanded={openSections.quests}
+          data-testid="toggle-quests-section"
+          onClick={() => toggleSection('quests')}
+        >
+          <span className="row" style={{ gap: 10 }}>
+            <span className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+              {h.todaysQuestsHeading}
+            </span>
+            <span className={`badge-pill card-soft-primary ${isArabic ? 'arabic-text' : 'mono'}`}>
+              {h.questsDoneBadge(dailyQuests.filter((q) => q.completed).length, dailyQuests.length)}
+            </span>
           </span>
-        </div>
-        <div className="quest-grid">
-          {dailyQuests.map((q) => {
-            const pct = Math.min(100, Math.round((q.current / Math.max(1, q.target)) * 100));
-            const qCopy = h.questsCopy[q.id as keyof typeof h.questsCopy];
-            return (
-              <div
-                key={q.id}
-                className={`quest-card ${q.completed ? 'is-done' : ''}`}
-                data-testid={`quest-card-${q.id}`}
-              >
-                <div className="row-between">
-                  <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
-                    {qCopy?.title || q.title}
-                  </strong>
-                  <span className={`badge-pill card-soft-amber ${isArabic ? 'arabic-text' : 'mono'}`}>
-                    {q.completed ? h.questDoneBadge : `+${q.rewardXp} XP`}
-                  </span>
-                </div>
-                <p className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-                  {qCopy?.description || q.description}
-                </p>
-                <div className="stack-xs" style={{ gap: 4 }}>
-                  <div className="progress-track">
-                    <div className="progress-fill mint" style={{ width: `${pct}%` }} />
+          <span className={`home-collapsible-chevron ${openSections.quests ? 'is-open' : ''}`} aria-hidden="true">
+            ▾
+          </span>
+        </button>
+        {openSections.quests ? (
+          <div className="home-collapsible-body">
+            <div className="quest-grid">
+              {dailyQuests.map((q) => {
+                const pct = Math.min(100, Math.round((q.current / Math.max(1, q.target)) * 100));
+                const qCopy = h.questsCopy[q.id as keyof typeof h.questsCopy];
+                return (
+                  <div
+                    key={q.id}
+                    className={`quest-card ${q.completed ? 'is-done' : ''}`}
+                    data-testid={`quest-card-${q.id}`}
+                  >
+                    <div className="row-between">
+                      <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+                        {qCopy?.title || q.title}
+                      </strong>
+                      <span className={`badge-pill card-soft-amber ${isArabic ? 'arabic-text' : 'mono'}`}>
+                        {q.completed ? h.questDoneBadge : `+${q.rewardXp} XP`}
+                      </span>
+                    </div>
+                    <p className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                      {qCopy?.description || q.description}
+                    </p>
+                    <div className="stack-xs" style={{ gap: 4 }}>
+                      <div className="progress-track">
+                        <div className="progress-fill mint" style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="row-between">
+                        <span className="xs mono tabular-nums">
+                          {q.current}/{q.target}
+                        </span>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${q.completed ? 'btn-outline' : 'btn-primary'} ${isArabic ? 'arabic-text' : ''}`}
+                          onClick={() => navigate(q.route)}
+                        >
+                          {q.completed ? h.questPlayAgainBtn : h.questGoBtn}
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                  <div className="row-between">
-                    <span className="xs mono tabular-nums">
-                      {q.current}/{q.target}
-                    </span>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${q.completed ? 'btn-outline' : 'btn-primary'} ${isArabic ? 'arabic-text' : ''}`}
-                      onClick={() => navigate(q.route)}
-                    >
-                      {q.completed ? h.questPlayAgainBtn : h.questGoBtn}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
       </section>
 
-      {/* Global Team Standings */}
-      <GlobalTeamLeaderboard />
-
-      {/* All 12 Club Studios & Games */}
-      <section className="stack-sm" aria-label={h.exploreStudiosHeading}>
-        <div className="row-between">
-          <h2 className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-            {h.exploreStudiosHeading}
-          </h2>
-          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-            {h.modesCountLabel}
+      {/* Global Team Standings (Collapsible, collapsed by default for cleaner Home) */}
+      <section className="card home-collapsible-card" aria-label={isArabic ? 'ترتيب الفرق العالمي' : 'Global Team Standings'} data-testid="home-standings-section">
+        <button
+          type="button"
+          className="home-collapsible-trigger"
+          aria-expanded={openSections.standings}
+          data-testid="toggle-standings-section"
+          onClick={() => toggleSection('standings')}
+        >
+          <span className="row" style={{ gap: 10 }}>
+            <span className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+              {isArabic ? '🏆 ترتيب الفرق العالمي' : '🏆 Global Team Standings'}
+            </span>
+            <span className={`badge-pill card-soft-amber ${isArabic ? 'arabic-text' : ''}`}>
+              {isArabic ? 'عرض الترتيب' : 'Leaderboard'}
+            </span>
           </span>
-        </div>
+          <span className={`home-collapsible-chevron ${openSections.standings ? 'is-open' : ''}`} aria-hidden="true">
+            ▾
+          </span>
+        </button>
+        {openSections.standings ? (
+          <div className="home-collapsible-body">
+            <GlobalTeamLeaderboard />
+          </div>
+        ) : null}
+      </section>
 
-        <div className="grid-modes">
-          {MODE_TILE_CONFIGS.map((tile) => {
-            const tileCopy = h.modeTiles[tile.route];
-            return (
-              <button
-                key={tile.route}
-                type="button"
-                className={`card tactile-card row ${isArabic ? 'arabic-text' : ''}`}
-                style={{ textAlign: 'start', gap: 12, padding: 14, width: '100%' }}
-                onClick={() => navigate(tile.route as AppRoute)}
-              >
-                <div
-                  style={{
-                    width: 46,
-                    height: 46,
-                    borderRadius: 14,
-                    background: tile.accentBg,
-                    display: 'grid',
-                    placeItems: 'center',
-                    fontSize: '1.45rem',
-                    flexShrink: 0,
-                  }}
-                  aria-hidden="true"
-                >
-                  {tile.icon}
-                </div>
-                <div className="stack-xs flex-1" style={{ gap: 2 }}>
-                  <strong style={{ fontSize: '0.96rem' }}>{tileCopy.title}</strong>
-                  <span className="xs muted">{tileCopy.subtitle}</span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+      {/* All 12 Club Studios & Games (Collapsible) */}
+      <section className="card home-collapsible-card" aria-label={h.exploreStudiosHeading} data-testid="home-studios-section">
+        <button
+          type="button"
+          className="home-collapsible-trigger"
+          aria-expanded={openSections.studios}
+          data-testid="toggle-studios-section"
+          onClick={() => toggleSection('studios')}
+        >
+          <span className="row" style={{ gap: 10 }}>
+            <span className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+              {h.exploreStudiosHeading}
+            </span>
+            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+              {h.modesCountLabel}
+            </span>
+          </span>
+          <span className={`home-collapsible-chevron ${openSections.studios ? 'is-open' : ''}`} aria-hidden="true">
+            ▾
+          </span>
+        </button>
+
+        {openSections.studios ? (
+          <div className="home-collapsible-body">
+            <div className="grid-modes">
+              {MODE_TILE_CONFIGS.map((tile) => {
+                const tileCopy = h.modeTiles[tile.route];
+                return (
+                  <button
+                    key={tile.route}
+                    type="button"
+                    className={`card tactile-card row ${isArabic ? 'arabic-text' : ''}`}
+                    style={{ textAlign: 'start', gap: 12, padding: 14, width: '100%' }}
+                    onClick={() => navigate(tile.route as AppRoute)}
+                  >
+                    <div
+                      style={{
+                        width: 46,
+                        height: 46,
+                        borderRadius: 14,
+                        background: tile.accentBg,
+                        display: 'grid',
+                        placeItems: 'center',
+                        fontSize: '1.45rem',
+                        flexShrink: 0,
+                      }}
+                      aria-hidden="true"
+                    >
+                      {tile.icon}
+                    </div>
+                    <div className="stack-xs flex-1" style={{ gap: 2 }}>
+                      <strong style={{ fontSize: '0.96rem' }}>{tileCopy.title}</strong>
+                      <span className="xs muted">{tileCopy.subtitle}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
       </section>
 
       {/* Mistakes & Review Queue Modal */}

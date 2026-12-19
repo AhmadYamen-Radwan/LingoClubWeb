@@ -142,6 +142,50 @@ export function computeQuizPointsForQuestion(
   };
 }
 
+/**
+ * Returns the streak bonus points already included in a correct answer scored
+ * while reaching `resultingStreak` (matches `computeQuizPointsEarned` cap of 5 * 50 = 250).
+ */
+export function computeQuizStreakBonus(resultingStreak: number, isCorrect: boolean): number {
+  if (!isCorrect) return 0;
+  const priorStreak = Math.max(0, Math.floor(Number(resultingStreak || 0)) - 1);
+  return Math.min(priorStreak, 5) * 50;
+}
+
+/**
+ * Annotates reveal standings with rank changes, streak bonuses, "On Fire", and "Comeback" flags
+ * relative to the prior question's ranking snapshot.
+ */
+export function annotateStandingsMomentum(
+  standings: RevealStandingEntry[] = [],
+  previousRanksByUid: Readonly<Record<string, number>> = {},
+  questionIndex = 0
+): RevealStandingEntry[] {
+  const hasPrevSnapshot = Object.keys(previousRanksByUid).length > 0 && questionIndex > 0;
+  return standings.map((entry) => {
+    const prevRank = hasPrevSnapshot ? previousRanksByUid[entry.playerUid] : undefined;
+    const rankDelta =
+      typeof prevRank === 'number' && prevRank > 0 ? prevRank - entry.rank : undefined;
+    const streakBonus = entry.answeredThisQuestion
+      ? computeQuizStreakBonus(entry.streak, entry.lastAnswerCorrect)
+      : 0;
+    const isOnFire = entry.lastAnswerCorrect && entry.streak >= 3;
+    const isComeback =
+      entry.answeredThisQuestion &&
+      entry.lastAnswerCorrect &&
+      ((typeof rankDelta === 'number' && rankDelta >= 2) ||
+        (hasPrevSnapshot && typeof prevRank === 'number' && prevRank >= 4 && entry.rank <= 2));
+    return {
+      ...entry,
+      previousRank: prevRank,
+      rankDelta,
+      streakBonus,
+      isOnFire,
+      isComeback,
+    };
+  });
+}
+
 export function computeAdaptiveDifficulty(streak: number, accuracyPct: number): DifficultyLevel {
   if (streak >= 3 && accuracyPct >= 80) return DifficultyLevel.HARD;
   if (accuracyPct < 50) return DifficultyLevel.EASY;

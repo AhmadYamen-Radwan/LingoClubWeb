@@ -538,6 +538,7 @@ export interface QuizRoom {
   isStoryline?: boolean;
   paused?: boolean;
   pausedRemainingSec?: number;
+  locked?: boolean;
 }
 
 export interface RoomSession {
@@ -599,6 +600,11 @@ export interface RevealStandingEntry {
   answeredThisQuestion: boolean;
   rank: number;
   isCurrentUser: boolean;
+  previousRank?: number;
+  rankDelta?: number;
+  streakBonus?: number;
+  isComeback?: boolean;
+  isOnFire?: boolean;
 }
 
 export interface ArcadeTeamMetric {

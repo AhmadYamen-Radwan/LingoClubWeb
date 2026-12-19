@@ -50,12 +50,58 @@ export function splitLines(raw: string): string[] {
 }
 
 /**
- * Filters out legacy or internal control markers such as [BUZZ|...] and [LEAVE|...]
- * so public chat never leaks host-only departure or buzzer state packets.
+ * Filters out legacy or internal control markers such as [BUZZ|...], [LEAVE|...],
+ * [LOCK|...], and [KICK|...] so public chat never leaks internal room control packets.
  */
 export function isSystemControlMessage(text?: string | null): boolean {
   const trimmed = String(text || '').trim();
-  return trimmed.startsWith('[BUZZ|') || trimmed.startsWith('[LEAVE|');
+  return (
+    trimmed.startsWith('[BUZZ|') ||
+    trimmed.startsWith('[LEAVE|') ||
+    trimmed.startsWith('[LOCK|') ||
+    trimmed.startsWith('[KICK|')
+  );
+}
+
+export function formatQuizLockControlMessage(locked: boolean): string {
+  return `[LOCK|${locked ? '1' : '0'}]`;
+}
+
+export function formatQuizKickControlMessage(playerUid: string): string {
+  const safeUid = String(playerUid || '').trim().slice(0, 128);
+  return `[KICK|${safeUid}]`;
+}
+
+/**
+ * Extracts authoritative host-signed quiz room lock state and kicked player UIDs
+ * from room messages without requiring any Firestore schema/rules changes.
+ */
+export function parseQuizRoomControlState(
+  messages: ReadonlyArray<{ text?: string | null; hostSender?: boolean; createdAtMs?: number }> = []
+): { locked: boolean; kickedUids: Set<string> } {
+  let locked = false;
+  let latestLockAt = -1;
+  const kickedUids = new Set<string>();
+
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (!m?.hostSender) continue;
+    const text = String(m.text || '').trim();
+    if (text === '[LOCK|1]' || text === '[LOCK|0]') {
+      const ts = typeof m.createdAtMs === 'number' && Number.isFinite(m.createdAtMs) ? m.createdAtMs : i;
+      if (ts >= latestLockAt) {
+        latestLockAt = ts;
+        locked = text === '[LOCK|1]';
+      }
+    } else if (text.startsWith('[KICK|') && text.endsWith(']')) {
+      const kickedUid = text.slice(6, -1).trim();
+      if (kickedUid) {
+        kickedUids.add(kickedUid);
+      }
+    }
+  }
+
+  return { locked, kickedUids };
 }
 
 const ARABIC_CHAR_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;

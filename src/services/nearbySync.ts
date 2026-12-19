@@ -50,6 +50,7 @@ export interface LocalQuizRoomState extends QuizRoom {
   id: string;
   players: Record<string, RoomPlayer>;
   messages: RoomChatMessage[];
+  kickedUids?: string[];
   updatedAtMs: number;
 }
 
@@ -798,6 +799,13 @@ class NearbySyncService {
     if (room.status === RoomStatus.PODIUM) {
       throw new Error('This quiz round has already finished.');
     }
+    const isHostJoining = room.hostUid === playerUid;
+    if (!isHostJoining && room.kickedUids?.includes(playerUid)) {
+      throw new Error('You were removed from this room by the host.');
+    }
+    if (!isHostJoining && !room.players[playerUid] && room.locked) {
+      throw new Error('This room is locked by the host.');
+    }
     if (!room.players[playerUid]) {
       room.players[playerUid] = {
         uid: playerUid,
@@ -817,6 +825,39 @@ class NearbySyncService {
       room.players[playerUid].nickname = nickname || room.players[playerUid].nickname;
       room.players[playerUid].avatarColor = avatarColor || room.players[playerUid].avatarColor;
     }
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  setLocalQuizLocked(roomCode: string, locked: boolean): LocalQuizRoomState | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    if (!clean) return null;
+    const state = readHubState();
+    const room = state.rooms[clean];
+    if (!room) return null;
+    room.locked = Boolean(locked);
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  kickLocalQuizPlayer(roomCode: string, playerUid: string): LocalQuizRoomState | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    if (!clean || !playerUid) return null;
+    const state = readHubState();
+    const room = state.rooms[clean];
+    if (!room || room.hostUid === playerUid) return null;
+    if (room.players && room.players[playerUid]) {
+      delete room.players[playerUid];
+    }
+    const existingKicked = Array.isArray(room.kickedUids) ? room.kickedUids : [];
+    if (!existingKicked.includes(playerUid)) {
+      room.kickedUids = [...existingKicked, playerUid];
+    }
+    room.leaderboard = sanitizeMasterLeaderboardEntries(Object.values(room.players || {}));
     room.updatedAtMs = Date.now();
     writeHubState(state);
     this.broadcast({ type: 'ROOM_UPDATED', roomCode: clean });

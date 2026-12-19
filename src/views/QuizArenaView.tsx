@@ -5,7 +5,6 @@ import {
   QuizPack,
   QuizQuestion,
   QuizQuestionType,
-  RevealStandingEntry,
   RoomStatus,
 } from '../types';
 import { useApp } from '../context/AppContext';
@@ -19,12 +18,14 @@ import {
   avatarColorForTag,
 } from '../utils/constants';
 import {
+  annotateStandingsMomentum,
   buildRevealLeaderboardStandings,
   buildSoloBlitzStandings,
   computeAdaptiveDifficulty,
   computeAnswerDistribution,
   computeLiveQuestionRemainingSec,
   computeQuizPointsForQuestion,
+  computeQuizStreakBonus,
   convertQuizToFlashcardDeck,
   evaluateLiveRoomAutoReveal,
   evaluateStorylineSlideReadiness,
@@ -61,6 +62,7 @@ import { stripRichTextFormatting } from '../utils/richText';
 import { SyriaLiberationFlag } from '../components/SyriaLiberationFlag';
 import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
 import { TrophyCanvas } from '../components/Canvas3D';
+import { PostQuestionLeaderboardPanel } from '../components/PostQuestionLeaderboardPanel';
 
 const KAHOOT_SHAPES = ['▲', '◆', '●', '■'];
 
@@ -84,88 +86,6 @@ function slideAccentClass(accent?: QuizQuestion['slideAccent']): string {
       return 'quiz-slide-accent-indigo';
   }
 }
-
-const RANK_MEDAL = (rank: number): string => {
-  if (rank === 1) return '🥇';
-  if (rank === 2) return '🥈';
-  if (rank === 3) return '🥉';
-  return `#${rank}`;
-};
-
-const PostQuestionLeaderboardPanel: React.FC<{
-  title: string;
-  standings: RevealStandingEntry[];
-}> = ({ title, standings }) => {
-  return (
-    <section
-      className="card stack-sm"
-      aria-label="Post-question reveal leaderboard"
-      data-testid="post-question-leaderboard"
-      style={{ border: '1.5px solid var(--primary)', background: 'var(--surface)' }}
-    >
-      <div className="row-between row-wrap">
-        <h3 className="card-title" style={{ margin: 0 }}>
-          {title}
-        </h3>
-        <span className="xs muted">{standings.length} contender(s)</span>
-      </div>
-
-      {standings.length === 0 ? (
-        <p className="small muted" style={{ margin: 0 }}>
-          No players scored on this round yet.
-        </p>
-      ) : (
-        <div className="stack-xs">
-          {standings.slice(0, 8).map((entry) => {
-            const colorHex = avatarColorForTag(entry.avatarColor);
-            return (
-              <div
-                key={entry.playerUid}
-                className={`gtl-row ${entry.rank === 1 ? 'leader' : ''} ${entry.isCurrentUser ? 'mine' : ''}`}
-                data-testid={`reveal-standing-row-${entry.rank}`}
-              >
-                <span className="mono" style={{ width: 30, fontWeight: 800, textAlign: 'center' }}>
-                  {RANK_MEDAL(entry.rank)}
-                </span>
-                <div className="gtl-avatar" style={{ background: colorHex }}>
-                  {entry.nickname.slice(0, 2).toUpperCase()}
-                </div>
-                <div className="flex-1 stack-xs" style={{ gap: 2 }}>
-                  <div className="row-between row-wrap">
-                    <span className="small" style={{ fontWeight: 800 }}>
-                      {entry.nickname} {entry.isCurrentUser ? '(You)' : ''}
-                    </span>
-                    <div className="row" style={{ gap: 6 }}>
-                      {entry.answeredThisQuestion ? (
-                        <span
-                          className="badge-pill"
-                          style={{
-                            background: entry.lastAnswerCorrect ? 'var(--tertiary-soft)' : 'var(--secondary-soft)',
-                            color: entry.lastAnswerCorrect ? 'var(--on-tertiary-soft)' : 'var(--on-secondary-soft)',
-                          }}
-                        >
-                          {entry.lastAnswerCorrect ? `+${entry.lastPointsEarned}` : '+0'}
-                        </span>
-                      ) : null}
-                      {entry.streak >= 2 ? (
-                        <span className="badge-pill" style={{ background: 'var(--accent-soft)', color: 'var(--on-accent-soft)' }}>
-                          🔥 {entry.streak}
-                        </span>
-                      ) : null}
-                      <span className="mono small tabular-nums" style={{ fontWeight: 800 }}>
-                        {entry.score.toLocaleString()} pts
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </section>
-  );
-};
 
 interface SoloRunState {
   quiz: QuizPack;
@@ -205,6 +125,9 @@ export const QuizArenaView: React.FC = () => {
     leaveRoom,
     advanceRoomPhase,
     toggleRoomPause,
+    toggleRoomLock,
+    kickRoomPlayer,
+    syncQuizRoomNow,
     extendRoomTimer,
     submitRoomAnswer,
     sendRoomChatMessage,
@@ -264,10 +187,39 @@ export const QuizArenaView: React.FC = () => {
   const [sendingRoomChat, setSendingRoomChat] = useState(false);
   const [showRoomStickers, setShowRoomStickers] = useState(false);
   const [copiedPin, setCopiedPin] = useState(false);
+  const [confirmKickUid, setConfirmKickUid] = useState<string | null>(null);
+  const [hostManageOpen, setHostManageOpen] = useState(false);
+  const [syncingRoom, setSyncingRoom] = useState(false);
   const [roomTimeLeft, setRoomTimeLeft] = useState<number>(20);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
   const roomChatFeedRef = useRef<HTMLDivElement | null>(null);
   const roomChatInputRef = useRef<HTMLInputElement | null>(null);
+  const rankHistoryRef = useRef<{
+    roomCode: string;
+    ranksByQuestion: Record<number, Record<string, number>>;
+  }>({ roomCode: '', ranksByQuestion: {} });
+
+  useEffect(() => {
+    if (!confirmKickUid) return;
+    const timer = window.setTimeout(() => setConfirmKickUid(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [confirmKickUid]);
+
+  useEffect(() => {
+    try {
+      const intent = window.sessionStorage?.getItem('lingoclub_open_quiz_studio');
+      if (!intent) return;
+      window.sessionStorage.removeItem('lingoclub_open_quiz_studio');
+      if (intent === 'new') {
+        setBuilderPack(null);
+        setBuilderOpen(true);
+      } else if (intent === 'custom') {
+        setTab('CUSTOM');
+      }
+    } catch {
+      // Ignore sessionStorage errors
+    }
+  }, []);
 
   const soloIndex = soloRun?.index;
   const soloRevealed = soloRun?.revealed;
@@ -392,13 +344,47 @@ export const QuizArenaView: React.FC = () => {
   );
   const revealStandingsForEffect = useMemo(() => {
     if (roomStatus !== RoomStatus.REVEAL && roomStatus !== RoomStatus.PODIUM) return [];
-    return buildRevealLeaderboardStandings(
+    const base = buildRevealLeaderboardStandings(
       roomPlayersList,
       roomLeaderboardList,
       roomQuestionIndex,
       currentUid
     );
-  }, [currentUid, roomLeaderboardList, roomPlayersList, roomQuestionIndex, roomStatus]);
+    const history =
+      rankHistoryRef.current.roomCode === roomCodeForEffect
+        ? rankHistoryRef.current.ranksByQuestion
+        : {};
+    let priorRanks: Record<string, number> = {};
+    let bestPriorIdx = -1;
+    for (const key of Object.keys(history)) {
+      const idx = Number(key);
+      if (Number.isFinite(idx) && idx < roomQuestionIndex && idx > bestPriorIdx) {
+        bestPriorIdx = idx;
+        priorRanks = history[idx] || {};
+      }
+    }
+    return annotateStandingsMomentum(base, priorRanks, roomQuestionIndex);
+  }, [currentUid, roomCodeForEffect, roomLeaderboardList, roomPlayersList, roomQuestionIndex, roomStatus]);
+
+  useEffect(() => {
+    if (!roomCodeForEffect || roomStatus === RoomStatus.LOBBY) {
+      rankHistoryRef.current = { roomCode: roomCodeForEffect, ranksByQuestion: {} };
+      return;
+    }
+    if (
+      (roomStatus === RoomStatus.REVEAL || roomStatus === RoomStatus.PODIUM) &&
+      revealStandingsForEffect.length > 0
+    ) {
+      if (rankHistoryRef.current.roomCode !== roomCodeForEffect) {
+        rankHistoryRef.current = { roomCode: roomCodeForEffect, ranksByQuestion: {} };
+      }
+      const nextMap: Record<string, number> = {};
+      for (const entry of revealStandingsForEffect) {
+        nextMap[entry.playerUid] = entry.rank;
+      }
+      rankHistoryRef.current.ranksByQuestion[roomQuestionIndex] = nextMap;
+    }
+  }, [revealStandingsForEffect, roomCodeForEffect, roomQuestionIndex, roomStatus]);
 
   const slideReadinessMemo = useMemo(
     () =>
@@ -871,7 +857,7 @@ export const QuizArenaView: React.FC = () => {
 
   const soloRevealStandings = useMemo(() => {
     if (!soloRun) return [];
-    return buildSoloBlitzStandings({
+    const base = buildSoloBlitzStandings({
       currentUid,
       playerName: profile.displayName,
       avatarColor: 'INDIGO',
@@ -881,6 +867,18 @@ export const QuizArenaView: React.FC = () => {
       isCorrect: soloRun.lastCorrect,
       recentRecords: globalScores,
     });
+    if (!soloRun.revealed) return base;
+    const bonus = computeQuizStreakBonus(soloRun.streak, soloRun.lastCorrect);
+    const onFire = soloRun.lastCorrect && soloRun.streak >= 3;
+    return base.map((entry) =>
+      entry.isCurrentUser
+        ? {
+            ...entry,
+            streakBonus: bonus,
+            isOnFire: onFire,
+          }
+        : entry
+    );
   }, [currentUid, globalScores, profile.displayName, soloRun]);
 
   // --- LIVE ROOM ACTIVE VIEW ---
@@ -993,82 +991,211 @@ export const QuizArenaView: React.FC = () => {
     return (
       <div className="stack-lg" data-testid="live-quiz-room">
         {/* Prominent Host/Player PIN Control Header */}
-        <div className="host-pin-hero">
-          <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: 1 }}>
-            <div className="row-wrap">
-              <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-                {isHost ? '🎙️ HOST STAGE' : '🙋 PLAYER STAGE'}
-              </span>
-              <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-                {room.cefrLevel} · {roomSession.mode}
-              </span>
-              {room.isStoryline ? (
-                <span className="badge-pill" style={{ background: 'rgba(251,191,36,0.28)', color: '#FFFFFF' }}>
-                  📖 STORYLINE
-                </span>
-              ) : null}
-              <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-                👥 {players.length} joined
-              </span>
-            </div>
-            <h1
-              dir={resolveTextDirection(room.quizTitle)}
-              className={`section-title ${hasArabicChars(room.quizTitle) ? 'arabic-text' : 'bidi-auto'}`}
-              style={{ margin: 0, color: '#FFFFFF' }}
-            >
-              {room.quizTitle}
-            </h1>
-          </div>
+        {(() => {
+          const kickablePlayers = players.filter((p) => {
+            const pUid = p.playerUid || p.uid;
+            return pUid !== room.hostUid && pUid !== currentUid;
+          });
+          return (
+            <div className="host-pin-hero" data-testid="quiz-host-banner">
+              <div className="host-pin-hero-top">
+                <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: 1 }}>
+                  <div className="row-wrap">
+                    <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
+                      {isHost ? '🎙️ HOST STAGE' : '🙋 PLAYER STAGE'}
+                    </span>
+                    <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
+                      {room.cefrLevel} · {roomSession.mode}
+                    </span>
+                    {room.isStoryline ? (
+                      <span className="badge-pill" style={{ background: 'rgba(251,191,36,0.28)', color: '#FFFFFF' }}>
+                        📖 STORYLINE
+                      </span>
+                    ) : null}
+                    <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
+                      👥 {players.length} joined
+                    </span>
+                    {room.locked ? (
+                      <span
+                        className="badge-pill"
+                        data-testid="room-locked-badge"
+                        style={{
+                          background: 'rgba(255, 214, 102, 0.94)',
+                          color: '#3A2500',
+                          fontWeight: 800,
+                        }}
+                      >
+                        🔒 Locked
+                      </span>
+                    ) : null}
+                  </div>
+                  <h1
+                    dir={resolveTextDirection(room.quizTitle)}
+                    className={`section-title ${hasArabicChars(room.quizTitle) ? 'arabic-text' : 'bidi-auto'}`}
+                    style={{ margin: 0, color: '#FFFFFF' }}
+                  >
+                    {room.quizTitle}
+                  </h1>
+                </div>
 
-          <div className="row-wrap" style={{ alignItems: 'center' }}>
-            <div className="host-pin-code" data-testid="live-room-pin">
-              {room.roomCode}
+                <div className="row-wrap" style={{ alignItems: 'center' }}>
+                  <div className="host-pin-code" data-testid="live-room-pin">
+                    {room.roomCode}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm host-banner-ghost-btn"
+                    data-testid="host-banner-sync-btn"
+                    disabled={syncingRoom}
+                    onClick={async () => {
+                      setSyncingRoom(true);
+                      try {
+                        await syncQuizRoomNow(false);
+                      } finally {
+                        setSyncingRoom(false);
+                      }
+                    }}
+                  >
+                    {syncingRoom ? '↻ Syncing…' : '↻ Sync'}
+                  </button>
+                  {isHost ? (
+                    <>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${room.locked ? 'btn-amber' : 'host-banner-ghost-btn'}`}
+                        data-testid="host-banner-lock-toggle-btn"
+                        aria-pressed={Boolean(room.locked)}
+                        onClick={() => void toggleRoomLock()}
+                      >
+                        {room.locked ? '🔒 Unlock Room' : '🔓 Lock Room'}
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${hostManageOpen ? 'btn-amber' : 'host-banner-ghost-btn'}`}
+                        data-testid="host-banner-kick-menu-btn"
+                        aria-expanded={hostManageOpen}
+                        onClick={() => setHostManageOpen((prev) => !prev)}
+                      >
+                        🚫 Kick ({kickablePlayers.length})
+                      </button>
+                    </>
+                  ) : null}
+                  {roomSession.mode === 'LOCAL' && isHost ? (
+                    <button
+                      type="button"
+                      className="btn btn-mint btn-sm"
+                      disabled={bridgingCloud}
+                      onClick={async () => {
+                        if (isOfflineMode) {
+                          setCloudPromptAction({ kind: 'BRIDGE' });
+                          return;
+                        }
+                        setBridgingCloud(true);
+                        try {
+                          await connectLocalQuizRoomToCloud();
+                        } catch (err) {
+                          if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
+                            setCloudPromptAction({ kind: 'BRIDGE' });
+                          } else {
+                            toast(formatRoomErrorMessage(err, 'Could not connect room to Cloud.'), 'error');
+                          }
+                        } finally {
+                          setBridgingCloud(false);
+                        }
+                      }}
+                      data-testid="quiz-connect-cloud-btn"
+                    >
+                      {bridgingCloud ? 'Connecting...' : '☁️ Connect to Cloud'}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn btn-sm host-banner-ghost-btn"
+                    onClick={handleCopyPin}
+                  >
+                    {copiedPin ? '✓ Copied!' : '📋 Copy PIN'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger-soft btn-sm"
+                    onClick={() => void leaveRoom()}
+                  >
+                    {isHost ? 'Close Room' : 'Leave Room'}
+                  </button>
+                </div>
+              </div>
+
+              {isHost && hostManageOpen ? (
+                <div className="host-banner-kick-drawer" data-testid="host-banner-kick-drawer">
+                  <div className="row-between row-wrap" style={{ gap: 8 }}>
+                    <span className="xs" style={{ fontWeight: 800, color: 'rgba(255,255,255,0.94)' }}>
+                      {kickablePlayers.length === 0
+                        ? 'No players to remove yet.'
+                        : `Manage active players (${kickablePlayers.length}) — tap twice to confirm removal:`}
+                    </span>
+                    <div className="row" style={{ gap: 6 }}>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${room.locked ? 'btn-mint' : 'btn-amber'}`}
+                        onClick={() => void toggleRoomLock()}
+                      >
+                        {room.locked ? '🔓 Open Room' : '🔒 Lock Now'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm host-banner-ghost-btn"
+                        onClick={() => setHostManageOpen(false)}
+                      >
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                  {kickablePlayers.length > 0 ? (
+                    <div className="row-wrap" style={{ gap: 8 }}>
+                      {kickablePlayers.map((p) => {
+                        const pUid = p.playerUid || p.uid;
+                        const isConfirming = confirmKickUid === pUid;
+                        return (
+                          <div key={pUid} className="host-banner-player-chip">
+                            <span
+                              style={{
+                                width: 9,
+                                height: 9,
+                                borderRadius: '50%',
+                                background: avatarColorForTag(p.avatarColor),
+                                display: 'inline-block',
+                                flexShrink: 0,
+                              }}
+                            />
+                            <span dir={resolveTextDirection(p.nickname)} className="xs bidi-auto" style={{ fontWeight: 700, color: '#FFFFFF' }}>
+                              {p.nickname}
+                            </span>
+                            <button
+                              type="button"
+                              className={`btn btn-sm lb-kick-btn ${isConfirming ? 'btn-danger-soft' : 'host-banner-ghost-btn'}`}
+                              data-testid={`host-banner-kick-${pUid}`}
+                              aria-label={isConfirming ? `Confirm kicking ${p.nickname}` : `Kick ${p.nickname}`}
+                              onClick={() => {
+                                if (isConfirming) {
+                                  setConfirmKickUid(null);
+                                  void kickRoomPlayer(pUid, p.nickname);
+                                } else {
+                                  setConfirmKickUid(pUid);
+                                }
+                              }}
+                            >
+                              {isConfirming ? 'Confirm Kick?' : 'Kick'}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
-            {roomSession.mode === 'LOCAL' && isHost ? (
-              <button
-                type="button"
-                className="btn btn-mint btn-sm"
-                disabled={bridgingCloud}
-                onClick={async () => {
-                  if (isOfflineMode) {
-                    setCloudPromptAction({ kind: 'BRIDGE' });
-                    return;
-                  }
-                  setBridgingCloud(true);
-                  try {
-                    await connectLocalQuizRoomToCloud();
-                  } catch (err) {
-                    if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
-                      setCloudPromptAction({ kind: 'BRIDGE' });
-                    } else {
-                      toast(formatRoomErrorMessage(err, 'Could not connect room to Cloud.'), 'error');
-                    }
-                  } finally {
-                    setBridgingCloud(false);
-                  }
-                }}
-                data-testid="quiz-connect-cloud-btn"
-              >
-                {bridgingCloud ? 'Connecting...' : '☁️ Connect to Cloud'}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="btn btn-sm"
-              style={{ background: 'rgba(255,255,255,0.22)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.35)' }}
-              onClick={handleCopyPin}
-            >
-              {copiedPin ? '✓ Copied!' : '📋 Copy PIN'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-danger-soft btn-sm"
-              onClick={() => void leaveRoom()}
-            >
-              {isHost ? 'Close Room' : 'Leave Room'}
-            </button>
-          </div>
-        </div>
+          );
+        })()}
 
         {roomSession.mode === 'LOCAL' && !isHost && room.bridgedCloudPin ? (
           <div className="cloud-bridge-banner">
@@ -1154,18 +1281,30 @@ export const QuizArenaView: React.FC = () => {
                       </span>
                     </div>
                     {isHost ? (
-                      <button
-                        type="button"
-                        className="btn btn-mint"
-                        onClick={() => {
-                          play('quiz-transition');
-                          void advanceRoomPhase(RoomStatus.QUESTION, 0);
-                        }}
-                      >
-                        ▶ {isSlideQuestion(room.questions[0]) ? 'Start Deck (Slide 1)' : 'Start Question 1'}
-                      </button>
+                      <div className="row-wrap" style={{ gap: 8 }}>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${room.locked ? 'btn-amber' : 'btn-outline'}`}
+                          data-testid="room-lock-toggle-lobby-btn"
+                          onClick={() => void toggleRoomLock()}
+                        >
+                          {room.locked ? '🔒 Unlock Room' : '🔓 Lock Room'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-mint"
+                          onClick={() => {
+                            play('quiz-transition');
+                            void advanceRoomPhase(RoomStatus.QUESTION, 0);
+                          }}
+                        >
+                          ▶ {isSlideQuestion(room.questions[0]) ? 'Start Deck (Slide 1)' : 'Start Question 1'}
+                        </button>
+                      </div>
                     ) : (
-                      <span className="badge-pill">Waiting for host {room.hostName} to start...</span>
+                      <span className="badge-pill">
+                        {room.locked ? '🔒 Room locked · ' : ''}Waiting for host {room.hostName} to start...
+                      </span>
                     )}
                   </div>
 
@@ -1177,22 +1316,51 @@ export const QuizArenaView: React.FC = () => {
                     </div>
                   ) : (
                     <div className="row-wrap">
-                      {players.map((p) => (
-                        <div key={p.playerUid || p.uid} className="badge-pill" style={{ padding: '8px 12px' }}>
-                          <span
-                            style={{
-                              width: 10,
-                              height: 10,
-                              borderRadius: '50%',
-                              background: avatarColorForTag(p.avatarColor),
-                              display: 'inline-block',
-                            }}
-                          />
-                          <span dir={resolveTextDirection(p.nickname)} className="bidi-auto">
-                            {p.nickname}
-                          </span>
-                        </div>
-                      ))}
+                      {players.map((p) => {
+                        const pUid = p.playerUid || p.uid;
+                        const isRowHost = pUid === room.hostUid;
+                        const canKick = isHost && !isRowHost && pUid !== currentUid;
+                        const isConfirming = confirmKickUid === pUid;
+                        return (
+                          <div
+                            key={pUid}
+                            className="badge-pill lobby-player-pill"
+                            style={{ padding: canKick ? '4px 6px 4px 12px' : '8px 12px', gap: 6 }}
+                          >
+                            <span
+                              style={{
+                                width: 10,
+                                height: 10,
+                                borderRadius: '50%',
+                                background: avatarColorForTag(p.avatarColor),
+                                display: 'inline-block',
+                                flexShrink: 0,
+                              }}
+                            />
+                            <span dir={resolveTextDirection(p.nickname)} className="bidi-auto">
+                              {p.nickname}
+                            </span>
+                            {canKick ? (
+                              <button
+                                type="button"
+                                className={`btn btn-sm lb-kick-btn ${isConfirming ? 'btn-danger-soft' : 'btn-ghost'}`}
+                                data-testid={`lobby-kick-${pUid}`}
+                                aria-label={isConfirming ? `Confirm removing ${p.nickname}` : `Remove ${p.nickname}`}
+                                onClick={() => {
+                                  if (isConfirming) {
+                                    setConfirmKickUid(null);
+                                    void kickRoomPlayer(pUid, p.nickname);
+                                  } else {
+                                    setConfirmKickUid(pUid);
+                                  }
+                                }}
+                              >
+                                {isConfirming ? 'Kick?' : '✕'}
+                              </button>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1469,6 +1637,14 @@ export const QuizArenaView: React.FC = () => {
                         onClick={() => void extendRoomTimer(10)}
                       >
                         +10s
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${room.locked ? 'btn-amber' : 'btn-outline'}`}
+                        data-testid="room-lock-toggle-btn"
+                        onClick={() => void toggleRoomLock()}
+                      >
+                        {room.locked ? '🔒 Unlock' : '🔓 Lock'}
                       </button>
                       <button
                         type="button"
@@ -1809,6 +1985,8 @@ export const QuizArenaView: React.FC = () => {
                 <PostQuestionLeaderboardPanel
                   title={`Leaderboard After Item ${room.currentQuestionIndex + 1}`}
                   standings={revealStandings}
+                  hostUid={room.hostUid}
+                  onKickPlayer={isHost ? (uid, nick) => void kickRoomPlayer(uid, nick) : undefined}
                 />
               </div>
             ) : null}
@@ -1821,7 +1999,11 @@ export const QuizArenaView: React.FC = () => {
                   Final Club Podium!
                 </h2>
                 <div style={{ width: '100%' }}>
-                  <PostQuestionLeaderboardPanel title="Final Rankings" standings={revealStandings} />
+                  <PostQuestionLeaderboardPanel
+                    title="Final Rankings"
+                    standings={revealStandings}
+                    hostUid={room.hostUid}
+                  />
                 </div>
                 <button type="button" className="btn btn-primary" onClick={() => void leaveRoom()}>
                   Exit Podium
@@ -1848,9 +2030,12 @@ export const QuizArenaView: React.FC = () => {
               ) : (
                 <div className="stack-xs chat-feed-scroll" style={{ maxHeight: 240, overflowY: 'auto' }}>
                   {players.map((p) => {
+                    const pUid = p.playerUid || p.uid;
                     const answeredNow = Number(p.lastAnsweredQuestion ?? -1) === room.currentQuestionIndex;
+                    const canKick = isHost && pUid !== room.hostUid && pUid !== currentUid;
+                    const isConfirming = confirmKickUid === pUid;
                     return (
-                      <div key={p.playerUid || p.uid} className="row-between" style={{ gap: 8 }}>
+                      <div key={pUid} className="row-between" style={{ gap: 8 }}>
                         <div className="row" style={{ gap: 8, minWidth: 0 }}>
                           <span
                             style={{
@@ -1869,7 +2054,7 @@ export const QuizArenaView: React.FC = () => {
                             {p.nickname}
                           </span>
                         </div>
-                        <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                        <div className="row" style={{ gap: 6, flexShrink: 0, alignItems: 'center' }}>
                           {room.status === RoomStatus.QUESTION ? (
                             <span className="xs">
                               {isSlide ? (answeredNow ? '✅ Read' : '⏳ Reading') : answeredNow ? '✅' : '⏳'}
@@ -1878,6 +2063,24 @@ export const QuizArenaView: React.FC = () => {
                           <span className="xs mono tabular-nums" style={{ fontWeight: 800 }}>
                             {p.score}
                           </span>
+                          {canKick ? (
+                            <button
+                              type="button"
+                              className={`btn btn-sm lb-kick-btn ${isConfirming ? 'btn-danger-soft' : 'btn-ghost'}`}
+                              data-testid={`roster-kick-${pUid}`}
+                              aria-label={isConfirming ? `Confirm removing ${p.nickname}` : `Remove ${p.nickname}`}
+                              onClick={() => {
+                                if (isConfirming) {
+                                  setConfirmKickUid(null);
+                                  void kickRoomPlayer(pUid, p.nickname);
+                                } else {
+                                  setConfirmKickUid(pUid);
+                                }
+                              }}
+                            >
+                              {isConfirming ? 'Kick?' : '✕'}
+                            </button>
+                          ) : null}
                         </div>
                       </div>
                     );
@@ -2353,18 +2556,25 @@ export const QuizArenaView: React.FC = () => {
                     className={`card ${soloRun.lastCorrect ? 'card-soft-mint' : 'card-soft-secondary'}`}
                     style={{ padding: 14 }}
                   >
-                    <strong dir={soloRun.lastCorrect ? 'ltr' : resolveTextDirection(q.acceptedAnswers?.[0] || q.options[q.correctIndex])}>
-                      {soloRun.lastCorrect ? (
-                        `✓ Spot on! +${soloRun.lastPointsEarned} pts`
-                      ) : (
-                        <>
-                          <bdi dir="ltr">✕ Correct answer:</bdi>{' '}
-                          <bdi dir={resolveTextDirection(q.acceptedAnswers?.[0] || q.options[q.correctIndex])}>
-                            <FormattedText text={q.acceptedAnswers?.[0] || q.options[q.correctIndex]} />
-                          </bdi>
-                        </>
-                      )}
-                    </strong>
+                    <div className="row-between row-wrap" style={{ gap: 8 }}>
+                      <strong dir={soloRun.lastCorrect ? 'ltr' : resolveTextDirection(q.acceptedAnswers?.[0] || q.options[q.correctIndex])}>
+                        {soloRun.lastCorrect ? (
+                          `✓ Spot on! +${soloRun.lastPointsEarned} pts`
+                        ) : (
+                          <>
+                            <bdi dir="ltr">✕ Correct answer:</bdi>{' '}
+                            <bdi dir={resolveTextDirection(q.acceptedAnswers?.[0] || q.options[q.correctIndex])}>
+                              <FormattedText text={q.acceptedAnswers?.[0] || q.options[q.correctIndex]} />
+                            </bdi>
+                          </>
+                        )}
+                      </strong>
+                      {soloRun.lastCorrect && computeQuizStreakBonus(soloRun.streak, true) > 0 ? (
+                        <span className="lb-streak-bonus-badge" data-testid="solo-streak-bonus-badge">
+                          🔥 +{computeQuizStreakBonus(soloRun.streak, true)} streak bonus!
+                        </span>
+                      ) : null}
+                    </div>
                     {q.tip ? (
                       <p
                         dir={resolveTextDirection(q.tip)}
@@ -2446,6 +2656,56 @@ export const QuizArenaView: React.FC = () => {
         title={uiStrings.views.quizHeroTitle}
         subtitle={uiStrings.views.quizHeroSubtitle}
       />
+
+      {/* Quick Create / Edit / Import Quiz Bar */}
+      <div className="quiz-quick-studio-bar card row-between row-wrap" data-testid="quiz-quick-studio-bar">
+        <div className="row-wrap" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            data-testid="quiz-quick-new-btn"
+            onClick={() => {
+              sfx.playClick();
+              openQuizStudio(null);
+            }}
+          >
+            ✨ {isArabic ? 'إنشاء اختبار جديد' : '+ New Quiz'}
+          </button>
+          <button
+            type="button"
+            className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            data-testid="quiz-quick-custom-tab-btn"
+            onClick={() => {
+              sfx.playClick();
+              setTab('CUSTOM');
+              document.getElementById('quiz-library-search')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }}
+          >
+            📚 {isArabic ? `اختباراتي المحفوظة (${customQuizzes.length})` : `My Quizzes (${customQuizzes.length})`}
+          </button>
+          {customQuizzes.length > 0 ? (
+            <button
+              type="button"
+              className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
+              data-testid="quiz-quick-edit-latest-btn"
+              onClick={() => {
+                sfx.playClick();
+                openQuizStudio(customQuizzes[0]);
+              }}
+            >
+              ✏️ {isArabic ? 'تعديل آخر اختبار' : `Edit “${customQuizzes[0].title.slice(0, 22)}${customQuizzes[0].title.length > 22 ? '…' : ''}”`}
+            </button>
+          ) : null}
+        </div>
+        <button
+          type="button"
+          className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+          data-testid="quiz-quick-import-csv-btn"
+          onClick={() => csvInputRef.current?.click()}
+        >
+          {uiStrings.views.quizImportCsvBtn}
+        </button>
+      </div>
 
       {cloudPromptAction ? (
         <div className="cloud-bridge-banner" data-testid="quiz-hub-cloud-signin-banner">

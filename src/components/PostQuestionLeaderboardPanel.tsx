@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { RevealStandingEntry } from '../types';
 import { avatarColorForTag } from '../utils/constants';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
@@ -14,13 +14,25 @@ export interface PostQuestionLeaderboardPanelProps {
   title: string;
   standings: RevealStandingEntry[];
   hostUid?: string;
+  showMomentum?: boolean;
+  onKickPlayer?: (playerUid: string, nickname: string) => void;
 }
 
 export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanelProps> = ({
   title,
   standings,
   hostUid,
+  showMomentum = true,
+  onKickPlayer,
 }) => {
+  const [confirmKickUid, setConfirmKickUid] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmKickUid) return;
+    const timer = window.setTimeout(() => setConfirmKickUid(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [confirmKickUid]);
+
   return (
     <section
       className="card stack-sm"
@@ -44,28 +56,51 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
           {standings.slice(0, 8).map((entry) => {
             const colorHex = avatarColorForTag(entry.avatarColor);
             const isRoomHost = Boolean(hostUid && entry.playerUid === hostUid);
+            const canKick = Boolean(onKickPlayer && !isRoomHost && !entry.isCurrentUser);
+            const isConfirmingKick = confirmKickUid === entry.playerUid;
+            const rankDelta = typeof entry.rankDelta === 'number' ? entry.rankDelta : 0;
+            const streakBonus = Number(entry.streakBonus || 0);
+            const isComeback = showMomentum && Boolean(entry.isComeback);
+            const isOnFire = showMomentum && Boolean(entry.isOnFire);
+
             return (
               <div
                 key={entry.playerUid}
-                className={`gtl-row ${entry.rank === 1 ? 'leader' : ''} ${entry.isCurrentUser ? 'mine' : ''}`}
+                className={`gtl-row ${entry.rank === 1 ? 'leader' : ''} ${entry.isCurrentUser ? 'mine' : ''} ${isComeback ? 'lb-row-comeback' : ''}`}
                 data-testid={`reveal-standing-row-${entry.rank}`}
               >
-                <span className="mono" style={{ width: 30, fontWeight: 800, textAlign: 'center' }}>
+                <span className="mono" style={{ width: 30, fontWeight: 800, textAlign: 'center', flexShrink: 0 }}>
                   {RANK_MEDAL(entry.rank)}
                 </span>
                 <div className="gtl-avatar" style={{ background: colorHex }}>
                   {entry.nickname.slice(0, 2).toUpperCase()}
                 </div>
-                <div className="flex-1 stack-xs" style={{ gap: 2 }}>
-                  <div className="row-between row-wrap">
-                    <span
-                      dir={resolveTextDirection(entry.nickname)}
-                      className={`small bidi-auto ${hasArabicChars(entry.nickname) ? 'arabic-text' : ''}`}
-                      style={{ fontWeight: 800 }}
-                    >
-                      {entry.nickname} {isRoomHost ? '👑 Host' : ''} {entry.isCurrentUser ? '(You)' : ''}
-                    </span>
-                    <div className="row" style={{ gap: 6 }}>
+                <div className="flex-1 stack-xs" style={{ gap: 4, minWidth: 0 }}>
+                  <div className="row-between row-wrap" style={{ gap: 6 }}>
+                    <div className="row row-wrap" style={{ gap: 6, minWidth: 0 }}>
+                      <span
+                        dir={resolveTextDirection(entry.nickname)}
+                        className={`small bidi-auto ${hasArabicChars(entry.nickname) ? 'arabic-text' : ''}`}
+                        style={{ fontWeight: 800 }}
+                      >
+                        {entry.nickname} {isRoomHost ? '👑 Host' : ''} {entry.isCurrentUser ? '(You)' : ''}
+                      </span>
+                      {showMomentum && rankDelta !== 0 ? (
+                        <span
+                          className={`lb-rank-delta ${rankDelta > 0 ? 'is-up' : 'is-down'}`}
+                          data-testid={`rank-delta-${entry.rank}`}
+                          aria-label={rankDelta > 0 ? `Moved up ${rankDelta} places` : `Moved down ${Math.abs(rankDelta)} places`}
+                        >
+                          {rankDelta > 0 ? `▲ +${rankDelta}` : `▼ ${rankDelta}`}
+                        </span>
+                      ) : null}
+                      {isComeback ? (
+                        <span className="lb-comeback-badge" data-testid={`comeback-badge-${entry.rank}`}>
+                          ⚡ Comeback!
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="row row-wrap" style={{ gap: 6, alignItems: 'center' }}>
                       {entry.answeredThisQuestion ? (
                         <span
                           className="badge-pill"
@@ -77,14 +112,48 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
                           {entry.lastAnswerCorrect ? `+${entry.lastPointsEarned}` : '+0'}
                         </span>
                       ) : null}
+                      {showMomentum && streakBonus > 0 ? (
+                        <span className="lb-streak-bonus-badge" data-testid={`streak-bonus-${entry.rank}`}>
+                          +{streakBonus} streak
+                        </span>
+                      ) : null}
                       {entry.streak >= 2 ? (
-                        <span className="badge-pill" style={{ background: 'var(--accent-soft)', color: 'var(--on-accent-soft)' }}>
-                          🔥 {entry.streak}
+                        <span
+                          className={`badge-pill ${isOnFire ? 'lb-on-fire-badge' : ''}`}
+                          style={
+                            isOnFire
+                              ? undefined
+                              : { background: 'var(--accent-soft)', color: 'var(--on-accent-soft)' }
+                          }
+                        >
+                          🔥 {entry.streak}{isOnFire ? 'x' : ''}
                         </span>
                       ) : null}
                       <span className="mono small tabular-nums" style={{ fontWeight: 800 }}>
                         {entry.score.toLocaleString()} pts
                       </span>
+                      {canKick ? (
+                        <button
+                          type="button"
+                          className={`btn btn-sm lb-kick-btn ${isConfirmingKick ? 'btn-danger-soft' : 'btn-ghost'}`}
+                          data-testid={`leaderboard-kick-${entry.playerUid}`}
+                          aria-label={
+                            isConfirmingKick
+                              ? `Confirm removing ${entry.nickname}`
+                              : `Remove ${entry.nickname}`
+                          }
+                          onClick={() => {
+                            if (isConfirmingKick) {
+                              setConfirmKickUid(null);
+                              onKickPlayer?.(entry.playerUid, entry.nickname);
+                            } else {
+                              setConfirmKickUid(entry.playerUid);
+                            }
+                          }}
+                        >
+                          {isConfirmingKick ? 'Kick?' : '✕'}
+                        </button>
+                      ) : null}
                     </div>
                   </div>
                 </div>
