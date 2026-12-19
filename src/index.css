@@ -854,6 +854,12 @@ bdi[dir="rtl"] {
   border-color: transparent;
 }
 
+.card-soft-coral {
+  background: var(--secondary-soft);
+  color: var(--on-secondary-soft);
+  border-color: rgba(255, 90, 95, 0.35);
+}
+
 .card-solid-primary {
   background: var(--primary);
   color: var(--on-primary);
@@ -5766,5 +5772,419 @@ html.reduce-effects .shimmer-surface::after,
 .startup-splash.is-reduced .startup-logo-wrap,
 .startup-splash.is-reduced .startup-logo-ring {
   animation: none !important;
+}
+
+/* ===== Daily Bonus Chest & Interactive Quests Polish ===== */
+.daily-chest-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--outline-soft);
+  background: var(--primary-soft);
+  color: var(--on-primary-soft, var(--ink));
+}
+
+[data-theme='dark'] .daily-chest-bar {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(129, 140, 248, 0.32);
+  color: var(--ink);
+}
+
+.quest-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quest-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+@media (max-width: 680px) {
+  .quest-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+.hero-banner-overlay {
+  background: linear-gradient(
+    180deg,
+    rgba(15, 23, 42, 0.72) 0%,
+    rgba(15, 23, 42, 0.56) 55%,
+    rgba(15, 23, 42, 0.78) 100%
+  ) !important;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+/* ===== Achievement System & Mastery Ranks ===== */
+.achievement-rank-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1.5px solid var(--outline-soft);
+  background: linear-gradient(135deg, var(--primary-soft) 0%, var(--surface-variant) 100%);
+}
+
+[data-theme='dark'] .achievement-rank-hero {
+  background: linear-gradient(135deg, rgba(86, 58, 228, 0.22) 0%, rgba(30, 41, 59, 0.72) 100%);
+  border-color: rgba(129, 140, 248, 0.28);
+}
+
+.achievement-rank-crest {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  font-size: 1.85rem;
+  flex-shrink: 0;
+  background: var(--surface);
+  border: 1.5px solid var(--outline-soft);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+}
+
+.achievement-rank-next {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: end;
+}
+
+[dir='rtl'] .achievement-rank-next {
+  align-items: flex-start;
+  text-align: start;
+}
+
+.achievement-dual-bars {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.achievement-meter-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--outline-soft);
+}
+
+.achievement-ladder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.achievement-ladder-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  border: 1px solid var(--outline-soft);
+  background: var(--surface);
+  color: var(--muted);
+  opacity: 0.65;
+}
+
+.achievement-ladder-step.is-reached {
+  opacity: 0.92;
+  color: var(--ink);
+  border-color: var(--tertiary);
+  background: var(--tertiary-soft);
+}
+
+.achievement-ladder-step.is-current {
+  opacity: 1;
+  color: var(--on-primary-soft, var(--primary));
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: 0 0 0 2px rgba(86, 58, 228, 0.14);
+}
+
+.achievement-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.achievement-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--outline-soft);
+  background: var(--surface-variant);
+  opacity: 0.74;
+  transition: transform 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+}
+
+.achievement-card.is-unlocked {
+  opacity: 1;
+  background: var(--surface);
+  border-color: var(--tertiary);
+  box-shadow: 0 6px 18px rgba(14, 159, 110, 0.12);
+}
+
+[data-theme='dark'] .achievement-card.is-unlocked {
+  background: rgba(14, 159, 110, 0.12);
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.srs-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  border: 1px solid var(--outline-soft);
+  background: var(--surface);
+  color: var(--muted);
+}
+
+/* ===== Dark Mode & Mobile Visual Polish ===== */
+.quiz-pack-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+[data-theme='dark'] .card-soft-coral {
+  background: rgba(255, 90, 95, 0.16);
+  border-color: rgba(255, 115, 119, 0.36);
+  color: #fecaca;
+}
+
+[data-theme='dark'] .modal-card {
+  border-color: rgba(148, 163, 184, 0.24);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+@media (max-width: 640px) {
+  .achievement-dual-bars {
+    grid-template-columns: 1fr;
+  }
+
+  .achievement-rank-next {
+    align-items: flex-start;
+    text-align: start;
+    width: 100%;
+  }
+
+  .achievement-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .daily-chest-bar {
+    padding: 12px;
+  }
+
+  .daily-chest-bar .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .modal-card {
+    max-width: calc(100vw - 24px) !important;
+    padding: 16px !important;
+  }
+
+  .btn,
+  .chip {
+    min-height: 36px;
+  }
+}
+
+/* ===== Hero Banner Contrast Scrim (Quiz, Arcade, Home, Studios) ===== */
+.hero-banner-media::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    180deg,
+    rgba(15, 23, 42, 0.52) 0%,
+    rgba(15, 23, 42, 0.68) 55%,
+    rgba(15, 23, 42, 0.86) 100%
+  );
+  pointer-events: none;
+}
+
+.hero-banner-overlay {
+  position: relative;
+  z-index: 2;
+  background: transparent !important;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
+}
+
+/* ===== Taboo & Guessing Theme-Safe Pills ===== */
+.taboo-word-pill {
+  background: rgba(255, 255, 255, 0.92);
+  color: #881337;
+  border: 1px solid rgba(190, 18, 60, 0.25);
+  font-weight: 700;
+}
+
+[data-theme='dark'] .taboo-word-pill {
+  background: rgba(136, 19, 55, 0.45);
+  color: #fecdd3;
+  border-color: rgba(251, 113, 133, 0.45);
+}
+
+/* ===== Arcade Badges & Mode Cards ===== */
+.arcade-host-badge {
+  background: var(--primary);
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.arcade-lang-badge {
+  background: rgba(255, 255, 255, 0.88);
+  color: #171625;
+  font-weight: 700;
+}
+
+[data-theme='dark'] .arcade-lang-badge {
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.arcade-mode-card {
+  text-align: start;
+}
+
+/* ===== Speaking Close Match Token ===== */
+.speaking-word-close {
+  background: var(--accent-soft);
+  color: var(--on-accent-soft);
+  border-color: #d89e00;
+}
+
+[data-theme='dark'] .speaking-word-close {
+  background: rgba(217, 119, 6, 0.26);
+  color: #fde68a;
+  border-color: rgba(251, 191, 36, 0.48);
+}
+
+/* ===== Shared RoundRecapCard ===== */
+.round-recap-card {
+  border: 1.5px solid var(--outline-soft);
+  background: linear-gradient(160deg, var(--surface) 0%, var(--tertiary-soft) 100%);
+}
+
+[data-theme='dark'] .round-recap-card {
+  background: linear-gradient(160deg, var(--surface) 0%, rgba(14, 159, 110, 0.16) 100%);
+  border-color: rgba(52, 211, 153, 0.28);
+}
+
+.round-recap-header {
+  align-items: center;
+  text-align: center;
+}
+
+.round-recap-crest {
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  display: grid;
+  place-items: center;
+  font-size: 2rem;
+  background: var(--surface);
+  border: 1.5px solid var(--outline-soft);
+  box-shadow: var(--shadow-sm);
+}
+
+.round-recap-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.round-recap-section {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--outline-soft);
+}
+
+.round-recap-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  border: 1px solid var(--outline-soft);
+  background: var(--surface-variant);
+}
+
+.round-recap-chip.missed {
+  background: var(--secondary-soft);
+  color: var(--on-secondary-soft);
+  border-color: rgba(255, 90, 95, 0.35);
+}
+
+.round-recap-chip.mastered {
+  background: var(--tertiary-soft);
+  color: var(--on-tertiary-soft);
+  border-color: rgba(14, 159, 110, 0.35);
+}
+
+.round-recap-speak-btn {
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 0.9rem;
+  line-height: 1;
+}
+
+.round-recap-actions {
+  justify-content: center;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .round-recap-card {
+    padding: 14px;
+    gap: 10px;
+  }
+
+  .round-recap-crest {
+    width: 48px;
+    height: 48px;
+    font-size: 1.55rem;
+    border-radius: 14px;
+  }
+
+  .round-recap-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .round-recap-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .round-recap-actions .btn {
+    width: 100%;
+    padding: 10px 10px;
+    font-size: 0.84rem;
+    justify-content: center;
+  }
 }
 

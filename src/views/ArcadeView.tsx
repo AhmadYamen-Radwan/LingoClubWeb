@@ -5,7 +5,6 @@ import {
   StickerItem,
   Team,
 } from '../types';
-import { SyriaLiberationFlag } from '../components/SyriaLiberationFlag';
 import { HostRoomControlDrawer } from '../components/HostRoomControlDrawer';
 import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
@@ -25,7 +24,6 @@ import { WEEKLY_CURRICULUM } from '../data/weeklyCurriculum';
 import {
   avatarColorForTag,
   DIFFICULTY_CONFIG,
-  DIFFICULTY_LEVELS,
   formatRelTime,
 } from '../utils/constants';
 import {
@@ -49,9 +47,12 @@ import { SpinWheelCanvas, WordStageCanvas } from '../components/Canvas3D';
 import { InGameChatModal } from '../components/InGameChatModal';
 import { TranslatableText } from '../components/TranslatableText';
 import { ArcadeTeamProgress } from '../components/ArcadeTeamProgress';
+import { ArcadeCatalogSection } from '../components/arcade/ArcadeCatalogSection';
+import { RoundRecapCard } from '../components/RoundRecapCard';
+import { computeRoundRecapStats } from '../utils/gameRecap';
 import { RobloxArcadeStage, RobloxModeId } from '../components/RobloxArcadeStages';
 import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
-import { filterActiveCloudRooms, formatRoomErrorMessage } from '../utils/roomAccess';
+import { formatRoomErrorMessage } from '../utils/roomAccess';
 
 type ArcadeModeId =
   | 'BALLOON'
@@ -446,7 +447,9 @@ interface ArcadeCardDef {
   cat: 'BLITZ' | 'DETECTIVE' | 'MEMORY' | 'ROBLOX';
   icon: string;
   title: string;
+  titleAr?: string;
   desc: string;
+  descAr?: string;
   bg: string;
   ink: string;
 }
@@ -633,20 +636,20 @@ export const ArcadeView: React.FC = () => {
 
   const cards = useMemo<ArcadeCardDef[]>(
     () => [
-      { id: 'ROBLOX_OBBY', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🧱', title: 'Roblox Tower Obby', desc: 'Animated neon obby tower — answer clues to leap across 8 blocky stages!', bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
-      { id: 'ROBLOX_MM2', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🗡️', title: 'Roblox Murder Mystery 2', desc: 'Grab gold coins on map scenarios, scan clues & make the Sheriff shot!', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
-      { id: 'ROBLOX_DOORS', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🚪', title: 'Roblox Doors Escape', desc: 'Survive Rush flickers in 3D hallways & unlock Rooms 1 to 100!', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
-      { id: 'BALLOON', lang: 'EN', cat: 'BLITZ', icon: '🎈', title: 'Balloon Pop Vocab', desc: 'Rising sky balloons — tap right on the canvas to pop!', bg: 'var(--sky-soft)', ink: 'var(--on-sky-soft)' },
-      { id: 'METEOR', lang: 'EN', cat: 'BLITZ', icon: '☄️', title: 'Meteor Word Defense', desc: 'Laser turret defense: blast word meteors before impact!', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
-      { id: 'ROCKET', lang: 'EN', cat: 'BLITZ', icon: '🚀', title: 'Rocket Fuel Race', desc: 'Starfield team rocket race to 1,000m on every right answer!', bg: 'var(--sky-soft)', ink: 'var(--on-sky-soft)' },
-      { id: 'DASH', lang: 'EN', cat: 'BLITZ', icon: '⚡', title: 'Word Dash Blitz', desc: `${diffCfg.dashDurationSec}s rapid fire with 50/50 & Freeze lifelines`, bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
-      { id: 'DETECTIVE', lang: 'EN', cat: 'DETECTIVE', icon: '🔍', title: 'Word Detective', desc: `Guess hidden words (${diffCfg.detectiveLives} orbs) with decoy tiles`, bg: 'var(--tertiary-soft)', ink: 'var(--on-tertiary-soft)' },
-      { id: 'CRIME', lang: 'EN', cat: 'DETECTIVE', icon: '🕵️', title: 'Crime Mystery', desc: '8 structured case scenarios with alibi audits & suspect interrogation', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
-      { id: 'EVIDENCE', lang: 'EN', cat: 'DETECTIVE', icon: '📌', title: 'Evidence Board', desc: 'Inspect crime scene briefings, run forensic scans & pin clues', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
-      { id: 'VAULT', lang: 'EN', cat: 'MEMORY', icon: '🔐', title: 'Vault Codebreaker', desc: `${diffCfg.vaultRows}-row cipher cracker with color hints`, bg: 'var(--sky-soft)', ink: 'var(--on-sky-soft)' },
-      { id: 'DUEL', lang: 'EN', cat: 'BLITZ', icon: '⚔️', title: 'Crime Evidence Duel', desc: `${diffCfg.duelDurationSec}s odd-clue crime scenarios speed duel`, bg: 'var(--purple-soft)', ink: 'var(--on-purple-soft)' },
-      { id: 'MEMORY', lang: 'EN', cat: 'MEMORY', icon: '🃏', title: '3D Memory Flip', desc: '3x4 English–Arabic board (keep turn on match!)', bg: 'var(--blue-soft)', ink: 'var(--on-blue-soft)' },
-      { id: 'WHEEL', lang: 'EN', cat: 'BLITZ', icon: '🎡', title: 'Daily Spin Wheel', desc: 'Spin the interactive wheel for XP & club challenges', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
+      { id: 'ROBLOX_OBBY', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🧱', title: 'Roblox Tower Obby', titleAr: 'برج روبلوكس التفاعلي', desc: 'Animated neon obby tower — answer clues to leap across 8 blocky stages!', descAr: 'أجب على الأسئلة لتقفز عبر 8 مراحل في برج النيون!', bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
+      { id: 'ROBLOX_MM2', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🗡️', title: 'Roblox Murder Mystery 2', titleAr: 'غموض روبلوكس MM2', desc: 'Grab gold coins on map scenarios, scan clues & make the Sheriff shot!', descAr: 'اجمع العملات وافحص الأدلة لكشف المشتبه به!', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
+      { id: 'ROBLOX_DOORS', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🚪', title: 'Roblox Doors Escape', titleAr: 'هروب أبواب روبلوكس', desc: 'Survive Rush flickers in 3D hallways & unlock Rooms 1 to 100!', descAr: 'انجُ من الممرات ثلاثية الأبعاد وافتح الأبواب من 1 إلى 100!', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
+      { id: 'BALLOON', lang: 'EN', cat: 'BLITZ', icon: '🎈', title: 'Balloon Pop Vocab', titleAr: 'فرقعة البالونات', desc: 'Rising sky balloons — tap right on the canvas to pop!', descAr: 'بالونات صاعدة — اضغط بسرعة على الترجمة الصحيحة!', bg: 'var(--sky-soft)', ink: 'var(--on-sky-soft)' },
+      { id: 'METEOR', lang: 'EN', cat: 'BLITZ', icon: '☄️', title: 'Meteor Word Defense', titleAr: 'دفاع النيازك', desc: 'Laser turret defense: blast word meteors before impact!', descAr: 'دمّر نيازك الكلمات بالليزر قبل وصولها!', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
+      { id: 'ROCKET', lang: 'EN', cat: 'BLITZ', icon: '🚀', title: 'Rocket Fuel Race', titleAr: 'سباق الصواريخ', desc: 'Starfield team rocket race to 1,000m on every right answer!', descAr: 'سباق صواريخ للفرق إلى مسافة 1000 متر!', bg: 'var(--sky-soft)', ink: 'var(--on-sky-soft)' },
+      { id: 'DASH', lang: 'EN', cat: 'BLITZ', icon: '⚡', title: 'Word Dash Blitz', titleAr: 'سباق الكلمات السريع', desc: `${diffCfg.dashDurationSec}s rapid fire with 50/50 & Freeze lifelines`, descAr: `${diffCfg.dashDurationSec}ث تحدٍ سريع مع وسائل مساعدة`, bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
+      { id: 'DETECTIVE', lang: 'EN', cat: 'DETECTIVE', icon: '🔍', title: 'Word Detective', titleAr: 'محقق الكلمات', desc: `Guess hidden words (${diffCfg.detectiveLives} orbs) with decoy tiles`, descAr: `خمّن الكلمة المخفية (${diffCfg.detectiveLives} محاولات)`, bg: 'var(--tertiary-soft)', ink: 'var(--on-tertiary-soft)' },
+      { id: 'CRIME', lang: 'EN', cat: 'DETECTIVE', icon: '🕵️', title: 'Crime Mystery', titleAr: 'لغز الجريمة', desc: '8 structured case scenarios with alibi audits & suspect interrogation', descAr: '8 قضايا مشوّقة مع استجواب المشتبه بهم', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
+      { id: 'EVIDENCE', lang: 'EN', cat: 'DETECTIVE', icon: '📌', title: 'Evidence Board', titleAr: 'لوحة الأدلة', desc: 'Inspect crime scene briefings, run forensic scans & pin clues', descAr: 'افحص تقارير مسرح الجريمة وثبّت الأدلة', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
+      { id: 'VAULT', lang: 'EN', cat: 'MEMORY', icon: '🔐', title: 'Vault Codebreaker', titleAr: 'كاسر شيفرة الخزنة', desc: `${diffCfg.vaultRows}-row cipher cracker with color hints`, descAr: `فك شيفرة الكلمة خلال ${diffCfg.vaultRows} صفوف`, bg: 'var(--sky-soft)', ink: 'var(--on-sky-soft)' },
+      { id: 'DUEL', lang: 'EN', cat: 'BLITZ', icon: '⚔️', title: 'Crime Evidence Duel', titleAr: 'مبارزة الأدلة السريعة', desc: `${diffCfg.duelDurationSec}s odd-clue crime scenarios speed duel`, descAr: `مبارزة ${diffCfg.duelDurationSec}ث لكشف الدليل المختلف`, bg: 'var(--purple-soft)', ink: 'var(--on-purple-soft)' },
+      { id: 'MEMORY', lang: 'EN', cat: 'MEMORY', icon: '🃏', title: '3D Memory Flip', titleAr: 'ذاكرة البطاقات 3D', desc: '3x4 English–Arabic board (keep turn on match!)', descAr: 'لوحة 3×4 إنجليزي–عربي لمطابقة الأزواج', bg: 'var(--blue-soft)', ink: 'var(--on-blue-soft)' },
+      { id: 'WHEEL', lang: 'EN', cat: 'BLITZ', icon: '🎡', title: 'Daily Spin Wheel', titleAr: 'عجلة الحظ اليومية', desc: 'Spin the interactive wheel for XP & club challenges', descAr: 'أدر العجلة التفاعلية لربح نقاط XP وتحديات', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
       { id: 'AR_RUNNER', lang: 'AR', cat: 'BLITZ', icon: '🛸', title: 'مطاردة المجرة السريعة', desc: 'وجّه مركبة الفضاء عبر 3 مسارات لاختراق البوابات الصحيحة', bg: 'var(--purple-soft)', ink: 'var(--on-purple-soft)' },
       { id: 'AR_METEOR', lang: 'AR', cat: 'BLITZ', icon: '☄️', title: 'دفاع النيازك الفضائي', desc: 'ليزر فضائي لتدمير نيازك المرادفات والأضداد العربية', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
       { id: 'AR_MAZE', lang: 'AR', cat: 'DETECTIVE', icon: '🧭', title: 'متاهة الكنز والفضاء', desc: 'حل ملفات الجرائم والعلوم لتتجنب الفخاخ وتصل للكنز 💎', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
@@ -1452,41 +1455,59 @@ export const ArcadeView: React.FC = () => {
     );
   };
 
-  // Finish Banner
-  const renderFinishScreen = (subtitle: string) => (
-    <div className="card card-soft-mint stack-md" style={{ textAlign: 'center', padding: 26 }}>
-      <h2 className="display-title">🏆 Round Complete!</h2>
-      <div className="display-title mono tabular-nums">{score.toLocaleString()} pts</div>
-      <p className="small muted" style={{ margin: 0 }}>
-        {subtitle}
-      </p>
-      {hostArcadeRoom ? (
-        <div style={{ textAlign: 'left' }}>
-          <ArcadeTeamProgress
-            title="Host Multiplayer Final Standings"
-            roomCode={hostArcadeRoom.roomCode}
-            hostName={hostArcadeRoom.hostName}
-            status="FINISHED"
-            teams={hostArcadeRoom.teams}
-            teamMetrics={hostArcadeRoom.teamMetrics}
-            myTeamId={myRoomTeamId}
-          />
-        </div>
-      ) : null}
-      <div className="row-between row-wrap">
-        <button
-          type="button"
-          className="btn btn-outline"
-          onClick={() => setActiveMode(null)}
-        >
-          ← Back to Arcade
-        </button>
-        <button type="button" className="btn btn-primary" onClick={() => activeMode && startMode(activeMode)}>
-          Play Again
-        </button>
-      </div>
-    </div>
-  );
+  // Finish Banner using shared bilingual RoundRecapCard
+  const renderFinishScreen = (subtitle: string) => {
+    const activeDef = cards.find((c) => c.id === activeMode);
+    const displayGameTitle = activeDef
+      ? activeDef.lang === 'AR'
+        ? activeDef.title
+        : isArabic && activeDef.titleAr
+        ? activeDef.titleAr
+        : activeDef.title
+      : isArabic
+      ? 'جولة الأركيد'
+      : 'Arcade Round';
+    const estimatedXp = Math.max(20, Math.round((correctCount * 14 + bestCombo * 5) * diffCfg.xpMultiplier));
+    const stats = computeRoundRecapStats({
+      score,
+      correct: correctCount,
+      total: Math.max(1, totalAnswered),
+      bestStreak: bestCombo,
+      xpEarned: estimatedXp,
+    });
+    return (
+      <RoundRecapCard
+        gameTitle={displayGameTitle}
+        stats={stats}
+        subtitle={subtitle}
+        isArabic={isArabic}
+        onCopySuccess={(msg) => toast(msg, 'info')}
+        onPlayAgain={() => activeMode && startMode(activeMode)}
+        playAgainLabel={isArabic ? '▶ العب مجدداً' : '▶ Play Again'}
+        onBack={() => setActiveMode(null)}
+        backLabel={isArabic ? '← العودة للأركيد' : '← Back to Arcade'}
+        testId="arcade-round-recap"
+      >
+        {hostArcadeRoom ? (
+          <div style={{ textAlign: isArabic ? 'right' : 'left' }}>
+            <ArcadeTeamProgress
+              title={
+                isArabic
+                  ? 'الترتيب النهائي لغرفة اللاعبين'
+                  : 'Host Multiplayer Final Standings'
+              }
+              roomCode={hostArcadeRoom.roomCode}
+              hostName={hostArcadeRoom.hostName}
+              status="FINISHED"
+              teams={hostArcadeRoom.teams}
+              teamMetrics={hostArcadeRoom.teamMetrics}
+              myTeamId={myRoomTeamId}
+            />
+          </div>
+        ) : null}
+      </RoundRecapCard>
+    );
+  };
 
   // ---------------- RENDER ACTIVE MINI-GAME ----------------
   if (activeMode) {
@@ -2807,50 +2828,65 @@ export const ArcadeView: React.FC = () => {
       <div className="stack-lg" data-testid="arcade-stage">
         <div className="row-between row-wrap">
           <h1
-            dir={resolveTextDirection(activeDef?.title)}
-            className={`display-title ${hasArabicChars(activeDef?.title) ? 'arabic-text' : 'ltr-text'}`}
+            dir={resolveTextDirection(
+              activeDef?.lang === 'AR'
+                ? activeDef.title
+                : isArabic && activeDef?.titleAr
+                ? activeDef.titleAr
+                : activeDef?.title
+            )}
+            className={`display-title ${
+              activeDef?.lang === 'AR' || isArabic ? 'arabic-text' : 'ltr-text'
+            }`}
             style={{ margin: 0, fontSize: '1.4rem' }}
           >
-            {activeDef?.icon} {activeDef?.title}
+            {activeDef?.icon}{' '}
+            {activeDef?.lang === 'AR'
+              ? activeDef.title
+              : isArabic && activeDef?.titleAr
+              ? activeDef.titleAr
+              : activeDef?.title}
           </h1>
-          <div className="row">
+          <div className="row-wrap" style={{ gap: 6 }}>
             <button
               type="button"
-              className="btn btn-outline btn-sm"
+              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => startMode(activeMode)}
               data-testid="arcade-reroll-btn"
             >
-              🎲 New Round
+              {isArabic ? '🎲 جولة جديدة' : '🎲 New Round'}
             </button>
             <button
               type="button"
-              className="btn btn-soft btn-sm"
+              className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => {
                 playSoundEffect('buzzer-press');
                 openTeamBuzzer({
                   contextKey: `arcade_${activeMode}`,
-                  title: activeDef?.title || 'Arcade Buzzer',
-                  prompt: 'Buzz in first to win +100 team points!',
+                  title: activeDef?.title || (isArabic ? 'جرس الأركيد' : 'Arcade Buzzer'),
+                  prompt: isArabic
+                    ? 'اضغط أولاً لكسب +100 نقطة للفريق!'
+                    : 'Buzz in first to win +100 team points!',
                   teams: buzzerTeamsFromRoom,
                 });
               }}
             >
-              🚨 Buzzer
+              {isArabic ? '🚨 الجرس' : '🚨 Buzzer'}
             </button>
             <button
               type="button"
               className="btn-icon"
-              aria-label="Open Club Lounge"
+              aria-label={isArabic ? 'فتح المحادثة' : 'Open Club Lounge'}
               onClick={() => setChatOpen(true)}
             >
               💬
             </button>
             <button
               type="button"
-              className="btn btn-outline btn-sm"
+              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => setActiveMode(null)}
             >
-              ← Arcade
+              {isArabic ? '← الأركيد' : '← Arcade'}
             </button>
           </div>
         </div>
@@ -3146,36 +3182,36 @@ export const ArcadeView: React.FC = () => {
       {/* Solo / Host Multiplayer / Join PIN + Language & Difficulty Controls */}
       <section className="card stack-sm">
         <div className="row-between row-wrap">
-          <div className="row-wrap">
+          <div className="row-wrap" dir={isArabic ? 'rtl' : 'ltr'}>
             <button
               type="button"
-              className={`chip ${multiplayerPanel === 'NONE' && !hostArcadeRoom ? 'selected' : ''}`}
+              className={`chip ${multiplayerPanel === 'NONE' && !hostArcadeRoom ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => {
                 sfx.playClick();
                 setMultiplayerPanel('NONE');
               }}
             >
-              🧑 Solo Play
+              {isArabic ? '🧑 لعب فردي' : '🧑 Solo Play'}
             </button>
             <button
               type="button"
-              className={`chip ${multiplayerPanel === 'HOST' ? 'selected' : ''}`}
+              className={`chip ${multiplayerPanel === 'HOST' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => {
                 sfx.playClick();
                 setMultiplayerPanel((p) => (p === 'HOST' ? 'NONE' : 'HOST'));
               }}
             >
-              📡 Host Multiplayer
+              {isArabic ? '📡 استضافة غرفة' : '📡 Host Multiplayer'}
             </button>
             <button
               type="button"
-              className={`chip ${multiplayerPanel === 'JOIN' ? 'selected' : ''}`}
+              className={`chip ${multiplayerPanel === 'JOIN' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => {
                 sfx.playClick();
                 setMultiplayerPanel((p) => (p === 'JOIN' ? 'NONE' : 'JOIN'));
               }}
             >
-              🔑 Join Host PIN
+              {isArabic ? '🔑 انضمام برمز PIN' : '🔑 Join Host PIN'}
             </button>
           </div>
         </div>
@@ -3396,169 +3432,37 @@ export const ArcadeView: React.FC = () => {
           </div>
         ) : null}
 
-        {!hostArcadeRoom
-          ? (() => {
-              const discoverableArcadeRooms = filterActiveCloudRooms(activeHostArcadeRooms, ['FINISHED']);
-              if (discoverableArcadeRooms.length === 0) return null;
-              return (
-                <div className="card card-soft-mint stack-xs" data-testid="arcade-open-rooms-list" style={{ padding: 12 }}>
-                  <div className="row-between row-wrap">
-                    <span className="small" style={{ fontWeight: 800 }}>
-                      🟢 Open Live Arcade Rooms ({discoverableArcadeRooms.length})
-                    </span>
-                    <span className="xs muted">Works for both signed-in accounts &amp; online guests</span>
-                  </div>
-                  <div className="row-wrap" style={{ gap: 8 }}>
-                    {discoverableArcadeRooms.slice(0, 6).map((rm) => (
-                      <button
-                        key={rm.roomCode}
-                        type="button"
-                        className="chip"
-                        disabled={hostActionBusy}
-                        onClick={async () => {
-                          setHostActionBusy(true);
-                          try {
-                            await joinHostArcadeRoom({
-                              roomCode: rm.roomCode,
-                              nickname: joinNickInput || profile.displayName || 'Challenger',
-                            });
-                            setMultiplayerPanel('NONE');
-                          } catch (err) {
-                            toast(formatRoomErrorMessage(err, 'Unable to join live room.'), 'error');
-                          } finally {
-                            setHostActionBusy(false);
-                          }
-                        }}
-                      >
-                        🕹️ <span className="mono">{rm.roomCode}</span> · {rm.gameTitle} ({Object.keys(rm.players || {}).length} online)
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })()
-          : null}
-
-        <div className="row-between row-wrap">
-          <div className="row-wrap">
-            <button
-              type="button"
-              className={`chip ${hubLang === 'ALL' ? 'selected' : ''}`}
-              onClick={() => setHubLang('ALL')}
-            >
-              🌐 All ({cards.length})
-            </button>
-            <button
-              type="button"
-              className={`chip ${hubLang === 'ROBLOX' ? 'selected' : ''}`}
-              onClick={() => setHubLang('ROBLOX')}
-            >
-              🧱 Roblox (3)
-            </button>
-            <button
-              type="button"
-              className={`chip ${hubLang === 'EN' ? 'selected' : ''}`}
-              onClick={() => setHubLang('EN')}
-            >
-              🇬🇧 English (11)
-            </button>
-            <button
-              type="button"
-              className={`chip ${hubLang === 'AR' ? 'selected' : ''}`}
-              onClick={() => setHubLang('AR')}
-            >
-              <SyriaLiberationFlag size="xs" /> ألعاب عربية (7)
-            </button>
-          </div>
-
-          <div className="row-wrap">
-            {DIFFICULTY_LEVELS.map((lvl) => (
-              <button
-                key={lvl}
-                type="button"
-                className={`chip ${difficulty === lvl ? 'selected' : ''}`}
-                onClick={() => {
-                  sfx.playClick();
-                  setDifficulty(lvl);
-                }}
-              >
-                {DIFFICULTY_CONFIG[lvl].label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="scroll-x">
-          {(
-            [
-              { id: 'ALL', label: 'All Types' },
-              { id: 'ROBLOX', label: 'Roblox Worlds' },
-              { id: 'BLITZ', label: 'Fast Blitz' },
-              { id: 'DETECTIVE', label: 'Detective & Crime' },
-              { id: 'MEMORY', label: 'Brain & Memory' },
-            ] as const
-          ).map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className={`chip ${hubCat === c.id ? 'selected' : ''}`}
-              onClick={() => setHubCat(c.id)}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-
-        <span className="xs muted">
-          {diffCfg.label} Preset · {diffCfg.dashDurationSec}s Blitz · {diffCfg.detectiveLives} Lives ·{' '}
-          {diffCfg.vaultRows} Cipher Rows · {diffCfg.xpMultiplier}x XP
-          {teamContributions.length > 0 ? ` · ${teamContributions.length} team match logs recorded` : ''}
-        </span>
+        <ArcadeCatalogSection
+          cards={cards}
+          visibleCards={visibleCards}
+          activeHostArcadeRooms={activeHostArcadeRooms}
+          hostArcadeRoom={hostArcadeRoom}
+          hostActionBusy={hostActionBusy}
+          hubLang={hubLang}
+          hubCat={hubCat}
+          difficulty={difficulty}
+          teamContributionsCount={teamContributions.length}
+          isArabic={isArabic}
+          defaultNickname={joinNickInput || profile.displayName || 'Challenger'}
+          onSetHubLang={setHubLang}
+          onSetHubCat={setHubCat}
+          onSetDifficulty={(lvl) => {
+            sfx.playClick();
+            setDifficulty(lvl);
+          }}
+          onStartMode={(id) => startMode(id as ArcadeModeId)}
+          onJoinOpenRoom={async (roomCode, nickname) => {
+            setHostActionBusy(true);
+            try {
+              await joinHostArcadeRoom({ roomCode, nickname });
+            } finally {
+              setHostActionBusy(false);
+            }
+          }}
+          onAfterJoinOpenRoom={() => setMultiplayerPanel('NONE')}
+          onToastError={(msg) => toast(msg, 'error')}
+        />
       </section>
-
-      <div className="grid-modes">
-        {visibleCards.map((g) => (
-          <button
-            key={g.id}
-            type="button"
-            className={`tactile-card ${g.lang === 'AR' ? 'arabic-text' : ''}`}
-            dir={g.lang === 'AR' ? 'rtl' : 'ltr'}
-            style={{ background: g.bg, color: g.ink }}
-            onClick={() => startMode(g.id)}
-            data-testid={`arcade-card-${g.id.toLowerCase()}`}
-          >
-            <div className="row-between" dir="ltr">
-              <span style={{ fontSize: '1.9rem' }}>{g.icon}</span>
-              <div className="row" style={{ gap: 4 }}>
-                {hostArcadeRoom ? (
-                  <span className="badge-pill" style={{ background: '#563AE4', color: '#FFFFFF' }}>
-                    📡 HOST ROOM
-                  </span>
-                ) : null}
-                <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.75)', color: '#171625' }}>
-                  {g.lang === 'AR' ? (
-                    <>
-                      <SyriaLiberationFlag size="xs" /> عربي
-                    </>
-                  ) : g.lang === 'ROBLOX' ? (
-                    '🧱 ROBLOX'
-                  ) : (
-                    '🇬🇧 EN'
-                  )}
-                </span>
-              </div>
-            </div>
-            <div className="stack-xs">
-              <div className="card-title" style={{ margin: 0 }}>
-                {g.title}
-              </div>
-              <div className="xs" style={{ opacity: 0.88 }}>
-                {g.desc}
-              </div>
-            </div>
-          </button>
-        ))}
-      </div>
 
       <InGameChatModal open={chatOpen} onClose={() => setChatOpen(false)} />
     </div>

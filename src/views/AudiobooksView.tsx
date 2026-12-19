@@ -1,24 +1,31 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityType, AudiobookItem, AudiobookParagraph } from '../types';
+import { ActivityType, AudiobookItem, AudiobookParagraph, FlashcardItem } from '../types';
 import { useApp } from '../context/AppContext';
 import { CURATED_AUDIOBOOKS } from '../data/audiobooks';
+import { lookupGlossaryWord } from '../data/dictionary';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { TranslatableText } from '../components/TranslatableText';
 import { CEFR_LEVELS } from '../utils/constants';
+import { buildChapterComprehensionQuestions } from '../utils/studyChallenges';
+import { getStudioCopy } from '../utils/studioStrings';
 
 export const AudiobooksView: React.FC = () => {
   const {
     profile,
     awardActivity,
     markAudiobookChapterDone,
+    saveCustomDeck,
     sfx,
     toast,
     triggerConfetti,
     navigate,
+    language,
     isArabic,
     uiStrings,
   } = useApp();
+
+  const copy = useMemo(() => getStudioCopy(language).audiobooks, [language]);
 
   const [cefrFilter, setCefrFilter] = useState<string>('ALL');
   const [bookId, setBookId] = useState(CURATED_AUDIOBOOKS[0]?.id || '');
@@ -27,6 +34,14 @@ export const AudiobooksView: React.FC = () => {
   const [showArabic, setShowArabic] = useState(true);
   const [activeParaIdx, setActiveParaIdx] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+
+  // Interactive chapter comprehension challenge state
+  const [challengeOpen, setChallengeOpen] = useState(false);
+  const [qIdx, setQIdx] = useState(0);
+  const [selectedOpt, setSelectedOpt] = useState<number | null>(null);
+  const [challengeScore, setChallengeScore] = useState(0);
+  const [challengeDone, setChallengeDone] = useState(false);
+  const [completedChallenges, setCompletedChallenges] = useState<string[]>([]);
 
   const completedChapterIds = useMemo(
     () => profile.completedAudiobookChapters || [],
@@ -50,6 +65,7 @@ export const AudiobooksView: React.FC = () => {
 
   const safeChapIdx = Math.min(chapIdx, Math.max(0, (book?.chapters.length || 1) - 1));
   const chapter = book?.chapters[safeChapIdx];
+  const chapKey = chapter?.id || `${book.id}_ch_${safeChapIdx}`;
 
   useEffect(() => {
     return () => {
@@ -57,11 +73,26 @@ export const AudiobooksView: React.FC = () => {
     };
   }, []);
 
-  const paragraphs: AudiobookParagraph[] = (chapter?.paragraphs || []).map((p, idx) =>
-    typeof p === 'string'
-      ? { id: `p_${idx}`, english: p, arabic: '' }
-      : p
+  const paragraphs: AudiobookParagraph[] = useMemo(
+    () =>
+      (chapter?.paragraphs || []).map((p, idx) =>
+        typeof p === 'string' ? { id: `p_${idx}`, english: p, arabic: '' } : p
+      ),
+    [chapter?.paragraphs]
   );
+
+  const challengeQuestions = useMemo(() => {
+    if (!chapter) return [];
+    const allChapters = CURATED_AUDIOBOOKS.flatMap((b) => b.chapters);
+    return buildChapterComprehensionQuestions(chapter, allChapters, `${chapKey}_${language}`);
+  }, [chapKey, chapter, language]);
+
+  const resetChallenge = () => {
+    setQIdx(0);
+    setSelectedOpt(null);
+    setChallengeScore(0);
+    setChallengeDone(false);
+  };
 
   const selectBook = (nextId: string) => {
     ttsSpeaker.stop();
@@ -69,6 +100,8 @@ export const AudiobooksView: React.FC = () => {
     setActiveParaIdx(null);
     setBookId(nextId);
     setChapIdx(0);
+    setChallengeOpen(false);
+    resetChallenge();
     sfx.playClick();
   };
 
@@ -77,24 +110,28 @@ export const AudiobooksView: React.FC = () => {
     setIsPlaying(false);
     setActiveParaIdx(null);
     setChapIdx(nextIdx);
+    setChallengeOpen(false);
+    resetChallenge();
     sfx.playClick();
   };
 
-  const handleTogglePlay = () => {
-    if (isPlaying) {
+  const handleTogglePlay = (customRate?: number) => {
+    const playRate = customRate ?? rate;
+    if (isPlaying && customRate === undefined) {
       ttsSpeaker.stop();
       setIsPlaying(false);
       setActiveParaIdx(null);
       return;
     }
     if (paragraphs.length === 0) return;
+    if (customRate !== undefined) setRate(customRate);
     sfx.playClick();
     setIsPlaying(true);
     ttsSpeaker.speakParagraphs(
       paragraphs.map((p) => p.english),
       {
         startIndex: activeParaIdx ?? 0,
-        rate,
+        rate: playRate,
         lang: 'en-US',
         onParagraphStart: (idx) => setActiveParaIdx(idx),
         onComplete: () => {
@@ -105,11 +142,79 @@ export const AudiobooksView: React.FC = () => {
     );
   };
 
+  const handleSaveChapterVocab = async () => {
+    const vocabWords = Array.from(
+      new Set(paragraphs.flatMap((p) => p.keyVocabulary || []).map((w) => w.trim()).filter(Boolean))
+    );
+    if (vocabWords.length === 0) {
+      toast(copy.noVocabToast, 'info');
+      return;
+    }
+    const cards: FlashcardItem[] = vocabWords.map((word) => {
+      const match = lookupGlossaryWord(word);
+      const examplePara = paragraphs.find((p) =>
+        p.english.toLowerCase().includes(word.toLowerCase())
+      );
+      return {
+        term: word,
+        translation: match?.arabic || (isArabic ? `مفردة من: ${chapter?.title}` : `From: ${chapter?.title}`),
+        exampleSentence: examplePara?.english || '',
+      };
+    });
+    await saveCustomDeck({
+      title: `${book.title} · Ch ${safeChapIdx + 1}`,
+      subtitle: `${cards.length} ${isArabic ? 'كلمات من القصة' : 'story words'}`,
+      cefrLevel: book.cefrLevel,
+      cards,
+    });
+    sfx.playSuccess();
+    toast(copy.vocabSavedToast(cards.length), 'info');
+  };
+
+  const handleAnswerChallenge = (idx: number) => {
+    if (selectedOpt !== null) return;
+    const curQ = challengeQuestions[qIdx];
+    if (!curQ) return;
+    setSelectedOpt(idx);
+    if (idx === curQ.correctIndex) {
+      setChallengeScore((s) => s + 1);
+      sfx.playSuccess();
+    } else {
+      sfx.playIncorrect();
+    }
+  };
+
+  const handleNextChallengeStep = () => {
+    if (qIdx + 1 < challengeQuestions.length) {
+      setQIdx((i) => i + 1);
+      setSelectedOpt(null);
+      sfx.playClick();
+      return;
+    }
+    setChallengeDone(true);
+    const total = challengeQuestions.length;
+    if (!completedChallenges.includes(chapKey)) {
+      setCompletedChallenges((prev) => [...prev, chapKey]);
+      if (challengeScore >= Math.ceil(total / 2)) {
+        triggerConfetti('QUIZ_WIN');
+        sfx.playFanfare();
+      }
+      void awardActivity({
+        activityType: ActivityType.AUDIOBOOK,
+        title: `${book.title} · ${copy.challengeTitle}`,
+        cefrLevel: book.cefrLevel,
+        score: challengeScore * 40,
+        xpDelta: 35,
+        accuracyPct: Math.round((challengeScore / Math.max(1, total)) * 100),
+      });
+    }
+    toast(copy.challengePassedToast(challengeScore, total), 'info');
+  };
+
   const handleFinishChapter = async () => {
-    const chapKey = chapter?.id || `${book.id}_ch_${safeChapIdx}`;
     if (completedChapterIds.includes(chapKey)) {
       sfx.playClick();
-      toast('Chapter already completed — re-reading does not duplicate XP.', 'info');
+      toast(copy.alreadyCompletedToast, 'info');
       return;
     }
     sfx.playFanfare();
@@ -124,8 +229,10 @@ export const AudiobooksView: React.FC = () => {
       audiobooksFinishedDelta: 1,
       wordsPracticed: paragraphs.length * 12,
     });
-    toast('Chapter finished! +55 XP', 'info');
+    toast(copy.finishedToast, 'info');
   };
+
+  const currentQuestion = challengeQuestions[qIdx];
 
   return (
     <div className="stack-lg" data-testid="audiobooks-view">
@@ -148,14 +255,14 @@ export const AudiobooksView: React.FC = () => {
       </div>
 
       {/* Filter & Story Picker */}
-      <section className="card stack-sm" aria-label="Story library controls">
+      <section className="card stack-sm" aria-label={copy.storyLibraryAria}>
         <div className="row-between row-wrap">
           <div className="row-wrap">
             {(['ALL', ...CEFR_LEVELS] as string[]).map((lvl) => (
               <button
                 key={lvl}
                 type="button"
-                className={`chip ${cefrFilter === lvl ? 'selected' : ''}`}
+                className={`chip ${cefrFilter === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => {
                   sfx.playClick();
                   setCefrFilter(lvl);
@@ -175,7 +282,7 @@ export const AudiobooksView: React.FC = () => {
 
           <div className="select-row" style={{ width: 'auto', minWidth: 230 }}>
             <label htmlFor="audiobook-story-select" className="sr-only">
-              Choose story
+              {copy.chooseStoryLabel}
             </label>
             <select
               id="audiobook-story-select"
@@ -186,7 +293,7 @@ export const AudiobooksView: React.FC = () => {
             >
               {filteredBooks.map((b) => (
                 <option key={b.id} value={b.id}>
-                  [{b.cefrLevel}] {b.title} ({b.chapters.length} ch)
+                  [{b.cefrLevel}] {b.title} ({b.chapters.length})
                 </option>
               ))}
             </select>
@@ -205,19 +312,19 @@ export const AudiobooksView: React.FC = () => {
                 type="button"
                 className={`card tactile-card stack-xs ${active ? 'card-soft-primary' : ''}`}
                 style={{
-                  textAlign: 'left',
+                  textAlign: 'start',
                   padding: 13,
                   borderColor: active ? 'var(--primary)' : 'var(--outline-soft)',
                 }}
                 onClick={() => selectBook(b.id)}
               >
                 <div className="row-between" style={{ width: '100%' }}>
-                  <strong className="small">{b.title}</strong>
+                  <strong className="small ltr-text" dir="ltr">{b.title}</strong>
                   <CefrBadge level={b.cefrLevel} />
                 </div>
-                <span className="xs muted">
-                  {b.genre} · {b.chapters.length} chapters
-                  {doneCount > 0 ? ` · ${doneCount}/${b.chapters.length} completed` : ''}
+                <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                  <bdi dir="ltr">{b.genre}</bdi> · {copy.chaptersLabel(b.chapters.length)}
+                  {doneCount > 0 ? ` · ${copy.completedRatio(doneCount, b.chapters.length)}` : ''}
                 </span>
               </button>
             );
@@ -229,11 +336,11 @@ export const AudiobooksView: React.FC = () => {
       <section className="card card-soft-primary stack-sm">
         <div className="row-between row-wrap">
           <div className="stack-xs" style={{ gap: 2 }}>
-            <h2 className="card-title" style={{ margin: 0 }}>
+            <h2 className="card-title ltr-text" dir="ltr" style={{ margin: 0 }}>
               {book.title}
             </h2>
-            <span className="xs muted">
-              {book.subtitle || book.genre} · Narrated by {book.narrator || 'Lingo Studio'}
+            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+              <bdi dir="ltr">{book.subtitle || book.genre}</bdi> · {copy.narratedBy(book.narrator || 'Lingo Studio')}
             </span>
           </div>
           <div className="row">
@@ -250,16 +357,17 @@ export const AudiobooksView: React.FC = () => {
         {/* Chapters */}
         <div className="row-wrap">
           {book.chapters.map((ch, idx) => {
-            const chapKey = ch.id || `${book.id}_ch_${idx}`;
-            const done = completedChapterIds.includes(chapKey);
+            const key = ch.id || `${book.id}_ch_${idx}`;
+            const done = completedChapterIds.includes(key);
             return (
               <button
                 key={ch.id || idx}
                 type="button"
-                className={`chip ${idx === safeChapIdx ? 'selected' : ''}`}
+                className={`chip ${idx === safeChapIdx ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => selectChapter(idx)}
               >
-                {done ? '✓ ' : ''}Ch {idx + 1}: {ch.title}
+                {done ? '✓ ' : ''}
+                {copy.chapterShort(idx + 1, ch.title)}
               </button>
             );
           })}
@@ -268,19 +376,30 @@ export const AudiobooksView: React.FC = () => {
         {/* Playback Controls */}
         <div className="row-between row-wrap">
           <div className="row-wrap">
-            <button type="button" className="btn btn-primary" onClick={handleTogglePlay}>
-              {isPlaying ? '⏹ Stop Reading' : '▶ Listen Chapter'}
+            <button
+              type="button"
+              className={`btn btn-primary ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => handleTogglePlay()}
+            >
+              {isPlaying ? `⏹ ${copy.stopReading}` : `▶ ${copy.listenChapter}`}
             </button>
             <button
               type="button"
-              className={`chip ${showArabic ? 'selected' : ''}`}
+              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => handleTogglePlay(0.75)}
+            >
+              {copy.shadowSlowBtn}
+            </button>
+            <button
+              type="button"
+              className={`chip ${showArabic ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => setShowArabic((v) => !v)}
             >
-              {showArabic ? 'Arabic On' : 'Arabic Off'}
+              {showArabic ? copy.arabicOn : copy.arabicOff}
             </button>
           </div>
           <div className="row">
-            {[0.8, 1.0, 1.2].map((spd) => (
+            {[0.75, 1.0, 1.2].map((spd) => (
               <button
                 key={spd}
                 type="button"
@@ -298,12 +417,21 @@ export const AudiobooksView: React.FC = () => {
       {chapter ? (
         <div className="stack-sm">
           <div className="row-between row-wrap">
-            <span className="small" style={{ fontWeight: 800 }}>
-              Chapter {safeChapIdx + 1} of {book.chapters.length}: {chapter.title}
+            <span className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
+              {copy.chapterProgress(safeChapIdx + 1, book.chapters.length, chapter.title)}
             </span>
-            <span className="xs muted tabular-nums">
-              ~{chapter.durationMin || 3} min read · {paragraphs.length} sections
-            </span>
+            <div className="row-wrap">
+              <span className={`xs muted tabular-nums ${isArabic ? 'arabic-text' : ''}`}>
+                {copy.readMeta(chapter.durationMin || 3, paragraphs.length)}
+              </span>
+              <button
+                type="button"
+                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => void handleSaveChapterVocab()}
+              >
+                {copy.saveVocabBtn}
+              </button>
+            </div>
           </div>
 
           {paragraphs.map((para, idx) => (
@@ -311,11 +439,11 @@ export const AudiobooksView: React.FC = () => {
               key={para.id || idx}
               className={`card stack-xs ${activeParaIdx === idx ? 'card-soft-mint' : ''}`}
             >
-              <div className="row-between">
-                <span className="xs muted mono">
-                  Paragraph {idx + 1}
+              <div className="row-between row-wrap">
+                <span className={`xs muted ${isArabic ? 'arabic-text' : 'mono'}`}>
+                  {copy.paragraphLabel(idx + 1)}
                   {para.keyVocabulary && para.keyVocabulary.length > 0
-                    ? ` · Key words: ${para.keyVocabulary.join(', ')}`
+                    ? ` · ${copy.keyWordsLabel}: ${para.keyVocabulary.join(', ')}`
                     : ''}
                 </span>
                 <button
@@ -350,12 +478,132 @@ export const AudiobooksView: React.FC = () => {
             </div>
           ))}
 
+          {/* Interactive Comprehension Challenge */}
+          {challengeQuestions.length > 0 ? (
+            <section className="card card-soft-primary stack-sm" data-testid="audiobook-challenge-panel">
+              <div className="row-between row-wrap">
+                <div className="stack-xs" style={{ gap: 2 }}>
+                  <h3 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                    {copy.challengeTitle}
+                  </h3>
+                  <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                    {copy.challengeSubtitle}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="toggle-chapter-challenge"
+                  className={`btn btn-sm ${challengeOpen ? 'btn-outline' : 'btn-secondary'} ${isArabic ? 'arabic-text' : ''}`}
+                  onClick={() => {
+                    sfx.playClick();
+                    if (!challengeOpen) resetChallenge();
+                    setChallengeOpen((v) => !v);
+                  }}
+                >
+                  {challengeOpen ? copy.hideChallengeBtn : copy.startChallengeBtn}
+                </button>
+              </div>
+
+              {challengeOpen ? (
+                challengeDone ? (
+                  <div className="card card-soft-mint stack-xs" style={{ alignItems: 'center', textAlign: 'center' }}>
+                    <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+                      {copy.challengeScore(challengeScore, challengeQuestions.length)}
+                    </strong>
+                    <button
+                      type="button"
+                      className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                      onClick={resetChallenge}
+                    >
+                      {copy.challengeRetryBtn}
+                    </button>
+                  </div>
+                ) : currentQuestion ? (
+                  <div className="stack-sm">
+                    <div className="row-between">
+                      <span className="xs muted mono">
+                        {qIdx + 1} / {challengeQuestions.length}
+                      </span>
+                      <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                        {copy.challengeScore(challengeScore, challengeQuestions.length)}
+                      </span>
+                    </div>
+                    <p className="small ltr-text" dir="ltr" style={{ margin: 0, fontWeight: 700, whiteSpace: 'pre-line' }}>
+                      {currentQuestion.prompt}
+                    </p>
+                    <div className="grid-2" style={{ gap: 8 }}>
+                      {currentQuestion.options.map((opt, idx) => {
+                        const isPicked = selectedOpt === idx;
+                        const isCorrect = idx === currentQuestion.correctIndex;
+                        const reveal = selectedOpt !== null;
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            dir={currentQuestion.kind === 'MEANING' ? 'rtl' : 'ltr'}
+                            onClick={() => handleAnswerChallenge(idx)}
+                            className={`card small ${
+                              reveal && isCorrect
+                                ? 'card-soft-mint'
+                                : reveal && isPicked && !isCorrect
+                                  ? 'card-soft-coral'
+                                  : ''
+                            } ${currentQuestion.kind === 'MEANING' ? 'arabic-text' : 'ltr-text'}`}
+                            style={{
+                              minHeight: 52,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'flex-start',
+                              textAlign: 'start',
+                              padding: '12px 14px',
+                              lineHeight: 1.4,
+                              fontWeight: 700,
+                              cursor: selectedOpt === null ? 'pointer' : 'default',
+                              borderColor:
+                                reveal && isCorrect
+                                  ? 'var(--tertiary)'
+                                  : reveal && isPicked
+                                    ? 'var(--secondary)'
+                                    : 'var(--outline)',
+                            }}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {selectedOpt !== null ? (
+                      <div className="row-between row-wrap">
+                        <span
+                          className={`small ${isArabic ? 'arabic-text' : ''}`}
+                          style={{
+                            fontWeight: 700,
+                            color: selectedOpt === currentQuestion.correctIndex ? 'var(--tertiary)' : 'var(--secondary)',
+                          }}
+                        >
+                          {selectedOpt === currentQuestion.correctIndex ? copy.correctTag : copy.wrongTag}
+                        </span>
+                        <button
+                          type="button"
+                          className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                          onClick={handleNextChallengeStep}
+                        >
+                          {qIdx + 1 < challengeQuestions.length ? copy.nextQuestionBtn : copy.finishChallengeBtn}
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null
+              ) : null}
+            </section>
+          ) : null}
+
           {chapter.reflectionPrompt ? (
             <div className="card card-soft-amber stack-xs">
-              <span className="xs muted" style={{ fontWeight: 800 }}>
-                CLUB DISCUSSION PROMPT
+              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
+                {copy.discussionTitle}
               </span>
-              <p className="small" style={{ margin: 0 }}>
+              <p className="small ltr-text" dir="ltr" style={{ margin: 0 }}>
                 {chapter.reflectionPrompt}
               </p>
             </div>
@@ -365,31 +613,32 @@ export const AudiobooksView: React.FC = () => {
             <div className="row-wrap">
               <button
                 type="button"
-                className="btn btn-outline btn-sm"
+                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                 disabled={safeChapIdx === 0}
                 onClick={() => selectChapter(Math.max(0, safeChapIdx - 1))}
               >
-                ← Previous Chapter
+                {isArabic ? '→ ' : '← '}
+                {copy.prevChapterBtn}
               </button>
               <button
                 type="button"
-                className="btn btn-outline btn-sm"
+                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                 disabled={safeChapIdx >= book.chapters.length - 1}
                 onClick={() => selectChapter(Math.min(book.chapters.length - 1, safeChapIdx + 1))}
               >
-                Next Chapter →
+                {copy.nextChapterBtn}
+                {isArabic ? ' ←' : ' →'}
               </button>
             </div>
             {(() => {
-              const chapKey = chapter?.id || `${book.id}_ch_${safeChapIdx}`;
               const alreadyDone = completedChapterIds.includes(chapKey);
               return (
                 <button
                   type="button"
-                  className={`btn ${alreadyDone ? 'btn-mint' : 'btn-primary'}`}
+                  className={`btn ${alreadyDone ? 'btn-mint' : 'btn-primary'} ${isArabic ? 'arabic-text' : ''}`}
                   onClick={() => void handleFinishChapter()}
                 >
-                  {alreadyDone ? '✓ Chapter Completed' : '✓ Complete Chapter (+55 XP)'}
+                  {alreadyDone ? `✓ ${copy.completedBtn}` : `✓ ${copy.completeBtn}`}
                 </button>
               );
             })()}

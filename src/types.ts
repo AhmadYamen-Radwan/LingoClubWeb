@@ -414,6 +414,8 @@ export interface UserProfile {
   lastActiveEpochDay: number;
 }
 
+export type SrsRating = 'AGAIN' | 'HARD' | 'GOOD' | 'EASY';
+
 export interface CardMasteryState {
   cardKey: string;
   mastered: boolean;
@@ -421,6 +423,9 @@ export interface CardMasteryState {
   nextReviewAtMs: number;
   lastReviewedAtMs: number;
   reviewCount: number;
+  easeFactor?: number;
+  intervalHours?: number;
+  lapses?: number;
 }
 
 export interface MistakeReviewItem {

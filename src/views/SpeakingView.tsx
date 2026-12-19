@@ -3,9 +3,9 @@ import { ActivityType } from '../types';
 import { useApp } from '../context/AppContext';
 import { CEFR_LEVELS } from '../utils/constants';
 import { CefrBadge } from '../components/CefrBadge';
-import { TrophyCanvas } from '../components/Canvas3D';
 import { SpeakingMilestoneModal } from '../components/SpeakingMilestoneModal';
 import { HostRoomControlDrawer } from '../components/HostRoomControlDrawer';
+import { SpeakingPodiumPanel } from '../components/speaking/SpeakingPodiumPanel';
 import { filterVisibleSpeakingTurns } from '../utils/sessionRecap';
 import {
   LiveSpeechSnapshot,
@@ -783,45 +783,51 @@ export const SpeakingView: React.FC = () => {
 
       {/* Arena Mode Switcher */}
       <div className="row-between row-wrap">
-        <div className="seg-switch" role="tablist" aria-label="Competition format">
+        <div className="seg-switch" role="tablist" aria-label={isArabic ? 'نظام المنافسة' : 'Competition format'}>
           <button
             type="button"
             role="tab"
             aria-selected={arenaMode === 'DUEL'}
-            className={`seg-btn ${arenaMode === 'DUEL' ? 'active' : ''}`}
+            className={`seg-btn ${arenaMode === 'DUEL' ? 'active' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => {
               stopMicIfActive();
               setArenaMode('DUEL');
             }}
           >
-            Pass-and-Play Duel (2–4 Players)
+            {isArabic ? 'منافسة ثنائية / جماعية (2–4)' : 'Pass-and-Play Duel (2–4 Players)'}
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={arenaMode === 'ROOM'}
-            className={`seg-btn ${arenaMode === 'ROOM' ? 'active' : ''}`}
+            className={`seg-btn ${arenaMode === 'ROOM' ? 'active' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => {
               stopMicIfActive();
               setArenaMode('ROOM');
             }}
           >
-            Live PIN Speaking Room
+            {isArabic ? 'غرفة محادثة مباشرة (PIN)' : 'Live PIN Speaking Room'}
           </button>
         </div>
 
         <div className="row-wrap" style={{ gap: 6 }}>
           {(profile.pronunciationStreak || 0) > 0 ? (
-            <span className="badge-pill card-soft-amber mono">
-              🔥 {profile.pronunciationStreak} Pron. Streak
+            <span className="badge-pill card-soft-amber mono" dir="ltr">
+              🔥 {profile.pronunciationStreak} {isArabic ? 'نطق متتالي' : 'Pron. Streak'}
             </span>
           ) : null}
           <button
             type="button"
-            className={`chip ${showArabicCue ? 'selected' : ''}`}
+            className={`chip ${showArabicCue ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => setShowArabicCue((v) => !v)}
           >
-            {showArabicCue ? 'Arabic Cue On' : 'Arabic Cue Off'}
+            {showArabicCue
+              ? isArabic
+                ? 'التلميح العربي مفعّل'
+                : 'Arabic Cue On'
+              : isArabic
+              ? 'التلميح العربي متوقف'
+              : 'Arabic Cue Off'}
           </button>
         </div>
       </div>
@@ -835,21 +841,29 @@ export const SpeakingView: React.FC = () => {
               <section className="card stack-md">
                 <div className="row-between row-wrap">
                   <div className="stack-xs" style={{ gap: 2 }}>
-                    <h2 className="card-title" style={{ margin: 0 }}>
-                      1. Competing Speakers ({players.length}/4)
+                    <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                      {isArabic ? (
+                        <>
+                          1. المتحدثون المتنافسون <bdi dir="ltr">({players.length}/4)</bdi>
+                        </>
+                      ) : (
+                        `1. Competing Speakers (${players.length}/4)`
+                      )}
                     </h2>
-                    <span className="xs muted">
-                      Enter 2 to 4 players to battle round by round with fresh scenarios every turn
+                    <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                      {isArabic
+                        ? 'أضف من 2 إلى 4 لاعبين للتنافس جولةً بجولة مع سيناريوهات جديدة'
+                        : 'Enter 2 to 4 players to battle round by round with fresh scenarios every turn'}
                     </span>
                   </div>
                   {players.length < 4 ? (
                     <button
                       type="button"
-                      className="btn btn-soft btn-sm"
+                      className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
                       onClick={handleAddPlayer}
                       data-testid="add-speaker-btn"
                     >
-                      + Add Player
+                      {isArabic ? '+ إضافة لاعب' : '+ Add Player'}
                     </button>
                   ) : null}
                 </div>
@@ -1425,174 +1439,26 @@ export const SpeakingView: React.FC = () => {
             </div>
           ) : null}
 
-          {/* TURN REVIEW */}
-          {duelPhase === 'REVIEW' && lastTurnEval ? (
-            <section className="card stack-md" data-testid="speaking-turn-review">
-              <div className="row-between row-wrap">
-                <div className="stack-xs" style={{ gap: 2 }}>
-                  <span className="xs muted" style={{ fontWeight: 800 }}>
-                    ROUND {roundNumber} TURN RESULT
-                  </span>
-                  <h2 className="display-title" style={{ margin: 0 }}>
-                    {activePlayer.name} scored {lastTurnEval.totalScore}/100
-                  </h2>
-                </div>
-                <span className="badge-pill card-soft-mint mono tabular-nums">
-                  {lastTurnEval.wordCount} words · {lastTurnEval.wpm} WPM · {lastTurnEval.pronunciationScore}% pron.
-                </span>
-              </div>
-
-              <div className="kpi-strip">
-                <div className="kpi-cell">
-                  <span className="xs muted">Pronunciation</span>
-                  <strong className="section-title mono tabular-nums">
-                    {lastTurnEval.pronunciationScore}%
-                  </strong>
-                </div>
-                <div className="kpi-cell">
-                  <span className="xs muted">Clarity &amp; Flow</span>
-                  <strong className="section-title mono tabular-nums">
-                    {lastTurnEval.clarityScore}/40
-                  </strong>
-                </div>
-                <div className="kpi-cell">
-                  <span className="xs muted">Scenario &amp; Twist</span>
-                  <strong className="section-title mono tabular-nums">
-                    {lastTurnEval.scenarioScore}/35
-                  </strong>
-                </div>
-                <div className="kpi-cell">
-                  <span className="xs muted">Bonus Words</span>
-                  <strong className="section-title mono tabular-nums">
-                    {lastTurnEval.vocabBonusScore}/25
-                  </strong>
-                </div>
-              </div>
-
-              {/* Word-by-word pronunciation breakdown */}
-              <div className="stack-xs">
-                <span className="xs muted" style={{ fontWeight: 700 }}>
-                  Selected Target Word Validation:
-                </span>
-                <div className="target-word-grid">
-                  {lastTurnEval.wordValidations.map((wv) => (
-                    <span
-                      key={wv.word}
-                      className={`target-word-token ${wv.status === 'MATCHED' ? 'hit' : ''}`}
-                      style={
-                        wv.status === 'CLOSE'
-                          ? {
-                              background: 'var(--accent-soft)',
-                              color: 'var(--on-accent-soft)',
-                              borderColor: '#D89E00',
-                            }
-                          : undefined
-                      }
-                    >
-                      {wv.status === 'MATCHED'
-                        ? `✓ ${wv.word} (${wv.similarityPct}%)`
-                        : wv.status === 'CLOSE'
-                        ? `~ ${wv.word} (heard "${wv.heardAs}")`
-                        : `○ ${wv.word}`}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="card card-soft-mint stack-xs" style={{ padding: 14 }}>
-                <strong className="small">{lastTurnEval.feedbackSummary}</strong>
-                <span className="xs muted">{lastTurnEval.coachTip}</span>
-              </div>
-
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => void handleAdvanceTurn()}
-                data-testid="next-speaker-btn"
-              >
-                {playerTurnIdx + 1 < players.length
-                  ? `Next Speaker: ${players[playerTurnIdx + 1].name} →`
-                  : roundNumber < totalRounds
-                  ? `Start Round ${roundNumber + 1} →`
-                  : '🏆 Reveal Final Podium'}
-              </button>
-            </section>
-          ) : null}
-
-          {/* FINAL PODIUM */}
-          {duelPhase === 'PODIUM' ? (
-            <section
-              className="card stack-md"
-              style={{ alignItems: 'center', textAlign: 'center' }}
-              data-testid="speaking-podium"
-            >
-              <TrophyCanvas size={108} />
-              <div className="stack-xs">
-                <span className="xs muted" style={{ fontWeight: 800 }}>
-                  SPEAKING COMPETITION CHAMPION
-                </span>
-                <h2 className="display-title" style={{ margin: 0 }}>
-                  {standings[0]?.playerName} Wins!
-                </h2>
-                <span className="small muted">
-                  Total {standings[0]?.totalScore} pts · Best turn {standings[0]?.bestTurnScore}/100 · +65 Club XP earned
-                </span>
-              </div>
-
-              <div className="row-wrap">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    setDuelPhase('SETUP');
-                    rollChallenge();
-                  }}
-                >
-                  🔁 New Speaking Competition
-                </button>
-              </div>
-            </section>
-          ) : null}
-
-          {/* Live Standings Table (shown once duel starts) */}
-          {duelPhase !== 'SETUP' ? (
-            <section className="card stack-sm" aria-label="Competition standings">
-              <div className="row-between">
-                <h3 className="card-title" style={{ margin: 0 }}>
-                  Live Competition Standings
-                </h3>
-                <span className="xs muted tabular-nums">
-                  {turns.length} turn(s) scored
-                </span>
-              </div>
-              <div className="stack-xs">
-                {standings.map((st) => (
-                  <div key={st.playerId} className="reveal-lb-row">
-                    <div className="row" style={{ minWidth: 0 }}>
-                      <span className="reveal-lb-rank">#{st.rank}</span>
-                      <span
-                        aria-hidden="true"
-                        style={{
-                          width: 12,
-                          height: 12,
-                          borderRadius: '50%',
-                          background: st.accentColor,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <div className="stack-xs" style={{ gap: 1 }}>
-                        <strong className="small">{st.playerName}</strong>
-                        <span className="xs muted tabular-nums">
-                          {st.turnsPlayed} turn(s) · Best {st.bestTurnScore}/100 · {st.bonusWordsMatched} bonus words
-                        </span>
-                      </div>
-                    </div>
-                    <strong className="mono tabular-nums">{st.totalScore} pts</strong>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ) : null}
+          <SpeakingPodiumPanel
+            duelPhase={duelPhase}
+            roundNumber={roundNumber}
+            totalRounds={totalRounds}
+            playerTurnIdx={playerTurnIdx}
+            players={players}
+            activePlayer={activePlayer}
+            lastTurnEval={lastTurnEval}
+            standings={standings}
+            turns={turns}
+            isArabic={isArabic}
+            onSpeak={(txt) => void ttsSpeaker.speak(txt)}
+            onCopySuccess={(msg) => toast(msg, 'info')}
+            onAdvanceTurn={() => handleAdvanceTurn()}
+            onNewCompetition={() => {
+              setDuelPhase('SETUP');
+              rollChallenge();
+            }}
+            onBackHome={() => navigate('home')}
+          />
         </div>
       ) : null}
 

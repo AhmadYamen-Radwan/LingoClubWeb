@@ -1223,6 +1223,9 @@ class FirebaseClient {
             nextReviewAtMs: Number(raw.nextReviewAtMs || 0),
             lastReviewedAtMs: Number(raw.lastReviewedAtMs || 0),
             reviewCount: Number(raw.reviewCount || 0),
+            ...(typeof raw.easeFactor === 'number' ? { easeFactor: raw.easeFactor } : {}),
+            ...(typeof raw.intervalHours === 'number' ? { intervalHours: raw.intervalHours } : {}),
+            ...(typeof raw.lapses === 'number' ? { lapses: raw.lapses } : {}),
           };
         });
         onData(out);
@@ -1240,6 +1243,16 @@ class FirebaseClient {
     const cleanDeck = sanitizeId(deckId);
     const path = `users/${uid}/card_mastery/${cleanKey}`;
     const ref = doc(db, 'users', uid, 'card_mastery', cleanKey);
+    const sm2Fields: Record<string, number> = {};
+    if (typeof state.easeFactor === 'number' && Number.isFinite(state.easeFactor)) {
+      sm2Fields.easeFactor = Math.max(1.3, Math.min(4.0, Math.round(state.easeFactor * 100) / 100));
+    }
+    if (typeof state.intervalHours === 'number' && Number.isFinite(state.intervalHours)) {
+      sm2Fields.intervalHours = Math.max(0, Math.min(100000, Math.round(state.intervalHours * 100) / 100));
+    }
+    if (typeof state.lapses === 'number' && Number.isFinite(state.lapses)) {
+      sm2Fields.lapses = Math.max(0, Math.min(10000, Math.round(state.lapses)));
+    }
     try {
       const snap = await getDoc(ref);
       if (snap.exists()) {
@@ -1250,6 +1263,7 @@ class FirebaseClient {
           nextReviewAtMs: Math.max(0, Math.round(state.nextReviewAtMs || 0)),
           lastReviewedAtMs: Math.max(0, Math.round(state.lastReviewedAtMs || Date.now())),
           reviewCount: Math.max(0, Math.min(100000, Math.round(state.reviewCount || 0))),
+          ...sm2Fields,
           updatedAt: serverTimestamp(),
         });
       } else {
@@ -1261,6 +1275,7 @@ class FirebaseClient {
           nextReviewAtMs: Math.max(0, Math.round(state.nextReviewAtMs || 0)),
           lastReviewedAtMs: Math.max(0, Math.round(state.lastReviewedAtMs || Date.now())),
           reviewCount: Math.max(0, Math.min(100000, Math.round(state.reviewCount || 0))),
+          ...sm2Fields,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -1277,8 +1292,8 @@ class FirebaseClient {
     if (!uid) return;
     const cleanExclude = String(excludeCode || '').trim().toUpperCase();
     try {
-      const snap = await getDocsFromServer(
-        query(collection(db, 'quiz_rooms'), where('hostUid', '==', uid), limit(15))
+      const snap = await getDocs(
+        query(collection(db, 'quiz_rooms'), where('hostUid', '==', uid), limit(10))
       );
       const toClose = snap.docs.filter((d) => {
         const code = String(d.data()?.roomCode || d.id).trim().toUpperCase();
@@ -1309,7 +1324,7 @@ class FirebaseClient {
     onData: (rooms: QuizRoom[]) => void,
     onError?: (err: unknown) => void
   ): () => void {
-    const q = query(collection(db, 'quiz_rooms'), where('visibility', '==', 'CLUB'), limit(20));
+    const q = query(collection(db, 'quiz_rooms'), where('visibility', '==', 'CLUB'), limit(12));
     return onSnapshot(
       q,
       (snap) => {
@@ -1538,12 +1553,12 @@ class FirebaseClient {
     }
 
     const roomRef = doc(db, 'quiz_rooms', clean);
-    const playersQ = query(collection(db, 'quiz_rooms', clean, 'players'), where('roomCode', '==', clean));
-    const messagesQ = query(collection(db, 'quiz_rooms', clean, 'messages'), where('roomCode', '==', clean));
+    const playersQ = query(collection(db, 'quiz_rooms', clean, 'players'), where('roomCode', '==', clean), limit(30));
+    const messagesQ = query(collection(db, 'quiz_rooms', clean, 'messages'), where('roomCode', '==', clean), limit(30));
     const [roomSnap, playersSnap, messagesSnap] = await Promise.all([
       this.getLiveRoomDoc(roomRef, isGuest, `quiz_rooms/${clean}`),
-      getDocsFromServer(playersQ).catch(() => getDocs(playersQ)),
-      getDocsFromServer(messagesQ).catch(() => getDocs(messagesQ)),
+      getDocs(playersQ),
+      getDocs(messagesQ),
     ]);
 
     if (!roomSnap.exists()) {
@@ -1682,14 +1697,14 @@ class FirebaseClient {
 
     const roomRef = doc(db, 'quiz_rooms', clean);
     const playerRef = doc(db, 'quiz_rooms', clean, 'players', uid);
-    const playersQ = query(collection(db, 'quiz_rooms', clean, 'players'), where('roomCode', '==', clean));
-    const messagesQ = query(collection(db, 'quiz_rooms', clean, 'messages'), where('roomCode', '==', clean));
+    const playersQ = query(collection(db, 'quiz_rooms', clean, 'players'), where('roomCode', '==', clean), limit(30));
+    const messagesQ = query(collection(db, 'quiz_rooms', clean, 'messages'), where('roomCode', '==', clean), limit(30));
 
     const [roomSnap, existingSnap, playersSnap, messagesSnap] = await Promise.all([
       this.getLiveRoomDoc(roomRef, isGuest, `quiz_rooms/${clean}`),
-      getDocFromServer(playerRef).catch(() => getDoc(playerRef)),
-      getDocsFromServer(playersQ).catch(() => getDocs(playersQ)),
-      getDocsFromServer(messagesQ).catch(() => getDocs(messagesQ)),
+      getDoc(playerRef),
+      getDocs(playersQ),
+      getDocs(messagesQ),
     ]);
 
     if (!roomSnap.exists()) {
@@ -2620,7 +2635,7 @@ class FirebaseClient {
     onData: (rooms: HostArcadeRoom[]) => void,
     onError?: (err: unknown) => void
   ): () => void {
-    const q = query(collection(db, 'arcade_rooms'), where('visibility', '==', 'CLUB'), limit(20));
+    const q = query(collection(db, 'arcade_rooms'), where('visibility', '==', 'CLUB'), limit(12));
     return onSnapshot(
       q,
       (snap) => {
@@ -2639,8 +2654,8 @@ class FirebaseClient {
     if (!uid) return;
     const cleanExclude = String(excludeCode || '').trim().toUpperCase();
     try {
-      const snap = await getDocsFromServer(
-        query(collection(db, 'arcade_rooms'), where('hostUid', '==', uid), limit(15))
+      const snap = await getDocs(
+        query(collection(db, 'arcade_rooms'), where('hostUid', '==', uid), limit(10))
       );
       const toClose = snap.docs.filter((d) => {
         const code = String(d.data()?.roomCode || d.id).trim().toUpperCase();
@@ -2854,10 +2869,10 @@ class FirebaseClient {
       throw new RoomNotFoundError('Enter a valid 6-character Room PIN.');
     }
     const ref = doc(db, 'arcade_rooms', clean);
-    const msgsQ = query(collection(db, 'arcade_rooms', clean, 'messages'), where('roomCode', '==', clean));
+    const msgsQ = query(collection(db, 'arcade_rooms', clean, 'messages'), where('roomCode', '==', clean), limit(30));
     const [snap, msgsSnap] = await Promise.all([
       this.getLiveRoomDoc(ref, isGuest, `arcade_rooms/${clean}`),
-      getDocsFromServer(msgsQ).catch(() => getDocs(msgsQ)),
+      getDocs(msgsQ),
     ]);
     if (!snap.exists()) {
       throw new RoomNotFoundError(`No Cloud Arcade room found for PIN ${clean}.`);
@@ -3073,10 +3088,10 @@ class FirebaseClient {
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) throw new RoomNotFoundError('Enter a valid 6-character Room PIN.');
     const ref = doc(db, 'arcade_rooms', clean);
-    const msgsQ = query(collection(db, 'arcade_rooms', clean, 'messages'), where('roomCode', '==', clean));
+    const msgsQ = query(collection(db, 'arcade_rooms', clean, 'messages'), where('roomCode', '==', clean), limit(30));
     const [serverCheckSnap, msgsSnap] = await Promise.all([
       this.getLiveRoomDoc(ref, isGuest, `arcade_rooms/${clean}`),
-      getDocsFromServer(msgsQ).catch(() => getDocs(msgsQ)),
+      getDocs(msgsQ),
     ]);
     if (!serverCheckSnap.exists()) throw new RoomNotFoundError(`No Cloud Arcade room found for PIN ${clean}.`);
     const existingData = mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(serverCheckSnap);
@@ -3340,7 +3355,7 @@ class FirebaseClient {
     onData: (rooms: LocalSpeakingRoom[]) => void,
     onError?: (err: unknown) => void
   ): () => void {
-    const q = query(collection(db, 'speaking_rooms'), where('visibility', '==', 'CLUB'), limit(20));
+    const q = query(collection(db, 'speaking_rooms'), where('visibility', '==', 'CLUB'), limit(12));
     return onSnapshot(
       q,
       (snap) => {
@@ -3361,8 +3376,8 @@ class FirebaseClient {
     if (!uid) return;
     const cleanExclude = String(excludeCode || '').trim().toUpperCase();
     try {
-      const snap = await getDocsFromServer(
-        query(collection(db, 'speaking_rooms'), where('hostUid', '==', uid), limit(15))
+      const snap = await getDocs(
+        query(collection(db, 'speaking_rooms'), where('hostUid', '==', uid), limit(10))
       );
       const toClose = snap.docs.filter((d) => {
         const code = String(d.data()?.roomCode || d.id).trim().toUpperCase();
@@ -3987,6 +4002,140 @@ class FirebaseClient {
         return localRecord;
       }
       handleFirestoreError(err, OperationType.CREATE, `visitor_digests/${primaryDocId}`);
+    }
+  }
+
+  // --- Daily Quests Cloud Sync ---
+
+  async loadDailyQuestState(dateKey: string): Promise<{
+    dateKey: string;
+    claimedQuestIds: string[];
+    chestClaimed: boolean;
+    bonusXpAwarded: number;
+  } | null> {
+    const uid = this.getCurrentUser()?.uid;
+    if (!uid || !isFirestoreAvailable() || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return null;
+    const path = `users/${uid}/daily_quests/${dateKey}`;
+    try {
+      const snap = await getDoc(doc(db, 'users', uid, 'daily_quests', dateKey));
+      if (!snap.exists()) return null;
+      const raw = snap.data() || {};
+      return {
+        dateKey,
+        claimedQuestIds: Array.isArray(raw.claimedQuestIds)
+          ? raw.claimedQuestIds.filter((x: unknown): x is string => typeof x === 'string').slice(0, 10)
+          : [],
+        chestClaimed: Boolean(raw.chestClaimed),
+        bonusXpAwarded: Math.max(0, Math.min(500, Math.round(Number(raw.bonusXpAwarded || 0)))),
+      };
+    } catch (err) {
+      const code = getFirebaseErrorCode(err);
+      if (code === 'unavailable' || code === 'failed-precondition') return null;
+      handleFirestoreError(err, OperationType.GET, path);
+    }
+  }
+
+  async saveDailyQuestState(params: {
+    dateKey: string;
+    claimedQuestIds: string[];
+    chestClaimed: boolean;
+    bonusXpAwarded: number;
+  }): Promise<void> {
+    const uid = this.requireUid();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(params.dateKey)) return;
+    const path = `users/${uid}/daily_quests/${params.dateKey}`;
+    const ref = doc(db, 'users', uid, 'daily_quests', params.dateKey);
+    const cleanIds = Array.from(new Set(params.claimedQuestIds.filter((x) => typeof x === 'string' && x.length > 0))).slice(0, 10);
+    const cleanBonus = Math.max(0, Math.min(500, Math.round(Number(params.bonusXpAwarded || 0))));
+    try {
+      const snap = await getDoc(ref);
+      if (snap.exists()) {
+        await updateDoc(ref, {
+          claimedQuestIds: cleanIds,
+          chestClaimed: Boolean(params.chestClaimed),
+          bonusXpAwarded: cleanBonus,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, {
+          dateKey: params.dateKey,
+          claimedQuestIds: cleanIds,
+          chestClaimed: Boolean(params.chestClaimed),
+          bonusXpAwarded: cleanBonus,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, path);
+    }
+  }
+
+  // --- Locked Quiz Room Access Requests ---
+
+  async submitRoomAccessRequest(params: {
+    roomCode: string;
+    requesterName: string;
+    message: string;
+  }): Promise<string | null> {
+    const uid = this.getCurrentUser()?.uid;
+    if (!uid || !isFirestoreAvailable()) return null;
+    const cleanCode = String(params.roomCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    if (cleanCode.length !== 6) return null;
+    const cleanName = String(params.requesterName || 'Learner').trim().slice(0, 50) || 'Learner';
+    const cleanMsg = String(params.message || '').trim().slice(0, 240);
+    const reqId = `req_${cleanCode}_${uid.slice(0, 12)}_${Date.now()}`;
+    const path = `room_access_requests/${reqId}`;
+    try {
+      await setDoc(doc(db, 'room_access_requests', reqId), {
+        requesterUid: uid,
+        roomCode: cleanCode,
+        requesterName: cleanName,
+        message: cleanMsg,
+        status: 'PENDING',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return reqId;
+    } catch (err) {
+      const code = getFirebaseErrorCode(err);
+      if (code === 'unavailable' || code === 'failed-precondition') return null;
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  }
+
+  async listMyRoomAccessRequests(): Promise<
+    Array<{
+      id: string;
+      roomCode: string;
+      requesterName: string;
+      message: string;
+      status: string;
+      createdAtMs: number;
+    }>
+  > {
+    const uid = this.getCurrentUser()?.uid;
+    if (!uid || !isFirestoreAvailable()) return [];
+    const path = 'room_access_requests';
+    try {
+      const snap = await getDocs(
+        query(collection(db, path), where('requesterUid', '==', uid), limit(10))
+      );
+      return snap.docs.map((d) => {
+        const raw = d.data() || {};
+        return {
+          id: d.id,
+          roomCode: String(raw.roomCode || ''),
+          requesterName: String(raw.requesterName || ''),
+          message: String(raw.message || ''),
+          status: String(raw.status || 'PENDING'),
+          createdAtMs: toMillis(raw.createdAt),
+        };
+      });
+    } catch (err) {
+      const code = getFirebaseErrorCode(err);
+      if (code === 'unavailable' || code === 'failed-precondition') return [];
+      handleFirestoreError(err, OperationType.LIST, path);
     }
   }
 }

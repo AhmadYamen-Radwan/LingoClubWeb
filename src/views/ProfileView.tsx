@@ -6,6 +6,7 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { LanguageToggle } from '../components/LanguageToggle';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { UserProgressCard } from '../components/UserProgressCard';
+import { AchievementSystem } from '../components/AchievementSystem';
 import { useTheme } from '../hooks/useTheme';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 import { formatRelTimeLocalized } from '../utils/i18n';
@@ -391,6 +392,9 @@ export const ProfileView: React.FC = () => {
 
       {/* Recharts Proficiency & Activity Visualization */}
       <UserProgressCard />
+
+      {/* Mastery Rank & Achievement System */}
+      <AchievementSystem />
 
       {/* Badges Grid */}
       <section className="card stack-sm">

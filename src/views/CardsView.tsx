@@ -1,11 +1,34 @@
-import React, { useMemo, useState } from 'react';
-import { ActivityType, CefrLevel, FlashcardDeck, FlashcardItem } from '../types';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityType, CefrLevel, FlashcardDeck, FlashcardItem, SrsRating } from '../types';
 import { useApp } from '../context/AppContext';
 import { FLASHCARD_DECKS } from '../data/curatedContent';
-import { CEFR_LEVELS, sanitizeId } from '../utils/constants';
+import { WEEKLY_CURRICULUM } from '../data/weeklyCurriculum';
+import { CEFR_LEVELS } from '../utils/constants';
+import {
+  buildUnifiedSrsQueue,
+  computeSrsReview,
+  evaluateTypedRecall,
+  formatSrsInterval,
+  LEARNED_WEEKLY_DECK_ID,
+  MISTAKES_SRS_DECK_ID,
+  SMART_DUE_QUEUE_ID,
+  SrsQueueCard,
+  summarizeSrsProgress,
+} from '../utils/srsFlashcards';
+import { buildSpeedMatchPairs, SpeedMatchTile } from '../utils/studyChallenges';
+import { getStudioCopy } from '../utils/studioStrings';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
+
+type StudyMode = 'FLIP' | 'TYPE' | 'AUDIO' | 'MATCH';
+
+const RATINGS: { id: SrsRating; keyHint: string; cls: string; style?: React.CSSProperties }[] = [
+  { id: 'AGAIN', keyHint: '1', cls: 'btn-outline', style: { borderColor: 'rgba(255, 90, 95, 0.5)', color: 'var(--secondary)' } },
+  { id: 'HARD', keyHint: '2', cls: 'btn-outline' },
+  { id: 'GOOD', keyHint: '3', cls: 'btn-primary' },
+  { id: 'EASY', keyHint: '4', cls: 'btn-mint' },
+];
 
 export const CardsView: React.FC = () => {
   const {
@@ -15,20 +38,49 @@ export const CardsView: React.FC = () => {
     awardActivity,
     cardMasteryMap,
     recordCardMastery,
+    weeklyProgress,
+    mistakes,
+    resolveMistake,
     profile,
     sfx,
     toast,
+    triggerConfetti,
     navigate,
+    language,
     isArabic,
     uiStrings,
   } = useApp();
 
+  const copy = useMemo(() => getStudioCopy(language).cards, [language]);
   const allDecks = useMemo(() => [...customDecks, ...FLASHCARD_DECKS], [customDecks]);
-  const [selectedDeckId, setSelectedDeckId] = useState(allDecks[0]?.id || '');
-  const [cardIdx, setCardIdx] = useState(0);
-  const [flipped, setFlipped] = useState(false);
-  const [masteredCount, setMasteredCount] = useState(0);
-  const [dueOnly, setDueOnly] = useState(false);
+
+  const [scope, setScope] = useState<string>(SMART_DUE_QUEUE_ID);
+  const [studyMode, setStudyMode] = useState<StudyMode>('FLIP');
+  const [dueOnly, setDueOnly] = useState<boolean>(false);
+  const [reverseDir, setReverseDir] = useState<boolean>(false);
+  const [cardIdx, setCardIdx] = useState<number>(0);
+  const [flipped, setFlipped] = useState<boolean>(false);
+  const [sessionReviewed, setSessionReviewed] = useState<number>(0);
+
+  // Type recall state
+  const [typedAnswer, setTypedAnswer] = useState<string>('');
+  const [typedResult, setTypedResult] = useState<{
+    isMatch: boolean;
+    isExact: boolean;
+    feedbackKind: 'EXACT' | 'CLOSE' | 'RETRY';
+    expectedText: string;
+  } | null>(null);
+
+  // Speed Match state
+  const [matchSeed, setMatchSeed] = useState<string>(() => `m_${Date.now()}`);
+  const [selectedTileId, setSelectedTileId] = useState<string | null>(null);
+  const [matchedPairs, setMatchedPairs] = useState<string[]>([]);
+  const [wrongPairIds, setWrongPairIds] = useState<string[]>([]);
+  const [matchMisses, setMatchMisses] = useState<number>(0);
+  const [matchStartedAtMs, setMatchStartedAtMs] = useState<number>(() => Date.now());
+  const [matchElapsedSec, setMatchElapsedSec] = useState<number>(0);
+  const [matchFinished, setMatchFinished] = useState<boolean>(false);
+  const matchRewardedRef = useRef<string>('');
 
   // Create deck drawer
   const [creating, setCreating] = useState(false);
@@ -38,24 +90,271 @@ export const CardsView: React.FC = () => {
     'resilient | مرن وقوي | Teams stay resilient under pressure.\nclarify | يوضح | Please clarify the deadline.'
   );
 
-  const activeDeck = allDecks.find((d) => d.id === selectedDeckId) || allDecks[0];
-  const rawCards = useMemo(() => activeDeck?.cards || [], [activeDeck]);
-  const dueCards = useMemo(() => {
-    const now = Date.now();
-    return rawCards.filter((card) => {
-      const key = sanitizeId(`${activeDeck?.id || 'deck'}::${card.term}`);
-      const st = cardMasteryMap[key];
-      return !st || st.nextReviewAtMs <= now;
-    });
-  }, [activeDeck?.id, cardMasteryMap, rawCards]);
+  const nowMs = Date.now();
+  const fullScopeQueue = useMemo(
+    () =>
+      buildUnifiedSrsQueue({
+        decks: allDecks,
+        weeklyProgress,
+        weekCurriculum: WEEKLY_CURRICULUM,
+        masteryMap: cardMasteryMap,
+        mistakes,
+        scope,
+        onlyDue: false,
+        nowMs,
+        lang: language,
+      }),
+    [allDecks, cardMasteryMap, language, mistakes, nowMs, scope, weeklyProgress]
+  );
 
-  const cards = dueOnly && dueCards.length > 0 ? dueCards : rawCards;
-  const curCard: FlashcardItem | undefined = cards[cardIdx % Math.max(1, cards.length)];
-  const curCardKey =
-    activeDeck && curCard ? sanitizeId(`${activeDeck.id}::${curCard.term}`) : '';
-  const curCardState = curCardKey ? cardMasteryMap[curCardKey] : undefined;
-  const curIsDue = !curCardState || curCardState.nextReviewAtMs <= Date.now();
-  const isCustom = customDecks.some((d) => d.id === activeDeck?.id);
+  const queue = useMemo(() => {
+    if (!dueOnly) return fullScopeQueue;
+    return fullScopeQueue.filter((item) => item.isDue);
+  }, [dueOnly, fullScopeQueue]);
+
+  const summary = useMemo(() => summarizeSrsProgress(fullScopeQueue, nowMs), [fullScopeQueue, nowMs]);
+
+  const safeIdx = queue.length > 0 ? cardIdx % queue.length : 0;
+  const curItem: SrsQueueCard | undefined = queue[safeIdx];
+  const curCard = curItem?.card;
+  const curState = curItem ? cardMasteryMap[curItem.cardKey] : undefined;
+  const curIsDue = !curState || curState.nextReviewAtMs <= nowMs;
+  const isCustomDeck = customDecks.some((d) => d.id === scope);
+  const activeCustomDeck = customDecks.find((d) => d.id === scope);
+
+  const frontText = curCard
+    ? reverseDir
+      ? curCard.translation || curCard.meaning || curCard.term
+      : curCard.term
+    : '';
+  const backText = curCard
+    ? reverseDir
+      ? curCard.term
+      : curCard.translation || curCard.meaning || ''
+    : '';
+
+  const intervalPreviews = useMemo(() => {
+    const out: Record<SrsRating, string> = { AGAIN: '10m', HARD: '12h', GOOD: '1d', EASY: '4d' };
+    if (!curItem) return out;
+    const baseNow = Date.now();
+    for (const r of ['AGAIN', 'HARD', 'GOOD', 'EASY'] as SrsRating[]) {
+      const next = computeSrsReview(curState, r, baseNow, curItem.cardKey);
+      out[r] = formatSrsInterval(next.nextReviewAtMs - baseNow, language);
+    }
+    return out;
+  }, [curItem, curState, language]);
+
+  const resetCardInteraction = useCallback(() => {
+    setFlipped(false);
+    setTypedAnswer('');
+    setTypedResult(null);
+  }, []);
+
+  const handleSelectScope = (nextScope: string) => {
+    sfx.playClick();
+    setScope(nextScope);
+    setCardIdx(0);
+    resetCardInteraction();
+    setMatchSeed(`m_${nextScope}_${Date.now()}`);
+    setMatchedPairs([]);
+    setSelectedTileId(null);
+    setMatchMisses(0);
+    setMatchFinished(false);
+    setMatchStartedAtMs(Date.now());
+    setMatchElapsedSec(0);
+  };
+
+  const handleRateCard = useCallback(
+    async (rating: SrsRating) => {
+      if (!curItem || !curCard) return;
+      const xpEligible = curIsDue;
+      const isPositive = rating === 'GOOD' || rating === 'EASY';
+      if (isPositive) {
+        sfx.playSuccess();
+      } else {
+        sfx.playClick();
+      }
+
+      const res = await recordCardMastery({
+        cardKey: curItem.cardKey,
+        deckId: curItem.deckId,
+        known: rating !== 'AGAIN',
+        rating,
+      });
+
+      if (curItem.source === 'MISTAKE_SYNC' && curItem.mistakeId && rating === 'EASY') {
+        resolveMistake(curItem.mistakeId);
+        toast(copy.mistakeResolvedToast, 'info');
+      }
+
+      setSessionReviewed((c) => c + 1);
+      resetCardInteraction();
+      setCardIdx((i) => (queue.length > 1 ? (i + 1) % queue.length : 0));
+
+      if (xpEligible && isPositive) {
+        const xpDelta = rating === 'EASY' ? 20 : 15;
+        await awardActivity({
+          activityType: ActivityType.CARDS,
+          title: `${curItem.deckTitle} · ${curCard.term}`,
+          cefrLevel: curItem.cefrLevel,
+          score: xpDelta * 2,
+          xpDelta,
+          cardsMasteredDelta: 1,
+          wordsPracticed: 1,
+        });
+        toast(
+          `${copy.boxLabel(res.state.srsBox)} · +${xpDelta} XP`,
+          'info'
+        );
+      } else {
+        const nextIn = formatSrsInterval(Math.max(60000, res.state.nextReviewAtMs - Date.now()), language);
+        toast(`${copy.boxLabel(res.state.srsBox)} · ${copy.dueIn(nextIn)}`, 'info');
+      }
+    },
+    [
+      awardActivity,
+      copy,
+      curCard,
+      curIsDue,
+      curItem,
+      language,
+      queue.length,
+      recordCardMastery,
+      resetCardInteraction,
+      resolveMistake,
+      sfx,
+      toast,
+    ]
+  );
+
+  // Audio-only auto-pronounce on card switch
+  useEffect(() => {
+    if (studyMode === 'AUDIO' && curCard && !flipped) {
+      ttsSpeaker.speak(curCard.term, { lang: 'en-US' });
+    }
+  }, [curCard, flipped, studyMode]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    if (studyMode === 'MATCH' || creating) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        sfx.playFlip();
+        setFlipped((f) => !f);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        resetCardInteraction();
+        setCardIdx((i) => (queue.length > 0 ? (i + (isArabic ? -1 : 1) + queue.length) % queue.length : 0));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        resetCardInteraction();
+        setCardIdx((i) => (queue.length > 0 ? (i + (isArabic ? 1 : -1) + queue.length) % queue.length : 0));
+      } else if (flipped && ['1', '2', '3', '4'].includes(e.key)) {
+        e.preventDefault();
+        const map: Record<string, SrsRating> = { '1': 'AGAIN', '2': 'HARD', '3': 'GOOD', '4': 'EASY' };
+        void handleRateCard(map[e.key]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [creating, flipped, handleRateCard, isArabic, queue.length, resetCardInteraction, sfx, studyMode]);
+
+  // Speed Match board
+  const matchSourceCards = useMemo(() => {
+    const cards = fullScopeQueue.map((q) => q.card);
+    if (cards.length >= 4) return cards;
+    return FLASHCARD_DECKS.flatMap((d) => d.cards);
+  }, [fullScopeQueue]);
+
+  const matchBoard = useMemo(
+    () => buildSpeedMatchPairs(matchSourceCards, 6, matchSeed),
+    [matchSeed, matchSourceCards]
+  );
+
+  useEffect(() => {
+    if (studyMode !== 'MATCH' || matchFinished) return;
+    const timer = window.setInterval(() => {
+      setMatchElapsedSec(Math.max(0, Math.floor((Date.now() - matchStartedAtMs) / 1000)));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [matchFinished, matchStartedAtMs, studyMode]);
+
+  const handleRestartMatch = () => {
+    sfx.playClick();
+    setMatchSeed(`m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+    setSelectedTileId(null);
+    setMatchedPairs([]);
+    setWrongPairIds([]);
+    setMatchMisses(0);
+    setMatchStartedAtMs(Date.now());
+    setMatchElapsedSec(0);
+    setMatchFinished(false);
+  };
+
+  const handleTileClick = (tile: SpeedMatchTile) => {
+    if (matchFinished || matchedPairs.includes(tile.pairId)) return;
+    sfx.playClick();
+    if (!selectedTileId) {
+      setSelectedTileId(tile.id);
+      return;
+    }
+    if (selectedTileId === tile.id) {
+      setSelectedTileId(null);
+      return;
+    }
+    const first = matchBoard.tiles.find((t) => t.id === selectedTileId);
+    if (!first) {
+      setSelectedTileId(tile.id);
+      return;
+    }
+    if (first.pairId === tile.pairId && first.side !== tile.side) {
+      const nextMatched = [...matchedPairs, tile.pairId];
+      setMatchedPairs(nextMatched);
+      setSelectedTileId(null);
+      sfx.playSuccess();
+      if (nextMatched.length >= matchBoard.pairCount) {
+        const finalSec = Math.max(1, Math.floor((Date.now() - matchStartedAtMs) / 1000));
+        setMatchElapsedSec(finalSec);
+        setMatchFinished(true);
+        triggerConfetti('QUIZ_WIN');
+        sfx.playFanfare();
+        if (matchRewardedRef.current !== matchSeed) {
+          matchRewardedRef.current = matchSeed;
+          void awardActivity({
+            activityType: ActivityType.CARDS,
+            title: copy.speedMatchTitle,
+            cefrLevel: profile.learningLevel || CefrLevel.B1,
+            score: Math.max(60, 200 - finalSec * 2 - matchMisses * 10),
+            xpDelta: 40,
+            wordsPracticed: matchBoard.pairCount,
+          });
+        }
+        toast(copy.speedMatchDone(finalSec, matchMisses), 'info');
+      }
+    } else {
+      setMatchMisses((m) => m + 1);
+      setWrongPairIds([first.id, tile.id]);
+      setSelectedTileId(null);
+      sfx.playIncorrect();
+      window.setTimeout(() => setWrongPairIds([]), 450);
+    }
+  };
+
+  const handleCheckTyped = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!curCard || !typedAnswer.trim()) return;
+    const evaluation = evaluateTypedRecall(typedAnswer, backText);
+    setTypedResult(evaluation);
+    setFlipped(true);
+    if (evaluation.isMatch) {
+      sfx.playSuccess();
+    } else {
+      sfx.playIncorrect();
+    }
+  };
 
   const handleCreateDeck = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,13 +370,13 @@ export const CardsView: React.FC = () => {
       .filter((c) => c.term && c.translation);
 
     if (!newTitle.trim() || parsed.length === 0) {
-      toast('Add a title and at least one "Term | Meaning | Example" line.', 'error');
+      toast(copy.deckValidationErr, 'error');
       return;
     }
 
     await saveCustomDeck({
       title: newTitle.trim(),
-      subtitle: `${parsed.length} custom cards`,
+      subtitle: `${parsed.length} cards`,
       cefrLevel: newLevel,
       cards: parsed,
     });
@@ -86,8 +385,31 @@ export const CardsView: React.FC = () => {
     setNewTitle('');
   };
 
+  const scopeOptions: { id: string; label: string }[] = useMemo(
+    () => [
+      { id: SMART_DUE_QUEUE_ID, label: copy.smartQueueLabel },
+      { id: MISTAKES_SRS_DECK_ID, label: `${copy.mistakeBankLabel} (${mistakes.length})` },
+      { id: LEARNED_WEEKLY_DECK_ID, label: copy.weeklyLearnedLabel },
+      ...allDecks.map((d: FlashcardDeck) => ({
+        id: d.id,
+        label: `${d.title} (${d.cards.length})`,
+      })),
+    ],
+    [allDecks, copy.mistakeBankLabel, copy.smartQueueLabel, copy.weeklyLearnedLabel, mistakes.length]
+  );
+
+  const ratingLabels: Record<SrsRating, string> = {
+    AGAIN: copy.rateAgain,
+    HARD: copy.rateHard,
+    GOOD: copy.rateGood,
+    EASY: copy.rateEasy,
+  };
+
+  const maxBoxCount = Math.max(1, ...summary.boxCounts);
+
   return (
     <div className="stack-lg" data-testid="cards-view">
+      {/* Header */}
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
@@ -97,16 +419,16 @@ export const CardsView: React.FC = () => {
             {uiStrings.views.cardsSubtitle}
           </span>
         </div>
-        <div className="row">
+        <div className="row-wrap">
           <button
             type="button"
-            className="btn btn-primary btn-sm"
+            className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => {
               sfx.playClick();
               setCreating((v) => !v);
             }}
           >
-            {creating ? uiStrings.views.cancelBtn : '+ New Deck'}
+            {creating ? copy.cancelBtn : copy.newDeckBtn}
           </button>
           <button
             type="button"
@@ -118,24 +440,26 @@ export const CardsView: React.FC = () => {
         </div>
       </div>
 
+      {/* Create custom deck form */}
       {creating ? (
         <form onSubmit={handleCreateDeck} className="card card-soft-primary stack-sm">
-          <h2 className="card-title" style={{ margin: 0 }}>
-            Create Custom Flashcard Deck
+          <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {copy.createDeckTitle}
           </h2>
           <div className="grid-2">
             <input
               type="text"
+              dir="auto"
               className="field"
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Deck title (e.g. Medical Clinic Verbs)"
+              placeholder={copy.deckTitlePlaceholder}
             />
             <select
               className="field"
               value={newLevel}
               onChange={(e) => setNewLevel(e.target.value)}
-              aria-label="Custom deck CEFR level"
+              aria-label={copy.deckLevelAria}
             >
               {CEFR_LEVELS.map((l) => (
                 <option key={l} value={l}>
@@ -149,77 +473,270 @@ export const CardsView: React.FC = () => {
             dir="auto"
             value={newCardsText}
             onChange={(e) => setNewCardsText(e.target.value)}
-            placeholder="Term | Arabic meaning | Example sentence"
+            placeholder={copy.deckCardsPlaceholder}
           />
-          <button type="submit" className="btn btn-primary">
-            Save Custom Deck
+          <button type="submit" className={`btn btn-primary ${isArabic ? 'arabic-text' : ''}`}>
+            {copy.saveDeckBtn}
           </button>
         </form>
       ) : null}
 
-      {/* Deck Picker */}
+      {/* Deck / Smart Queue selector */}
       <div className="scroll-x">
-        {allDecks.map((deck: FlashcardDeck) => (
+        {scopeOptions.map((opt) => (
           <button
-            key={deck.id}
+            key={opt.id}
             type="button"
-            className={`chip ${activeDeck?.id === deck.id ? 'selected' : ''}`}
-            onClick={() => {
-              sfx.playClick();
-              setSelectedDeckId(deck.id);
-              setCardIdx(0);
-              setFlipped(false);
-            }}
+            className={`chip ${scope === opt.id ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => handleSelectScope(opt.id)}
           >
-            {deck.title} ({deck.cards.length})
+            {opt.label}
           </button>
         ))}
       </div>
 
-      {/* Active 3D Flip Stage */}
-      {activeDeck && curCard ? (
-        <div className="stack-md" style={{ maxWidth: 620, margin: '0 auto', width: '100%' }}>
-          <div className="row-between row-wrap">
-            <div className="row-wrap">
-              <CefrBadge level={activeDeck.cefrLevel} />
-              <span className="small muted mono">
-                Card {(cardIdx % cards.length) + 1} / {cards.length}
-              </span>
-              <span className={`srs-pill ${curIsDue ? 'srs-due' : ''}`}>
-                Box {curCardState?.srsBox || 1}/5 ·{' '}
-                {curIsDue
-                  ? 'Due Now'
-                  : `Due in ${Math.max(1, Math.round((curCardState.nextReviewAtMs - Date.now()) / (60 * 60 * 1000)))}h`}
-              </span>
-              <button
-                type="button"
-                className={`chip ${dueOnly ? 'selected' : ''}`}
-                style={{ minHeight: 32, padding: '3px 10px', fontSize: '0.76rem' }}
-                onClick={() => {
-                  setDueOnly((v) => !v);
-                  setCardIdx(0);
-                  setFlipped(false);
+      {/* Compact 5-Box SRS Meter + Mode Switcher */}
+      <section className="card stack-sm" aria-label="SRS progress and study modes">
+        <div className="row-between row-wrap">
+          <div className="row-wrap" style={{ gap: 14 }}>
+            <div className="stack-xs" style={{ gap: 0 }}>
+              <span className="xs muted">{copy.summaryDue}</span>
+              <strong className="tabular-nums">{summary.dueNow}</strong>
+            </div>
+            <div className="stack-xs" style={{ gap: 0 }}>
+              <span className="xs muted">{copy.summaryMastered}</span>
+              <strong className="tabular-nums">{summary.mastered}</strong>
+            </div>
+            <div className="stack-xs" style={{ gap: 0 }}>
+              <span className="xs muted">{copy.summaryLearning}</span>
+              <strong className="tabular-nums">{summary.learning}</strong>
+            </div>
+            <div className="stack-xs" style={{ gap: 0 }}>
+              <span className="xs muted">{copy.summaryNew}</span>
+              <strong className="tabular-nums">{summary.newCount}</strong>
+            </div>
+          </div>
+
+          {/* 5-box bar meter */}
+          <div
+            className="row"
+            style={{ gap: 6, alignItems: 'flex-end', height: 34 }}
+            aria-label={`Mastery boxes ${summary.boxCounts.join(', ')}`}
+          >
+            {summary.boxCounts.map((count, idx) => (
+              <div
+                key={idx}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: 2,
+                  width: 24,
                 }}
               >
-                Due ({dueCards.length}/{rawCards.length})
+                <div
+                  style={{
+                    width: '100%',
+                    height: Math.max(4, Math.round((count / maxBoxCount) * 22)),
+                    borderRadius: 4,
+                    background:
+                      idx >= 3 ? 'var(--tertiary)' : idx >= 1 ? 'var(--primary)' : 'var(--outline)',
+                  }}
+                />
+                <span className="xs muted mono" style={{ fontSize: '0.62rem', lineHeight: 1 }}>
+                  B{idx + 1}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="row-between row-wrap">
+          <div className="row-wrap">
+            {([
+              ['FLIP', copy.modeFlip],
+              ['TYPE', copy.modeType],
+              ['AUDIO', copy.modeAudio],
+              ['MATCH', copy.modeMatch],
+            ] as [StudyMode, string][]).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                data-testid={`cards-mode-${m.toLowerCase()}`}
+                className={`chip ${studyMode === m ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => {
+                  sfx.playClick();
+                  setStudyMode(m);
+                  resetCardInteraction();
+                  if (m === 'MATCH') handleRestartMatch();
+                }}
+              >
+                {label}
               </button>
+            ))}
+          </div>
+
+          <div className="row-wrap">
+            {studyMode !== 'MATCH' ? (
+              <>
+                <button
+                  type="button"
+                  className={`chip ${dueOnly ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                  onClick={() => {
+                    setDueOnly((v) => !v);
+                    setCardIdx(0);
+                    resetCardInteraction();
+                  }}
+                >
+                  {copy.allDueOnly(summary.dueNow, summary.total)}
+                </button>
+                <button
+                  type="button"
+                  className={`chip ${reverseDir ? 'selected' : ''}`}
+                  dir="ltr"
+                  onClick={() => {
+                    sfx.playClick();
+                    setReverseDir((v) => !v);
+                    resetCardInteraction();
+                  }}
+                >
+                  {reverseDir ? copy.reverseDirArEn : copy.reverseDirEnAr}
+                </button>
+              </>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      {/* SPEED MATCH SPRINT */}
+      {studyMode === 'MATCH' ? (
+        <section
+          className="card stack-md"
+          style={{ maxWidth: 740, margin: '0 auto', width: '100%' }}
+          data-testid="speed-match-stage"
+        >
+          <div className="row-between row-wrap">
+            <div className="stack-xs" style={{ gap: 2 }}>
+              <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                {copy.speedMatchTitle}
+              </h2>
+              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                {copy.speedMatchSubtitle}
+              </span>
+            </div>
+            <div className="row-wrap" style={{ gap: 12 }}>
+              <span className="small mono tabular-nums">
+                {copy.speedMatchTime}: <strong>{matchElapsedSec}s</strong>
+              </span>
+              <span className="small mono tabular-nums">
+                {copy.speedMatchPairs}: <strong>{matchedPairs.length}/{matchBoard.pairCount}</strong>
+              </span>
+              <span className="small mono tabular-nums">
+                {copy.speedMatchMisses}: <strong>{matchMisses}</strong>
+              </span>
+            </div>
+          </div>
+
+          {matchFinished ? (
+            <div className="card card-soft-mint stack-sm" style={{ alignItems: 'center', textAlign: 'center' }}>
+              <p className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0, fontWeight: 700 }}>
+                {copy.speedMatchDone(matchElapsedSec, matchMisses)}
+              </p>
+              <button
+                type="button"
+                className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                onClick={handleRestartMatch}
+              >
+                {copy.speedMatchReplay}
+              </button>
+            </div>
+          ) : (
+            <div className="grid-2" style={{ gap: 10 }}>
+              {matchBoard.tiles.map((tile) => {
+                const isMatched = matchedPairs.includes(tile.pairId);
+                const isSelected = selectedTileId === tile.id;
+                const isWrong = wrongPairIds.includes(tile.id);
+                return (
+                  <button
+                    key={tile.id}
+                    type="button"
+                    disabled={isMatched}
+                    dir={tile.dir}
+                    onClick={() => handleTileClick(tile)}
+                    className={`card ${
+                      isMatched
+                        ? 'card-soft-mint'
+                        : isWrong
+                          ? 'card-soft-coral'
+                          : isSelected
+                            ? 'card-soft-primary'
+                            : ''
+                    } ${tile.dir === 'rtl' ? 'arabic-text' : 'ltr-text'}`}
+                    style={{
+                      minHeight: 64,
+                      padding: '12px 14px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      textAlign: 'center',
+                      lineHeight: 1.35,
+                      fontWeight: 700,
+                      opacity: isMatched ? 0.55 : 1,
+                      borderColor: isSelected
+                        ? 'var(--primary)'
+                        : isWrong
+                          ? 'var(--secondary)'
+                          : isMatched
+                            ? 'var(--tertiary)'
+                            : 'var(--outline)',
+                    }}
+                  >
+                    {tile.text}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      ) : curItem && curCard ? (
+        /* FLIP / TYPE / AUDIO STAGE */
+        <div className="stack-md" style={{ maxWidth: 640, margin: '0 auto', width: '100%' }}>
+          <div className="row-between row-wrap">
+            <div className="row-wrap">
+              <CefrBadge level={curItem.cefrLevel} />
+              <span className={`small muted tabular-nums ${isArabic ? 'arabic-text' : ''}`}>
+                {copy.cardCounter(safeIdx + 1, queue.length)}
+              </span>
+              <span className={`srs-pill ${curIsDue ? 'srs-due' : ''}`}>
+                {copy.boxLabel(curState?.srsBox || 1)} ·{' '}
+                {curIsDue
+                  ? copy.dueNow
+                  : copy.dueIn(formatSrsInterval(Math.max(60000, (curState?.nextReviewAtMs || nowMs) - nowMs), language))}
+              </span>
             </div>
             <div className="row">
               <button
                 type="button"
                 className="btn-icon"
-                aria-label="Pronounce card term"
-                onClick={() => ttsSpeaker.speak(curCard.term)}
+                aria-label="Pronounce term"
+                onClick={() => ttsSpeaker.speak(curCard.term, { lang: 'en-US' })}
               >
                 🔊
               </button>
-              {isCustom ? (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => ttsSpeaker.speak(curCard.term, { lang: 'en-US', rate: 0.75 })}
+              >
+                {copy.slowListenBtn}
+              </button>
+              {isCustomDeck && activeCustomDeck ? (
                 <button
                   type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => void deleteCustomDeck(activeDeck.id)}
+                  className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                  onClick={() => void deleteCustomDeck(activeCustomDeck.id)}
                 >
-                  Delete Deck
+                  {copy.deleteDeckBtn}
                 </button>
               ) : null}
             </div>
@@ -228,7 +745,7 @@ export const CardsView: React.FC = () => {
           <button
             type="button"
             className="flip-scene"
-            style={{ border: 'none', background: 'transparent', padding: 0, textAlign: 'left', cursor: 'pointer' }}
+            style={{ border: 'none', background: 'transparent', padding: 0, textAlign: 'start', cursor: 'pointer' }}
             onClick={() => {
               sfx.playFlip();
               setFlipped((f) => !f);
@@ -237,35 +754,44 @@ export const CardsView: React.FC = () => {
           >
             <div className={`flip-card ${flipped ? 'flipped' : ''}`}>
               <div className="flip-face flip-front">
-                <span className="xs muted ltr-text" style={{ fontWeight: 800, textAlign: 'center' }}>
-                  {curCard.partOfSpeech || 'VOCABULARY'} · TAP TO FLIP
+                <span className={`xs muted ${isArabic ? 'arabic-text' : 'ltr-text'}`} style={{ fontWeight: 800, textAlign: 'center' }}>
+                  {studyMode === 'AUDIO' ? copy.audioPromptHint : copy.tapToFlip}
                 </span>
-                <div
-                  dir={resolveTextDirection(curCard.term)}
-                  className={`display-title ${hasArabicChars(curCard.term) ? 'arabic-text' : 'ltr-text'}`}
-                  style={{ fontSize: '2rem', textAlign: 'center' }}
-                >
-                  {curCard.term}
-                </div>
-                {curCard.phonetic || curCard.pronunciation ? (
+                {studyMode === 'AUDIO' && !flipped ? (
+                  <div className="stack-xs" style={{ alignItems: 'center' }}>
+                    <div style={{ fontSize: '2.5rem' }} aria-hidden="true">🎧</div>
+                    <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+                      {copy.listenAgainBtn}
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    dir={resolveTextDirection(frontText)}
+                    className={`display-title ${hasArabicChars(frontText) ? 'arabic-text' : 'ltr-text'}`}
+                    style={{ fontSize: '2rem', textAlign: 'center' }}
+                  >
+                    {frontText}
+                  </div>
+                )}
+                {studyMode !== 'AUDIO' && !reverseDir && (curCard.phonetic || curCard.pronunciation) ? (
                   <span className="mono small muted ltr-text" style={{ textAlign: 'center' }}>
                     {curCard.phonetic || curCard.pronunciation}
                   </span>
                 ) : (
-                  <span />
+                  <span className="xs muted">{curItem.deckTitle}</span>
                 )}
               </div>
 
               <div className="flip-face flip-back">
-                <span className="xs ltr-text" style={{ opacity: 0.85, textAlign: 'center' }}>
-                  ARABIC & USAGE
+                <span className={`xs ${isArabic ? 'arabic-text' : 'ltr-text'}`} style={{ opacity: 0.85, textAlign: 'center' }}>
+                  {copy.answerSideLabel}
                 </span>
                 <div
-                  className="display-title arabic-text"
-                  dir="rtl"
+                  className={`display-title ${hasArabicChars(backText) ? 'arabic-text' : 'ltr-text'}`}
+                  dir={resolveTextDirection(backText)}
                   style={{ color: 'inherit', fontSize: '1.75rem', textAlign: 'center', width: '100%' }}
                 >
-                  {curCard.translation || curCard.meaning}
+                  {backText}
                 </div>
                 {curCard.exampleSentence || curCard.example ? (
                   <p
@@ -282,91 +808,138 @@ export const CardsView: React.FC = () => {
                     dir={resolveTextDirection(curCard.teachingTip)}
                     style={{ opacity: 0.86, textAlign: 'center' }}
                   >
-                    💡 {curCard.teachingTip}
+                    {curCard.teachingTip}
                   </span>
                 ) : null}
               </div>
             </div>
           </button>
 
+          {/* Type Recall input */}
+          {studyMode === 'TYPE' ? (
+            <form onSubmit={handleCheckTyped} className="card stack-xs" data-testid="type-recall-form">
+              <div className="row">
+                <input
+                  type="text"
+                  dir={reverseDir ? 'ltr' : 'rtl'}
+                  className="field flex-1"
+                  value={typedAnswer}
+                  onChange={(e) => setTypedAnswer(e.target.value)}
+                  placeholder={reverseDir ? copy.typePlaceholderEn : copy.typePlaceholderAr}
+                />
+                <button type="submit" className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}>
+                  {copy.checkAnswerBtn}
+                </button>
+              </div>
+              {typedResult ? (
+                <span
+                  className={`small ${isArabic ? 'arabic-text' : ''}`}
+                  style={{
+                    fontWeight: 700,
+                    color: typedResult.isMatch ? 'var(--tertiary)' : 'var(--secondary)',
+                  }}
+                >
+                  {typedResult.feedbackKind === 'EXACT'
+                    ? copy.exactMatchMsg
+                    : typedResult.feedbackKind === 'CLOSE'
+                      ? copy.closeMatchMsg
+                      : copy.retryMatchMsg(typedResult.expectedText)}
+                </span>
+              ) : null}
+            </form>
+          ) : null}
+
+          {/* 4-button SRS Rating Bar */}
+          <div className="card stack-xs" style={{ padding: 12 }}>
+            <div className="row-between row-wrap">
+              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+                {copy.ratePrompt}
+              </span>
+              {sessionReviewed > 0 ? (
+                <span className="xs muted mono tabular-nums">{sessionReviewed} ✓</span>
+              ) : null}
+            </div>
+            <div className="grid-2" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8 }}>
+              {RATINGS.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  data-testid={`srs-rate-${r.id.toLowerCase()}`}
+                  className={`btn btn-sm ${r.cls} ${isArabic ? 'arabic-text' : ''}`}
+                  style={{ ...r.style, flexDirection: 'column', gap: 2, minHeight: 50, padding: '6px 8px' }}
+                  onClick={() => void handleRateCard(r.id)}
+                >
+                  <span>{ratingLabels[r.id]}</span>
+                  <span className="xs mono" style={{ opacity: 0.78 }}>
+                    {intervalPreviews[r.id]} · [{r.keyHint}]
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="row-between row-wrap">
             <button
               type="button"
-              className="btn btn-outline"
+              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => {
                 sfx.playClick();
-                setFlipped(false);
-                setCardIdx((i) => (i - 1 + cards.length) % cards.length);
+                resetCardInteraction();
+                setCardIdx((i) => (i - 1 + queue.length) % queue.length);
               }}
             >
-              ← Prev
+              {isArabic ? '→ ' : '← '}
+              {copy.prevBtn}
             </button>
-            <div className="row-wrap">
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => {
-                  sfx.playClick();
-                  void recordCardMastery({
-                    cardKey: curCardKey,
-                    deckId: activeDeck.id,
-                    known: false,
-                  });
-                  setFlipped(false);
-                  setCardIdx((i) => (i + 1) % cards.length);
-                  toast('Card scheduled for quick repeat (Box 1).', 'info');
-                }}
-              >
-                🔄 Still Learning
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  sfx.playSuccess();
-                  const xpEligible = curIsDue;
-                  void recordCardMastery({
-                    cardKey: curCardKey,
-                    deckId: activeDeck.id,
-                    known: true,
-                  });
-                  setFlipped(false);
-                  setCardIdx((i) => (i + 1) % cards.length);
-                  if (xpEligible) {
-                    const nextMastered = masteredCount + 1;
-                    setMasteredCount(nextMastered);
-                    void awardActivity({
-                      activityType: ActivityType.CARDS,
-                      title: `${activeDeck.title} · Card Mastered`,
-                      cefrLevel: activeDeck.cefrLevel,
-                      score: 30,
-                      xpDelta: 15,
-                      cardsMasteredDelta: 1,
-                      wordsPracticed: 1,
-                    });
-                    toast(`SRS Box ${Math.min(5, (curCardState?.srsBox || 0) + 1)} unlocked! +15 XP`, 'info');
-                  } else {
-                    toast('Reviewed ahead of schedule (SRS interval updated).', 'info');
-                  }
-                }}
-              >
-                {curIsDue ? '✓ Mark Mastered (+15 XP)' : '✓ Reviewed'}
-              </button>
-            </div>
+            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ textAlign: 'center' }}>
+              {copy.shortcutHint}
+            </span>
             <button
               type="button"
-              className="btn btn-primary"
+              className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => {
                 sfx.playClick();
-                setFlipped(false);
-                setCardIdx((i) => (i + 1) % cards.length);
+                resetCardInteraction();
+                setCardIdx((i) => (i + 1) % queue.length);
               }}
             >
-              Next →
+              {copy.nextBtn}
+              {isArabic ? ' ←' : ' →'}
             </button>
           </div>
         </div>
-      ) : null}
+      ) : (
+        <div className="card card-soft-mint stack-sm" style={{ textAlign: 'center', alignItems: 'center' }}>
+          <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {copy.emptyQueueTitle}
+          </h2>
+          <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            {copy.emptyQueueHint}
+          </p>
+          <div className="row-wrap">
+            <button
+              type="button"
+              className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => {
+                setDueOnly(false);
+                setScope(SMART_DUE_QUEUE_ID);
+              }}
+            >
+              {copy.showAllBtn}
+            </button>
+            <button
+              type="button"
+              className={`btn btn-mint btn-sm ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => {
+                setStudyMode('MATCH');
+                handleRestartMatch();
+              }}
+            >
+              {copy.modeMatch}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

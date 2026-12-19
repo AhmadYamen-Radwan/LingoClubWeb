@@ -12,7 +12,6 @@ import { useSound } from '../hooks/useSound';
 import { useSoundEffects } from '../hooks/useSoundEffects';
 import { ARABIC_QUIZ_PACKS, QUIZ_PACKS } from '../data/curatedContent';
 import {
-  AVATAR_COLOR_HEX,
   DIFFICULTY_CONFIG,
   DIFFICULTY_LEVELS,
   avatarColorForTag,
@@ -40,7 +39,11 @@ import {
   summarizeQuizComposition,
   summarizeTypeAnswerResponses,
 } from '../utils/quizLogic';
-import { filterActiveCloudRooms, formatRoomErrorMessage } from '../utils/roomAccess';
+import { formatRoomErrorMessage } from '../utils/roomAccess';
+import { extractRoomCodeFromError, isPermissionDeniedError } from '../utils/studyChallenges';
+import { RequestAccessModal } from '../components/RequestAccessModal';
+import { QuizJoinPanel } from '../components/quiz/QuizJoinPanel';
+import { QuizPackCard } from '../components/quiz/QuizPackCard';
 import { isGenericVisitorName } from '../utils/visitorTracking';
 import {
   encodeStickerMessage,
@@ -180,6 +183,8 @@ export const QuizArenaView: React.FC = () => {
   );
   const [joinColor, setJoinColor] = useState('INDIGO');
   const [joining, setJoining] = useState(false);
+  const [permissionError, setPermissionError] = useState<{ roomCode: string; message: string } | null>(null);
+  const [requestAccessOpen, setRequestAccessOpen] = useState(false);
 
   useEffect(() => {
     if (profile.displayName && !isGenericVisitorName(profile.displayName)) {
@@ -881,12 +886,20 @@ export const QuizArenaView: React.FC = () => {
         isStoryline: pack.isStoryline,
       });
       setCloudPromptAction(null);
+      setPermissionError(null);
       toast(`Room ${pin} open (${mode === 'LOCAL' ? 'Cross-Tab Local' : 'Cloud Live'})!`, 'info');
     } catch (err) {
       if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
         setCloudPromptAction({ kind: 'HOST', pack });
       } else {
-        toast(formatRoomErrorMessage(err, 'Could not host room.'), 'error');
+        const msg = formatRoomErrorMessage(err, 'Could not host room.');
+        if (isPermissionDeniedError(err)) {
+          setPermissionError({
+            roomCode: extractRoomCodeFromError(err) || joinPin,
+            message: msg,
+          });
+        }
+        toast(msg, 'error');
       }
     }
   };
@@ -905,12 +918,20 @@ export const QuizArenaView: React.FC = () => {
         avatarColor: joinColor,
       });
       setCloudPromptAction(null);
+      setPermissionError(null);
       sfx.playSuccess();
     } catch (err) {
       if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
         setCloudPromptAction({ kind: 'JOIN' });
       } else {
-        toast(formatRoomErrorMessage(err, 'Could not join room.'), 'error');
+        const msg = formatRoomErrorMessage(err, 'Could not join room.');
+        if (isPermissionDeniedError(err)) {
+          setPermissionError({
+            roomCode: extractRoomCodeFromError(err) || joinPin,
+            message: msg,
+          });
+        }
+        toast(msg, 'error');
       }
     } finally {
       setJoining(false);
@@ -2950,111 +2971,27 @@ export const QuizArenaView: React.FC = () => {
 
       {/* Join PIN + CSV + Studio Builder Bar */}
       <div className="grid-2">
-        <form onSubmit={handleJoinForm} className="card stack-sm">
-          <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-            {uiStrings.views.quizJoinByPinTitle}
-          </h2>
-          <div className="grid-2">
-            <div className="stack-xs">
-              <label htmlFor="quiz-join-pin" className={`field-label ${isArabic ? 'arabic-text' : ''}`}>
-                {uiStrings.views.quizRoomPinLabel}
-              </label>
-              <input
-                id="quiz-join-pin"
-                type="text"
-                className="field mono"
-                value={joinPin}
-                onChange={(e) => setJoinPin(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
-                placeholder="ABC123"
-                maxLength={6}
-                style={{ textTransform: 'uppercase', letterSpacing: '0.1em', fontWeight: 800 }}
-              />
-            </div>
-            <div className="stack-xs">
-              <label htmlFor="quiz-join-nick" className={`field-label ${isArabic ? 'arabic-text' : ''}`}>
-                {uiStrings.views.quizNicknameLabel}
-              </label>
-              <input
-                id="quiz-join-nick"
-                type="text"
-                dir="auto"
-                className="field"
-                value={joinNick}
-                onChange={(e) => setJoinNick(e.target.value)}
-                maxLength={24}
-              />
-            </div>
-          </div>
-
-          <div className="row-between row-wrap">
-            <div className="row" style={{ gap: 6 }}>
-              {Object.keys(AVATAR_COLOR_HEX).map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  aria-label={`Select ${tag} avatar color`}
-                  onClick={() => setJoinColor(tag)}
-                  style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: '50%',
-                    border: joinColor === tag ? '3px solid var(--ink)' : '2px solid transparent',
-                    background: AVATAR_COLOR_HEX[tag],
-                    cursor: 'pointer',
-                  }}
-                />
-              ))}
-            </div>
-            <button type="submit" className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`} disabled={joining}>
-              {joining ? '...' : uiStrings.views.quizJoinRoomBtn}
-            </button>
-          </div>
-
-          {(() => {
-            const discoverableQuiz = filterActiveCloudRooms(cloudQuizRooms, [
-              RoomStatus.PODIUM,
-              'PODIUM',
-              'FINISHED',
-            ]);
-            if (discoverableQuiz.length === 0) return null;
-            return (
-              <div className="stack-xs" data-testid="quiz-open-rooms-list" style={{ marginTop: 4 }}>
-                <span className="xs muted" style={{ fontWeight: 700 }}>
-                  🟢 Open Cloud Quiz Rooms ({discoverableQuiz.length}):
-                </span>
-                <div className="row-wrap" style={{ gap: 6 }}>
-                  {discoverableQuiz.slice(0, 6).map((rm) => (
-                    <button
-                      key={rm.roomCode}
-                      type="button"
-                      className="chip"
-                      disabled={joining}
-                      onClick={async () => {
-                        setJoining(true);
-                        try {
-                          await joinRoomByPin({
-                            roomCode: rm.roomCode,
-                            nickname: joinNick,
-                            avatarColor: joinColor,
-                            preferredMode: 'CLOUD',
-                          });
-                          setCloudPromptAction(null);
-                          sfx.playSuccess();
-                        } catch (err) {
-                          toast(formatRoomErrorMessage(err, 'Could not join room.'), 'error');
-                        } finally {
-                          setJoining(false);
-                        }
-                      }}
-                    >
-                      ⚡ <span className="mono">{rm.roomCode}</span> · {rm.quizTitle} ({rm.hostName})
-                    </button>
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
-        </form>
+        <QuizJoinPanel
+          joinPin={joinPin}
+          setJoinPin={setJoinPin}
+          joinNick={joinNick}
+          setJoinNick={setJoinNick}
+          joinColor={joinColor}
+          setJoinColor={setJoinColor}
+          joining={joining}
+          setJoining={setJoining}
+          isArabic={isArabic}
+          uiStrings={uiStrings}
+          cloudQuizRooms={cloudQuizRooms}
+          permissionError={permissionError}
+          setPermissionError={setPermissionError}
+          onSubmit={handleJoinForm}
+          onOpenRequestAccess={() => setRequestAccessOpen(true)}
+          onJoinOpenRoom={joinRoomByPin}
+          onClearCloudPrompt={() => setCloudPromptAction(null)}
+          onPlaySuccess={() => sfx.playSuccess()}
+          onToast={toast}
+        />
 
         <div className="card stack-sm">
           <h2 className="card-title" style={{ margin: 0 }}>
@@ -3196,125 +3133,26 @@ export const QuizArenaView: React.FC = () => {
         </div>
       ) : (
         <div className="grid-2">
-          {activePacks.map((pack) => {
-            const comp = summarizeQuizComposition(pack.questions);
-            const hasImages = pack.questions.some((item) => Boolean(sanitizeMediaUrl(item.imageUrl)));
-            return (
-              <article key={pack.id} className="card stack-sm">
-                <div className="row-between">
-                  <div className="row-wrap">
-                    <CefrBadge level={pack.cefrLevel} />
-                    <span className="badge-pill">{comp.total} items</span>
-                    {pack.isStoryline ? (
-                      <span className="badge-pill card-soft-amber">📖 Storyline</span>
-                    ) : null}
-                    {comp.slides > 0 ? (
-                      <span className="quiz-type-badge quiz-type-badge-slide">🖼️ {comp.slides} Slides</span>
-                    ) : null}
-                    {comp.trueFalse > 0 ? (
-                      <span className="quiz-type-badge quiz-type-badge-tf">⚖️ {comp.trueFalse} T/F</span>
-                    ) : null}
-                    {comp.typeAnswer > 0 ? (
-                      <span className="quiz-type-badge quiz-type-badge-type">⌨️ {comp.typeAnswer} Type</span>
-                    ) : null}
-                    {comp.poll > 0 ? (
-                      <span className="quiz-type-badge quiz-type-badge-poll">📊 {comp.poll} Poll</span>
-                    ) : null}
-                    {hasImages ? (
-                      <span className="badge-pill">📷 Visuals</span>
-                    ) : null}
-                    {pack.language === 'AR' ? (
-                      <span className="badge-pill">
-                        <SyriaLiberationFlag size="xs" /> AR
-                      </span>
-                    ) : null}
-                    {pack.isOfflineFallback ? (
-                      <span className="badge-pill card-soft-amber">Offline Draft Mode</span>
-                    ) : null}
-                  </div>
-                  {tab === 'CUSTOM' ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      aria-label={`Delete quiz ${pack.title}`}
-                      onClick={() => void deleteCustomQuiz(pack.id)}
-                    >
-                      🗑️
-                    </button>
-                  ) : null}
-                </div>
-
-                <div className="stack-xs">
-                  <h3
-                    dir={resolveTextDirection(pack.title)}
-                    className={`card-title bidi-auto ${hasArabicChars(pack.title) ? 'arabic-text' : ''}`}
-                    style={{ margin: 0 }}
-                  >
-                    {pack.title}
-                  </h3>
-                  <p
-                    dir={resolveTextDirection(pack.description || pack.topic)}
-                    className={`xs muted bidi-auto ${hasArabicChars(pack.description || pack.topic) ? 'arabic-text' : ''}`}
-                    style={{ margin: 0 }}
-                  >
-                    {pack.description || pack.topic}
-                  </p>
-                </div>
-
-                <div className="row-wrap" style={{ marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => startSoloBlitz(pack)}
-                  >
-                    ⚡ Solo Blitz
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-mint btn-sm"
-                    onClick={() => void handleHostQuiz(pack, 'LOCAL')}
-                  >
-                    📡 Host Local Room
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-soft btn-sm"
-                    onClick={() => void handleHostQuiz(pack, 'CLOUD')}
-                  >
-                    ☁️ Cloud Room
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={() => {
-                      sfx.playClick();
-                      openQuizStudio(pack);
-                    }}
-                  >
-                    {tab === 'CUSTOM' ? '✏️ Edit' : '✏️ Remix'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={() => void handleConvertToFlashcards(pack)}
-                  >
-                    🃏 Flashcards
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    aria-label={`Export ${pack.title} as Kahoot CSV`}
-                    onClick={() => {
-                      downloadQuizCsv(pack);
-                      toast('Exported Kahoot CSV!', 'info');
-                    }}
-                  >
-                    CSV ↓
-                  </button>
-                </div>
-              </article>
-            );
-          })}
+          {activePacks.map((pack) => (
+            <QuizPackCard
+              key={pack.id}
+              pack={pack}
+              isCustomTab={tab === 'CUSTOM'}
+              onStartSolo={startSoloBlitz}
+              onHostLocal={(p) => void handleHostQuiz(p, 'LOCAL')}
+              onHostCloud={(p) => void handleHostQuiz(p, 'CLOUD')}
+              onEdit={(p) => {
+                sfx.playClick();
+                openQuizStudio(p);
+              }}
+              onConvertToFlashcards={(p) => void handleConvertToFlashcards(p)}
+              onExportCsv={(p) => {
+                downloadQuizCsv(p);
+                toast('Exported Kahoot CSV!', 'info');
+              }}
+              onDelete={tab === 'CUSTOM' ? (id) => void deleteCustomQuiz(id) : undefined}
+            />
+          ))}
         </div>
       )}
 
@@ -3325,6 +3163,13 @@ export const QuizArenaView: React.FC = () => {
           openQuizStudio(draft);
         }}
         onCreateFlashcards={(draft) => void handleConvertToFlashcards(draft)}
+      />
+
+      <RequestAccessModal
+        open={requestAccessOpen}
+        initialRoomCode={permissionError?.roomCode || joinPin}
+        errorDetail={permissionError?.message || ''}
+        onClose={() => setRequestAccessOpen(false)}
       />
     </div>
   );

@@ -1,31 +1,45 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 
-const SESSION_KEY = 'lingoclub_startup_seen_v1';
+const SPLASH_SEEN_KEY = 'lingoclub_startup_seen_v2';
+
+function hasSeenSplash(): boolean {
+  try {
+    return (
+      window.localStorage?.getItem(SPLASH_SEEN_KEY) === '1' ||
+      window.sessionStorage?.getItem(SPLASH_SEEN_KEY) === '1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function markSplashSeen(): void {
+  try {
+    window.sessionStorage?.setItem(SPLASH_SEEN_KEY, '1');
+    window.localStorage?.setItem(SPLASH_SEEN_KEY, '1');
+  } catch {
+    // Ignore storage errors in private browsing
+  }
+}
 
 interface StartupSplashProps {
   minDurationMs?: number;
 }
 
-export const StartupSplash: React.FC<StartupSplashProps> = ({ minDurationMs = 900 }) => {
+export const StartupSplash: React.FC<StartupSplashProps> = ({ minDurationMs = 260 }) => {
   const { authReady, isArabic, reduceEffects } = useApp();
-  const [alreadySeen] = useState<boolean>(() => {
-    try {
-      return window.sessionStorage?.getItem(SESSION_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [alreadySeen] = useState<boolean>(() => hasSeenSplash());
   const [minElapsed, setMinElapsed] = useState<boolean>(alreadySeen);
   const [exiting, setExiting] = useState<boolean>(false);
   const [mounted, setMounted] = useState<boolean>(() => !alreadySeen);
 
   useEffect(() => {
     if (alreadySeen) return;
-    const waitMs = reduceEffects ? 240 : minDurationMs;
+    const waitMs = reduceEffects ? 100 : minDurationMs;
     const t = window.setTimeout(() => setMinElapsed(true), waitMs);
     // Hard safety cap so slow networks never hold the user on startup
-    const safety = window.setTimeout(() => setMinElapsed(true), 2400);
+    const safety = window.setTimeout(() => setMinElapsed(true), 950);
     return () => {
       window.clearTimeout(t);
       window.clearTimeout(safety);
@@ -36,12 +50,8 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ minDurationMs = 90
     if (!mounted || exiting) return;
     if (authReady && minElapsed) {
       setExiting(true);
-      try {
-        window.sessionStorage?.setItem(SESSION_KEY, '1');
-      } catch {
-        // Ignore sessionStorage errors in private browsing
-      }
-      const exitDelay = reduceEffects ? 120 : 420;
+      markSplashSeen();
+      const exitDelay = reduceEffects ? 60 : 220;
       const done = window.setTimeout(() => setMounted(false), exitDelay);
       return () => window.clearTimeout(done);
     }
@@ -50,12 +60,8 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ minDurationMs = 90
   const handleSkip = () => {
     if (exiting) return;
     setExiting(true);
-    try {
-      window.sessionStorage?.setItem(SESSION_KEY, '1');
-    } catch {
-      // ignore
-    }
-    window.setTimeout(() => setMounted(false), reduceEffects ? 80 : 320);
+    markSplashSeen();
+    window.setTimeout(() => setMounted(false), reduceEffects ? 40 : 180);
   };
 
   if (!mounted) return null;
@@ -68,6 +74,7 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ minDurationMs = 90
       aria-live="polite"
       aria-label={isArabic ? 'جارٍ تشغيل LingoClub' : 'Starting LingoClub'}
       dir={isArabic ? 'rtl' : 'ltr'}
+      style={{ pointerEvents: exiting ? 'none' : 'auto' }}
       onClick={handleSkip}
     >
       {/* Ambient Aurora Mesh */}

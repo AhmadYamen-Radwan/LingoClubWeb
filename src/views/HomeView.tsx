@@ -4,7 +4,8 @@ import { useApp } from '../context/AppContext';
 import { DailyGoalRingCanvas, LanguageCubeCanvas } from '../components/Canvas3D';
 import { CefrBadge } from '../components/CefrBadge';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
-import { DAILY_XP_TARGET, buildDailyQuests, epochDayNow } from '../utils/constants';
+import { DAILY_XP_TARGET, epochDayNow } from '../utils/constants';
+import { DailyQuestsCard } from '../components/DailyQuestsCard';
 import { ttsSpeaker } from '../services/speechMedia';
 import { useSound } from '../hooks/useSound';
 import { SPEAKING_COMPETITION_CHALLENGES } from '../utils/speakingCompetition';
@@ -75,7 +76,6 @@ function loadHomeSectionsState(): HomeSectionsState {
 export const HomeView: React.FC = () => {
   const {
     profile,
-    sessions,
     mistakes,
     resolveMistake,
     clearMistakes,
@@ -131,7 +131,6 @@ export const HomeView: React.FC = () => {
   const dailyXpToday =
     profile.dailyXpEpochDay === todayEpoch ? Math.max(0, Number(profile.dailyXp || 0)) : 0;
   const dailyPct = Math.min(100, Math.round((dailyXpToday / DAILY_XP_TARGET) * 100));
-  const dailyQuests = buildDailyQuests({ profile, sessions, nowEpochDay: todayEpoch });
 
   const displayPlayerName =
     isArabic && profile.displayName === 'Offline Explorer'
@@ -675,74 +674,8 @@ export const HomeView: React.FC = () => {
         </form>
       </div>
 
-      {/* Today's Quests (Collapsible) */}
-      <section className="card home-collapsible-card" aria-label={h.todaysQuestsHeading} data-testid="daily-quests-section">
-        <button
-          type="button"
-          className="home-collapsible-trigger"
-          aria-expanded={openSections.quests}
-          data-testid="toggle-quests-section"
-          onClick={() => toggleSection('quests')}
-        >
-          <span className="row" style={{ gap: 10 }}>
-            <span className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-              {h.todaysQuestsHeading}
-            </span>
-            <span className={`badge-pill card-soft-primary ${isArabic ? 'arabic-text' : 'mono'}`}>
-              {h.questsDoneBadge(dailyQuests.filter((q) => q.completed).length, dailyQuests.length)}
-            </span>
-          </span>
-          <span className={`home-collapsible-chevron ${openSections.quests ? 'is-open' : ''}`} aria-hidden="true">
-            ▾
-          </span>
-        </button>
-        {openSections.quests ? (
-          <div className="home-collapsible-body">
-            <div className="quest-grid">
-              {dailyQuests.map((q) => {
-                const pct = Math.min(100, Math.round((q.current / Math.max(1, q.target)) * 100));
-                const qCopy = h.questsCopy[q.id as keyof typeof h.questsCopy];
-                return (
-                  <div
-                    key={q.id}
-                    className={`quest-card ${q.completed ? 'is-done' : ''}`}
-                    data-testid={`quest-card-${q.id}`}
-                  >
-                    <div className="row-between">
-                      <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
-                        {qCopy?.title || q.title}
-                      </strong>
-                      <span className={`badge-pill card-soft-amber ${isArabic ? 'arabic-text' : 'mono'}`}>
-                        {q.completed ? h.questDoneBadge : `+${q.rewardXp} XP`}
-                      </span>
-                    </div>
-                    <p className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-                      {qCopy?.description || q.description}
-                    </p>
-                    <div className="stack-xs" style={{ gap: 4 }}>
-                      <div className="progress-track">
-                        <div className="progress-fill mint" style={{ width: `${pct}%` }} />
-                      </div>
-                      <div className="row-between">
-                        <span className="xs mono tabular-nums">
-                          {q.current}/{q.target}
-                        </span>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${q.completed ? 'btn-outline' : 'btn-primary'} ${isArabic ? 'arabic-text' : ''}`}
-                          onClick={() => navigate(q.route)}
-                        >
-                          {q.completed ? h.questPlayAgainBtn : h.questGoBtn}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
-      </section>
+      {/* Today's Interactive Quests (Collapsible & Cloud Synced) */}
+      <DailyQuestsCard open={openSections.quests} onToggle={() => toggleSection('quests')} />
 
       {/* All 11 Club Studios & Games (Collapsible) */}
       <section className="card home-collapsible-card" aria-label={h.exploreStudiosHeading} data-testid="home-studios-section">

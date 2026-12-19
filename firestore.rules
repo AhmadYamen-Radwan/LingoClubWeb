@@ -138,9 +138,13 @@ service cloud.firestore {
         allow create: if cardKey.size() <= 128 &&
                          request.auth != null && request.auth.uid == userId &&
                          request.resource.data.keys().hasAll(['deckId', 'mastered', 'reviewCount', 'createdAt', 'updatedAt']) &&
-                         request.resource.data.keys().hasOnly(['cardKey', 'deckId', 'mastered', 'srsBox', 'nextReviewAtMs', 'lastReviewedAtMs', 'reviewCount', 'createdAt', 'updatedAt']) &&
-                         request.resource.data.deckId is string && request.resource.data.mastered is bool &&
+                         request.resource.data.keys().hasOnly(['cardKey', 'deckId', 'mastered', 'srsBox', 'nextReviewAtMs', 'lastReviewedAtMs', 'reviewCount', 'easeFactor', 'intervalHours', 'lapses', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.deckId is string && request.resource.data.deckId.size() <= 128 &&
+                         request.resource.data.mastered is bool &&
                          request.resource.data.reviewCount is int && request.resource.data.reviewCount >= 0 &&
+                         (!('easeFactor' in request.resource.data) || (request.resource.data.easeFactor is number && request.resource.data.easeFactor >= 1.3 && request.resource.data.easeFactor <= 4.0)) &&
+                         (!('intervalHours' in request.resource.data) || (request.resource.data.intervalHours is number && request.resource.data.intervalHours >= 0 && request.resource.data.intervalHours <= 100000)) &&
+                         (!('lapses' in request.resource.data) || (request.resource.data.lapses is int && request.resource.data.lapses >= 0 && request.resource.data.lapses <= 10000)) &&
                          request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
                          request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
@@ -149,8 +153,46 @@ service cloud.firestore {
                          request.resource.data.createdAt == resource.data.createdAt &&
                          request.resource.data.mastered is bool &&
                          request.resource.data.reviewCount is int && request.resource.data.reviewCount >= 0 &&
+                         (!('easeFactor' in request.resource.data) || (request.resource.data.easeFactor is number && request.resource.data.easeFactor >= 1.3 && request.resource.data.easeFactor <= 4.0)) &&
+                         (!('intervalHours' in request.resource.data) || (request.resource.data.intervalHours is number && request.resource.data.intervalHours >= 0 && request.resource.data.intervalHours <= 100000)) &&
+                         (!('lapses' in request.resource.data) || (request.resource.data.lapses is int && request.resource.data.lapses >= 0 && request.resource.data.lapses <= 10000)) &&
                          request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
-                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cardKey', 'mastered', 'srsBox', 'nextReviewAtMs', 'lastReviewedAtMs', 'reviewCount', 'updatedAt']);
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['cardKey', 'mastered', 'srsBox', 'nextReviewAtMs', 'lastReviewedAtMs', 'reviewCount', 'easeFactor', 'intervalHours', 'lapses', 'updatedAt']);
+      }
+
+      match /daily_quests/{dateKey} {
+        allow get, list, delete: if request.auth != null && request.auth.uid == userId;
+
+        allow create: if dateKey.size() == 10 &&
+                         dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.keys().hasAll(['dateKey', 'claimedQuestIds', 'chestClaimed', 'bonusXpAwarded', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['dateKey', 'claimedQuestIds', 'chestClaimed', 'bonusXpAwarded', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.dateKey == dateKey &&
+                         request.resource.data.claimedQuestIds is list &&
+                         request.resource.data.claimedQuestIds.size() <= 10 &&
+                         (request.resource.data.claimedQuestIds.size() == 0 || request.resource.data.claimedQuestIds[0] is string) &&
+                         request.resource.data.chestClaimed is bool &&
+                         request.resource.data.bonusXpAwarded is int &&
+                         request.resource.data.bonusXpAwarded >= 0 &&
+                         request.resource.data.bonusXpAwarded <= 500 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
+
+        allow update: if dateKey.size() == 10 &&
+                         dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.dateKey == resource.data.dateKey &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.claimedQuestIds is list &&
+                         request.resource.data.claimedQuestIds.size() <= 10 &&
+                         (request.resource.data.claimedQuestIds.size() == 0 || request.resource.data.claimedQuestIds[0] is string) &&
+                         request.resource.data.chestClaimed is bool &&
+                         request.resource.data.bonusXpAwarded is int &&
+                         request.resource.data.bonusXpAwarded >= 0 &&
+                         request.resource.data.bonusXpAwarded <= 500 &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedQuestIds', 'chestClaimed', 'bonusXpAwarded', 'updatedAt']);
       }
     }
 
@@ -575,6 +617,39 @@ service cloud.firestore {
                        (!('gmailMessageId' in request.resource.data) || (request.resource.data.gmailMessageId is string && request.resource.data.gmailMessageId.size() <= 128)) &&
                        request.resource.data.status == 'SENT' &&
                        request.resource.data.sentAtMs is int && request.resource.data.sentAtMs >= 0 &&
+                       request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
+
+      allow update: if false;
+    }
+
+    match /room_access_requests/{requestId} {
+      allow get: if requestId.size() <= 128 &&
+                    requestId.matches('^[a-zA-Z0-9_\\-]+$') &&
+                    request.auth != null &&
+                    (resource == null || resource.data.requesterUid == request.auth.uid);
+      allow list: if request.auth != null &&
+                     resource.data.requesterUid == request.auth.uid;
+      allow delete: if requestId.size() <= 128 &&
+                       requestId.matches('^[a-zA-Z0-9_\\-]+$') &&
+                       request.auth != null &&
+                       resource.data.requesterUid == request.auth.uid;
+
+      allow create: if requestId.size() <= 128 &&
+                       requestId.matches('^[a-zA-Z0-9_\\-]+$') &&
+                       request.auth != null &&
+                       request.resource.data.requesterUid == request.auth.uid &&
+                       request.resource.data.keys().hasAll(['requesterUid', 'roomCode', 'requesterName', 'message', 'status', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['requesterUid', 'roomCode', 'requesterName', 'message', 'status', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.roomCode is string &&
+                       request.resource.data.roomCode.size() == 6 &&
+                       request.resource.data.roomCode.matches('^[A-Z0-9]{6}$') &&
+                       request.resource.data.requesterName is string &&
+                       request.resource.data.requesterName.size() >= 1 &&
+                       request.resource.data.requesterName.size() <= 50 &&
+                       request.resource.data.message is string &&
+                       request.resource.data.message.size() <= 240 &&
+                       request.resource.data.status == 'PENDING' &&
                        request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
                        request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 

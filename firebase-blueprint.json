@@ -366,10 +366,42 @@
         "nextReviewAtMs": { "type": "integer" },
         "lastReviewedAtMs": { "type": "integer" },
         "reviewCount": { "type": "integer" },
+        "easeFactor": { "type": "number" },
+        "intervalHours": { "type": "number" },
+        "lapses": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["deckId", "mastered", "reviewCount", "createdAt", "updatedAt"]
+    },
+    "DailyQuestProgress": {
+      "title": "DailyQuestProgress",
+      "description": "Per-day claimed daily quests and all-clear chest bonus state owned by a learner.",
+      "type": "object",
+      "properties": {
+        "dateKey": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "claimedQuestIds": { "type": "array" },
+        "chestClaimed": { "type": "boolean" },
+        "bonusXpAwarded": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dateKey", "claimedQuestIds", "chestClaimed", "bonusXpAwarded", "createdAt", "updatedAt"]
+    },
+    "RoomAccessRequest": {
+      "title": "RoomAccessRequest",
+      "description": "User-submitted request for permission to enter a locked quiz room.",
+      "type": "object",
+      "properties": {
+        "requesterUid": { "type": "string", "maxLength": 128 },
+        "roomCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "requesterName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "message": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["PENDING"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requesterUid", "roomCode", "requesterName", "message", "status", "createdAt", "updatedAt"]
     },
     "QuizRoom": {
       "title": "QuizRoom",
@@ -647,6 +679,14 @@
     "/visitor_digests/{digestId}": {
       "schema": { "$ref": "#/entities/VisitorDigest" },
       "description": "Daily and manual visitor digest dispatch history accessible strictly by site owner radwana423@gmail.com."
+    },
+    "/users/{userId}/daily_quests/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyQuestProgress" },
+      "description": "Per-user daily quest claims and chest bonus state synced across devices."
+    },
+    "/room_access_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/RoomAccessRequest" },
+      "description": "Permission requests submitted by learners for locked quiz rooms."
     }
   }
 }
