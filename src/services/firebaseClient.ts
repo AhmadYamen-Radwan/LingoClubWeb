@@ -89,7 +89,6 @@ import {
 import { isIosDevice, isIosStandaloneMode } from '../utils/iosCompat';
 import {
   DEFAULT_BATTLE_TEAMS,
-  DEFAULT_CLUB_LOUNGE_ID,
   epochDayNow,
   generatePin6,
   sanitizeId,
@@ -2122,45 +2121,6 @@ class FirebaseClient {
         else handleFirestoreError(err, OperationType.LIST, 'teams');
       }
     );
-  }
-
-  async ensureDefaultClubLounge(displayName = 'Club Lounge'): Promise<void> {
-    const uid = this.requireUid();
-    const hubRef = doc(db, 'teams', DEFAULT_CLUB_LOUNGE_ID);
-    const path = `teams/${DEFAULT_CLUB_LOUNGE_ID}`;
-    let snap: DocumentSnapshot<DocumentData>;
-    try {
-      snap = await getDoc(hubRef);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.GET, path);
-    }
-    if (snap.exists()) return;
-
-    try {
-      await setDoc(hubRef, {
-        visibility: 'CLUB',
-        name: 'Club Lounge — All Players',
-        cefrLevel: CefrLevel.B1,
-        motto: 'Party rooms, word challenges, stickers & hangout chat!',
-        accentColor: 'INDIGO',
-        leaderUid: uid,
-        leaderName: String(displayName || 'Club Host').trim().slice(0, 50) || 'Club Host',
-        channelKind: 'CLUB',
-        memberCount: 1,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      // If another player created the lounge concurrently between getDoc and setDoc,
-      // treat it as resolved cleanly instead of raising a write permission error.
-      try {
-        const retrySnap = await getDoc(hubRef);
-        if (retrySnap.exists()) return;
-      } catch {
-        // Fall through to structured error handler below
-      }
-      handleFirestoreError(err, OperationType.CREATE, path);
-    }
   }
 
   async createTeam({

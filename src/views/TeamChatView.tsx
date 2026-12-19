@@ -23,7 +23,6 @@ export const TeamChatView: React.FC = () => {
     setActiveTeamId,
     createClub,
     removeClub,
-    restoreDefaultClubs,
     messagesByTeam,
     sendTeamMessage,
     toggleTeamMessagePin,
@@ -213,20 +212,14 @@ export const TeamChatView: React.FC = () => {
         <div className="stack-xs">
           {channelList.length === 0 ? (
             <div className="card card-soft-amber stack-xs" style={{ padding: 12 }} data-testid="empty-clubs-box">
-              <span className="small" style={{ fontWeight: 700 }}>
-                No clubs in your Lounge right now.
+              <span className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+                {isArabic ? 'لا توجد نوادي في الصالة حالياً.' : 'No clubs in your Lounge yet.'}
               </span>
-              <span className="xs muted">
-                Create a custom club above or restore the starter clubs.
+              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                {isArabic
+                  ? 'أنشئ نادياً جديداً بالأعلى لبدء المحادثة.'
+                  : 'Create a custom club above to start chatting.'}
               </span>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                data-testid="restore-default-clubs"
-                onClick={restoreDefaultClubs}
-              >
-                ↺ Restore Default Clubs
-              </button>
             </div>
           ) : (
             channelList.map((ch) => (
@@ -441,7 +434,11 @@ export const TeamChatView: React.FC = () => {
             </form>
           </>
         ) : (
-          <p className="muted">Select or add a club channel to start chatting.</p>
+          <p className={`muted ${isArabic ? 'arabic-text' : ''}`}>
+            {isArabic
+              ? 'اختر قناة أو أنشئ نادياً جديداً لبدء المحادثة.'
+              : 'Select or add a club channel to start chatting.'}
+          </p>
         )}
       </section>
     </div>

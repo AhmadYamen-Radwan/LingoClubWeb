@@ -1,5 +1,4 @@
 import {
-  CefrLevel,
   ChatMessage,
   ActiveRoomBookmark,
   CardMasteryState,
@@ -15,7 +14,7 @@ import {
   UserProfile,
   WeeklyProgressRecord,
 } from '../types';
-import { createDefaultProfile } from '../utils/constants';
+import { REMOVED_DEFAULT_CLUB_IDS, createDefaultProfile } from '../utils/constants';
 import { ensureGuestProfileUserId, isGuestActorId } from '../utils/roomAccess';
 import {
   THEME_STORAGE_KEY,
@@ -50,51 +49,6 @@ const KEYS = {
 };
 
 export type PersistedSessionMode = 'CLOUD' | 'OFFLINE';
-
-function createDefaultLocalClubs(): Team[] {
-  const now = Date.now();
-  return [
-    {
-      id: 'club_general_lounge',
-      visibility: 'CLUB',
-      name: 'Club Lounge — All Players',
-      cefrLevel: CefrLevel.B1,
-      motto: 'Party rooms, word challenges, stickers & hangout chat!',
-      accentColor: 'INDIGO',
-      leaderUid: 'club_lounge',
-      leaderName: 'Club Host',
-      channelKind: 'CLUB',
-      memberCount: 1,
-      createdAtMs: now - 86400000,
-    },
-    {
-      id: 'club_mystery_room',
-      visibility: 'CLUB',
-      name: 'Mystery & Roblox Lounge',
-      cefrLevel: CefrLevel.B1,
-      motto: 'Share detective theories, Roblox Obby times & stickers!',
-      accentColor: 'MINT',
-      leaderUid: 'club_mystery',
-      leaderName: 'Mystery Host',
-      channelKind: 'CLUB',
-      memberCount: 4,
-      createdAtMs: now - 43200000,
-    },
-    {
-      id: 'club_arabic_corner',
-      visibility: 'CLUB',
-      name: 'Arabic Trivia & Facts',
-      cefrLevel: CefrLevel.B2,
-      motto: 'ألغاز الجرائم والعلوم والتاريخ باللغة العربية',
-      accentColor: 'CORAL',
-      leaderUid: 'club_arabic',
-      leaderName: 'Club Host',
-      channelKind: 'CLUB',
-      memberCount: 3,
-      createdAtMs: now - 21600000,
-    },
-  ];
-}
 
 function safeGet<T>(key: string, fallback: T): T {
   try {
@@ -401,33 +355,23 @@ export const offlineStore = {
 
   getLocalTeams(): Team[] {
     const existing = safeGet<Team[] | null>(KEYS.teams, null);
-    if (Array.isArray(existing)) {
-      let migrated = false;
-      const cleaned = existing.map((t) => {
-        if (t.id === 'teacher_hub_club' || t.channelKind === 'TEACHER_HUB') {
-          migrated = true;
-          return {
-            ...t,
-            id: 'club_general_lounge',
-            name: 'Club Lounge — All Players',
-            motto: 'Party rooms, word challenges, stickers & hangout chat!',
-            leaderUid: 'club_lounge',
-            leaderName: 'Club Host',
-            channelKind: 'CLUB',
-          };
-        }
-        if (t.name.includes('Squad')) {
-          migrated = true;
-          return { ...t, name: t.name.replace('Squad', 'Lounge'), channelKind: 'CLUB' };
-        }
-        return t;
-      });
-      if (migrated) safeSet(KEYS.teams, cleaned);
-      return cleaned;
+    if (!Array.isArray(existing)) {
+      return [];
     }
-    const defaults = createDefaultLocalClubs();
-    safeSet(KEYS.teams, defaults);
-    return defaults;
+    const cleaned = existing.filter((t) => t && !REMOVED_DEFAULT_CLUB_IDS.has(t.id) && t.channelKind !== 'TEACHER_HUB');
+    if (cleaned.length !== existing.length) {
+      safeSet(KEYS.teams, cleaned);
+      const allMsgs = safeGet<Record<string, ChatMessage[]>>(KEYS.teamMessages, {});
+      let msgsChanged = false;
+      for (const removedId of REMOVED_DEFAULT_CLUB_IDS) {
+        if (removedId in allMsgs) {
+          delete allMsgs[removedId];
+          msgsChanged = true;
+        }
+      }
+      if (msgsChanged) safeSet(KEYS.teamMessages, allMsgs);
+    }
+    return cleaned;
   },
 
   saveLocalTeams(teams: Team[]): Team[] {
@@ -453,20 +397,6 @@ export const offlineStore = {
     return next;
   },
 
-  restoreDefaultTeams(): Team[] {
-    const current = this.getLocalTeams();
-    const defaults = createDefaultLocalClubs();
-    const merged = [...current];
-    for (const def of defaults) {
-      if (!merged.some((t) => t.id === def.id)) {
-        merged.push(def);
-      }
-    }
-    safeSet(KEYS.teams, merged);
-    safeSet(KEYS.hiddenClubIds, []);
-    return merged;
-  },
-
   getHiddenClubIds(): string[] {
     return safeGet<string[]>(KEYS.hiddenClubIds, []);
   },
@@ -476,11 +406,6 @@ export const offlineStore = {
     const next = current.includes(clubId) ? current : [...current, clubId];
     safeSet(KEYS.hiddenClubIds, next);
     return next;
-  },
-
-  clearHiddenClubIds(): string[] {
-    safeSet(KEYS.hiddenClubIds, []);
-    return [];
   },
 
   getLocalMessages(teamId: string): ChatMessage[] {
@@ -517,8 +442,8 @@ export const offlineStore = {
   },
 
   getActiveTeamId(): string {
-    const saved = safeGet<string>(KEYS.activeTeamId, 'club_general_lounge');
-    return saved === 'teacher_hub_club' ? 'club_general_lounge' : saved;
+    const saved = safeGet<string>(KEYS.activeTeamId, '');
+    return REMOVED_DEFAULT_CLUB_IDS.has(saved) ? '' : saved;
   },
 
   setActiveTeamId(teamId: string): void {

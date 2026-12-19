@@ -2,7 +2,6 @@ import React, { useCallback, useState } from 'react';
 import { AppRoute } from '../types';
 import { useApp } from '../context/AppContext';
 import { DailyGoalRingCanvas, LanguageCubeCanvas } from '../components/Canvas3D';
-import { GlobalTeamLeaderboard } from '../components/GlobalTeamLeaderboard';
 import { CefrBadge } from '../components/CefrBadge';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 import { DAILY_XP_TARGET, buildDailyQuests, epochDayNow } from '../utils/constants';
@@ -27,8 +26,7 @@ interface ModeTileConfig {
     | 'cards'
     | 'audiobooks'
     | 'dictionary'
-    | 'chat'
-    | 'leaderboard';
+    | 'chat';
   icon: string;
   accentBg: string;
 }
@@ -45,20 +43,17 @@ const MODE_TILE_CONFIGS: ModeTileConfig[] = [
   { route: 'audiobooks', icon: '🎧', accentBg: 'var(--tertiary-soft)' },
   { route: 'dictionary', icon: '📖', accentBg: 'var(--primary-soft)' },
   { route: 'chat', icon: '💬', accentBg: 'var(--sky-soft)' },
-  { route: 'leaderboard', icon: '🏆', accentBg: 'var(--secondary-soft)' },
 ];
 
 const HOME_SECTIONS_STORAGE_KEY = 'lingoclub_home_sections_v1';
 
 interface HomeSectionsState {
   quests: boolean;
-  standings: boolean;
   studios: boolean;
 }
 
 const DEFAULT_HOME_SECTIONS: HomeSectionsState = {
   quests: true,
-  standings: false,
   studios: true,
 };
 
@@ -70,8 +65,6 @@ function loadHomeSectionsState(): HomeSectionsState {
     const parsed = JSON.parse(raw) as Partial<HomeSectionsState>;
     return {
       quests: typeof parsed.quests === 'boolean' ? parsed.quests : DEFAULT_HOME_SECTIONS.quests,
-      standings:
-        typeof parsed.standings === 'boolean' ? parsed.standings : DEFAULT_HOME_SECTIONS.standings,
       studios: typeof parsed.studios === 'boolean' ? parsed.studios : DEFAULT_HOME_SECTIONS.studios,
     };
   } catch {
@@ -575,13 +568,6 @@ export const HomeView: React.FC = () => {
               </button>
               <button
                 type="button"
-                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => navigate('leaderboard')}
-              >
-                {h.ranksBtn}
-              </button>
-              <button
-                type="button"
                 className={`btn btn-sm ${mistakes.length > 0 ? 'btn-secondary' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => setMistakesOpen(true)}
                 data-testid="open-mistakes-btn"
@@ -758,35 +744,7 @@ export const HomeView: React.FC = () => {
         ) : null}
       </section>
 
-      {/* Global Team Standings (Collapsible, collapsed by default for cleaner Home) */}
-      <section className="card home-collapsible-card" aria-label={isArabic ? 'ترتيب الفرق العالمي' : 'Global Team Standings'} data-testid="home-standings-section">
-        <button
-          type="button"
-          className="home-collapsible-trigger"
-          aria-expanded={openSections.standings}
-          data-testid="toggle-standings-section"
-          onClick={() => toggleSection('standings')}
-        >
-          <span className="row" style={{ gap: 10 }}>
-            <span className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-              {isArabic ? '🏆 ترتيب الفرق العالمي' : '🏆 Global Team Standings'}
-            </span>
-            <span className={`badge-pill card-soft-amber ${isArabic ? 'arabic-text' : ''}`}>
-              {isArabic ? 'عرض الترتيب' : 'Leaderboard'}
-            </span>
-          </span>
-          <span className={`home-collapsible-chevron ${openSections.standings ? 'is-open' : ''}`} aria-hidden="true">
-            ▾
-          </span>
-        </button>
-        {openSections.standings ? (
-          <div className="home-collapsible-body">
-            <GlobalTeamLeaderboard />
-          </div>
-        ) : null}
-      </section>
-
-      {/* All 12 Club Studios & Games (Collapsible) */}
+      {/* All 11 Club Studios & Games (Collapsible) */}
       <section className="card home-collapsible-card" aria-label={h.exploreStudiosHeading} data-testid="home-studios-section">
         <button
           type="button"

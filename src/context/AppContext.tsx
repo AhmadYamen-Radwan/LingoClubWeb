@@ -60,6 +60,7 @@ import { loadFullDictionary } from '../data/dictionary';
 import {
   BadgeEngine,
   DEFAULT_BATTLE_TEAMS,
+  REMOVED_DEFAULT_CLUB_IDS,
   avatarColorForTag,
   computeSrsCardUpdate,
   epochDayNow,
@@ -259,7 +260,6 @@ export interface AppContextValue {
     accentColor: string;
   }) => Promise<void>;
   removeClub: (clubId: string) => Promise<void>;
-  restoreDefaultClubs: () => void;
   messagesByTeam: Record<string, ChatMessage[]>;
   globalScores: ScoreRecord[];
   teamContributions: TeamContribution[];
@@ -1025,12 +1025,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             return;
           }
 
-          void Promise.allSettled([
-            firebaseClient.ensureUserProfile(authUser.displayName || 'Lingo Member'),
-            !hiddenClubIdsRef.current.includes('club_general_lounge')
-              ? firebaseClient.ensureDefaultClubLounge(authUser.displayName || 'Club Lounge')
-              : Promise.resolve(),
-          ]);
+          void firebaseClient.ensureUserProfile(authUser.displayName || 'Lingo Member').catch(() => {});
 
           unsubProfile = firebaseClient.observeUserProfile(
             authUser.uid,
@@ -1080,7 +1075,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           });
           unsubTeams = firebaseClient.observeTeams((cloudTeams) => {
             const hiddenSet = new Set(hiddenClubIdsRef.current);
-            const filtered = cloudTeams.filter((t) => !hiddenSet.has(t.id));
+            const filtered = cloudTeams.filter(
+              (t) => !hiddenSet.has(t.id) && !REMOVED_DEFAULT_CLUB_IDS.has(t.id) && t.channelKind !== 'TEACHER_HUB'
+            );
             setTeams(filtered);
             offlineStore.mirrorCloudSnapshot({ teams: filtered });
           });
@@ -1370,8 +1367,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             delete next[cid];
             return next;
           });
-        } else if (ev.clubAction === 'RESTORE') {
-          setTeams(offlineStore.restoreDefaultTeams());
         }
       }
       if (ev.type === 'TEAM_BUZZER' && ev.buzz && ev.fromTab !== nearbySync.tabId) {
@@ -3244,21 +3239,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [activeTeamId, currentUid, isOfflineMode, setActiveTeamId, sfx, teams, toast]
   );
-
-  const restoreDefaultClubs = useCallback(() => {
-    const nextHidden = offlineStore.clearHiddenClubIds();
-    setHiddenClubIds(nextHidden);
-    if (isOfflineMode) {
-      const restored = offlineStore.restoreDefaultTeams();
-      setTeams(restored);
-      if (!activeTeamId && restored[0]) setActiveTeamId(restored[0].id);
-      nearbySync.broadcastClubChannelUpdate({ clubAction: 'RESTORE' });
-    } else {
-      void firebaseClient.ensureDefaultClubLounge(profile.displayName || 'Club Lounge').catch(() => {});
-    }
-    sfx.playSuccess();
-    toast('Default club channels restored!', 'info');
-  }, [activeTeamId, isOfflineMode, profile.displayName, setActiveTeamId, sfx, toast]);
 
   const sendTeamMessage = useCallback(
     async (teamId: string, text: string, pinned = false) => {
@@ -6239,7 +6219,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveTeamId,
       createClub,
       removeClub,
-      restoreDefaultClubs,
       messagesByTeam,
       globalScores,
       teamContributions,
@@ -6417,7 +6396,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       resetTeamBuzzLock,
       resolveMistake,
       resolveTeamBuzz,
-      restoreDefaultClubs,
       roomSession,
       route,
       saveCustomDeck,

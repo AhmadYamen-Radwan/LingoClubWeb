@@ -9,7 +9,7 @@ import { CloudSyncIndicator } from './CloudSyncIndicator';
 import { ConfettiOverlay } from './ConfettiOverlay';
 
 interface RailItem {
-  id: 'home' | 'quiz' | 'arcade' | 'curriculum' | 'leaderboard' | 'chat' | 'profile';
+  id: 'home' | 'quiz' | 'arcade' | 'curriculum' | 'chat' | 'profile';
   icon: string;
 }
 
@@ -23,7 +23,6 @@ const RAIL_ITEMS: RailItem[] = [
   { id: 'quiz', icon: '⚡' },
   { id: 'arcade', icon: '🎮' },
   { id: 'curriculum', icon: '📅' },
-  { id: 'leaderboard', icon: '🏆' },
   { id: 'chat', icon: '💬' },
   { id: 'profile', icon: '👤' },
 ];

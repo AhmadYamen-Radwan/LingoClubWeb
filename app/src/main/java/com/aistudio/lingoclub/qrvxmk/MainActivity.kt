@@ -83,7 +83,7 @@ class MainActivity : Activity() {
                     "www/$rawPath"
                 }
 
-                val stream = openAssetOrFallback(assetPath) ?: return WebResourceResponse(
+                val (resolvedPath, stream) = openAssetWithPath(assetPath) ?: return WebResourceResponse(
                     "text/plain",
                     "UTF-8",
                     404,
@@ -92,7 +92,6 @@ class MainActivity : Activity() {
                     ByteArrayInputStream("Not Found".toByteArray())
                 )
 
-                val resolvedPath = if (hasAsset(assetPath)) assetPath else "www/index.html"
                 val mimeType = resolveMimeType(resolvedPath)
                 val headers = mapOf(
                     "Access-Control-Allow-Origin" to "*",
@@ -136,7 +135,7 @@ class MainActivity : Activity() {
                 view: WebView?,
                 detail: RenderProcessGoneDetail?
             ): Boolean {
-                view?.reload()
+                runOnUiThread { recreate() }
                 return true
             }
         }
@@ -242,20 +241,12 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun hasAsset(path: String): Boolean {
+    private fun openAssetWithPath(path: String): Pair<String, InputStream>? {
         return try {
-            assets.open(path).use { true }
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun openAssetOrFallback(path: String): InputStream? {
-        return try {
-            assets.open(path)
+            path to assets.open(path)
         } catch (_: Exception) {
             if (!path.contains('.')) {
-                runCatching { assets.open("www/index.html") }.getOrNull()
+                runCatching { "www/index.html" to assets.open("www/index.html") }.getOrNull()
             } else {
                 null
             }

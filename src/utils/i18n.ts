@@ -717,7 +717,7 @@ const EN_STRINGS: UiStrings = {
       },
     },
     exploreStudiosHeading: 'Explore All Studios',
-    modesCountLabel: '12 interactive modes',
+    modesCountLabel: '11 interactive modes',
     modeTiles: {
       quiz: { title: 'Live Quiz Clash', subtitle: 'Host PIN rooms, Solo Blitz & CSV' },
       arcade: { title: 'Interactive Arcade', subtitle: '21 EN, AR & Roblox games + Host Rooms' },
@@ -1231,7 +1231,7 @@ const AR_STRINGS: UiStrings = {
       },
     },
     exploreStudiosHeading: 'استكشف كل الستوديوهات',
-    modesCountLabel: '12 وضع تفاعلي',
+    modesCountLabel: '11 وضع تفاعلي',
     modeTiles: {
       quiz: { title: 'ساحة المسابقات', subtitle: 'استضافة غرف PIN وتحدي فردي سريع' },
       arcade: { title: 'الأركيد التفاعلي', subtitle: '21 لعبة إنجليزي وعربي وروبلكس + غرف فرق' },

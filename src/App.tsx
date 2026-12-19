@@ -14,7 +14,6 @@ const loadSpeakingView = () => import('./views/SpeakingView');
 const HomeView = lazy(() => loadHomeView().then((m) => ({ default: m.HomeView })));
 const QuizArenaView = lazy(() => loadQuizArenaView().then((m) => ({ default: m.QuizArenaView })));
 const ArcadeView = lazy(() => loadArcadeView().then((m) => ({ default: m.ArcadeView })));
-const LeaderboardView = lazy(() => import('./views/LeaderboardView').then((m) => ({ default: m.LeaderboardView })));
 const CurriculumView = lazy(() => loadCurriculumView().then((m) => ({ default: m.CurriculumView })));
 const AudiobooksView = lazy(() => import('./views/AudiobooksView').then((m) => ({ default: m.AudiobooksView })));
 const TeamChatView = lazy(() => import('./views/TeamChatView').then((m) => ({ default: m.TeamChatView })));
@@ -86,7 +85,7 @@ const ActiveRouteView: React.FC = () => {
       case 'arcade':
         return <ArcadeView />;
       case 'leaderboard':
-        return <LeaderboardView />;
+        return <HomeView />;
       case 'curriculum':
         return <CurriculumView />;
       case 'audiobooks':

@@ -1550,13 +1550,6 @@ export const SpeakingView: React.FC = () => {
                 >
                   🔁 New Speaking Competition
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => navigate('leaderboard')}
-                >
-                  🏆 View Hall of Fame
-                </button>
               </div>
             </section>
           ) : null}

@@ -126,7 +126,7 @@ export interface NearbyEvent {
   teamId?: string;
   messageId?: string;
   pinned?: boolean;
-  clubAction?: 'ADD' | 'REMOVE' | 'RESTORE';
+  clubAction?: 'ADD' | 'REMOVE';
   club?: Team;
   clubId?: string;
   fromTab?: string;
@@ -754,7 +754,7 @@ class NearbySyncService {
     this.broadcast({ type: 'CLUB_MESSAGE_DELETE', teamId, messageId });
   }
 
-  broadcastClubChannelUpdate(payload: { clubAction: 'ADD' | 'REMOVE' | 'RESTORE'; club?: Team; clubId?: string }): void {
+  broadcastClubChannelUpdate(payload: { clubAction: 'ADD' | 'REMOVE'; club?: Team; clubId?: string }): void {
     this.broadcast({ type: 'CLUB_CHANNEL_SYNC', ...payload });
   }
 

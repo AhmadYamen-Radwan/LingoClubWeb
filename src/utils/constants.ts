@@ -279,7 +279,12 @@ export function avatarColorForTag(tag?: string): string {
   return AVATAR_COLOR_HEX[String(tag || '').toUpperCase()] || AVATAR_COLOR_HEX.INDIGO;
 }
 
-export const DEFAULT_CLUB_LOUNGE_ID = 'club_general_lounge';
+export const REMOVED_DEFAULT_CLUB_IDS = new Set([
+  'club_general_lounge',
+  'club_mystery_room',
+  'club_arabic_corner',
+  'teacher_hub_club',
+]);
 
 export const DEFAULT_BATTLE_TEAMS = [
   { id: 'team_falcon', name: 'Team Falcon', motto: 'Fast clues & sharp banter', accentColor: 'INDIGO' as const },
