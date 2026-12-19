@@ -80,6 +80,11 @@ import {
   resolveAutoResumeRoute,
   resolveInitialRouteFromSearch,
 } from '../utils/gameLogic';
+import {
+  makeSpeakingKickTurn,
+  makeSpeakingLockTurn,
+  parseSpeakingRoomControlState,
+} from '../utils/sessionRecap';
 import { ThemeMode } from '../utils/theme';
 import { AppLanguage, UiStrings } from '../utils/i18n';
 import { CloudSyncSnapshot, resolveRoomCloudSyncStatus } from '../utils/syncStatus';
@@ -391,6 +396,9 @@ export interface AppContextValue {
   sendHostArcadeChatMessage: (text: string, messageType?: 'TEXT' | 'REACTION') => void;
   deleteHostArcadeChatMessage: (messageId: string) => void;
   leaveHostArcadeRoom: () => void;
+  toggleArcadeRoomLock: () => Promise<void>;
+  kickArcadeRoomPlayer: (targetUid: string, nickname: string) => Promise<void>;
+  syncArcadeRoomNow: (silent?: boolean) => Promise<void>;
   // Live Speaking Competition Rooms
   createSpeakingRoom: (params: {
     mode: 'LOCAL' | 'CLOUD';
@@ -415,6 +423,9 @@ export interface AppContextValue {
   }) => Promise<void>;
   submitSpeakingRoomTurn: (turn: SpeakingRoomTurn) => Promise<void>;
   leaveSpeakingRoom: () => Promise<void>;
+  toggleSpeakingRoomLock: () => Promise<void>;
+  kickSpeakingRoomPlayer: (targetUid: string, nickname: string) => Promise<void>;
+  syncSpeakingRoomNow: (silent?: boolean) => Promise<void>;
   // Team Buzzer & Global Teams
   openTeamBuzzer: (params: {
     contextKey: string;
@@ -1183,6 +1194,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           delete prevArcadePlayersRef.current[prev.roomCode];
           return null;
         }
+        if (nextRoom.hostUid !== currentUid && nextRoom.kickedUids?.includes(currentUid)) {
+          markRoomClosed(closedRoomCodesRef.current, prev.roomCode);
+          delete prevArcadePlayersRef.current[prev.roomCode];
+          toast('You were removed from this Arcade room by the host.', 'info');
+          return null;
+        }
         const prevList = prevArcadePlayersRef.current[prev.roomCode] || [];
         const nextList = Object.values(nextRoom.players || {}).map((p) => ({
           playerUid: p.playerUid,
@@ -1313,6 +1330,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           toast(`Host closed Speaking room ${prev.roomCode}.`, 'info');
           return null;
         }
+        if (nextLocal.hostUid !== currentUid && nextLocal.kickedUids?.includes(currentUid)) {
+          markRoomClosed(closedRoomCodesRef.current, prev.roomCode);
+          toast('You were removed from this Speaking room by the host.', 'info');
+          return null;
+        }
         return nextLocal;
       });
     };
@@ -1433,6 +1455,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         setHostArcadeRoom((prev) => ({
           ...nextRoom,
+          locked: prev?.locked ?? nextRoom.locked,
           messages: prev?.messages || [],
         }));
       },
@@ -1445,9 +1468,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!shouldAcceptRoomSnapshot({ roomCode: cloudArcadeCode, closedCodes: closedRoomCodesRef.current })) {
         return;
       }
-      setHostArcadeRoom((prev) =>
-        prev && prev.roomCode === cloudArcadeCode ? { ...prev, messages: msgs } : prev
-      );
+      const control = parseQuizRoomControlState(msgs);
+      const visibleMsgs = msgs.filter((m) => !isSystemControlMessage(m.text));
+      const uid = firebaseClient.getCurrentUser()?.uid || currentUidRef.current;
+      setHostArcadeRoom((prev) => {
+        if (!prev || prev.roomCode !== cloudArcadeCode) return prev;
+        if (prev.hostUid !== uid && control.kickedUids.has(uid)) {
+          markRoomClosed(closedRoomCodesRef.current, cloudArcadeCode);
+          if (
+            activeRoomBookmarkRef.current?.kind === 'ARCADE' &&
+            activeRoomBookmarkRef.current.roomCode === cloudArcadeCode
+          ) {
+            setRoomBookmarkRef.current(null);
+          }
+          toastRef.current('You were removed from this Arcade room by the host.', 'info');
+          return null;
+        }
+        return { ...prev, locked: control.locked, messages: visibleMsgs };
+      });
     });
     return () => {
       unsubRoom();
@@ -1596,7 +1634,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!shouldAcceptRoomSnapshot({ roomCode: nextRoom.roomCode, closedCodes: closedRoomCodesRef.current })) {
           return;
         }
-        setSpeakingRoom(nextRoom);
+        const control = parseSpeakingRoomControlState(nextRoom.turns, nextRoom.hostUid);
+        const uid = firebaseClient.getCurrentUser()?.uid || currentUidRef.current;
+        if (nextRoom.hostUid !== uid && control.kickedUids.has(uid)) {
+          markRoomClosed(closedRoomCodesRef.current, cloudSpeakingCode);
+          if (
+            activeRoomBookmarkRef.current?.kind === 'SPEAKING' &&
+            activeRoomBookmarkRef.current.roomCode === cloudSpeakingCode
+          ) {
+            setRoomBookmarkRef.current(null);
+          }
+          toastRef.current('You were removed from this Speaking room by the host.', 'info');
+          setSpeakingRoom(null);
+          return;
+        }
+        setSpeakingRoom({ ...nextRoom, locked: control.locked });
       },
       () => {
         setFirestoreConnected(false);
@@ -5264,6 +5316,177 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [recheckCloudConnection, sfx, toast]
   );
 
+  const toggleArcadeRoomLock = useCallback(async () => {
+    if (!hostArcadeRoom || hostArcadeRoom.hostUid !== currentUid) return;
+    const nextLocked = !hostArcadeRoom.locked;
+    const code = hostArcadeRoom.roomCode;
+    sfx.playClick();
+    if (hostArcadeMode === 'LOCAL') {
+      const updated = nearbySync.setLocalArcadeLocked(code, nextLocked);
+      if (updated) setHostArcadeRoom(updated);
+      toast(nextLocked ? 'Arcade room locked — new players blocked.' : 'Arcade room unlocked!', 'info');
+      return;
+    }
+    setHostArcadeRoom((prev) => (prev && prev.roomCode === code ? { ...prev, locked: nextLocked } : prev));
+    try {
+      await firebaseClient.sendCloudArcadeMessage({
+        roomCode: code,
+        senderName: profile.displayName || 'Host',
+        avatarColor: 'INDIGO',
+        hostSender: true,
+        messageType: 'TEXT',
+        text: formatQuizLockControlMessage(nextLocked),
+      });
+      toast(nextLocked ? 'Arcade room locked — new players blocked.' : 'Arcade room unlocked!', 'info');
+    } catch {
+      setHostArcadeRoom((prev) => (prev && prev.roomCode === code ? { ...prev, locked: !nextLocked } : prev));
+      toast('Could not update Arcade room lock status.', 'error');
+    }
+  }, [hostArcadeRoom, hostArcadeMode, currentUid, profile.displayName, sfx, toast]);
+
+  const kickArcadeRoomPlayer = useCallback(
+    async (targetUid: string, nickname: string) => {
+      if (!hostArcadeRoom || hostArcadeRoom.hostUid !== currentUid) return;
+      if (!targetUid || targetUid === currentUid) return;
+      const code = hostArcadeRoom.roomCode;
+      sfx.playClick();
+      if (hostArcadeMode === 'LOCAL') {
+        const updated = nearbySync.kickLocalArcadePlayer(code, targetUid);
+        if (updated) setHostArcadeRoom(updated);
+        toast(`Removed ${nickname} from the Arcade room.`, 'info');
+        return;
+      }
+      setHostArcadeRoom((prev) => {
+        if (!prev || prev.roomCode !== code) return prev;
+        const players = { ...(prev.players || {}) };
+        delete players[targetUid];
+        return { ...prev, players };
+      });
+      try {
+        await firebaseClient.kickCloudArcadePlayer({
+          roomCode: code,
+          targetPlayerUid: targetUid,
+          hostName: profile.displayName || 'Host',
+          avatarColor: 'INDIGO',
+        });
+        toast(`Removed ${nickname} from the Arcade room.`, 'info');
+      } catch {
+        toast(`Could not remove ${nickname}.`, 'error');
+      }
+    },
+    [hostArcadeRoom, hostArcadeMode, currentUid, profile.displayName, sfx, toast]
+  );
+
+  const syncArcadeRoomNow = useCallback(
+    async (silent = false) => {
+      if (!hostArcadeRoom) return;
+      const code = hostArcadeRoom.roomCode;
+      if (hostArcadeMode === 'LOCAL') {
+        const fresh = nearbySync.getHostArcadeRoom(code);
+        if (fresh) {
+          setHostArcadeRoom(fresh);
+          if (!silent) toast('Arcade room synced!', 'info');
+        }
+        return;
+      }
+      try {
+        const res = await firebaseClient.reconnectCloudArcadeRoom({
+          roomCode: code,
+          nickname: profile.displayName || 'Player',
+          avatarColor: 'INDIGO',
+          actorUid: currentUid,
+        });
+        const visibleMsgs = res.messages.filter((m) => !isSystemControlMessage(m.text));
+        setHostArcadeRoom({ ...res.room, messages: visibleMsgs });
+        if (!silent) toast('Arcade room synced live!', 'info');
+      } catch {
+        if (!silent) toast('Arcade sync delayed — retrying shortly.', 'error');
+      }
+    },
+    [hostArcadeRoom, hostArcadeMode, currentUid, profile.displayName, toast]
+  );
+
+  const toggleSpeakingRoomLock = useCallback(async () => {
+    if (!speakingRoom || speakingRoom.hostUid !== currentUid) return;
+    const nextLocked = !speakingRoom.locked;
+    const code = speakingRoom.roomCode;
+    sfx.playClick();
+    if (speakingRoomMode === 'LOCAL') {
+      const updated = nearbySync.setLocalSpeakingLocked(code, nextLocked);
+      if (updated) setSpeakingRoom(updated);
+      toast(nextLocked ? 'Speaking room locked — new players blocked.' : 'Speaking room unlocked!', 'info');
+      return;
+    }
+    const ctrlTurn = makeSpeakingLockTurn(nextLocked, currentUid, profile.displayName || 'Host');
+    const nextTurns = [...(speakingRoom.turns || []), ctrlTurn].slice(-60);
+    setSpeakingRoom((prev) =>
+      prev && prev.roomCode === code ? { ...prev, locked: nextLocked, turns: nextTurns } : prev
+    );
+    try {
+      await firebaseClient.updateCloudSpeakingRoom(code, { turns: nextTurns });
+      toast(nextLocked ? 'Speaking room locked — new players blocked.' : 'Speaking room unlocked!', 'info');
+    } catch {
+      toast('Could not update Speaking room lock status.', 'error');
+    }
+  }, [speakingRoom, speakingRoomMode, currentUid, profile.displayName, sfx, toast]);
+
+  const kickSpeakingRoomPlayer = useCallback(
+    async (targetUid: string, nickname: string) => {
+      if (!speakingRoom || speakingRoom.hostUid !== currentUid) return;
+      if (!targetUid || targetUid === currentUid) return;
+      const code = speakingRoom.roomCode;
+      sfx.playClick();
+      if (speakingRoomMode === 'LOCAL') {
+        const updated = nearbySync.kickLocalSpeakingPlayer(code, targetUid);
+        if (updated) setSpeakingRoom(updated);
+        toast(`Removed ${nickname} from the Speaking room.`, 'info');
+        return;
+      }
+      const nextPlayers = { ...(speakingRoom.players || {}) };
+      delete nextPlayers[targetUid];
+      const kickTurn = makeSpeakingKickTurn(targetUid, currentUid, profile.displayName || 'Host');
+      const nextTurns = [...(speakingRoom.turns || []), kickTurn].slice(-60);
+      setSpeakingRoom((prev) =>
+        prev && prev.roomCode === code ? { ...prev, players: nextPlayers, turns: nextTurns } : prev
+      );
+      try {
+        await firebaseClient.updateCloudSpeakingRoom(code, { players: nextPlayers, turns: nextTurns });
+        toast(`Removed ${nickname} from the Speaking room.`, 'info');
+      } catch {
+        toast(`Could not remove ${nickname}.`, 'error');
+      }
+    },
+    [speakingRoom, speakingRoomMode, currentUid, profile.displayName, sfx, toast]
+  );
+
+  const syncSpeakingRoomNow = useCallback(
+    async (silent = false) => {
+      if (!speakingRoom) return;
+      const code = speakingRoom.roomCode;
+      if (speakingRoomMode === 'LOCAL') {
+        const fresh = nearbySync.getSpeakingRoom(code);
+        if (fresh) {
+          setSpeakingRoom(fresh);
+          if (!silent) toast('Speaking room synced!', 'info');
+        }
+        return;
+      }
+      try {
+        const fresh = await firebaseClient.reconnectCloudSpeakingRoom({
+          roomCode: code,
+          nickname: profile.displayName || 'Speaker',
+          avatarColor: 'CORAL',
+          actorUid: currentUid,
+        });
+        setSpeakingRoom(fresh);
+        if (!silent) toast('Speaking room synced live!', 'info');
+      } catch {
+        if (!silent) toast('Speaking sync delayed — retrying shortly.', 'error');
+      }
+    },
+    [speakingRoom, speakingRoomMode, currentUid, profile.displayName, toast]
+  );
+
   // Gentle visible-tab heartbeat to heal stalled Cloud quiz room listeners on mobile/Safari
   useEffect(() => {
     if (!cloudRoomCode || typeof window === 'undefined' || typeof document === 'undefined') return;
@@ -6086,12 +6309,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       sendHostArcadeChatMessage,
       deleteHostArcadeChatMessage,
       leaveHostArcadeRoom,
+      toggleArcadeRoomLock,
+      kickArcadeRoomPlayer,
+      syncArcadeRoomNow,
       createSpeakingRoom,
       connectLocalSpeakingToCloud,
       joinSpeakingRoomByPin,
       updateSpeakingRoomChallenge,
       submitSpeakingRoomTurn,
       leaveSpeakingRoom,
+      toggleSpeakingRoomLock,
+      kickSpeakingRoomPlayer,
+      syncSpeakingRoomNow,
       openTeamBuzzer,
       closeTeamBuzzer,
       triggerTeamBuzz,
@@ -6227,6 +6456,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleReduceEffects,
       toggleRoomLock,
       toggleRoomPause,
+      toggleArcadeRoomLock,
+      kickArcadeRoomPlayer,
+      syncArcadeRoomNow,
+      toggleSpeakingRoomLock,
+      kickSpeakingRoomPlayer,
+      syncSpeakingRoomNow,
       toggleSfxMuted,
       toggleTeamMessagePin,
       toggleTheme,

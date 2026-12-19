@@ -41,7 +41,8 @@ import {
   shouldAcceptCollectionSnapshot,
 } from '../utils/roomAccess';
 import { applyQuizAnswerScoreDelta } from '../utils/gameScoreTransactions';
-import { parseQuizRoomControlState } from '../utils/gameLogic';
+import { formatQuizKickControlMessage, parseQuizRoomControlState } from '../utils/gameLogic';
+import { isSpeakingControlTurn, parseSpeakingRoomControlState } from '../utils/sessionRecap';
 import {
   OperationType,
   auth,
@@ -2906,13 +2907,20 @@ class FirebaseClient {
       .map((d) => mapSnapshotDoc<RoomChatMessage & Record<string, unknown>>(d))
       .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0));
     const existingPlayer = room.players?.[uid];
+    const control = parseQuizRoomControlState(messages);
+    if (control.kickedUids.has(uid) && room.hostUid !== uid) {
+      throw new RoomClosedError('You were removed from this Arcade room by the host.');
+    }
+    if (control.locked && room.hostUid !== uid && !existingPlayer) {
+      throw new RoomClosedError('This Arcade room is currently locked by the host.');
+    }
     if (room.status === 'FINISHED' && room.hostUid !== uid && !existingPlayer) {
       throw new RoomClosedError('This Cloud Arcade room has already finished.');
     }
 
     if (room.hostUid === uid || existingPlayer) {
       return {
-        room: { ...room, messages, updatedAtMs: room.updatedAtMs || Date.now() },
+        room: { ...room, locked: control.locked, messages, updatedAtMs: room.updatedAtMs || Date.now() },
         messages,
       };
     }
@@ -3105,8 +3113,21 @@ class FirebaseClient {
     const clean = String(roomCode || '').trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(clean)) throw new RoomNotFoundError('Enter a valid 6-character Room PIN.');
     const ref = doc(db, 'arcade_rooms', clean);
-    const serverCheckSnap = await this.getLiveRoomDoc(ref, isGuest, `arcade_rooms/${clean}`);
+    const msgsQ = query(collection(db, 'arcade_rooms', clean, 'messages'), where('roomCode', '==', clean));
+    const [serverCheckSnap, msgsSnap] = await Promise.all([
+      this.getLiveRoomDoc(ref, isGuest, `arcade_rooms/${clean}`),
+      getDocsFromServer(msgsQ).catch(() => getDocs(msgsQ)),
+    ]);
     if (!serverCheckSnap.exists()) throw new RoomNotFoundError(`No Cloud Arcade room found for PIN ${clean}.`);
+    const existingData = mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(serverCheckSnap);
+    const existingMessages = msgsSnap.docs.map((d) => mapSnapshotDoc<RoomChatMessage & Record<string, unknown>>(d));
+    const control = parseQuizRoomControlState(existingMessages);
+    if (control.kickedUids.has(uid) && existingData.hostUid !== uid) {
+      throw new RoomClosedError('You were removed from this Arcade room by the host.');
+    }
+    if (control.locked && existingData.hostUid !== uid && !existingData.players?.[uid]) {
+      throw new RoomClosedError('This Arcade room is currently locked by the host.');
+    }
 
     let updatedRoomSnapshot: HostArcadeRoom | null = null;
     try {
@@ -3270,6 +3291,74 @@ class FirebaseClient {
     }
   }
 
+  async kickCloudArcadePlayer({
+    roomCode,
+    targetPlayerUid,
+    hostName,
+    avatarColor = 'INDIGO',
+  }: {
+    roomCode: string;
+    targetPlayerUid: string;
+    hostName: string;
+    avatarColor?: string;
+  }): Promise<void> {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const target = String(targetPlayerUid || '').trim();
+    if (!/^[A-Z0-9]{6}$/.test(clean) || !target) return;
+    const ref = doc(db, 'arcade_rooms', clean);
+    try {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) return;
+        const room = mapSnapshotDoc<HostArcadeRoom & Record<string, unknown>>(snap);
+        if (room.hostUid === target) return;
+        const players = { ...(room.players || {}) };
+        if (players[target]) {
+          delete players[target];
+        }
+        const nextMetrics: HostArcadeRoom['teamMetrics'] = { ...(room.teamMetrics || {}) };
+        for (const t of room.teams || []) {
+          const members = Object.values(players).filter((p) => p.teamId === t.id);
+          const prevM = nextMetrics[t.id];
+          const attempted = members.reduce((s, p) => s + Number(p.attemptedTasks || 0), 0);
+          const correctTotal = members.reduce((s, p) => s + Number(p.correctTasks || 0), 0);
+          nextMetrics[t.id] = {
+            ...(prevM || {
+              teamId: t.id,
+              teamName: t.name,
+              accentColor: t.accentColor,
+              points: 0,
+              completedTasks: 0,
+              targetTasks: Math.max(1, room.targetTasks || 8),
+              attemptedTasks: 0,
+              correctTasks: 0,
+              accuracyPct: 100,
+              streak: 0,
+              memberNames: [],
+            }),
+            points: members.reduce((s, p) => s + Number(p.points || 0), 0),
+            completedTasks: members.reduce((s, p) => s + Number(p.completedTasks || 0), 0),
+            attemptedTasks: attempted,
+            correctTasks: correctTotal,
+            accuracyPct: attempted > 0 ? Math.min(100, Math.round((correctTotal / attempted) * 100)) : 100,
+            memberNames: members.map((m) => m.nickname),
+          };
+        }
+        tx.update(ref, { players, teamMetrics: nextMetrics, updatedAt: serverTimestamp() });
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `arcade_rooms/${clean}`);
+    }
+    await this.sendCloudArcadeMessage({
+      roomCode: clean,
+      senderName: hostName || 'Host',
+      avatarColor,
+      hostSender: true,
+      messageType: 'TEXT',
+      text: formatQuizKickControlMessage(target),
+    });
+  }
+
   async closeCloudArcadeRoom(roomCode: string): Promise<void> {
     this.requireUid();
     const clean = String(roomCode || '').trim().toUpperCase();
@@ -3428,11 +3517,18 @@ class FirebaseClient {
       throw new RoomNotFoundError(`No Speaking Competition room found for PIN ${clean}.`);
     }
     const room = { ...mapSnapshotDoc<LocalSpeakingRoom & Record<string, unknown>>(snap), roomCode: clean };
+    const control = parseSpeakingRoomControlState(room.turns, room.hostUid);
+    if (control.kickedUids.has(uid) && room.hostUid !== uid) {
+      throw new RoomClosedError('You were removed from this Speaking room by the host.');
+    }
+    if (control.locked && room.hostUid !== uid && !room.players?.[uid]) {
+      throw new RoomClosedError('This Speaking room is currently locked by the host.');
+    }
     if (room.status === 'FINISHED' && room.hostUid !== uid && !room.players?.[uid]) {
       throw new RoomClosedError('This Speaking Competition room has already finished.');
     }
     if (room.hostUid === uid || room.players?.[uid]) {
-      return { ...room, updatedAtMs: room.updatedAtMs || Date.now() };
+      return { ...room, locked: control.locked, updatedAtMs: room.updatedAtMs || Date.now() };
     }
     return this.joinCloudSpeakingRoom({ roomCode: clean, nickname, avatarColor, actorUid: uid });
   }
@@ -3463,6 +3559,13 @@ class FirebaseClient {
         if (!snap.exists()) throw new RoomNotFoundError(`No Speaking Competition room found for PIN ${clean}.`);
         const room = mapSnapshotDoc<LocalSpeakingRoom & Record<string, unknown>>(snap);
         const players = { ...(room.players || {}) };
+        const control = parseSpeakingRoomControlState(room.turns, room.hostUid);
+        if (control.kickedUids.has(uid) && room.hostUid !== uid) {
+          throw new RoomClosedError('You were removed from this Speaking room by the host.');
+        }
+        if (control.locked && room.hostUid !== uid && !players[uid]) {
+          throw new RoomClosedError('This Speaking room is currently locked by the host.');
+        }
         if (room.status === 'FINISHED' && room.hostUid !== uid && !players[uid]) {
           throw new RoomClosedError('This Speaking Competition room has already finished.');
         }
@@ -3531,7 +3634,9 @@ class FirebaseClient {
         if (room.status === 'FINISHED') return;
         const nextTurns = [...(room.turns || []), { ...turn, playerUid: uid }].slice(-60);
         const nextPlayers: Record<string, SpeakingRoomPlayer> = { ...(room.players || {}) };
-        const playerTurns = nextTurns.filter((t) => t.playerUid === uid);
+        const playerTurns = nextTurns.filter(
+          (t) => t.playerUid === uid && !isSpeakingControlTurn(t)
+        );
         nextPlayers[uid] = {
           playerUid: uid,
           nickname: String(nickname || nextPlayers[uid]?.nickname || 'Speaker').trim().slice(0, 24) || 'Speaker',

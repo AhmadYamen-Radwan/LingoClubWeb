@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CefrLevel, QuizPack, QuizQuestion, QuizQuestionType, SlideAccent, SlideLayout } from '../types';
 import { CEFR_LEVELS } from '../utils/constants';
 import { useApp } from '../context/AppContext';
@@ -11,13 +11,55 @@ import { SyriaLiberationFlag } from './SyriaLiberationFlag';
 
 const KAHOOT_SHAPES = ['▲', '◆', '●', '■'];
 
-const TYPE_META: Record<QuizQuestionType, { label: string; shortLabel: string; icon: string; badgeClass: string }> = {
-  SLIDE: { label: 'Teaching Slide', shortLabel: 'Slide', icon: '🖼️', badgeClass: 'quiz-type-badge-slide' },
-  MULTIPLE_CHOICE: { label: 'Multiple Choice', shortLabel: 'Choice', icon: '🟦', badgeClass: 'quiz-type-badge-mcq' },
-  TRUE_FALSE: { label: 'True / False', shortLabel: 'T / F', icon: '⚖️', badgeClass: 'quiz-type-badge-tf' },
-  TYPE_ANSWER: { label: 'Type Answer', shortLabel: 'Type', icon: '⌨️', badgeClass: 'quiz-type-badge-type' },
-  POLL: { label: 'Live Poll', shortLabel: 'Poll', icon: '📊', badgeClass: 'quiz-type-badge-poll' },
+const TYPE_META: Record<QuizQuestionType, { label: string; labelAr: string; shortLabel: string; shortLabelAr: string; icon: string; badgeClass: string }> = {
+  SLIDE: { label: 'Teaching Slide', labelAr: 'شريحة تعليمية', shortLabel: 'Slide', shortLabelAr: 'شريحة', icon: '🖼️', badgeClass: 'quiz-type-badge-slide' },
+  MULTIPLE_CHOICE: { label: 'Multiple Choice', labelAr: 'اختيار من متعدد', shortLabel: 'Choice', shortLabelAr: 'اختيار', icon: '🟦', badgeClass: 'quiz-type-badge-mcq' },
+  TRUE_FALSE: { label: 'True / False', labelAr: 'صح / خطأ', shortLabel: 'T / F', shortLabelAr: 'صح/خطأ', icon: '⚖️', badgeClass: 'quiz-type-badge-tf' },
+  TYPE_ANSWER: { label: 'Type Answer', labelAr: 'كتابة الإجابة', shortLabel: 'Type', shortLabelAr: 'كتابة', icon: '⌨️', badgeClass: 'quiz-type-badge-type' },
+  POLL: { label: 'Live Poll', labelAr: 'تصويت مباشر', shortLabel: 'Poll', shortLabelAr: 'تصويت', icon: '📊', badgeClass: 'quiz-type-badge-poll' },
 };
+
+const DRAFT_STORAGE_PREFIX = 'lingoclub_quiz_draft_v1:';
+
+interface QuizDraftPayload {
+  title: string;
+  topic: string;
+  language: 'EN' | 'AR';
+  cefrLevel: string;
+  isStoryline: boolean;
+  items: QuizQuestion[];
+  savedAtMs: number;
+}
+
+function readSavedDraft(key: string): QuizDraftPayload | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<QuizDraftPayload>;
+    if (!parsed || !Array.isArray(parsed.items) || parsed.items.length === 0) return null;
+    return {
+      title: String(parsed.title || ''),
+      topic: String(parsed.topic || 'Custom Studio'),
+      language: parsed.language === 'AR' ? 'AR' : 'EN',
+      cefrLevel: normalizeEditableCefr(parsed.cefrLevel),
+      isStoryline: Boolean(parsed.isStoryline),
+      items: parsed.items,
+      savedAtMs: Number(parsed.savedAtMs || Date.now()),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function clearSavedDraft(key: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 const PRESET_ARTWORK: Array<{ label: string; url: string }> = [
   { label: 'Quiz Stage', url: '/assets/img_quiz_arena.jpg' },
@@ -106,12 +148,13 @@ export const QuizEditorStudio: React.FC<{
   onPlaySolo?: (pack: QuizPack) => void;
   onHostLive?: (pack: QuizPack) => void;
 }> = ({ initialPack, onClose, onPlaySolo, onHostLive }) => {
-  const { profile, customQuizzes, saveCustomQuiz, updateCustomQuiz, toast, sfx } = useApp();
+  const { profile, customQuizzes, saveCustomQuiz, updateCustomQuiz, toast, sfx, isArabic } = useApp();
 
   const isEditingExistingCustom = Boolean(
     initialPack?.id &&
       (customQuizzes.some((q) => q.id === initialPack.id) || initialPack.source === 'CUSTOM')
   );
+  const draftKey = `${DRAFT_STORAGE_PREFIX}${isEditingExistingCustom && initialPack?.id ? initialPack.id : 'new'}`;
 
   const initialLang: 'EN' | 'AR' = initialPack?.language === 'AR' ? 'AR' : 'EN';
   const [title, setTitle] = useState(
@@ -141,6 +184,71 @@ export const QuizEditorStudio: React.FC<{
   const [settingsExpanded, setSettingsExpanded] = useState(true);
   const [mobilePane, setMobilePane] = useState<'EDIT' | 'PREVIEW'>('EDIT');
   const [previewReveal, setPreviewReveal] = useState(false);
+  const [pendingDraft, setPendingDraft] = useState<QuizDraftPayload | null>(() => {
+    const found = readSavedDraft(draftKey);
+    if (!found) return null;
+    const baseItemsJson = JSON.stringify(initialPack?.questions || []);
+    const draftItemsJson = JSON.stringify(found.items || []);
+    const matchesInitial =
+      found.title === (initialPack?.title || 'My Interactive Slide & Quiz Deck') &&
+      found.topic === (initialPack?.topic || 'Custom Studio') &&
+      found.language === initialLang &&
+      found.isStoryline === Boolean(initialPack?.isStoryline) &&
+      baseItemsJson === draftItemsJson;
+    return matchesInitial ? null : found;
+  });
+  const [draftSavedAtMs, setDraftSavedAtMs] = useState<number | null>(null);
+  const [lastDeleted, setLastDeleted] = useState<{ item: QuizQuestion; index: number } | null>(null);
+  const skipNextAutosaveRef = useRef(true);
+
+  useEffect(() => {
+    if (skipNextAutosaveRef.current) {
+      skipNextAutosaveRef.current = false;
+      return;
+    }
+    if (pendingDraft) return;
+    const timer = window.setTimeout(() => {
+      try {
+        const now = Date.now();
+        const payload: QuizDraftPayload = {
+          title,
+          topic,
+          language,
+          cefrLevel,
+          isStoryline,
+          items,
+          savedAtMs: now,
+        };
+        window.localStorage.setItem(draftKey, JSON.stringify(payload));
+        setDraftSavedAtMs(now);
+      } catch {
+        // ignore storage quota errors
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [title, topic, language, cefrLevel, isStoryline, items, draftKey, pendingDraft]);
+
+  const restoreSavedDraft = () => {
+    if (!pendingDraft) return;
+    sfx.playSuccess();
+    setTitle(pendingDraft.title);
+    setTopic(pendingDraft.topic);
+    setLanguage(pendingDraft.language);
+    setCefrLevel(pendingDraft.cefrLevel);
+    setIsStoryline(pendingDraft.isStoryline);
+    setItems(pendingDraft.items);
+    setSelectedIdx(0);
+    setDraftSavedAtMs(pendingDraft.savedAtMs);
+    setPendingDraft(null);
+    toast(isArabic ? 'تمت استعادة المسودة المحفوظة.' : 'Restored saved draft.', 'info');
+  };
+
+  const discardSavedDraft = () => {
+    sfx.playClick();
+    clearSavedDraft(draftKey);
+    setPendingDraft(null);
+    setDraftSavedAtMs(null);
+  };
 
   const safeIdx = Math.min(Math.max(0, selectedIdx), Math.max(0, items.length - 1));
   const activeItem = items[safeIdx] || items[0];
@@ -382,14 +490,46 @@ export const QuizEditorStudio: React.FC<{
     setSelectedIdx(target);
   };
 
+  const moveItemToEdge = (idx: number, edge: 'TOP' | 'BOTTOM') => {
+    if (items.length < 2) return;
+    const target = edge === 'TOP' ? 0 : items.length - 1;
+    if (idx === target) return;
+    sfx.playClick();
+    setItems((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(idx, 1);
+      if (!moved) return prev;
+      next.splice(target, 0, moved);
+      return next;
+    });
+    setSelectedIdx(target);
+  };
+
   const deleteItem = (idx: number) => {
     if (items.length <= 1) {
-      toast('A deck needs at least 1 slide or question.', 'error');
+      toast(isArabic ? 'يحتاج الاختبار إلى شريحة أو سؤال واحد على الأقل.' : 'A deck needs at least 1 slide or question.', 'error');
       return;
     }
+    const targetItem = items[idx];
     sfx.playClick();
+    if (targetItem) {
+      setLastDeleted({ item: targetItem, index: idx });
+    }
     setItems((prev) => prev.filter((_, i) => i !== idx));
     setSelectedIdx((cur) => Math.max(0, Math.min(cur, items.length - 2)));
+  };
+
+  const undoDelete = () => {
+    if (!lastDeleted) return;
+    sfx.playSuccess();
+    setItems((prev) => {
+      const next = [...prev];
+      const insertAt = Math.min(Math.max(0, lastDeleted.index), next.length);
+      next.splice(insertAt, 0, lastDeleted.item);
+      setSelectedIdx(insertAt);
+      return next;
+    });
+    setLastDeleted(null);
   };
 
   const switchItemType = (nextType: QuizQuestionType) => {
@@ -529,6 +669,7 @@ export const QuizEditorStudio: React.FC<{
           createdAtMs: Date.now(),
         };
         await saveCustomQuiz(copyPack);
+        clearSavedDraft(draftKey);
         sfx.playSuccess();
         onClose();
         return;
@@ -539,6 +680,7 @@ export const QuizEditorStudio: React.FC<{
       } else {
         await saveCustomQuiz(pack);
       }
+      clearSavedDraft(draftKey);
       sfx.playSuccess();
       onClose();
       if (action === 'SOLO') onPlaySolo?.(pack);
@@ -566,12 +708,57 @@ export const QuizEditorStudio: React.FC<{
     summary.poll > 0 ? `${summary.poll} Poll` : null,
   ].filter(Boolean);
 
+  const draftTimeLabel = draftSavedAtMs
+    ? new Date(draftSavedAtMs).toLocaleTimeString(isArabic ? 'ar' : undefined, {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
+
   return (
     <section
-      className="quiz-studio-page stack-md"
+      className={`quiz-studio-page stack-md ${isArabic ? 'arabic-text' : ''}`}
+      dir={isArabic ? 'rtl' : 'ltr'}
       data-testid="fullpage-quiz-studio"
-      aria-label={isEditingExistingCustom ? 'Edit Quiz and Slide Studio' : 'Create Quiz and Slide Studio'}
+      aria-label={isArabic ? 'استوديو إنشاء وتحرير الاختبارات' : isEditingExistingCustom ? 'Edit Quiz and Slide Studio' : 'Create Quiz and Slide Studio'}
     >
+      {pendingDraft ? (
+        <div
+          className="card studio-draft-banner row-between row-wrap"
+          data-testid="studio-draft-banner"
+          style={{ gap: 10 }}
+        >
+          <div className="stack-xs" style={{ gap: 2 }}>
+            <strong className="small">
+              {isArabic ? 'تم العثور على مسودة غير محفوظة' : 'Unsaved draft found'}
+            </strong>
+            <span className="xs muted">
+              {isArabic
+                ? `${pendingDraft.title || 'بدون عنوان'} · ${pendingDraft.items.length} عناصر`
+                : `${pendingDraft.title || 'Untitled'} · ${pendingDraft.items.length} items`}
+            </span>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              data-testid="studio-discard-draft-btn"
+              onClick={discardSavedDraft}
+            >
+              {isArabic ? 'تجاهل' : 'Discard'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              data-testid="studio-restore-draft-btn"
+              onClick={restoreSavedDraft}
+            >
+              {isArabic ? 'استعادة المسودة' : 'Restore Draft'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* Full-Page Sticky Studio Command Bar */}
       <header className="card quiz-studio-topbar">
         <div className="row-between row-wrap" style={{ gap: 12 }}>
@@ -581,13 +768,19 @@ export const QuizEditorStudio: React.FC<{
               className="btn btn-outline btn-sm"
               onClick={onClose}
               data-testid="studio-back-btn"
-              aria-label="Back to Quiz Library"
+              aria-label={isArabic ? 'العودة لمكتبة الاختبارات' : 'Back to Quiz Library'}
             >
-              ← Back to Library
+              {isArabic ? '→ العودة للمكتبة' : '← Back to Library'}
             </button>
             <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
               <h1 className="section-title" style={{ margin: 0 }}>
-                {isEditingExistingCustom ? 'Edit Quiz & Slide Deck' : 'Quiz & Slide Authoring Studio'}
+                {isEditingExistingCustom
+                  ? isArabic
+                    ? 'تعديل الاختبار والشرائح'
+                    : 'Edit Quiz & Slide Deck'
+                  : isArabic
+                  ? 'استوديو تأليف الاختبارات والشرائح'
+                  : 'Quiz & Slide Authoring Studio'}
               </h1>
               <div className="quiz-studio-meta-line xs muted tabular-nums">
                 {metadataSummaryParts.map((part, i) => (
@@ -596,6 +789,14 @@ export const QuizEditorStudio: React.FC<{
                     <span>{part}</span>
                   </React.Fragment>
                 ))}
+                {draftTimeLabel ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="studio-draft-status" data-testid="studio-draft-status">
+                      {isArabic ? `تم حفظ المسودة ${draftTimeLabel}` : `Draft saved ${draftTimeLabel}`}
+                    </span>
+                  </>
+                ) : null}
               </div>
             </div>
           </div>
@@ -606,7 +807,7 @@ export const QuizEditorStudio: React.FC<{
               className="btn btn-outline btn-sm"
               onClick={loadStarterTemplate}
             >
-              Mixed Template
+              {isArabic ? 'قالب متنوّع' : 'Mixed Template'}
             </button>
             <button
               type="button"
@@ -614,7 +815,7 @@ export const QuizEditorStudio: React.FC<{
               data-testid="builder-crime-storyline-template-btn"
               onClick={loadCrimeStorylineTemplate}
             >
-              Crime Storyline
+              {isArabic ? 'قصة تحقيق' : 'Crime Storyline'}
             </button>
             {isEditingExistingCustom ? (
               <button
@@ -624,7 +825,7 @@ export const QuizEditorStudio: React.FC<{
                 data-testid="builder-save-copy-btn"
                 onClick={() => void handleSave('SAVE_COPY')}
               >
-                Save as Copy
+                {isArabic ? 'حفظ كنسخة' : 'Save as Copy'}
               </button>
             ) : null}
             <button
@@ -634,7 +835,17 @@ export const QuizEditorStudio: React.FC<{
               data-testid="builder-save-btn"
               onClick={() => void handleSave('SAVE')}
             >
-              {saving ? 'Saving...' : isEditingExistingCustom ? 'Save Changes' : 'Save Deck'}
+              {saving
+                ? isArabic
+                  ? 'جارٍ الحفظ...'
+                  : 'Saving...'
+                : isEditingExistingCustom
+                ? isArabic
+                  ? 'حفظ التعديلات'
+                  : 'Save Changes'
+                : isArabic
+                ? 'حفظ المجموعة'
+                : 'Save Deck'}
             </button>
             {onPlaySolo ? (
               <button
@@ -644,7 +855,7 @@ export const QuizEditorStudio: React.FC<{
                 disabled={saving}
                 onClick={() => void handleSave('SOLO')}
               >
-                Save &amp; Play Solo
+                {isArabic ? 'حفظ ولعب فردي' : 'Save & Play Solo'}
               </button>
             ) : null}
             {onHostLive ? (
@@ -654,7 +865,7 @@ export const QuizEditorStudio: React.FC<{
                 disabled={saving}
                 onClick={() => void handleSave('HOST')}
               >
-                Save &amp; Host Live
+                {isArabic ? 'حفظ واستضافة مباشرة' : 'Save & Host Live'}
               </button>
             ) : null}
           </div>
@@ -662,13 +873,13 @@ export const QuizEditorStudio: React.FC<{
       </header>
 
       {/* Deck Settings & Storyline Bar */}
-      <section className="card stack-sm quiz-studio-settings" aria-label="Deck details">
+      <section className="card stack-sm quiz-studio-settings" aria-label={isArabic ? 'إعدادات المجموعة' : 'Deck details'}>
         <div className="row-between row-wrap" style={{ gap: 8 }}>
           <div className="row-wrap" style={{ gap: 10 }}>
-            <strong className="small">Deck Settings</strong>
+            <strong className="small">{isArabic ? 'إعدادات المجموعة' : 'Deck Settings'}</strong>
             <span className="xs muted">
-              {stripRichTextFormatting(title) || 'Untitled Deck'} · {cefrLevel} · {language}
-              {isStoryline ? ' · Storyline Chapters' : ''}
+              {stripRichTextFormatting(title) || (isArabic ? 'مجموعة بدون عنوان' : 'Untitled Deck')} · {cefrLevel} · {language}
+              {isStoryline ? (isArabic ? ' · تسلسل القصة' : ' · Storyline Chapters') : ''}
             </span>
           </div>
           <button
@@ -677,7 +888,13 @@ export const QuizEditorStudio: React.FC<{
             aria-expanded={settingsExpanded}
             onClick={() => setSettingsExpanded((v) => !v)}
           >
-            {settingsExpanded ? 'Hide Settings ▲' : 'Edit Settings ▼'}
+            {settingsExpanded
+              ? isArabic
+                ? 'إخفاء الإعدادات ▲'
+                : 'Hide Settings ▲'
+              : isArabic
+              ? 'تعديل الإعدادات ▼'
+              : 'Edit Settings ▼'}
           </button>
         </div>
 
@@ -773,14 +990,14 @@ export const QuizEditorStudio: React.FC<{
         <aside className="card quiz-studio-rail stack-sm" aria-label="Deck slides and questions">
           <div className="row-between" style={{ gap: 8 }}>
             <h2 className="card-title" style={{ margin: 0 }}>
-              Deck Sequence
+              {isArabic ? 'ترتيب العناصر' : 'Deck Sequence'}
             </h2>
             <span className="xs muted tabular-nums" style={{ fontWeight: 700 }}>
-              {items.length} {items.length === 1 ? 'card' : 'cards'}
+              {items.length} {isArabic ? 'عنصر' : items.length === 1 ? 'card' : 'cards'}
             </span>
           </div>
 
-          <div className="quiz-studio-add-grid" role="group" aria-label="Add card to deck">
+          <div className="quiz-studio-add-grid" role="group" aria-label={isArabic ? 'إضافة بطاقة' : 'Add card to deck'}>
             {(['SLIDE', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'TYPE_ANSWER', 'POLL'] as QuizQuestionType[]).map((t) => (
               <button
                 key={t}
@@ -789,10 +1006,27 @@ export const QuizEditorStudio: React.FC<{
                 data-testid={`studio-add-${t.toLowerCase()}`}
                 onClick={() => addItem(t)}
               >
-                + {TYPE_META[t].shortLabel}
+                + {isArabic ? TYPE_META[t].shortLabelAr : TYPE_META[t].shortLabel}
               </button>
             ))}
           </div>
+
+          {lastDeleted ? (
+            <div className="row-between studio-undo-bar" style={{ gap: 8 }}>
+              <span className="xs muted">
+                {isArabic ? `تم حذف العنصر #${lastDeleted.index + 1}` : `Removed item #${lastDeleted.index + 1}`}
+              </span>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                style={{ minHeight: 32, padding: '2px 10px' }}
+                data-testid="studio-undo-delete-btn"
+                onClick={undoDelete}
+              >
+                {isArabic ? '↶ تراجع' : '↶ Undo'}
+              </button>
+            </div>
+          ) : null}
 
           <div className="quiz-studio-outline-list">
             {items.map((item, idx) => {
@@ -846,18 +1080,30 @@ export const QuizEditorStudio: React.FC<{
                       type="button"
                       className="quiz-studio-icon-btn"
                       onClick={() => duplicateItem(idx)}
-                      aria-label={`Duplicate item ${idx + 1}`}
-                      title="Duplicate item"
+                      aria-label={isArabic ? `نسخ العنصر ${idx + 1}` : `Duplicate item ${idx + 1}`}
+                      title={isArabic ? 'نسخ العنصر' : 'Duplicate item'}
                     >
-                      Duplicate
+                      {isArabic ? 'نسخ' : 'Duplicate'}
                     </button>
                     <div className="row" style={{ gap: 4 }}>
+                      {items.length >= 3 ? (
+                        <button
+                          type="button"
+                          className="quiz-studio-icon-btn"
+                          onClick={() => moveItemToEdge(idx, 'TOP')}
+                          disabled={idx === 0}
+                          aria-label={isArabic ? `نقل العنصر ${idx + 1} للأعلى` : `Move item ${idx + 1} to top`}
+                          title={isArabic ? 'نقل للأول' : 'Move to top'}
+                        >
+                          ⇤
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         className="quiz-studio-icon-btn"
                         onClick={() => moveItem(idx, -1)}
                         disabled={idx === 0}
-                        aria-label={`Move item ${idx + 1} up`}
+                        aria-label={isArabic ? `تحريك العنصر ${idx + 1} لأعلى` : `Move item ${idx + 1} up`}
                       >
                         ↑
                       </button>
@@ -866,15 +1112,27 @@ export const QuizEditorStudio: React.FC<{
                         className="quiz-studio-icon-btn"
                         onClick={() => moveItem(idx, 1)}
                         disabled={idx === items.length - 1}
-                        aria-label={`Move item ${idx + 1} down`}
+                        aria-label={isArabic ? `تحريك العنصر ${idx + 1} لأسفل` : `Move item ${idx + 1} down`}
                       >
                         ↓
                       </button>
+                      {items.length >= 3 ? (
+                        <button
+                          type="button"
+                          className="quiz-studio-icon-btn"
+                          onClick={() => moveItemToEdge(idx, 'BOTTOM')}
+                          disabled={idx === items.length - 1}
+                          aria-label={isArabic ? `نقل العنصر ${idx + 1} للأسفل` : `Move item ${idx + 1} to bottom`}
+                          title={isArabic ? 'نقل للآخر' : 'Move to bottom'}
+                        >
+                          ⇥
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         className="quiz-studio-icon-btn is-danger"
                         onClick={() => deleteItem(idx)}
-                        aria-label={`Delete item ${idx + 1}`}
+                        aria-label={isArabic ? `حذف العنصر ${idx + 1}` : `Delete item ${idx + 1}`}
                       >
                         ✕
                       </button>
@@ -890,7 +1148,7 @@ export const QuizEditorStudio: React.FC<{
         {activeItem ? (
           <div className="quiz-studio-main-split">
             {/* Tablet/Mobile Mode Tabs */}
-            <div className="quiz-studio-pane-tabs" role="tablist" aria-label="Editor and live preview">
+            <div className="quiz-studio-pane-tabs" role="tablist" aria-label={isArabic ? 'المحرر والمعاينة الحية' : 'Editor and live preview'}>
               <button
                 type="button"
                 role="tab"
@@ -899,7 +1157,7 @@ export const QuizEditorStudio: React.FC<{
                 className={`quiz-studio-seg-btn ${mobilePane === 'EDIT' ? 'is-active' : ''}`}
                 onClick={() => setMobilePane('EDIT')}
               >
-                Edit Item #{safeIdx + 1}
+                {isArabic ? `تحرير العنصر #${safeIdx + 1}` : `Edit Item #${safeIdx + 1}`}
               </button>
               <button
                 type="button"
@@ -909,7 +1167,7 @@ export const QuizEditorStudio: React.FC<{
                 className={`quiz-studio-seg-btn ${mobilePane === 'PREVIEW' ? 'is-active' : ''}`}
                 onClick={() => setMobilePane('PREVIEW')}
               >
-                Live Stage Preview
+                {isArabic ? 'معاينة العرض المباشر' : 'Live Stage Preview'}
               </button>
             </div>
 
@@ -922,13 +1180,13 @@ export const QuizEditorStudio: React.FC<{
                 <div className="row-between row-wrap" style={{ gap: 8 }}>
                   <div className="stack-xs" style={{ gap: 2 }}>
                     <span className="xs muted tabular-nums" style={{ fontWeight: 700 }}>
-                      Item {safeIdx + 1} of {items.length}
+                      {isArabic ? `العنصر ${safeIdx + 1} من ${items.length}` : `Item ${safeIdx + 1} of ${items.length}`}
                     </span>
                     <h2 className="card-title" style={{ margin: 0 }}>
-                      {TYPE_META[activeType].icon} {TYPE_META[activeType].label}
+                      {TYPE_META[activeType].icon} {isArabic ? TYPE_META[activeType].labelAr : TYPE_META[activeType].label}
                     </h2>
                   </div>
-                  <div className="quiz-studio-segmented" role="group" aria-label="Item format type">
+                  <div className="quiz-studio-segmented" role="group" aria-label={isArabic ? 'نوع البطاقة' : 'Item format type'}>
                     {(['SLIDE', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'TYPE_ANSWER', 'POLL'] as QuizQuestionType[]).map((t) => (
                       <button
                         key={t}
@@ -936,7 +1194,7 @@ export const QuizEditorStudio: React.FC<{
                         className={`quiz-studio-seg-btn ${activeType === t ? 'is-active' : ''}`}
                         onClick={() => switchItemType(t)}
                       >
-                        {TYPE_META[t].shortLabel}
+                        {isArabic ? TYPE_META[t].shortLabelAr : TYPE_META[t].shortLabel}
                       </button>
                     ))}
                   </div>
@@ -1274,9 +1532,11 @@ export const QuizEditorStudio: React.FC<{
               <div className="row-between row-wrap" style={{ gap: 8 }}>
                 <div className="stack-xs" style={{ gap: 2 }}>
                   <span className="xs muted" style={{ fontWeight: 700 }}>
-                    LIVE STAGE PREVIEW
+                    {isArabic ? 'معاينة العرض المباشر' : 'LIVE STAGE PREVIEW'}
                   </span>
-                  <strong className="small">How players see Item #{safeIdx + 1}</strong>
+                  <strong className="small">
+                    {isArabic ? `كيف يظهر العنصر #${safeIdx + 1} للاعبين` : `How players see Item #${safeIdx + 1}`}
+                  </strong>
                 </div>
                 {activeType !== 'SLIDE' ? (
                   <button
@@ -1285,7 +1545,13 @@ export const QuizEditorStudio: React.FC<{
                     className={`btn btn-sm ${previewReveal ? 'btn-primary' : 'btn-outline'}`}
                     onClick={() => setPreviewReveal((r) => !r)}
                   >
-                    {previewReveal ? 'Showing Answer Reveal' : 'Preview Reveal'}
+                    {previewReveal
+                      ? isArabic
+                        ? 'إظهار الإجابة الصحيحة'
+                        : 'Showing Answer Reveal'
+                      : isArabic
+                      ? 'معاينة الإجابة'
+                      : 'Preview Reveal'}
                   </button>
                 ) : null}
               </div>

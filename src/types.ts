@@ -653,6 +653,8 @@ export interface HostArcadeRoom {
   teamMetrics: Record<string, ArcadeTeamMetric>;
   players: Record<string, HostArcadePlayer>;
   messages?: RoomChatMessage[];
+  locked?: boolean;
+  kickedUids?: string[];
   updatedAtMs: number;
   bridgedCloudPin?: string;
 }

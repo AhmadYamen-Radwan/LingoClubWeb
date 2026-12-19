@@ -16,6 +16,7 @@ import {
   applyQuizAnswerScoreDelta,
   sanitizeMasterLeaderboardEntries,
 } from '../utils/gameScoreTransactions';
+import { isSpeakingControlTurn } from '../utils/sessionRecap';
 
 const CHANNEL_NAME = 'lingoclub_nearby_channel_v2';
 const STATE_KEY = 'lingoclub_nearby_hub_state_v2';
@@ -93,6 +94,8 @@ export interface LocalSpeakingRoom {
   challengeId: string;
   players: Record<string, LocalSpeakingPlayer>;
   turns: LocalSpeakingTurn[];
+  locked?: boolean;
+  kickedUids?: string[];
   updatedAtMs: number;
   bridgedCloudPin?: string;
 }
@@ -370,6 +373,12 @@ class NearbySyncService {
     if (!room) throw new Error(`No Host Arcade room found for PIN ${clean}.`);
 
     const existing = room.players[playerUid];
+    if (room.kickedUids?.includes(playerUid) && room.hostUid !== playerUid) {
+      throw new Error('You were removed from this Arcade room by the host.');
+    }
+    if (room.locked && room.hostUid !== playerUid && !existing) {
+      throw new Error('This Arcade room is locked by the host.');
+    }
     // Auto-balance team assignment if not explicitly picked
     let chosenTeamId = existing?.teamId || '';
     if (preferredTeamId && room.teams.some((t) => t.id === preferredTeamId)) {
@@ -545,6 +554,37 @@ class NearbySyncService {
     if (!room) return null;
     if (room.players && room.players[playerUid]) {
       delete room.players[playerUid];
+    }
+    room.teamMetrics = rebuildTeamMetrics(room);
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  setLocalArcadeLocked(roomCode: string, locked: boolean): HostArcadeRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.hostArcadeRooms[clean];
+    if (!room) return null;
+    room.locked = locked;
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'HOST_ARCADE_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  kickLocalArcadePlayer(roomCode: string, playerUid: string): HostArcadeRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.hostArcadeRooms[clean];
+    if (!room || !playerUid || room.hostUid === playerUid) return null;
+    if (room.players && room.players[playerUid]) {
+      delete room.players[playerUid];
+    }
+    const prevKicked = room.kickedUids || [];
+    if (!prevKicked.includes(playerUid)) {
+      room.kickedUids = [...prevKicked, playerUid];
     }
     room.teamMetrics = rebuildTeamMetrics(room);
     room.updatedAtMs = Date.now();
@@ -1179,6 +1219,12 @@ class NearbySyncService {
     const state = readHubState();
     const room = state.speakingRooms[clean];
     if (!room) throw new Error(`No Speaking Competition room found for PIN ${clean}.`);
+    if (room.kickedUids?.includes(playerUid) && room.hostUid !== playerUid) {
+      throw new Error('You were removed from this Speaking room by the host.');
+    }
+    if (room.locked && room.hostUid !== playerUid && !room.players[playerUid]) {
+      throw new Error('This Speaking room is locked by the host.');
+    }
     if (!room.players[playerUid]) {
       room.players[playerUid] = {
         playerUid,
@@ -1247,7 +1293,9 @@ class NearbySyncService {
     }
     room.turns = [...room.turns, turn].slice(-60);
     const p = room.players[turn.playerUid];
-    const playerTurns = room.turns.filter((t) => t.playerUid === turn.playerUid);
+    const playerTurns = room.turns.filter(
+      (t) => t.playerUid === turn.playerUid && !isSpeakingControlTurn(t)
+    );
     p.totalScore = playerTurns.reduce((s, t) => s + Number(t.totalScore || 0), 0);
     p.turnsPlayed = playerTurns.length;
     p.bestTurnScore = playerTurns.reduce((mx, t) => Math.max(mx, Number(t.totalScore || 0)), 0);
@@ -1280,6 +1328,36 @@ class NearbySyncService {
     }
     writeHubState(state);
     this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: clean });
+  }
+
+  setLocalSpeakingLocked(roomCode: string, locked: boolean): LocalSpeakingRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.speakingRooms[clean];
+    if (!room) return null;
+    room.locked = locked;
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: clean });
+    return room;
+  }
+
+  kickLocalSpeakingPlayer(roomCode: string, playerUid: string): LocalSpeakingRoom | null {
+    const clean = String(roomCode || '').trim().toUpperCase();
+    const state = readHubState();
+    const room = state.speakingRooms[clean];
+    if (!room || !playerUid || room.hostUid === playerUid) return null;
+    if (room.players && room.players[playerUid]) {
+      delete room.players[playerUid];
+    }
+    const prevKicked = room.kickedUids || [];
+    if (!prevKicked.includes(playerUid)) {
+      room.kickedUids = [...prevKicked, playerUid];
+    }
+    room.updatedAtMs = Date.now();
+    writeHubState(state);
+    this.broadcast({ type: 'SPEAKING_ROOM_UPDATED', roomCode: clean });
+    return room;
   }
 
   markLocalSpeakingBridged(roomCode: string, cloudPin: string): LocalSpeakingRoom | null {

@@ -5,6 +5,8 @@ import { CEFR_LEVELS } from '../utils/constants';
 import { CefrBadge } from '../components/CefrBadge';
 import { TrophyCanvas } from '../components/Canvas3D';
 import { SpeakingMilestoneModal } from '../components/SpeakingMilestoneModal';
+import { HostRoomControlDrawer } from '../components/HostRoomControlDrawer';
+import { filterVisibleSpeakingTurns } from '../utils/sessionRecap';
 import {
   LiveSpeechSnapshot,
   SpeechInputController,
@@ -96,6 +98,9 @@ export const SpeakingView: React.FC = () => {
     updateSpeakingRoomChallenge,
     submitSpeakingRoomTurn,
     leaveSpeakingRoom,
+    toggleSpeakingRoomLock,
+    kickSpeakingRoomPlayer,
+    syncSpeakingRoomNow,
     registerActiveSpeakingExit,
     isArabic,
     uiStrings,
@@ -509,7 +514,7 @@ export const SpeakingView: React.FC = () => {
 
   const duelMilestoneKey = `DUEL:${duelTurnNonce}:${roundNumber}:${playerTurnIdx}:${currentChallenge.id}:${milestoneGoal}`;
   const roomMilestoneKey = speakingRoom
-    ? `ROOM:${speakingRoom.roomCode}:${speakingRoom.roundNumber}:${roomChallenge.id}:${speakingRoom.turns.length}:${milestoneGoal}`
+    ? `ROOM:${speakingRoom.roomCode}:${speakingRoom.roundNumber}:${roomChallenge.id}:${filterVisibleSpeakingTurns(speakingRoom.turns).length}:${milestoneGoal}`
     : '';
 
   useEffect(() => {
@@ -1721,16 +1726,35 @@ export const SpeakingView: React.FC = () => {
           ) : (
             <div className="stack-md">
               <div className="host-pin-hero">
-                <div className="stack-xs" style={{ gap: 2 }}>
-                  <span className="xs" style={{ opacity: 0.85, fontWeight: 800 }}>
-                    {speakingRoomMode === 'CLOUD' ? '☁️ CLOUD' : '📡 LOCAL'} SPEAKING ROOM · ROUND {speakingRoom.roundNumber} · {Object.keys(speakingRoom.players).length} PLAYER(S)
-                  </span>
-                  <h2 className="section-title" style={{ margin: 0, color: '#FFFFFF' }}>
-                    {roomChallenge.title}
-                  </h2>
-                </div>
-                <div className="row-wrap">
-                  <div className="host-pin-code">{speakingRoom.roomCode}</div>
+                <div className="host-pin-hero-top">
+                  <div className="stack-xs" style={{ gap: 2 }}>
+                    <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+                      <span className="xs" style={{ opacity: 0.85, fontWeight: 800 }}>
+                        {speakingRoomMode === 'CLOUD' ? '☁️ CLOUD' : '📡 LOCAL'}{' '}
+                        {isArabic
+                          ? `غرفة المحادثة · الجولة ${speakingRoom.roundNumber} · ${Object.keys(speakingRoom.players).length} مشارك`
+                          : `SPEAKING ROOM · ROUND ${speakingRoom.roundNumber} · ${Object.keys(speakingRoom.players).length} PLAYER(S)`}
+                      </span>
+                      {speakingRoom.locked ? (
+                        <span
+                          className="badge-pill"
+                          data-testid="speaking-room-locked-badge"
+                          style={{
+                            background: 'rgba(255, 214, 102, 0.94)',
+                            color: '#3A2500',
+                            fontWeight: 800,
+                          }}
+                        >
+                          {isArabic ? '🔒 مغلقة' : '🔒 Locked'}
+                        </span>
+                      ) : null}
+                    </div>
+                    <h2 className="section-title" style={{ margin: 0, color: '#FFFFFF' }}>
+                      {roomChallenge.title}
+                    </h2>
+                  </div>
+                  <div className="row-wrap">
+                    <div className="host-pin-code">{speakingRoom.roomCode}</div>
                   {speakingRoomMode === 'LOCAL' && speakingRoom.hostUid === currentUid ? (
                     <button
                       type="button"
@@ -1787,9 +1811,41 @@ export const SpeakingView: React.FC = () => {
                       await leaveSpeakingRoom();
                     }}
                   >
-                    Leave Room
+                    {isArabic ? 'مغادرة الغرفة' : 'Leave Room'}
                   </button>
+                  </div>
                 </div>
+                {speakingRoom.hostUid === currentUid ? (
+                  <HostRoomControlDrawer
+                    locked={Boolean(speakingRoom.locked)}
+                    isArabic={isArabic}
+                    players={Object.values(speakingRoom.players || {})
+                      .filter((p) => p.playerUid !== speakingRoom.hostUid && p.playerUid !== currentUid)
+                      .map((p) => ({
+                        uid: p.playerUid,
+                        nickname: p.nickname,
+                        subtitle: `${p.totalScore} pts`,
+                      }))}
+                    onSyncNow={() => void syncSpeakingRoomNow(false)}
+                    onToggleLock={() => void toggleSpeakingRoomLock()}
+                    onKickPlayer={(uid) => {
+                      const target = speakingRoom.players?.[uid];
+                      void kickSpeakingRoomPlayer(uid, target?.nickname || 'Speaker');
+                    }}
+                    testIdPrefix="speaking-host-banner"
+                  />
+                ) : (
+                  <div className="host-pin-hero-controls">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      data-testid="speaking-player-sync-btn"
+                      onClick={() => void syncSpeakingRoomNow(false)}
+                    >
+                      {isArabic ? '↻ مزامنة' : '↻ Sync'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {speakingRoomMode === 'LOCAL' &&

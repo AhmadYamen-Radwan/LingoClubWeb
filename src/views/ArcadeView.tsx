@@ -6,6 +6,7 @@ import {
   Team,
 } from '../types';
 import { SyriaLiberationFlag } from '../components/SyriaLiberationFlag';
+import { HostRoomControlDrawer } from '../components/HostRoomControlDrawer';
 import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
 import { useSoundEffects } from '../hooks/useSoundEffects';
@@ -476,6 +477,9 @@ export const ArcadeView: React.FC = () => {
     sendHostArcadeChatMessage,
     deleteHostArcadeChatMessage,
     leaveHostArcadeRoom,
+    toggleArcadeRoomLock,
+    kickArcadeRoomPlayer,
+    syncArcadeRoomNow,
     teamContributions,
     isArabic,
     uiStrings,
@@ -2931,11 +2935,27 @@ export const ArcadeView: React.FC = () => {
                     {pinCopied ? '✓ Copied PIN' : '📋 Copy PIN'}
                   </button>
                   <span className="badge-pill card-soft-mint">
-                    {Object.keys(hostArcadeRoom.players).length} player(s) joined
+                    {isArabic
+                      ? `${Object.keys(hostArcadeRoom.players).length} لاعب منضم`
+                      : `${Object.keys(hostArcadeRoom.players).length} player(s) joined`}
                   </span>
+                  {hostArcadeRoom.locked ? (
+                    <span
+                      className="badge-pill"
+                      data-testid="arcade-room-locked-badge"
+                      style={{
+                        background: 'rgba(255, 214, 102, 0.94)',
+                        color: '#3A2500',
+                        fontWeight: 800,
+                      }}
+                    >
+                      {isArabic ? '🔒 مغلقة' : '🔒 Locked'}
+                    </span>
+                  ) : null}
                 </div>
                 <span className="xs muted">
-                  Active Game: <strong>{hostArcadeRoom.gameTitle}</strong> · Target: {hostArcadeRoom.targetTasks} tasks/team
+                  {isArabic ? 'اللعبة النشطة:' : 'Active Game:'} <strong>{hostArcadeRoom.gameTitle}</strong> ·{' '}
+                  {isArabic ? 'الهدف:' : 'Target:'} {hostArcadeRoom.targetTasks} {isArabic ? 'مهمة/فريق' : 'tasks/team'}
                 </span>
               </div>
 
@@ -3014,6 +3034,37 @@ export const ArcadeView: React.FC = () => {
                 )}
               </div>
             </div>
+            {isHostOfRoom ? (
+              <HostRoomControlDrawer
+                locked={Boolean(hostArcadeRoom.locked)}
+                isArabic={isArabic}
+                players={Object.values(hostArcadeRoom.players || {})
+                  .filter((p) => p.playerUid !== hostArcadeRoom.hostUid && p.playerUid !== currentUid)
+                  .map((p) => ({
+                    uid: p.playerUid,
+                    nickname: p.nickname,
+                    subtitle: `${p.points} pts`,
+                  }))}
+                onSyncNow={() => void syncArcadeRoomNow(false)}
+                onToggleLock={() => void toggleArcadeRoomLock()}
+                onKickPlayer={(uid) => {
+                  const target = hostArcadeRoom.players?.[uid];
+                  void kickArcadeRoomPlayer(uid, target?.nickname || 'Player');
+                }}
+                testIdPrefix="arcade-host-banner"
+              />
+            ) : (
+              <div className="host-pin-hero-controls">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  data-testid="arcade-player-sync-btn"
+                  onClick={() => void syncArcadeRoomNow(false)}
+                >
+                  {isArabic ? '↻ مزامنة' : '↻ Sync'}
+                </button>
+              </div>
+            )}
           </div>
 
           {hostArcadeMode === 'LOCAL' && !isHostOfRoom && hostArcadeRoom.bridgedCloudPin ? (

@@ -58,6 +58,13 @@ import { CefrBadge, AppHeroBanner } from '../components/CefrBadge';
 import { QuizGeneratorCard } from '../components/QuizGeneratorCard';
 import { QuizEditorStudio } from '../components/QuizEditorStudio';
 import { FormattedText } from '../components/FormattedText';
+import {
+  buildQuizRecapCsv,
+  buildQuizRecapText,
+  downloadRecapCsv,
+  RecapStandingRow,
+  slugifyRecapFilename,
+} from '../utils/sessionRecap';
 import { stripRichTextFormatting } from '../utils/richText';
 import { SyriaLiberationFlag } from '../components/SyriaLiberationFlag';
 import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
@@ -190,6 +197,7 @@ export const QuizArenaView: React.FC = () => {
   const [confirmKickUid, setConfirmKickUid] = useState<string | null>(null);
   const [hostManageOpen, setHostManageOpen] = useState(false);
   const [syncingRoom, setSyncingRoom] = useState(false);
+  const [projectorMode, setProjectorMode] = useState(false);
   const [roomTimeLeft, setRoomTimeLeft] = useState<number>(20);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
   const roomChatFeedRef = useRef<HTMLDivElement | null>(null);
@@ -204,6 +212,102 @@ export const QuizArenaView: React.FC = () => {
     const timer = window.setTimeout(() => setConfirmKickUid(null), 3500);
     return () => window.clearTimeout(timer);
   }, [confirmKickUid]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        setProjectorMode(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setProjectorMode(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  const toggleProjectorMode = () => {
+    sfx.playClick();
+    setProjectorMode((prev) => {
+      const next = !prev;
+      try {
+        if (next && document.documentElement?.requestFullscreen && !document.fullscreenElement) {
+          void document.documentElement.requestFullscreen().catch(() => {
+            // iPhone Safari fallback relies on .is-projector-mode CSS overlay
+          });
+        } else if (!next && document.fullscreenElement && document.exitFullscreen) {
+          void document.exitFullscreen().catch(() => {});
+        }
+      } catch {
+        // Safe fallback on browsers without Fullscreen API
+      }
+      return next;
+    });
+  };
+
+  const mapStandingsToRecapRows = (
+    list: Array<{
+      rank: number;
+      nickname: string;
+      score: number;
+      accuracyPct?: number;
+      streak?: number;
+      bestStreak?: number;
+      correctCount?: number;
+    }>
+  ): RecapStandingRow[] =>
+    list.map((s) => ({
+      rank: s.rank,
+      name: s.nickname,
+      score: s.score,
+      accuracyPct: s.accuracyPct,
+      streak: s.streak,
+      bestStreak: s.bestStreak,
+      correctCount: s.correctCount,
+    }));
+
+  const handleCopyRecapText = async (title: string, roomCode: string | null, rows: RecapStandingRow[]) => {
+    const text = buildQuizRecapText({ title, roomCode, standings: rows, isArabic });
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(isArabic ? 'تم نسخ ملخص النتائج!' : 'Session recap copied!', 'info');
+    } catch {
+      toast(isArabic ? 'تعذّر النسخ التلقائي.' : 'Could not copy recap automatically.', 'error');
+    }
+  };
+
+  const handleShareRecap = async (title: string, roomCode: string | null, rows: RecapStandingRow[]) => {
+    const text = buildQuizRecapText({ title, roomCode, standings: rows, isArabic });
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: isArabic ? `نتائج ${title}` : `${title} Recap`,
+          text,
+        });
+        return;
+      } catch {
+        // User cancelled or share failed; fall through to clipboard
+      }
+    }
+    await handleCopyRecapText(title, roomCode, rows);
+  };
+
+  const handleExportRecapCsv = (title: string, roomCode: string | null, rows: RecapStandingRow[]) => {
+    const csv = buildQuizRecapCsv(rows);
+    const filename = slugifyRecapFilename(title, roomCode);
+    const ok = downloadRecapCsv(filename, csv);
+    if (ok) {
+      toast(isArabic ? 'تم تنزيل ملف CSV للنتائج!' : 'Downloaded session recap CSV!', 'info');
+    } else {
+      toast(isArabic ? 'تعذّر تنزيل الملف.' : 'Could not download CSV recap.', 'error');
+    }
+  };
 
   useEffect(() => {
     try {
@@ -989,7 +1093,10 @@ export const QuizArenaView: React.FC = () => {
     };
 
     return (
-      <div className="stack-lg" data-testid="live-quiz-room">
+      <div
+        className={`stack-lg ${projectorMode ? 'is-projector-mode' : ''}`}
+        data-testid="live-quiz-room"
+      >
         {/* Prominent Host/Player PIN Control Header */}
         {(() => {
           const kickablePlayers = players.filter((p) => {
@@ -1056,7 +1163,27 @@ export const QuizArenaView: React.FC = () => {
                       }
                     }}
                   >
-                    {syncingRoom ? '↻ Syncing…' : '↻ Sync'}
+                    {syncingRoom
+                      ? isArabic
+                        ? '↻ جارٍ التحديث…'
+                        : '↻ Syncing…'
+                      : isArabic
+                      ? '↻ مزامنة'
+                      : '↻ Sync'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${projectorMode ? 'btn-amber' : 'host-banner-ghost-btn'}`}
+                    data-testid="host-banner-projector-btn"
+                    onClick={toggleProjectorMode}
+                  >
+                    {projectorMode
+                      ? isArabic
+                        ? '✕ خروج العرض'
+                        : '✕ Exit Projector'
+                      : isArabic
+                      ? '🖥️ وضع العرض'
+                      : '🖥️ Projector'}
                   </button>
                   {isHost ? (
                     <>
@@ -1067,7 +1194,13 @@ export const QuizArenaView: React.FC = () => {
                         aria-pressed={Boolean(room.locked)}
                         onClick={() => void toggleRoomLock()}
                       >
-                        {room.locked ? '🔒 Unlock Room' : '🔓 Lock Room'}
+                        {room.locked
+                          ? isArabic
+                            ? '🔒 فتح الغرفة'
+                            : '🔒 Unlock Room'
+                          : isArabic
+                          ? '🔓 قفل الغرفة'
+                          : '🔓 Lock Room'}
                       </button>
                       <button
                         type="button"
@@ -1076,7 +1209,7 @@ export const QuizArenaView: React.FC = () => {
                         aria-expanded={hostManageOpen}
                         onClick={() => setHostManageOpen((prev) => !prev)}
                       >
-                        🚫 Kick ({kickablePlayers.length})
+                        {isArabic ? `🚫 إزالة (${kickablePlayers.length})` : `🚫 Kick (${kickablePlayers.length})`}
                       </button>
                     </>
                   ) : null}
@@ -1996,17 +2129,49 @@ export const QuizArenaView: React.FC = () => {
               <div className="card stack-md" style={{ alignItems: 'center', textAlign: 'center' }}>
                 <TrophyCanvas size={112} />
                 <h2 className="display-title" style={{ margin: 0 }}>
-                  Final Club Podium!
+                  {isArabic ? 'منصة التتويج النهائية!' : 'Final Club Podium!'}
                 </h2>
                 <div style={{ width: '100%' }}>
                   <PostQuestionLeaderboardPanel
-                    title="Final Rankings"
+                    title={isArabic ? 'الترتيب النهائي' : 'Final Rankings'}
                     standings={revealStandings}
                     hostUid={room.hostUid}
                   />
                 </div>
+                <div className="recap-action-bar row-wrap" style={{ justifyContent: 'center', gap: 8 }} data-testid="live-podium-recap-bar">
+                  <button
+                    type="button"
+                    className="btn btn-mint btn-sm"
+                    data-testid="live-recap-share-btn"
+                    onClick={() =>
+                      void handleShareRecap(room.quizTitle, room.roomCode, mapStandingsToRecapRows(revealStandings))
+                    }
+                  >
+                    {isArabic ? '📤 مشاركة النتائج' : '📤 Share Recap'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    data-testid="live-recap-copy-btn"
+                    onClick={() =>
+                      void handleCopyRecapText(room.quizTitle, room.roomCode, mapStandingsToRecapRows(revealStandings))
+                    }
+                  >
+                    {isArabic ? '📋 نسخ الملخص' : '📋 Copy Summary'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    data-testid="live-recap-csv-btn"
+                    onClick={() =>
+                      handleExportRecapCsv(room.quizTitle, room.roomCode, mapStandingsToRecapRows(revealStandings))
+                    }
+                  >
+                    {isArabic ? '⬇️ تصدير CSV' : '⬇️ Download CSV'}
+                  </button>
+                </div>
                 <button type="button" className="btn btn-primary" onClick={() => void leaveRoom()}>
-                  Exit Podium
+                  {isArabic ? 'الخروج من المنصة' : 'Exit Podium'}
                 </button>
               </div>
             ) : null}
@@ -2232,14 +2397,49 @@ export const QuizArenaView: React.FC = () => {
               Final Score: <span className="mono tabular-nums">{soloRun.score.toLocaleString()}</span> pts
             </div>
             <div style={{ width: '100%', textAlign: 'left' }}>
-              <PostQuestionLeaderboardPanel title="Club Standings Comparison" standings={soloRevealStandings} />
+              <PostQuestionLeaderboardPanel
+                title={isArabic ? 'مقارنة ترتيب النادي' : 'Club Standings Comparison'}
+                standings={soloRevealStandings}
+              />
+            </div>
+            <div className="recap-action-bar row-wrap" style={{ justifyContent: 'center', gap: 8 }} data-testid="solo-podium-recap-bar">
+              <button
+                type="button"
+                className="btn btn-mint btn-sm"
+                data-testid="solo-recap-share-btn"
+                onClick={() =>
+                  void handleShareRecap(soloRun.quiz.title, null, mapStandingsToRecapRows(soloRevealStandings))
+                }
+              >
+                {isArabic ? '📤 مشاركة النتائج' : '📤 Share Recap'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                data-testid="solo-recap-copy-btn"
+                onClick={() =>
+                  void handleCopyRecapText(soloRun.quiz.title, null, mapStandingsToRecapRows(soloRevealStandings))
+                }
+              >
+                {isArabic ? '📋 نسخ الملخص' : '📋 Copy Summary'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                data-testid="solo-recap-csv-btn"
+                onClick={() =>
+                  handleExportRecapCsv(soloRun.quiz.title, null, mapStandingsToRecapRows(soloRevealStandings))
+                }
+              >
+                {isArabic ? '⬇️ تصدير CSV' : '⬇️ Download CSV'}
+              </button>
             </div>
             <div className="row-wrap">
               <button type="button" className="btn btn-primary" onClick={() => startSoloBlitz(soloRun.quiz)}>
-                Play Again
+                {isArabic ? 'العب مجدداً' : 'Play Again'}
               </button>
               <button type="button" className="btn btn-outline" onClick={() => setSoloRun(null)}>
-                Back to Quiz Clash
+                {isArabic ? 'العودة لساحة الاختبارات' : 'Back to Quiz Clash'}
               </button>
             </div>
           </div>
