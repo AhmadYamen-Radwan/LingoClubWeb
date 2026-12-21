@@ -21,7 +21,6 @@ import {
   SessionRecord,
   SrsRating,
   Team,
-  TeamBuzzerState,
   TeamContribution,
   ToastItem,
   UserProfile,
@@ -207,7 +206,6 @@ export interface AppContextValue {
   registerActiveSpeakingExit: (handler: ((skipRemote?: boolean) => Promise<void> | void) | null) => void;
   hostAlerts: HostAlert[];
   dismissHostAlert: (id: string) => void;
-  teamBuzzer: TeamBuzzerState;
   recentStickers: string[];
   recordStickerUsed: (stickerId: string) => void;
   toasts: ToastItem[];
@@ -356,18 +354,7 @@ export interface AppContextValue {
   toggleSpeakingRoomLock: () => Promise<void>;
   kickSpeakingRoomPlayer: (targetUid: string, nickname: string) => Promise<void>;
   syncSpeakingRoomNow: (silent?: boolean) => Promise<void>;
-  // Team Buzzer & Global Teams
-  openTeamBuzzer: (params: {
-    contextKey: string;
-    title: string;
-    prompt: string;
-    teams?: Team[];
-    sessionScores?: Record<string, number>;
-  }) => void;
-  closeTeamBuzzer: () => void;
-  triggerTeamBuzz: (team: Team) => void;
-  resolveTeamBuzz: (outcome: 'AWARDED' | 'WRONG', pointsDelta?: number) => void;
-  resetTeamBuzzLock: () => void;
+  // Global Teams
   upsertArcadeRoomScore: (params: {
     roomId: string;
     gameMode: string;

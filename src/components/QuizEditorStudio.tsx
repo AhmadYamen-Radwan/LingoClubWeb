@@ -113,8 +113,8 @@ function makeEmptyItem(type: QuizQuestionType, isArabic = false): QuizQuestion {
     return {
       prompt: isArabic ? 'اكتب الإجابة القصيرة الصحيحة: ____' : 'Type the missing keyword: ____',
       type: 'TYPE_ANSWER',
-      options: [isArabic ? 'الإجابة' : 'answer'],
-      acceptedAnswers: [isArabic ? 'الإجابة' : 'answer'],
+      options: [''],
+      acceptedAnswers: [],
       correctIndex: 0,
       timeLimitSec: 25,
       tip: '',
@@ -124,9 +124,7 @@ function makeEmptyItem(type: QuizQuestionType, isArabic = false): QuizQuestion {
     return {
       prompt: isArabic ? 'تصويت الفريق: ما رأيك في...؟' : 'Quick Poll: ==What is your pick?==',
       type: 'POLL',
-      options: isArabic
-        ? ['الخيار الأول', 'الخيار الثاني', 'الخيار الثالث', 'الخيار الرابع']
-        : ['Option A', 'Option B', 'Option C', 'Option D'],
+      options: ['', '', '', ''],
       correctIndex: 0,
       timeLimitSec: 18,
       tip: isArabic ? 'جولة تصويت مفتوحة بلا خصم نقاط!' : 'Open vote — no wrong answers!',
@@ -135,7 +133,7 @@ function makeEmptyItem(type: QuizQuestionType, isArabic = false): QuizQuestion {
   return {
     prompt: isArabic ? 'اكتب سؤال الاختيار من متعدد هنا' : 'Write your **multiple-choice** question here',
     type: 'MULTIPLE_CHOICE',
-    options: isArabic ? ['الخيار ١', 'الخيار ٢', 'الخيار ٣', 'الخيار ٤'] : ['Option 1', 'Option 2', 'Option 3', 'Option 4'],
+    options: ['', '', '', ''],
     correctIndex: 0,
     timeLimitSec: 20,
     tip: '',
@@ -1310,11 +1308,12 @@ export const QuizEditorStudio: React.FC<{
                       type="text"
                       dir="auto"
                       className="field"
+                      placeholder={language === 'AR' ? 'اكتب الإجابة الصحيحة...' : 'Enter the correct answer...'}
                       value={activeItem.options?.[0] || ''}
                       onChange={(e) => {
                         const val = e.target.value;
                         const others = (activeItem.acceptedAnswers || []).slice(1);
-                        updateActive({ options: [val], acceptedAnswers: [val, ...others] });
+                        updateActive({ options: [val], acceptedAnswers: [val, ...others].filter((s) => s.length > 0) });
                       }}
                     />
                   </div>
@@ -1327,12 +1326,13 @@ export const QuizEditorStudio: React.FC<{
                       type="text"
                       dir="auto"
                       className="field"
-                      value={(activeItem.acceptedAnswers || activeItem.options || []).join(', ')}
+                      placeholder={language === 'AR' ? 'مثال: جواب1، جواب2' : 'e.g. alibi, an alibi'}
+                      value={(activeItem.acceptedAnswers || activeItem.options || []).filter(Boolean).join(', ')}
                       onChange={(e) => {
                         const list = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
                         updateActive({
                           acceptedAnswers: list,
-                          options: [list[0] || activeItem.options?.[0] || ''],
+                          options: [list[0] || ''],
                         });
                       }}
                     />
@@ -1344,7 +1344,7 @@ export const QuizEditorStudio: React.FC<{
                     <span className="field-label" style={{ margin: 0 }}>
                       {activeType === 'POLL'
                         ? 'Poll Choices (every choice awards participation points)'
-                        : 'Answer Choices (mark the correct answer · supports Aa formatting)'}
+                        : 'Answer Choices (mark the correct answer)'}
                     </span>
                   </div>
                   <div className="quiz-studio-choices-grid">
@@ -1376,19 +1376,19 @@ export const QuizEditorStudio: React.FC<{
                               <span className="xs muted">Open Vote</span>
                             )}
                           </div>
-                          <RichTextField
+                          <input
                             id={`builder-choice-${optIdx}`}
-                            testId={`builder-choice-${optIdx}`}
+                            data-testid={`builder-choice-${optIdx}`}
+                            type="text"
+                            dir="auto"
+                            className={`field ${hasArabicChars(val) ? 'arabic-text' : ''}`}
                             value={val}
-                            onChange={(nextVal) => {
+                            onChange={(e) => {
                               const nextOpts = [...(activeItem.options || [])];
                               while (nextOpts.length <= optIdx) nextOpts.push('');
-                              nextOpts[optIdx] = nextVal;
+                              nextOpts[optIdx] = e.target.value;
                               updateActive({ options: nextOpts });
                             }}
-                            toolbarMode="focus"
-                            allowBlank={false}
-                            className={hasArabicChars(val) ? 'arabic-text' : ''}
                             placeholder={`Choice ${optIdx + 1}`}
                           />
                         </div>
@@ -1708,7 +1708,7 @@ export const QuizEditorStudio: React.FC<{
                               {idx === 0 ? '✓' : '✕'}
                             </span>
                             <span>
-                              <FormattedText text={opt} fallback={idx === 0 ? 'True' : 'False'} />
+                              {opt || (idx === 0 ? 'True' : 'False')}
                             </span>
                           </div>
                         );
@@ -1731,7 +1731,7 @@ export const QuizEditorStudio: React.FC<{
                               {KAHOOT_SHAPES[idx % 4]}
                             </span>
                             <span>
-                              <FormattedText text={opt} fallback={`Choice ${idx + 1}`} />
+                              {opt || `Choice ${idx + 1}`}
                             </span>
                           </div>
                         );

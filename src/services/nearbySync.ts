@@ -32,21 +32,6 @@ export interface LocalArcadeRoom {
   updatedAtMs: number;
 }
 
-export interface LocalBuzzerPacket {
-  contextKey: string;
-  title?: string;
-  prompt?: string;
-  teamId: string;
-  teamName: string;
-  playerUid: string;
-  playerName: string;
-  avatarColor: string;
-  lockUntilMs: number;
-  outcome?: 'PENDING' | 'AWARDED' | 'WRONG' | 'TIMEOUT';
-  pointsDelta?: number;
-  updatedAtMs?: number;
-}
-
 export interface LocalQuizRoomState extends QuizRoom {
   id: string;
   players: Record<string, RoomPlayer>;
@@ -105,7 +90,6 @@ interface HubStorageState {
   arcadeRooms: Record<string, LocalArcadeRoom>;
   hostArcadeRooms: Record<string, HostArcadeRoom>;
   speakingRooms: Record<string, LocalSpeakingRoom>;
-  buzzer: LocalBuzzerPacket | null;
 }
 
 export interface HubSnapshot {
@@ -113,14 +97,12 @@ export interface HubSnapshot {
   arcadeRooms: Record<string, LocalArcadeRoom>;
   hostArcadeRooms: Record<string, HostArcadeRoom>;
   speakingRooms: Record<string, LocalSpeakingRoom>;
-  buzzer: LocalBuzzerPacket | null;
 }
 
 export interface NearbyEvent {
   type: string;
   roomCode?: string;
   roomId?: string;
-  buzz?: LocalBuzzerPacket | null;
   contextKey?: string | null;
   message?: ChatMessage;
   teamId?: string;
@@ -135,17 +117,16 @@ export interface NearbyEvent {
 function readHubState(): HubStorageState {
   try {
     const raw = localStorage.getItem(STATE_KEY);
-    if (!raw) return { rooms: {}, arcadeRooms: {}, hostArcadeRooms: {}, speakingRooms: {}, buzzer: null };
+    if (!raw) return { rooms: {}, arcadeRooms: {}, hostArcadeRooms: {}, speakingRooms: {} };
     const parsed = JSON.parse(raw) as Partial<HubStorageState>;
     return {
       rooms: parsed.rooms || {},
       arcadeRooms: parsed.arcadeRooms || {},
       hostArcadeRooms: parsed.hostArcadeRooms || {},
       speakingRooms: parsed.speakingRooms || {},
-      buzzer: parsed.buzzer || null,
     };
   } catch {
-    return { rooms: {}, arcadeRooms: {}, hostArcadeRooms: {}, speakingRooms: {}, buzzer: null };
+    return { rooms: {}, arcadeRooms: {}, hostArcadeRooms: {}, speakingRooms: {} };
   }
 }
 
@@ -164,9 +145,6 @@ function writeHubState(state: HubStorageState): void {
     }
     for (const [scode, sr] of Object.entries(state.speakingRooms || {})) {
       if ((sr.updatedAtMs || 0) < cutoff) delete state.speakingRooms[scode];
-    }
-    if (state.buzzer && (state.buzzer.updatedAtMs || 0) < Date.now() - 5 * 60 * 1000) {
-      state.buzzer = null;
     }
     localStorage.setItem(STATE_KEY, JSON.stringify(state));
   } catch {
@@ -272,7 +250,6 @@ class NearbySyncService {
       arcadeRooms: state.arcadeRooms || {},
       hostArcadeRooms: state.hostArcadeRooms || {},
       speakingRooms: state.speakingRooms || {},
-      buzzer: state.buzzer || null,
     };
   }
 
@@ -719,26 +696,6 @@ class NearbySyncService {
       delete state.arcadeRooms[id];
       writeHubState(state);
       this.broadcast({ type: 'ARCADE_ROOM_SYNC', roomId: id });
-    }
-  }
-
-  sendBuzzerEvent(buzzPayload: LocalBuzzerPacket | null): LocalBuzzerPacket | null {
-    const state = readHubState();
-    const buzz: LocalBuzzerPacket | null = buzzPayload
-      ? { ...buzzPayload, updatedAtMs: Date.now() }
-      : null;
-    state.buzzer = buzz;
-    writeHubState(state);
-    this.broadcast({ type: 'TEAM_BUZZER', buzz });
-    return buzz;
-  }
-
-  clearBuzzerEvent(contextKey: string | null = null): void {
-    const state = readHubState();
-    if (!state.buzzer || !contextKey || state.buzzer.contextKey === contextKey) {
-      state.buzzer = null;
-      writeHubState(state);
-      this.broadcast({ type: 'TEAM_BUZZER', buzz: null, contextKey });
     }
   }
 

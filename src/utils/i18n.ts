@@ -138,9 +138,6 @@ export interface UiStrings {
     backHomeBtn: string;
     backArrow: string;
     cefrSelectAria: string;
-    teamBuzzerAria: string;
-    teamBuzzerTitle: string;
-    teamBuzzerPrompt: string;
     hostAlertHeader: (roomCode: string) => string;
     hostAlertDismissAria: (msg: string) => string;
     sfxMuted: string;
@@ -243,15 +240,12 @@ export interface UiStrings {
     ranksBtn: string;
     mistakesBtn: (count: number) => string;
     joinPinTitle: string;
-    buzzerBtn: string;
     pinInputLabel: string;
     pinPlaceholder: string;
     joinBtn: string;
     joinPinHint: string;
     invalidPinToast: string;
     pinNotFoundToast: string;
-    buzzerQuickTitle: string;
-    buzzerQuickPrompt: string;
     todaysQuestsHeading: string;
     questsDoneBadge: (done: number, total: number) => string;
     questDoneBadge: string;
@@ -367,9 +361,6 @@ export interface UiStrings {
     heading: string;
     liveMatchesSub: (count: number) => string;
     idleSub: string;
-    buzzerBtn: string;
-    buzzerTitle: string;
-    buzzerPrompt: string;
     hostMatchBtn: string;
     emptyPrompt: string;
     yourTeamTag: string;
@@ -417,7 +408,6 @@ export interface UiStrings {
     quizImportCsvBtn: string;
     arcadeTitle: string;
     arcadeSubtitle: (gamesCount: number) => string;
-    arcadeTeamBuzzerBtn: string;
     chatChannelsTitle: (count: number) => string;
     chatAddClubBtn: string;
     chatSendBtn: string;
@@ -484,7 +474,7 @@ const EN_STRINGS: UiStrings = {
     signInWithoutPopup: 'Sign in without popup →',
     offlineClubTitle: 'Instant Offline & Cross-Tab Club',
     offlineClubDesc:
-      'Play solo or host cross-tab local PIN quiz rooms, arcade teams & buzzers without an account.',
+      'Play solo or host cross-tab local PIN quiz rooms and arcade team battles without an account.',
     displayNameLabel: 'Your Display Name',
     displayNamePlaceholder: 'e.g., Maya, Omar, ليلى...',
     cefrLabel: 'Pick Your Starting CEFR Level',
@@ -514,7 +504,7 @@ const EN_STRINGS: UiStrings = {
         image: '/assets/img_quiz_arena.jpg',
         tag: 'PIN ROOMS',
         title: 'Live Quiz Clash',
-        desc: 'Host slides, polls & fast buzzers',
+        desc: 'Host slides, polls & live quizzes',
       },
       {
         id: 'arcade',
@@ -540,9 +530,6 @@ const EN_STRINGS: UiStrings = {
     backHomeBtn: '← Home',
     backArrow: '←',
     cefrSelectAria: 'Active CEFR level',
-    teamBuzzerAria: 'Open Team Fast-Buzz Arena',
-    teamBuzzerTitle: 'Team Buzzer',
-    teamBuzzerPrompt: 'Buzz in first to claim the floor!',
     hostAlertHeader: (roomCode) => `HOST ALERT · ROOM ${roomCode}`,
     hostAlertDismissAria: (msg) => `Dismiss notification: ${msg}`,
     sfxMuted: 'Muted',
@@ -688,15 +675,12 @@ const EN_STRINGS: UiStrings = {
     ranksBtn: '🏆 Ranks',
     mistakesBtn: (count) => `📝 Mistakes (${count})`,
     joinPinTitle: 'Join Live PIN Room',
-    buzzerBtn: '🚨 Buzzer',
     pinInputLabel: '6-character Room PIN',
     pinPlaceholder: 'ENTER 6-CHAR PIN',
     joinBtn: 'Join',
     joinPinHint: 'Works for both Quiz Clash and Host Multiplayer Arcade room PINs.',
     invalidPinToast: 'Enter a 6-character Room PIN.',
     pinNotFoundToast: 'Room PIN not found in Quiz or Arcade.',
-    buzzerQuickTitle: 'Instant Room Buzzer',
-    buzzerQuickPrompt: 'Tap a team button first to lock for 5 seconds!',
     todaysQuestsHeading: "Today's Quests",
     questsDoneBadge: (done, total) => `${done}/${total} done`,
     questDoneBadge: '✓ Done',
@@ -864,10 +848,7 @@ const EN_STRINGS: UiStrings = {
     ariaLabel: 'Global Team Standings',
     heading: 'Global Team Standings (Top 5)',
     liveMatchesSub: (count) => `${count} live host multiplayer match(es) active right now`,
-    idleSub: 'Live combined scores across host multiplayer rooms & team buzzers',
-    buzzerBtn: '🚨 Buzzer',
-    buzzerTitle: 'Club Team Buzzer',
-    buzzerPrompt: 'First team to buzz gets 5 seconds to answer!',
+    idleSub: 'Live combined scores across host multiplayer rooms',
     hostMatchBtn: '🎮 Host Match',
     emptyPrompt: 'Host a multiplayer Arcade or Quiz match to start scoring team points!',
     yourTeamTag: '(Your Team)',
@@ -911,7 +892,7 @@ const EN_STRINGS: UiStrings = {
     puzzlesSubtitle: 'Freshly shuffled sentences, collocations & blanks every session',
     shufflePuzzlesBtn: '🎲 Shuffle Puzzles',
     guessingTitle: '🎭 Taboo & Act Guessing',
-    guessingSubtitle: '60-second party guessing rounds with forbidden words & Team Buzzer support',
+    guessingSubtitle: '60-second party guessing rounds with forbidden words',
     roleplayTitle: '🎙️ Roleplay Stage',
     roleplaySubtitle: 'Perform A/B dialogues, trigger plot twists & practice with Speech Coach',
     speakingTitle: '🗣️ Speaking Competitions',
@@ -928,7 +909,6 @@ const EN_STRINGS: UiStrings = {
     arcadeTitle: '🎮 Interactive Arcade',
     arcadeSubtitle: (gamesCount) =>
       `${gamesCount} games (English, Roblox Worlds & Arabic) · Solo or Host Multiplayer PIN Rooms`,
-    arcadeTeamBuzzerBtn: '🚨 Team Buzzer',
     chatChannelsTitle: (count) => `Club Channels (${count})`,
     chatAddClubBtn: '+ Add Club',
     chatSendBtn: 'Send',
@@ -1029,7 +1009,7 @@ const AR_STRINGS: UiStrings = {
         image: '/assets/img_quiz_arena.jpg',
         tag: 'غرف PIN',
         title: 'مسابقات كلاش المباشرة',
-        desc: 'شرائح تعليمية وتصويت وجرس سريع',
+        desc: 'شرائح تعليمية وتصويت ومسابقات مباشرة',
       },
       {
         id: 'arcade',
@@ -1055,9 +1035,6 @@ const AR_STRINGS: UiStrings = {
     backHomeBtn: '→ الرئيسية',
     backArrow: '→',
     cefrSelectAria: 'مستوى CEFR النشط',
-    teamBuzzerAria: 'افتح ساحة الجرس السريع للفرق',
-    teamBuzzerTitle: 'جرس الفرق',
-    teamBuzzerPrompt: 'اكبس الجرس أول واحد لتحجز الدور!',
     hostAlertHeader: (roomCode) => `تنبيه المضيف · غرفة ${roomCode}`,
     hostAlertDismissAria: (msg) => `إخفاء التنبيه: ${msg}`,
     sfxMuted: 'مكتوم',
@@ -1202,15 +1179,12 @@ const AR_STRINGS: UiStrings = {
     ranksBtn: '🏆 الترتيب',
     mistakesBtn: (count) => `📝 الأخطاء (${count})`,
     joinPinTitle: 'فوت عغرفة برمز PIN',
-    buzzerBtn: '🚨 الجرس',
     pinInputLabel: 'رمز الغرفة من 6 خانات',
     pinPlaceholder: 'دخل الرمز (6 خانات)',
     joinBtn: 'فوت',
     joinPinHint: 'بيشتغل مع رموز PIN لغرف المسابقات وغرف الأركيد الجماعية.',
     invalidPinToast: 'دخل رمز غرفة مكوّن من 6 أحرف أو أرقام.',
     pinNotFoundToast: 'ما لقينا غرفة بهالرمز لا بالمسابقات ولا بالأركيد.',
-    buzzerQuickTitle: 'جرس الغرفة الفوري',
-    buzzerQuickPrompt: 'اكبس زر فريقك أول واحد لتحجز الدور لمدة 5 ثواني!',
     todaysQuestsHeading: 'مهام اليوم',
     questsDoneBadge: (done, total) => `جاهز ${done}/${total}`,
     questDoneBadge: '✓ خلّصت',
@@ -1379,10 +1353,7 @@ const AR_STRINGS: UiStrings = {
     ariaLabel: 'ترتيب الفرق العالمي',
     heading: 'ترتيب الفرق العالمي (أفضل 5)',
     liveMatchesSub: (count) => `في ${count} مباراة جماعية شغّالة مباشر هلق`,
-    idleSub: 'مجموع النقاط المباشر عبر غرف الأركيد وأجراس الفرق',
-    buzzerBtn: '🚨 الجرس',
-    buzzerTitle: 'جرس النادي للفرق',
-    buzzerPrompt: 'أول فريق بيكبس الجرس بياخد 5 ثواني ليجاوب!',
+    idleSub: 'مجموع النقاط المباشر عبر غرف الأركيد الجماعية',
     hostMatchBtn: '🎮 استضف تحدّي',
     emptyPrompt: 'استضف مباراة أركيد أو مسابقة لتبلّشوا تجميع نقاط الفريق!',
     yourTeamTag: '(فريقك)',
@@ -1426,7 +1397,7 @@ const AR_STRINGS: UiStrings = {
     puzzlesSubtitle: 'جمل متلخبطة، توصيل عبارات وتعبئة فراغات متجددة بكل جلسة',
     shufflePuzzlesBtn: '🎲 خلط الألغاز',
     guessingTitle: '🎭 لعبة التابو والتمثيل',
-    guessingSubtitle: 'جولات تخمين سريعة مدتها 60 ثانية مع كلمات ممنوعة ودعم جرس الفرق',
+    guessingSubtitle: 'جولات تخمين سريعة مدتها 60 ثانية مع كلمات ممنوعة',
     roleplayTitle: '🎙️ مسرح المحادثة والتمثيل',
     roleplaySubtitle: 'مثّل حوارات بين شخصيتين، جرّب مفاجآت القصة وتدرّب مع مدرّب النطق',
     speakingTitle: '🗣️ حلبة منافسات التحدّث',
@@ -1443,7 +1414,6 @@ const AR_STRINGS: UiStrings = {
     arcadeTitle: '🎮 صالة الأركيد التفاعلية',
     arcadeSubtitle: (gamesCount) =>
       `${gamesCount} لعبة (إنجليزي، عوالم روبلكس وعربي) · لعب فردي أو غرف فرق برمز PIN`,
-    arcadeTeamBuzzerBtn: '🚨 جرس الفرق',
     chatChannelsTitle: (count) => `قنوات النادي (${count})`,
     chatAddClubBtn: '+ إضافة نادي',
     chatSendBtn: 'إرسال',

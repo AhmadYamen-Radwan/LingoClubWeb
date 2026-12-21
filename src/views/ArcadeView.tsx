@@ -3,7 +3,6 @@ import {
   ActivityType,
   DifficultyLevel,
   StickerItem,
-  Team,
 } from '../types';
 import { HostRoomControlDrawer } from '../components/HostRoomControlDrawer';
 import { useApp } from '../context/AppContext';
@@ -466,7 +465,6 @@ export const ArcadeView: React.FC = () => {
     awardActivity,
     recordMistake,
     togglePinEvidence,
-    openTeamBuzzer,
     signInWithGoogle,
     hostArcadeRoom,
     hostArcadeMode,
@@ -671,21 +669,6 @@ export const ArcadeView: React.FC = () => {
 
   const isHostOfRoom = Boolean(hostArcadeRoom && hostArcadeRoom.hostUid === currentUid);
   const myRoomTeamId = hostArcadeRoom?.players[currentUid]?.teamId || hostArcadeRoom?.teams[0]?.id;
-
-  const buzzerTeamsFromRoom: Team[] | undefined = useMemo(() => {
-    if (!hostArcadeRoom) return undefined;
-    return hostArcadeRoom.teams.map((t) => ({
-      id: t.id,
-      name: t.name,
-      cefrLevel: profile.learningLevel,
-      motto: t.motto,
-      accentColor: t.accentColor,
-      leaderUid: hostArcadeRoom.hostUid,
-      leaderName: hostArcadeRoom.hostName,
-      channelKind: 'TEAM',
-      memberCount: hostArcadeRoom.teamMetrics[t.id]?.memberNames.length || 1,
-    }));
-  }, [hostArcadeRoom, profile.learningLevel]);
 
   const recordArcadeOutcome = useCallback(
     (correct: boolean, pointsDelta: number, streakVal: number, eventLabel: string) => {
@@ -1378,21 +1361,6 @@ export const ArcadeView: React.FC = () => {
               }}
             >
               {showLiveDashInGame ? 'Hide Team Dash' : '📊 Live Team Dash'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => {
-                playSoundEffect('buzzer-press');
-                openTeamBuzzer({
-                  contextKey: `arcade_host_${hostArcadeRoom.roomCode}`,
-                  title: hostArcadeRoom.gameTitle || 'Host Arcade Buzzer',
-                  prompt: waves[waveIdx]?.targetLabel || 'Fastest team to buzz wins +100 pts!',
-                  teams: buzzerTeamsFromRoom,
-                });
-              }}
-            >
-              🚨 Buzzer (5s)
             </button>
           </div>
         </div>
@@ -2858,23 +2826,6 @@ export const ArcadeView: React.FC = () => {
             </button>
             <button
               type="button"
-              className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => {
-                playSoundEffect('buzzer-press');
-                openTeamBuzzer({
-                  contextKey: `arcade_${activeMode}`,
-                  title: activeDef?.title || (isArabic ? 'جرس الأركيد' : 'Arcade Buzzer'),
-                  prompt: isArabic
-                    ? 'اضغط أولاً لكسب +100 نقطة للفريق!'
-                    : 'Buzz in first to win +100 team points!',
-                  teams: buzzerTeamsFromRoom,
-                });
-              }}
-            >
-              {isArabic ? '🚨 الجرس' : '🚨 Buzzer'}
-            </button>
-            <button
-              type="button"
               className="btn-icon"
               aria-label={isArabic ? 'فتح المحادثة' : 'Open Club Lounge'}
               onClick={() => setChatOpen(true)}
@@ -2911,21 +2862,6 @@ export const ArcadeView: React.FC = () => {
           </span>
         </div>
         <div className="row">
-          <button
-            type="button"
-            className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
-            onClick={() => {
-              playSoundEffect('buzzer-press');
-              openTeamBuzzer({
-                contextKey: 'arcade_hub',
-                title: uiStrings.nav.teamBuzzerTitle,
-                prompt: uiStrings.nav.teamBuzzerPrompt,
-                teams: buzzerTeamsFromRoom,
-              });
-            }}
-          >
-            {uiStrings.views.arcadeTeamBuzzerBtn}
-          </button>
           <button
             type="button"
             className="btn-icon"

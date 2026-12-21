@@ -29,7 +29,6 @@ import {
   ScoreRecord,
   SessionRecord,
   Team,
-  TeamBuzzerState,
   TeamContribution,
   UserProfile,
   WeeklyProgressRecord,
@@ -267,27 +266,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   isOfflineModeRef.current = isOfflineMode;
   const pendingSyncCountRef = useRef<number>(pendingSyncCount);
   pendingSyncCountRef.current = pendingSyncCount;
-
-  const [teamBuzzer, setTeamBuzzer] = useState<TeamBuzzerState>(() => ({
-    open: false,
-    contextKey: 'global',
-    title: 'Team Fast-Buzz Arena',
-    prompt: 'Buzz in first to lock the floor for 5 seconds!',
-    teams: DEFAULT_BATTLE_TEAMS.map((t) => ({
-      id: t.id,
-      name: t.name,
-      cefrLevel: CefrLevel.B1,
-      motto: t.motto,
-      accentColor: t.accentColor,
-      leaderUid: 'club',
-      leaderName: 'Team Lead',
-      channelKind: 'TEAM',
-      memberCount: 4,
-    })),
-    activeBuzz: null,
-    sessionScores: {},
-    buzzHistory: [],
-  }));
 
   const [recentStickers, setRecentStickers] = useState<string[]>(() => offlineStore.getRecentStickers());
 
@@ -765,28 +743,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return nextRoom;
       });
 
-      if (snap.buzzer) {
-        setTeamBuzzer((prev) => {
-          if (!prev.open && prev.contextKey !== snap.buzzer?.contextKey) return prev;
-          return {
-            ...prev,
-            activeBuzz:
-              snap.buzzer && snap.buzzer.lockUntilMs > Date.now()
-                ? {
-                    teamId: snap.buzzer.teamId,
-                    teamName: snap.buzzer.teamName,
-                    playerUid: snap.buzzer.playerUid,
-                    playerName: snap.buzzer.playerName,
-                    avatarColor: snap.buzzer.avatarColor,
-                    lockUntilMs: snap.buzzer.lockUntilMs,
-                  }
-                : null,
-          };
-        });
-      } else {
-        setTeamBuzzer((prev) => (prev.activeBuzz ? { ...prev, activeBuzz: null } : prev));
-      }
-
       const currentLocalQuiz = roomSessionRef.current;
       if (currentLocalQuiz && currentLocalQuiz.mode === 'LOCAL' && !snap.rooms[currentLocalQuiz.roomCode]) {
         const closedCode = currentLocalQuiz.roomCode;
@@ -905,9 +861,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             return next;
           });
         }
-      }
-      if (ev.type === 'TEAM_BUZZER' && ev.buzz && ev.fromTab !== nearbySync.tabId) {
-        sfxRef.current.playBuzzer();
       }
       syncLocalRooms();
     });
@@ -3489,7 +3442,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isHost: true,
         updatedAtMs: Date.now(),
       });
-      sfx.playBuzzer();
+      sfx.playSuccess();
       toast(
         `Speaking Room ${created.roomCode} created (${mode === 'CLOUD' ? 'Cloud Live' : 'Local Cross-Tab'})!`,
         'info'
@@ -5283,144 +5236,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [roomSession, toast]
   );
 
-  // Team Buzzer Controls
-  const openTeamBuzzer = useCallback<AppContextValue['openTeamBuzzer']>(
-    ({ contextKey, title, prompt, teams: customTeams, sessionScores }) => {
-      const buzzerTeams =
-        customTeams && customTeams.length > 0
-          ? customTeams
-          : DEFAULT_BATTLE_TEAMS.map((t) => ({
-              id: t.id,
-              name: t.name,
-              cefrLevel: CefrLevel.B1,
-              motto: t.motto,
-              accentColor: t.accentColor,
-              leaderUid: 'club',
-              leaderName: 'Team Lead',
-              channelKind: 'TEAM',
-              memberCount: 4,
-            }));
-
-      setTeamBuzzer((prev) => ({
-        ...prev,
-        open: true,
-        contextKey,
-        title,
-        prompt,
-        teams: buzzerTeams,
-        sessionScores: sessionScores ?? prev.sessionScores,
-      }));
-      sfx.playClick();
-    },
-    [sfx]
-  );
-
-  const closeTeamBuzzer = useCallback(() => {
-    setTeamBuzzer((prev) => ({ ...prev, open: false }));
-  }, []);
-
-  const triggerTeamBuzz = useCallback(
-    (team: Team) => {
-      if (teamBuzzer.activeBuzz && teamBuzzer.activeBuzz.lockUntilMs > Date.now()) {
-        return;
-      }
-      const lockUntilMs = Date.now() + 5000;
-      const packet = {
-        contextKey: teamBuzzer.contextKey,
-        title: teamBuzzer.title,
-        prompt: teamBuzzer.prompt,
-        teamId: team.id,
-        teamName: team.name,
-        playerUid: currentUid,
-        playerName: profile.displayName,
-        avatarColor: avatarColorForTag(team.accentColor),
-        lockUntilMs,
-      };
-      nearbySync.sendBuzzerEvent(packet);
-      sfx.playBuzzer();
-      haptics.trigger('buzzer');
-      setTeamBuzzer((prev) => ({
-        ...prev,
-        activeBuzz: {
-          teamId: packet.teamId,
-          teamName: packet.teamName,
-          playerUid: packet.playerUid,
-          playerName: packet.playerName,
-          avatarColor: packet.avatarColor,
-          lockUntilMs,
-        },
-        buzzHistory: [
-          {
-            id: `bz_${Date.now()}`,
-            teamId: team.id,
-            teamName: team.name,
-            playerName: profile.displayName,
-            outcome: 'PENDING' as const,
-            pointsDelta: 0,
-            atMs: Date.now(),
-          },
-          ...prev.buzzHistory,
-        ].slice(0, 12),
-      }));
-    },
-    [currentUid, haptics, profile.displayName, sfx, teamBuzzer.activeBuzz, teamBuzzer.contextKey, teamBuzzer.prompt, teamBuzzer.title]
-  );
-
-  const resolveTeamBuzz = useCallback(
-    (outcome: 'AWARDED' | 'WRONG', pointsDelta = 100) => {
-      const active = teamBuzzer.activeBuzz;
-      if (!active) return;
-      if (outcome === 'AWARDED') {
-        sfx.playSuccess();
-        haptics.trigger('success');
-        const updatedContribs = offlineStore.addTeamContribution({
-          teamId: active.teamId,
-          teamName: active.teamName,
-          playerName: active.playerName,
-          avatarColor: active.avatarColor,
-          points: pointsDelta,
-          title: `Buzzer: ${teamBuzzer.title}`,
-          gameMode: 'TEAM_BUZZER',
-          cefrLevel: String(profile.learningLevel),
-          accuracyPct: 100,
-          createdAtMs: Date.now(),
-        });
-        setTeamContributions(updatedContribs);
-        toast(`+${pointsDelta} pts awarded to ${active.teamName}!`, 'info');
-      } else {
-        sfx.playError();
-        haptics.trigger('error');
-        toast(`${active.teamName} missed — buzzer unlocked!`, 'info');
-      }
-
-      nearbySync.clearBuzzerEvent(teamBuzzer.contextKey);
-      setTeamBuzzer((prev) => {
-        const nextScores = { ...prev.sessionScores };
-        if (outcome === 'AWARDED') {
-          nextScores[active.teamId] = (nextScores[active.teamId] || 0) + pointsDelta;
-        }
-        const nextHistory = prev.buzzHistory.map((item, idx) =>
-          idx === 0 && item.outcome === 'PENDING'
-            ? { ...item, outcome, pointsDelta: outcome === 'AWARDED' ? pointsDelta : 0 }
-            : item
-        );
-        return {
-          ...prev,
-          activeBuzz: null,
-          sessionScores: nextScores,
-          buzzHistory: nextHistory,
-        };
-      });
-    },
-    [haptics, profile.learningLevel, sfx, teamBuzzer.activeBuzz, teamBuzzer.contextKey, teamBuzzer.title, toast]
-  );
-
-  const resetTeamBuzzLock = useCallback(() => {
-    nearbySync.clearBuzzerEvent(teamBuzzer.contextKey);
-    setTeamBuzzer((prev) => ({ ...prev, activeBuzz: null }));
-    sfx.playClick();
-  }, [sfx, teamBuzzer.contextKey]);
-
   const upsertArcadeRoomScore = useCallback<AppContextValue['upsertArcadeRoomScore']>(
     (params) => {
       nearbySync.upsertActiveArcadeRoom(params);
@@ -5783,7 +5598,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       registerActiveSpeakingExit,
       hostAlerts,
       dismissHostAlert,
-      teamBuzzer,
       recentStickers,
       recordStickerUsed,
       toasts,
@@ -5847,11 +5661,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toggleSpeakingRoomLock,
       kickSpeakingRoomPlayer,
       syncSpeakingRoomNow,
-      openTeamBuzzer,
-      closeTeamBuzzer,
-      triggerTeamBuzz,
-      resolveTeamBuzz,
-      resetTeamBuzzLock,
       upsertArcadeRoomScore,
       removeArcadeRoomScore,
     }),
@@ -5865,7 +5674,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       awardActivity,
       cardMasteryMap,
       clearMistakes,
-      closeTeamBuzzer,
       cloudQuizRooms,
       cloudSpeakingRooms,
       cloudSyncState,
@@ -5922,7 +5730,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       messagesByTeam,
       mistakes,
       navigate,
-      openTeamBuzzer,
       pendingSyncCount,
       prepareEnterRoomSession,
       profile,
@@ -5940,9 +5747,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       removeClub,
       reportCloudMetadata,
       resetLanguageToSystem,
-      resetTeamBuzzLock,
       resolveMistake,
-      resolveTeamBuzz,
       roomSession,
       route,
       saveCustomDeck,
@@ -5970,7 +5775,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       submitSpeakingRoomTurn,
       switchHostArcadeTeam,
       syncQuizRoomNow,
-      teamBuzzer,
       teamContributions,
       teams,
       theme,
@@ -5994,7 +5798,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       toasts,
       trackCloudSync,
       triggerConfetti,
-      triggerTeamBuzz,
       uiStrings,
       updateCustomDeck,
       updateCustomQuiz,

@@ -23,7 +23,6 @@ interface GuessingOutcome {
 export const GuessingView: React.FC = () => {
   const {
     awardActivity,
-    openTeamBuzzer,
     sfx,
     toast,
     triggerConfetti,
@@ -271,21 +270,6 @@ export const GuessingView: React.FC = () => {
           </span>
 
           <div className="row" style={{ gap: 6 }}>
-            <button
-              type="button"
-              className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() =>
-                openTeamBuzzer({
-                  contextKey: 'guessing_party',
-                  title: isArabic ? 'جرس تحدي الكلمات' : 'Party Word Buzzer',
-                  prompt: isArabic
-                    ? `صف كلمة "${curCard?.word}" دون قول الكلمات الممنوعة!`
-                    : `Describe "${curCard?.word}" without using forbidden words!`,
-                })
-              }
-            >
-              {isArabic ? '🚨 الجرس' : '🚨 Buzzer'}
-            </button>
             <button
               type="button"
               className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}

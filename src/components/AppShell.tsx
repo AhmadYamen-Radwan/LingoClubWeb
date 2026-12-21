@@ -2,7 +2,6 @@ import React from 'react';
 import { AppRoute } from '../types';
 import { useApp } from '../context/AppContext';
 import { CEFR_LEVELS } from '../utils/constants';
-import { TeamBuzzerOverlay } from './TeamBuzzerOverlay';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguageToggle } from './LanguageToggle';
 import { CloudSyncIndicator } from './CloudSyncIndicator';
@@ -54,7 +53,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     toasts,
     confettiVersion,
     confettiPreset,
-    openTeamBuzzer,
     isArabic,
     uiStrings,
   } = useApp();
@@ -164,22 +162,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
                 <button
                   type="button"
-                  className="btn-icon topbar-buzzer-btn"
-                  aria-label={navStrings.teamBuzzerAria}
-                  title={navStrings.teamBuzzerTitle}
-                  onClick={() =>
-                    openTeamBuzzer({
-                      contextKey: 'global_header',
-                      title: navStrings.teamBuzzerTitle,
-                      prompt: navStrings.teamBuzzerPrompt,
-                    })
-                  }
-                >
-                  🚨
-                </button>
-
-                <button
-                  type="button"
                   className={`sfx-toggle-btn ${sfx.muted ? 'is-muted' : 'is-active'}`}
                   data-testid="sfx-mute-toggle"
                   aria-label={sfx.muted ? navStrings.sfxEnableAria : navStrings.sfxMuteAria}
@@ -265,7 +247,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
       ) : null}
 
-      <TeamBuzzerOverlay />
       <ConfettiOverlay trigger={confettiVersion} preset={confettiPreset} />
     </div>
   );

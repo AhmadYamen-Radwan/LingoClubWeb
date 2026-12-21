@@ -568,32 +568,6 @@ export interface HostAlert {
   createdAtMs: number;
 }
 
-export interface TeamBuzzerState {
-  open: boolean;
-  contextKey: string;
-  title: string;
-  prompt: string;
-  teams: Team[];
-  activeBuzz: {
-    teamId: string;
-    teamName: string;
-    playerUid: string;
-    playerName: string;
-    avatarColor: string;
-    lockUntilMs: number;
-  } | null;
-  sessionScores: Record<string, number>;
-  buzzHistory: Array<{
-    id: string;
-    teamId: string;
-    teamName: string;
-    playerName: string;
-    outcome: 'PENDING' | 'AWARDED' | 'WRONG' | 'TIMEOUT';
-    pointsDelta: number;
-    atMs: number;
-  }>;
-}
-
 export interface RevealStandingEntry {
   playerUid: string;
   nickname: string;

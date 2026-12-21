@@ -1893,7 +1893,7 @@ export const QuizArenaView: React.FC = () => {
                           <span className="tf-tile-badge" aria-hidden="true">
                             {idx === 0 ? '✓' : '✕'}
                           </span>
-                          <span><FormattedText text={opt} /></span>
+                          <span>{opt}</span>
                         </button>
                       ))}
                     </div>
@@ -1916,7 +1916,7 @@ export const QuizArenaView: React.FC = () => {
                           <span className="kahoot-shape-badge" aria-hidden="true">
                             {KAHOOT_SHAPES[idx % 4]}
                           </span>
-                          <span><FormattedText text={opt} /></span>
+                          <span>{opt}</span>
                         </button>
                       ))}
                     </div>
@@ -1970,7 +1970,7 @@ export const QuizArenaView: React.FC = () => {
                           className={`badge-pill ${hasArabicChars(correctOpt) ? 'arabic-text' : ''}`}
                           style={{ background: 'var(--tertiary-soft)', color: 'var(--on-tertiary-soft)' }}
                         >
-                          ✓ <bdi dir={resolveTextDirection(correctOpt)}><FormattedText text={correctOpt} /></bdi>
+                          ✓ <bdi dir={resolveTextDirection(correctOpt)}>{correctOpt}</bdi>
                         </span>
                       );
                     })()}
@@ -2033,7 +2033,7 @@ export const QuizArenaView: React.FC = () => {
                             <div key={idx} className="poll-bar-row">
                               <div className="row-between">
                                 <span dir={resolveTextDirection(opt)} className={`small ${hasArabicChars(opt) ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
-                                  {KAHOOT_SHAPES[idx % 4]} <FormattedText text={opt} />
+                                  {KAHOOT_SHAPES[idx % 4]} {opt}
                                 </span>
                                 <span className="mono xs tabular-nums" style={{ fontWeight: 800 }}>
                                   {votes} ({pct}%)
@@ -2084,7 +2084,7 @@ export const QuizArenaView: React.FC = () => {
                                   whiteSpace: 'nowrap',
                                 }}
                               >
-                                {KAHOOT_SHAPES[idx % 4]} <FormattedText text={opt} />
+                                {KAHOOT_SHAPES[idx % 4]} {opt}
                               </span>
                             </div>
                           );
@@ -2723,7 +2723,7 @@ export const QuizArenaView: React.FC = () => {
                       <span className="tf-tile-badge" aria-hidden="true">
                         {idx === 0 ? '✓' : '✕'}
                       </span>
-                      <span><FormattedText text={opt} /></span>
+                      <span>{opt}</span>
                     </button>
                   );
                 })}
@@ -2750,7 +2750,7 @@ export const QuizArenaView: React.FC = () => {
                       <span className="kahoot-shape-badge" aria-hidden="true">
                         {KAHOOT_SHAPES[idx % 4]}
                       </span>
-                      <span><FormattedText text={opt} /></span>
+                      <span>{opt}</span>
                     </button>
                   );
                 })}
@@ -2785,7 +2785,7 @@ export const QuizArenaView: React.FC = () => {
                           <>
                             <bdi dir="ltr">✕ Correct answer:</bdi>{' '}
                             <bdi dir={resolveTextDirection(q.acceptedAnswers?.[0] || q.options[q.correctIndex])}>
-                              <FormattedText text={q.acceptedAnswers?.[0] || q.options[q.correctIndex]} />
+                              {q.acceptedAnswers?.[0] || q.options[q.correctIndex]}
                             </bdi>
                           </>
                         )}

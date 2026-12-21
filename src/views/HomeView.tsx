@@ -93,7 +93,6 @@ export const HomeView: React.FC = () => {
     roomSession,
     hostArcadeRoom,
     speakingRoom,
-    openTeamBuzzer,
     isArabic,
     uiStrings,
     isSiteOwner,
@@ -346,21 +345,6 @@ export const HomeView: React.FC = () => {
         <button
           type="button"
           className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
-          data-testid="quick-action-buzzer"
-          onClick={() =>
-            openTeamBuzzer({
-              contextKey: 'home_quick_buzz',
-              title: h.buzzerQuickTitle,
-              prompt: h.buzzerQuickPrompt,
-            })
-          }
-        >
-          <span className="home-quick-action-icon" aria-hidden="true">🔔</span>
-          <span>{isArabic ? 'الجرس' : 'Buzzer'}</span>
-        </button>
-        <button
-          type="button"
-          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
           data-testid="quick-action-mistakes"
           onClick={() => setMistakesOpen(true)}
         >
@@ -582,19 +566,6 @@ export const HomeView: React.FC = () => {
             <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
               {h.joinPinTitle}
             </h2>
-            <button
-              type="button"
-              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() =>
-                openTeamBuzzer({
-                  contextKey: 'home_quick_buzz',
-                  title: h.buzzerQuickTitle,
-                  prompt: h.buzzerQuickPrompt,
-                })
-              }
-            >
-              {h.buzzerBtn}
-            </button>
           </div>
           <div className="row">
             <label htmlFor="home-pin-input" className="sr-only">
