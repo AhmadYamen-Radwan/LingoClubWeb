@@ -98,14 +98,14 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ minDurationMs = 26
           <div className="startup-badge">
             <span className="startup-dot" aria-hidden="true" />
             <span className={isArabic ? 'arabic-text' : ''}>
-              {isArabic ? 'استوديو اللغة والتحديات' : 'INTERACTIVE LANGUAGE CLUB'}
+              {isArabic ? 'نادي اللغة' : 'LANGUAGE CLUB'}
             </span>
           </div>
           <h1 className="startup-title">LingoClub</h1>
           <p className={`startup-tagline ${isArabic ? 'arabic-text' : ''}`}>
             {isArabic
-              ? 'العب · تحدّث · طوّر إنجليزيتك مع الأصدقاء'
-              : 'Play · Speak · Level Up Together'}
+              ? 'العب · تحدّث · تطوّر'
+              : 'Play · Speak · Grow'}
           </p>
         </div>
 
@@ -116,16 +116,16 @@ export const StartupSplash: React.FC<StartupSplashProps> = ({ minDurationMs = 26
           <span className={`startup-status-text ${isArabic ? 'arabic-text' : ''}`}>
             {authReady
               ? isArabic
-                ? 'جاهز للانطلاق ✨'
-                : 'Ready to play ✨'
+                ? 'جاهز'
+                : 'Ready'
               : isArabic
-              ? 'جارٍ تجهيز غرفك وجلساتك…'
-              : 'Preparing your studio…'}
+              ? 'جارٍ التحميل…'
+              : 'Loading…'}
           </span>
         </div>
 
         <span className={`startup-skip-hint ${isArabic ? 'arabic-text' : ''}`}>
-          {isArabic ? 'اضغط في أي مكان للدخول فوراً' : 'Tap anywhere to enter'}
+          {isArabic ? 'اضغط للدخول' : 'Tap to enter'}
         </span>
       </div>
     </div>

@@ -80,7 +80,7 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     arabicMeaning: 'شكراً لتفكيرك بهذا الأمر معي.',
     focusSounds: ['θ (th)', 'ð (th)'],
     coachNote: 'Place your tongue tip gently between your front teeth — never swap TH for S or Z.',
-    arCoachNote: 'حط طرف لسانك بلطف بين أسنانك الأمامية — انتبه ما تبدّل صوت TH بحرف S أو Z.',
+    arCoachNote: 'ضع طرف لسانك بلطف بين أسنانك الأمامية — احرص على ألا تبدّل صوت TH بحرف S أو Z.',
   },
   {
     id: 'vt_a1_p_vs_b',
@@ -93,20 +93,20 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     arabicMeaning: 'من فضلك ضع قلماً أزرق وورقاً في حقيبتك.',
     focusSounds: ['p (air puff)', 'b (voiced)'],
     coachNote: 'Push a clear puff of air out on Please, pack, pen, and paper so they never sound like B.',
-    arCoachNote: 'طلّع نفس هواء خفيف وواضح على Please و pack و pen و paper حتى ما ينسمعوا متل حرف B.',
+    arCoachNote: 'أخرج دفقاً خفيفاً وواضحاً من الهواء عند نطق Please و pack و pen و paper حتى لا تُسمع مثل حرف B.',
   },
   {
     id: 'vt_a1_cafe_order',
     title: 'Warm Café Request',
-    arTitle: 'طلب لطيف بالكافيه',
+    arTitle: 'طلب لطيف في المقهى',
     category: 'FLUENCY',
     cefrLevel: CefrLevel.A1,
     targetPhrase: 'Could I have a warm cup of tea and fresh bread?',
     ipa: '/kʊd aɪ hæv ə wɔːrm kʌp əv tiː ænd frɛʃ brɛd/',
-    arabicMeaning: 'ممكن فنجان شاي دافئ وخبز طازج؟',
+    arabicMeaning: 'هل يمكنني الحصول على كوب شاي دافئ وخبز طازج؟',
     focusSounds: ['Could I (linking)', 'fresh'],
     coachNote: 'Link "Could I" smoothly together like "cou-dai" and crisp up the final -sh in fresh.',
-    arCoachNote: 'اوصل كلمة Could I مع بعض بسلاسة ووضّح صوت sh بآخر كلمة fresh.',
+    arCoachNote: 'اربط بين Could I بسلاسة ووضّح صوت sh في نهاية كلمة fresh.',
   },
   {
     id: 'vt_a1_directions',
@@ -116,10 +116,10 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     cefrLevel: CefrLevel.A1,
     targetPhrase: 'Excuse me, how do I reach the central train station?',
     ipa: '/ɪkˈskjuːz miː haʊ duː aɪ riːtʃ ðə ˈsɛntrəl treɪn ˈsteɪʃən/',
-    arabicMeaning: 'لو سمحت، كيف بقدر أوصل لمحطة القطار المركزية؟',
+    arabicMeaning: 'عذراً، كيف يمكنني الوصول إلى محطة القطار المركزية؟',
     focusSounds: ['tʃ (reach)', 'ʃ (station)'],
     coachNote: 'Give "Excuse me" a rising friendly tone and land firmly on the stress of STA-tion.',
-    arCoachNote: 'قول Excuse me بنبرة لطيفة وركّز النبرة على أوّل مقطع من STA-tion.',
+    arCoachNote: 'انطق Excuse me بنبرة ودودة وركّز التشديد على المقطع الأول من STA-tion.',
   },
   {
     id: 'vt_a2_v_vs_f',
@@ -132,20 +132,20 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     arabicMeaning: 'وصل خمسة زوّار ودودين بسرعة كبيرة هذا المساء.',
     focusSounds: ['v (buzzing lip)', 'f (soft air)'],
     coachNote: 'Touch your top teeth to your bottom lip and feel your throat vibrate on Five, visitors, very, evening.',
-    arCoachNote: 'لمّس أسنانك العلوية بشفتك السفلية وخلي الحنجرة تهتز بصوت V في visitors و very و evening.',
+    arCoachNote: 'لامس أسنانك العلوية شفتك السفلية واشعر باهتزاز الحنجرة عند نطق V في visitors و very و evening.',
   },
   {
     id: 'vt_a2_schedule',
     title: 'Daily Work Check-In',
-    arTitle: 'متابعة جدول الشغل اليومي',
+    arTitle: 'متابعة جدول العمل اليومي',
     category: 'CLARITY',
     cefrLevel: CefrLevel.A2,
     targetPhrase: 'Let us check our morning schedule before the meeting starts.',
     ipa: '/lɛt ʌs tʃɛk ˈaʊər ˈmɔːrnɪŋ ˈskɛdʒuːl bɪˈfɔːr ðə ˈmiːtɪŋ stɑːrts/',
-    arabicMeaning: 'خلّينا نراجع جدول الصبح قبل ما يبلّش الاجتماع.',
+    arabicMeaning: 'لنراجع جدول الصباح قبل أن يبدأ الاجتماع.',
     focusSounds: ['sk (schedule)', 'r (morning)'],
     coachNote: 'Pronounce "schedule" cleanly as SKED-jool (US) or SHED-yool (UK) and keep both syllables crisp.',
-    arCoachNote: 'انطق كلمة schedule بوضوح SKED-jool وخلي كل مقاطع الكلمة واضحة بدون بلع حروف.',
+    arCoachNote: 'انطق كلمة schedule بوضوح SKED-jool وحافظ على وضوح كل مقاطعها دون اختصار الحروف.',
   },
   {
     id: 'vt_a2_comfortable',
@@ -158,7 +158,7 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     arabicMeaning: 'كرسي المكتبة الهادئة مريح بشكل ملحوظ اليوم.',
     focusSounds: ['COMF-ter-ble (3 beats)', 'quiet'],
     coachNote: 'Comfortable has three smooth beats — "COMF-ter-bul" — not four heavy syllables.',
-    arCoachNote: 'كلمة comfortable بتنقال بثلاث نبضات خفيفة COMF-ter-bul مو بأربع مقاطع ثقيلة.',
+    arCoachNote: 'تُنطق كلمة comfortable بثلاثة مقاطع خفيفة COMF-ter-bul لا بأربعة مقاطع ثقيلة.',
   },
   {
     id: 'vt_a2_weather_walk',
@@ -171,7 +171,7 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     arabicMeaning: 'مشينا باتجاه الغرب بينما همس الهواء الدافئ من حولنا.',
     focusSounds: ['w (rounded lips)', '-ed (/t/ walked)'],
     coachNote: 'Round your lips tightly before each W sound and finish "walked" with a crisp /t/ sound.',
-    arCoachNote: 'ضمّ شفايفك بشكل دائري قبل كل صوت W، وانهي كلمة walked بصوت T خفيف مو إد.',
+    arCoachNote: 'ضمّ شفتيك بشكل دائري قبل كل صوت W، واختم كلمة walked بصوت T خفيف لا بمقطع إد.',
   },
   {
     id: 'vt_b1_environment',
@@ -181,10 +181,10 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     cefrLevel: CefrLevel.B1,
     targetPhrase: 'Protecting our local environment starts with small daily habits.',
     ipa: '/prəˈtɛktɪŋ ˈaʊər ˈloʊkəl ɪnˈvaɪrənmənt stɑːrts wɪð smɔːl ˈdeɪli ˈhæbɪts/',
-    arabicMeaning: 'حماية بيئتنا المحلية بتبدأ بعادات يومية بسيطة.',
+    arabicMeaning: 'حماية بيئتنا المحلية تبدأ بعادات يومية بسيطة.',
     focusSounds: ['en-VI-ron-ment', 'small daily'],
     coachNote: 'Keep the N inside environment subtle and stress the second syllable: en-VI-ron-ment.',
-    arCoachNote: 'ركّز النبرة على المقطع التاني بكلمة en-VI-ron-ment ولا تستعجل بالوصل.',
+    arCoachNote: 'ركّز التشديد على المقطع الثاني في كلمة en-VI-ron-ment ولا تتعجّل في الربط بين الكلمات.',
   },
   {
     id: 'vt_b1_presentation',
@@ -194,10 +194,10 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     cefrLevel: CefrLevel.B1,
     targetPhrase: 'Good afternoon everyone, I want to share a practical solution.',
     ipa: '/ɡʊd ˌæftərˈnuːn ˈɛvriwʌn aɪ wɑːnt tuː ʃɛr ə ˈpræktɪkəl səˈluːʃən/',
-    arabicMeaning: 'مساء الخير جميعاً، بدي شارككم حلّ عملي.',
+    arabicMeaning: 'مساء الخير جميعاً، أودّ أن أشارككم حلاً عملياً.',
     focusSounds: ['practical', 'so-LU-tion'],
     coachNote: 'Pause slightly after "everyone" — a half-second breath makes your pitch sound twice as confident.',
-    arCoachNote: 'اعمل وقفة قصيرة بعد كلمة everyone — نفس خفيف بيعطي كلامك ثقة مضاعفة.',
+    arCoachNote: 'توقف لحظة قصيرة بعد كلمة everyone — نفس خفيف يمنح حديثك ثقة مضاعفة.',
   },
   {
     id: 'vt_b1_vowel_contrast',
@@ -207,10 +207,10 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     cefrLevel: CefrLevel.B1,
     targetPhrase: 'Please sit in this green seat and read each crisp sheet.',
     ipa: '/pliːz sɪt ɪn ðɪs ɡriːn siːt ænd riːd iːtʃ krɪsp ʃiːt/',
-    arabicMeaning: 'تفضّل اجلس بهذا المقعد الأخضر واقرأ كل ورقة واضحة.',
+    arabicMeaning: 'تفضّل بالجلوس في هذا المقعد الأخضر واقرأ كل ورقة بوضوح.',
     focusSounds: ['ɪ (sit, this, crisp)', 'iː (seat, green, read)'],
     coachNote: 'Keep sit, in, this, and crisp short and relaxed; stretch your smile slightly on green, seat, and read.',
-    arCoachNote: 'خلّي sit و this و crisp قصار ومرتاحين، ومدّ الابتسامة شوي على green و seat و read.',
+    arCoachNote: 'اجعل كلمات sit و this و crisp قصيرة ومريحة، ومدّ الصوت قليلاً في green و seat و read.',
   },
   {
     id: 'vt_b1_rhythm',
@@ -220,10 +220,10 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     cefrLevel: CefrLevel.B1,
     targetPhrase: 'Consistent voice training quickly improves your English pronunciation.',
     ipa: '/kənˈsɪstənt vɔɪs ˈtreɪnɪŋ ˈkwɪkli ɪmˈpruːvz jʊr ˈɪŋɡlɪʃ prəˌnʌnsiˈeɪʃən/',
-    arabicMeaning: 'تدريب الصوت المستمر بيحسّن نطقك بالإنجليزي بسرعة.',
+    arabicMeaning: 'تدريب الصوت المستمر يحسّن نطقك بالإنجليزية بسرعة.',
     focusSounds: ['pro-nun-ci-A-tion', 'improves'],
     coachNote: 'Notice it is pro-NUN-ci-a-tion (not pro-NOUN). Hit the -A- syllable clearly!',
-    arCoachNote: 'انتبه إنها تنقال pro-NUN-ci-a-tion مو pro-NOUN، ووضّح مقطع -A- بالآخر.',
+    arCoachNote: 'انتبه إلى أنها تُنطق pro-NUN-ci-a-tion لا pro-NOUN، ووضّح مقطع -A- في النهاية.',
   },
   {
     id: 'vt_b2_entrepreneur',
@@ -233,10 +233,10 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     cefrLevel: CefrLevel.B2,
     targetPhrase: 'Every creative entrepreneur analyzes genuine customer feedback.',
     ipa: '/ˈɛvri kriˈeɪtɪv ˌɑːntrəprəˈnɜːr ˈænəlaɪzɪz ˈdʒɛnjuɪn ˈkʌstəmər ˈfiːdbæk/',
-    arabicMeaning: 'كل رائد أعمال مبدع بحلّل آراء العملاء الحقيقية.',
+    arabicMeaning: 'كل رائد أعمال مبدع يحلّل آراء العملاء الحقيقية.',
     focusSounds: ['en-tre-pre-NEUR', 'GEN-u-ine'],
     coachNote: 'Land the main stress on the end of entrepre-NEUR and keep "genuine" light at the end (-in, not -wine).',
-    arCoachNote: 'حط النبرة الرئيسية بآخر كلمة entrepre-NEUR، وختّم genuine بنطق خفيف (-in مو -wine).',
+    arCoachNote: 'ضع التشديد الرئيسي في نهاية كلمة entrepre-NEUR، واختم genuine بنطق خفيف (-in لا -wine).',
   },
   {
     id: 'vt_b2_negotiation',
@@ -246,10 +246,10 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     cefrLevel: CefrLevel.B2,
     targetPhrase: 'Although priorities differ, we can reach a balanced compromise.',
     ipa: '/ɔːlˈðoʊ praɪˈɔːrətiz ˈdɪfər wiː kæn riːtʃ ə ˈbælənst ˈkɑːmprəmaɪz/',
-    arabicMeaning: 'رغم اختلاف الأولويات، فينا نوصل لحل وسط متوازن.',
+    arabicMeaning: 'رغم اختلاف الأولويات، يمكننا الوصول إلى حل وسط متوازن.',
     focusSounds: ['Al-THOUGH', 'COM-pro-mise'],
     coachNote: 'Voice the TH smoothly in "Although" and keep crisp pacing on "balanced compromise".',
-    arCoachNote: 'طلّع صوت الذال السلس في Although وحافظ على إيقاع متوازن بكلمتي balanced compromise.',
+    arCoachNote: 'أظهر صوت الذال السلس في Although وحافظ على إيقاع متوازن في عبارتي balanced compromise.',
   },
   {
     id: 'vt_b2_consonant_cluster',
@@ -259,10 +259,10 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     cefrLevel: CefrLevel.B2,
     targetPhrase: 'Strict strength builds swift results across complex projects.',
     ipa: '/strɪkt strɛŋθ bɪldz swɪft rɪˈzʌlts əˈkrɔːs ˈkɑːmplɛks ˈprɑːdʒɛkts/',
-    arabicMeaning: 'القوة والانضباط بصنعوا نتائج سريعة بالمشاريع المعقدة.',
+    arabicMeaning: 'الانضباط والقوة يصنعان نتائج سريعة في المشاريع المعقدة.',
     focusSounds: ['str- (strict, strength)', '-cts (projects)'],
     coachNote: 'Avoid adding an extra vowel before "str-"; start directly on S-T-R and articulate the -ts ending.',
-    arCoachNote: 'تجنّب إضافة همزة أو كسرة قبل str-، بلّش مباشرة بصوت S-T-R ووضّح نهاية -ts.',
+    arCoachNote: 'تجنّب إضافة همزة أو حركة قبل str-، وابدأ مباشرة بصوت S-T-R مع توضيح نهاية -ts.',
   },
   {
     id: 'vt_b2_story_cadence',
@@ -275,7 +275,7 @@ export const VOICE_TRAINING_DRILLS: VoiceTrainingDrill[] = [
     arabicMeaning: 'وفجأةً، أشرق الأفق وبدأت رحلة لا تُنسى.',
     focusSounds: ['ho-RI-zon', 'unfor-GET-table'],
     coachNote: 'Pause right after "Suddenly," and let your voice rise slightly into "brightened" before dropping cleanly at the period.',
-    arCoachNote: 'اعمل وقفة درامية صغيرة بعد Suddenly وارفَع نبرتك شوي عند brightened قبل ما تختم بهدوء.',
+    arCoachNote: 'توقف وقفة قصيرة بعد Suddenly وارفع نبرتك قليلاً عند brightened قبل أن تختم بهدوء.',
   },
 ];
 
@@ -350,7 +350,7 @@ export function buildVoiceDrillFromText({
     arabicMeaning: meaning || 'انطق الجملة بوضوح وهدوء.',
     focusSounds: [cleanTerm],
     coachNote: `Emphasize "${cleanTerm}" cleanly without rushing the surrounding words.`,
-    arCoachNote: `وضّح نطق كلمة "${cleanTerm}" بدون ما تستعجل بباقي الجملة.`,
+    arCoachNote: `وضّح نطق كلمة "${cleanTerm}" دون تعجّل في باقي الجملة.`,
     isCustom: true,
   };
 }
@@ -468,11 +468,11 @@ export function evaluateVoiceTrainingAttempt({
       wordResults: emptyWords,
       feedbackSummary:
         lang === 'ar'
-          ? 'اكبس زر المايك واقرأ الجملة بصوت واضح، أو اكتب النص تحت لتفحص نطقك.'
+          ? 'اضغط زر الميكروفون واقرأ الجملة بصوت واضح، أو اكتب النص أدناه لفحص نطقك.'
           : 'Tap Start Voice Training and read the sentence clearly, or type it below to check.',
       coachTip:
         lang === 'ar'
-          ? 'جرّب تسمع النموذج بالسرعة البطيئة (0.72x) بالأول وبعدين كرّر وراه.'
+          ? 'جرّب الاستماع إلى النموذج بالسرعة البطيئة (0.72x) أولاً ثم كرّر بعده.'
           : 'Try listening to the Slow (0.72x) model first, then shadow it out loud.',
     };
   }
@@ -561,7 +561,7 @@ export function evaluateVoiceTrainingAttempt({
         ? `نطق ممتاز! طابقت ${matchedCount} من ${totalWords} كلمة بدقّة ${accuracyPct}%.`
         : accuracyPct >= 70
         ? `تدريب موفّق! ${accuracyPct}% دقّة — ${matchedCount} كلمة مضبوطة و ${closeCount} قريبة.`
-        : `محاولة منيحة (${accuracyPct}%). ركّز على الكلمات المعلّمة وحاول مرّة تانية.`
+        : `محاولة جيدة (${accuracyPct}%). ركّز على الكلمات المحددة وحاول مجدداً.`
       : accuracyPct >= 90
       ? `Crystal-clear pronunciation! Matched ${matchedCount}/${totalWords} words at ${accuracyPct}% accuracy.`
       : accuracyPct >= 70
@@ -571,10 +571,10 @@ export function evaluateVoiceTrainingAttempt({
   const coachTip =
     lang === 'ar'
       ? firstClose
-        ? `انتبه لكلمة "${firstClose.targetWord}" (انسمعت "${firstClose.heardAs}") — اضغط عليها لتسمع نطقها الصح.`
+        ? `انتبه لكلمة "${firstClose.targetWord}" (سُمعت "${firstClose.heardAs}") — اضغط عليها للاستماع إلى نطقها الصحيح.`
         : missedWords.length > 0
-        ? `الكلمات يلي بدّها وضوح أكتر: ${missedWords.slice(0, 3).join(', ')}.`
-        : 'مخارج حروفك ونبرتك متوازنَين مية بالمية! جاهز للتدريب اللي بعده.'
+        ? `الكلمات التي تحتاج إلى وضوح أكبر: ${missedWords.slice(0, 3).join(', ')}.`
+        : 'مخارج حروفك ونبرتك متوازنتان تماماً! أنت جاهز للتدريب التالي.'
       : firstClose
       ? `Watch "${firstClose.targetWord}" (heard as "${firstClose.heardAs}") — tap the word pill to hear it slowly.`
       : missedWords.length > 0

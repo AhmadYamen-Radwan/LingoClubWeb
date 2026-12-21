@@ -17,7 +17,6 @@ import {
   ChatMessage,
   DifficultyLevel,
   FlashcardDeck,
-  GlobalTeamEntry,
   HostArcadeRoom,
   MistakeReviewItem,
   QuizPack,
@@ -92,9 +91,12 @@ import {
   clearRoomClosed,
   filterActiveCloudRooms,
   formatRoomErrorMessage,
+  isNetworkDisconnectError,
+  isNewerOrEqualSnapshot,
   markRoomClosed,
   resolveEffectiveUid,
   shouldAcceptRoomSnapshot,
+  shouldBumpRoomListenerEpoch,
   shouldRestoreBookmarkedRoom,
   shouldTriggerFocusResumeSync,
 } from '../utils/roomAccess';
@@ -687,7 +689,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveHostArcadeRooms(Object.values(snap.hostArcadeRooms));
 
       const currentLocalArcade = hostArcadeRoomRef.current;
-      if (currentLocalArcade && hostArcadeMode !== 'CLOUD' && !snap.hostArcadeRooms[currentLocalArcade.roomCode]) {
+      if (
+        currentLocalArcade &&
+        hostArcadeModeRef.current !== 'CLOUD' &&
+        !snap.hostArcadeRooms[currentLocalArcade.roomCode]
+      ) {
         const closedCode = currentLocalArcade.roomCode;
         markRoomClosed(closedRoomCodesRef.current, closedCode);
         if (
@@ -699,12 +705,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       setHostArcadeRoom((prev) => {
-        if (!prev || hostArcadeMode === 'CLOUD') return prev;
+        if (!prev || hostArcadeModeRef.current === 'CLOUD') return prev;
         const nextRoom = snap.hostArcadeRooms[prev.roomCode];
         if (!nextRoom) {
           toast(`Host closed Arcade room ${prev.roomCode}.`, 'info');
           delete prevArcadePlayersRef.current[prev.roomCode];
           return null;
+        }
+        if (!isNewerOrEqualSnapshot(prev.updatedAtMs, nextRoom.updatedAtMs)) {
+          return prev;
         }
         if (nextRoom.hostUid !== currentUid && nextRoom.kickedUids?.includes(currentUid)) {
           markRoomClosed(closedRoomCodesRef.current, prev.roomCode);
@@ -763,6 +772,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           delete prevPlayersByRoomRef.current[prev.roomCode];
           return null;
         }
+        if (!isNewerOrEqualSnapshot(prev.room?.updatedAtMs, localRoom.updatedAtMs)) {
+          return prev;
+        }
         if (!prev.isHost && localRoom.kickedUids?.includes(currentUidRef.current)) {
           markRoomClosed(closedRoomCodesRef.current, prev.roomCode);
           if (
@@ -820,6 +832,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           toast(`Host closed Speaking room ${prev.roomCode}.`, 'info');
           return null;
         }
+        if (!isNewerOrEqualSnapshot(prev.updatedAtMs, nextLocal.updatedAtMs)) {
+          return prev;
+        }
         if (nextLocal.hostUid !== currentUid && nextLocal.kickedUids?.includes(currentUid)) {
           markRoomClosed(closedRoomCodesRef.current, prev.roomCode);
           toast('You were removed from this Speaking room by the host.', 'info');
@@ -867,7 +882,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncLocalRoomsRef.current = syncLocalRooms;
 
     return unsub;
-  }, [currentUid, hostArcadeMode, pushHostDepartures, setRoomBookmark, toast]);
+  }, [currentUid, pushHostDepartures, setRoomBookmark, toast]);
 
   // Keep activeTeamId reconciled with currently available club channels
   useEffect(() => {
@@ -938,14 +953,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!shouldAcceptRoomSnapshot({ roomCode: nextRoom.roomCode, closedCodes: closedRoomCodesRef.current })) {
           return;
         }
-        setHostArcadeRoom((prev) => ({
-          ...nextRoom,
-          locked: prev?.locked ?? nextRoom.locked,
-          messages: prev?.messages || [],
-        }));
+        setHostArcadeRoom((prev) => {
+          if (prev && prev.roomCode === nextRoom.roomCode && !isNewerOrEqualSnapshot(prev.updatedAtMs, nextRoom.updatedAtMs)) {
+            return prev;
+          }
+          return {
+            ...nextRoom,
+            locked: typeof nextRoom.locked === 'boolean' ? nextRoom.locked : Boolean(prev?.locked),
+            messages: prev?.messages || [],
+          };
+        });
       },
-      () => {
-        setFirestoreConnected(false);
+      (err) => {
+        if (isNetworkDisconnectError(err)) {
+          setFirestoreConnected(false);
+        } else {
+          void recheckCloudConnection(true);
+        }
       },
       (meta) => reportCloudMetadataRef.current(meta)
     );
@@ -976,7 +1000,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubRoom();
       unsubMsgs();
     };
-  }, [cloudArcadeCode, arcadeRoomListenerEpoch, setFirestoreConnected]);
+  }, [cloudArcadeCode, arcadeRoomListenerEpoch, recheckCloudConnection, setFirestoreConnected]);
 
   // Observe Cloud quiz room snapshots when roomSession.mode === 'CLOUD'
   const cloudRoomCode = roomSession?.mode === 'CLOUD' ? roomSession.roomCode : null;
@@ -1008,20 +1032,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!shouldAcceptRoomSnapshot({ roomCode: room.roomCode, closedCodes: closedRoomCodesRef.current })) {
           return;
         }
-        setRoomSession((prev) =>
-          prev && prev.roomCode === cloudRoomCode
-            ? {
-                ...prev,
-                room: {
-                  ...room,
-                  locked: Boolean(prev.room?.locked),
-                },
-              }
-            : prev
-        );
+        setRoomSession((prev) => {
+          if (!prev || prev.roomCode !== cloudRoomCode) return prev;
+          if (prev.room && !isNewerOrEqualSnapshot(prev.room.updatedAtMs, room.updatedAtMs)) {
+            return prev;
+          }
+          return {
+            ...prev,
+            room: {
+              ...room,
+              locked: typeof room.locked === 'boolean' ? room.locked : Boolean(prev.room?.locked),
+            },
+          };
+        });
       },
-      () => {
-        setFirestoreConnected(false);
+      (err) => {
+        if (isNetworkDisconnectError(err)) {
+          setFirestoreConnected(false);
+        } else {
+          void recheckCloudConnection(true);
+        }
       },
       (meta) => reportCloudMetadataRef.current(meta)
     );
@@ -1056,8 +1086,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ...prev, room: nextRoom, roomMessages: visibleMsgs };
         });
       },
-      () => {
-        setFirestoreConnected(false);
+      (err) => {
+        if (isNetworkDisconnectError(err)) {
+          setFirestoreConnected(false);
+        }
       }
     );
 
@@ -1085,8 +1117,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           prev && prev.roomCode === cloudRoomCode ? { ...prev, players } : prev
         );
       },
-      () => {
-        setFirestoreConnected(false);
+      (err) => {
+        if (isNetworkDisconnectError(err)) {
+          setFirestoreConnected(false);
+        }
       }
     );
 
@@ -1095,7 +1129,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubMsgs();
       unsubPlayers();
     };
-  }, [cloudRoomCode, quizRoomListenerEpoch, setFirestoreConnected]);
+  }, [cloudRoomCode, quizRoomListenerEpoch, recheckCloudConnection, setFirestoreConnected]);
 
   // Observe Cloud Speaking Room snapshots when speakingRoomMode === 'CLOUD'
   const cloudSpeakingCode = speakingRoomMode === 'CLOUD' ? speakingRoom?.roomCode || null : null;
@@ -1133,14 +1167,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSpeakingRoom(null);
           return;
         }
-        setSpeakingRoom({ ...nextRoom, locked: control.locked });
+        setSpeakingRoom((prev) => {
+          if (prev && prev.roomCode === nextRoom.roomCode && !isNewerOrEqualSnapshot(prev.updatedAtMs, nextRoom.updatedAtMs)) {
+            return prev;
+          }
+          return { ...nextRoom, locked: control.locked };
+        });
       },
-      () => {
-        setFirestoreConnected(false);
+      (err) => {
+        if (isNetworkDisconnectError(err)) {
+          setFirestoreConnected(false);
+        } else {
+          void recheckCloudConnection(true);
+        }
       },
       (meta) => reportCloudMetadataRef.current(meta)
     );
-  }, [cloudSpeakingCode, speakingRoomListenerEpoch, setFirestoreConnected]);
+  }, [cloudSpeakingCode, speakingRoomListenerEpoch, recheckCloudConnection, setFirestoreConnected]);
 
   const setActiveTeamId = useCallback((teamId: string) => {
     setActiveTeamIdState(teamId);
@@ -1340,6 +1383,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       void flushPendingSyncQueue();
     }
   }, [browserOnline, firestoreConnected, flushPendingSyncQueue, isOfflineMode, pendingSyncCount, user?.uid]);
+
+  // Auto-retry cloud reachability when queued updates are waiting while browser is online
+  useEffect(() => {
+    if (!browserOnline || firestoreConnected || isOfflineMode || !user?.uid || pendingSyncCount <= 0) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void recheckCloudConnection(true);
+    }, 15_000);
+    return () => window.clearInterval(timer);
+  }, [browserOnline, firestoreConnected, isOfflineMode, pendingSyncCount, recheckCloudConnection, user?.uid]);
 
   const toggleSfxMuted = useCallback(() => {
     const nextMuted = sfx.toggleMute();
@@ -4246,8 +4300,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      const hadFocusLoss =
-        resumeSyncStateRef.current.focusLostAtMs > resumeSyncStateRef.current.lastCompletedAtMs;
+      const nowMs = Date.now();
+      const shouldBumpEpoch = shouldBumpRoomListenerEpoch({
+        trigger,
+        focusLostAtMs: resumeSyncStateRef.current.focusLostAtMs,
+        lastCompletedAtMs: resumeSyncStateRef.current.lastCompletedAtMs,
+        nowMs,
+      });
       resumeSyncStateRef.current.inFlight = true;
 
       // Always reconcile Local rooms immediately (background tabs miss BroadcastChannel/storage events)
@@ -4275,7 +4334,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           !closedRoomCodesRef.current.has(activeQuiz.roomCode)
         ) {
           const code = activeQuiz.roomCode;
-          if (hadFocusLoss || trigger === 'online') {
+          if (shouldBumpEpoch) {
             setQuizRoomListenerEpoch((e) => e + 1);
           }
           tasks.push(
@@ -4340,14 +4399,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }
               })
           );
-        } else if (
+        }
+
+        if (
           hostArcadeModeRef.current === 'CLOUD' &&
           activeArcade?.roomCode &&
           (activeArcade.hostUid !== actorUid || !isOfflineModeRef.current) &&
           !closedRoomCodesRef.current.has(activeArcade.roomCode)
         ) {
           const code = activeArcade.roomCode;
-          if (hadFocusLoss || trigger === 'online') {
+          if (shouldBumpEpoch) {
             setArcadeRoomListenerEpoch((e) => e + 1);
           }
           tasks.push(
@@ -4361,7 +4422,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 if (!shouldAcceptRoomSnapshot({ roomCode: code, closedCodes: closedRoomCodesRef.current })) {
                   return;
                 }
-                setHostArcadeRoom((prev) => (prev && prev.roomCode === code ? res.room : prev));
+                setHostArcadeRoom((prev) => {
+                  if (!prev || prev.roomCode !== code) return prev;
+                  return {
+                    ...res.room,
+                    locked:
+                      typeof res.room.locked === 'boolean'
+                        ? res.room.locked
+                        : Boolean(prev.locked),
+                    messages: res.room.messages?.length ? res.room.messages : prev.messages || [],
+                  };
+                });
               })
               .catch((err) => {
                 if (err instanceof RoomNotFoundError || err instanceof RoomClosedError) {
@@ -4376,14 +4447,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 }
               })
           );
-        } else if (
+        }
+
+        if (
           speakingRoomModeRef.current === 'CLOUD' &&
           activeSpeaking?.roomCode &&
           (activeSpeaking.hostUid !== actorUid || !isOfflineModeRef.current) &&
           !closedRoomCodesRef.current.has(activeSpeaking.roomCode)
         ) {
           const code = activeSpeaking.roomCode;
-          if (hadFocusLoss || trigger === 'online') {
+          if (shouldBumpEpoch) {
             setSpeakingRoomListenerEpoch((e) => e + 1);
           }
           tasks.push(
@@ -5260,106 +5333,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return Array.from(byCode.values());
   }, [activeHostArcadeRooms, cloudArcadeRooms]);
 
-  // Global Team Leaderboard aggregation (Host Multiplayer Rooms + Match Teams)
-  const globalTeamLeaderboard = useMemo<GlobalTeamEntry[]>(() => {
-    const map = new Map<string, GlobalTeamEntry>();
-    const myHostTeamId = hostArcadeRoom?.players?.[currentUid]?.teamId || profile.teamId;
-
-    for (const bt of DEFAULT_BATTLE_TEAMS) {
-      map.set(bt.id, {
-        id: bt.id,
-        name: bt.name,
-        motto: bt.motto,
-        accentColor: bt.accentColor,
-        memberCount: 1,
-        totalPoints: 0,
-        livePoints: 0,
-        basePoints: 0,
-        gamesCount: 0,
-        activeRoomsCount: 0,
-        isMine: myHostTeamId === bt.id,
-      });
-    }
-
-    for (const c of teamContributions) {
-      const existing = map.get(c.teamId) || {
-        id: c.teamId,
-        name: c.teamName || c.teamId,
-        motto: 'Active LingoClub match team',
-        accentColor: 'INDIGO',
-        memberCount: 1,
-        totalPoints: 0,
-        livePoints: 0,
-        basePoints: 0,
-        gamesCount: 0,
-        activeRoomsCount: 0,
-        isMine: myHostTeamId === c.teamId,
-      };
-      existing.basePoints += Number(c.points || 0);
-      existing.gamesCount += 1;
-      map.set(c.teamId, existing);
-    }
-
-    for (const sc of globalScores) {
-      if (!sc.teamId) continue;
-      const existing = map.get(sc.teamId);
-      if (existing) {
-        existing.basePoints += Math.round(Number(sc.score || 0) * 0.2);
-      }
-    }
-
-    for (const ar of activeArcadeRooms) {
-      for (const [tid, pts] of Object.entries(ar.teamScores || {})) {
-        const meta = ar.teamMeta?.[tid];
-        const existing = map.get(tid) || {
-          id: tid,
-          name: meta?.name || tid,
-          motto: meta?.motto || 'Live Arcade Battle',
-          accentColor: meta?.accentColor || 'INDIGO',
-          memberCount: 1,
-          totalPoints: 0,
-          livePoints: 0,
-          basePoints: 0,
-          gamesCount: 0,
-          activeRoomsCount: 0,
-          isMine: myHostTeamId === tid,
-        };
-        existing.livePoints += Number(pts || 0);
-        existing.activeRoomsCount += 1;
-        map.set(tid, existing);
-      }
-    }
-
-    for (const hr of combinedHostArcadeRooms) {
-      for (const [tid, metric] of Object.entries(hr.teamMetrics || {})) {
-        const existing = map.get(tid) || {
-          id: tid,
-          name: metric.teamName || tid,
-          motto: 'Host Multiplayer Match',
-          accentColor: metric.accentColor || 'INDIGO',
-          memberCount: Math.max(1, metric.memberNames.length),
-          totalPoints: 0,
-          livePoints: 0,
-          basePoints: 0,
-          gamesCount: 0,
-          activeRoomsCount: 0,
-          isMine: myHostTeamId === tid,
-        };
-        existing.livePoints += Number(metric.points || 0);
-        existing.memberCount = Math.max(existing.memberCount, metric.memberNames.length || 1);
-        existing.activeRoomsCount += 1;
-        map.set(tid, existing);
-      }
-    }
-
-    return Array.from(map.values())
-      .map((entry) => ({
-        ...entry,
-        totalPoints: entry.basePoints + entry.livePoints,
-      }))
-      .sort((a, b) => b.totalPoints - a.totalPoints || b.activeRoomsCount - a.activeRoomsCount);
-  }, [activeArcadeRooms, combinedHostArcadeRooms, currentUid, globalScores, hostArcadeRoom, profile.teamId, teamContributions]);
-
   const cloudSyncState = useMemo<CloudSyncSnapshot>(() => {
     let roomKind: CloudSyncSnapshot['roomKind'] = 'NONE';
     let roomMode: CloudSyncSnapshot['roomMode'] = 'NONE';
@@ -5593,7 +5566,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       hostArcadeMode,
       speakingRoom,
       speakingRoomMode,
-      globalTeamLeaderboard,
       roomSession,
       prepareEnterRoomSession,
       registerActiveSpeakingExit,
@@ -5707,7 +5679,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       fetchOwnerVisitorLogs,
       flushPendingSyncQueue,
       globalScores,
-      globalTeamLeaderboard,
       gmailConnected,
       haptics.enabled,
       haptics.trigger,

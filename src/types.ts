@@ -45,7 +45,6 @@ export type AppRoute =
   | 'home'
   | 'quiz'
   | 'arcade'
-  | 'leaderboard'
   | 'curriculum'
   | 'audiobooks'
   | 'chat'
@@ -544,6 +543,7 @@ export interface QuizRoom {
   paused?: boolean;
   pausedRemainingSec?: number;
   locked?: boolean;
+  updatedAtMs?: number;
 }
 
 export interface RoomSession {
@@ -636,20 +636,6 @@ export interface HostArcadeRoom {
   kickedUids?: string[];
   updatedAtMs: number;
   bridgedCloudPin?: string;
-}
-
-export interface GlobalTeamEntry {
-  id: string;
-  name: string;
-  motto: string;
-  accentColor: string;
-  memberCount: number;
-  totalPoints: number;
-  livePoints: number;
-  basePoints: number;
-  gamesCount: number;
-  activeRoomsCount: number;
-  isMine: boolean;
 }
 
 export interface ScoreRecord {

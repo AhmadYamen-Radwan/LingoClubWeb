@@ -8,10 +8,14 @@ export const CefrBadge: React.FC<{ level?: CefrLevel | string }> = ({ level = 'B
     clean === 'A1'
       ? 'cefr-A1'
       : clean === 'A2'
-      ? 'cefr-A2'
-      : clean === 'B2'
-      ? 'cefr-B2'
-      : 'cefr-B1';
+        ? 'cefr-A2'
+        : clean === 'B2'
+          ? 'cefr-B2'
+          : clean === 'C1'
+            ? 'cefr-C1'
+            : clean === 'C2'
+              ? 'cefr-C2'
+              : 'cefr-B1';
   return <span className={`badge-pill ${cls}`}>{clean}</span>;
 };
 

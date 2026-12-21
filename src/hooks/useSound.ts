@@ -77,8 +77,24 @@ class PreloadedSoundManager {
   private readyListeners = new Set<(ready: boolean) => void>();
   private ready = false;
 
-  getAudioContext(allowWhenMuted = false): AudioContext | null {
-    return soundEngine.getAudioContext({ allowWhenMuted });
+  private unlockUnsub: (() => void) | null = null;
+
+  getAudioContext(allowWhenMuted = false, createIfMissing = true): AudioContext | null {
+    return soundEngine.getAudioContext({ allowWhenMuted, createIfMissing });
+  }
+
+  private decodePendingBuffers(ctx: AudioContext): void {
+    this.rawBytesCache.forEach((raw, event) => {
+      if (this.decodedBuffers.has(event) || typeof ctx.decodeAudioData !== 'function') return;
+      void ctx
+        .decodeAudioData(raw.slice(0))
+        .then((decoded) => {
+          this.decodedBuffers.set(event, decoded);
+        })
+        .catch(() => {
+          // Synth fallback remains active
+        });
+    });
   }
 
   isReady(): boolean {
@@ -108,6 +124,11 @@ class PreloadedSoundManager {
     if (typeof window === 'undefined') return;
     if (this.preloadPromise) return this.preloadPromise;
     this.preloadStarted = true;
+    if (!this.unlockUnsub) {
+      this.unlockUnsub = soundEngine.subscribeContextUnlocked((ctx) => {
+        this.decodePendingBuffers(ctx);
+      });
+    }
 
     this.preloadPromise = (async () => {
       await Promise.all(
@@ -131,8 +152,8 @@ class PreloadedSoundManager {
             const buf = await resp.arrayBuffer();
             this.rawBytesCache.set(event, buf);
 
-            const ctx = this.getAudioContext(true);
-            if (ctx && typeof ctx.decodeAudioData === 'function') {
+            const ctx = this.getAudioContext(true, false);
+            if (ctx && ctx.state === 'running' && typeof ctx.decodeAudioData === 'function') {
               const decoded = await ctx.decodeAudioData(buf.slice(0));
               this.decodedBuffers.set(event, decoded);
             }

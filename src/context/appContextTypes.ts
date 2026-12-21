@@ -7,7 +7,6 @@ import {
   CefrLevel,
   ChatMessage,
   FlashcardDeck,
-  GlobalTeamEntry,
   HostAlert,
   HostArcadeRoom,
   MistakeReviewItem,
@@ -200,7 +199,6 @@ export interface AppContextValue {
   hostArcadeMode: 'LOCAL' | 'CLOUD';
   speakingRoom: LocalSpeakingRoom | null;
   speakingRoomMode: 'LOCAL' | 'CLOUD';
-  globalTeamLeaderboard: GlobalTeamEntry[];
   roomSession: RoomSession | null;
   prepareEnterRoomSession: (kind: 'QUIZ' | 'ARCADE' | 'SPEAKING', nextCode?: string) => Promise<void>;
   registerActiveSpeakingExit: (handler: ((skipRemote?: boolean) => Promise<void> | void) | null) => void;

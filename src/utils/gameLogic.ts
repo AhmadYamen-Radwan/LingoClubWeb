@@ -680,7 +680,6 @@ const VALID_APP_ROUTES = new Set<AppRoute>([
   'home',
   'quiz',
   'arcade',
-  'leaderboard',
   'curriculum',
   'audiobooks',
   'chat',

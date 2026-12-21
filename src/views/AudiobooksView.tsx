@@ -388,7 +388,7 @@ export const AudiobooksView: React.FC = () => {
             <button
               type="button"
               className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => handleTogglePlay(0.75)}
+              onClick={() => handleTogglePlay(0.72)}
             >
               {copy.shadowSlowBtn}
             </button>
@@ -401,7 +401,7 @@ export const AudiobooksView: React.FC = () => {
             </button>
           </div>
           <div className="row">
-            {[0.75, 1.0, 1.2].map((spd) => (
+            {[0.72, 1.0, 1.2].map((spd) => (
               <button
                 key={spd}
                 type="button"
@@ -448,20 +448,42 @@ export const AudiobooksView: React.FC = () => {
                     ? ` · ${copy.keyWordsLabel}: ${para.keyVocabulary.join(', ')}`
                     : ''}
                 </span>
-                <button
-                  type="button"
-                  className="btn-icon"
-                  aria-label={`Read paragraph ${idx + 1}`}
-                  onClick={() => {
-                    setActiveParaIdx(idx);
-                    ttsSpeaker.speak(para.english, {
-                      rate,
-                      onEnd: () => setActiveParaIdx(null),
-                    });
-                  }}
-                >
-                  🔊
-                </button>
+                <div className="row" style={{ gap: 5 }}>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: 32, height: 32, minWidth: 32, minHeight: 32, padding: 0, fontSize: '0.86rem', flexShrink: 0 }}
+                    aria-label={isArabic ? `قراءة بطيئة للفقرة ${idx + 1}` : `Read paragraph ${idx + 1} slowly (0.72x)`}
+                    title={isArabic ? 'قراءة أمريكية بطيئة (0.72x)' : 'Slow US (0.72x)'}
+                    onClick={() => {
+                      setActiveParaIdx(idx);
+                      ttsSpeaker.speak(para.english, {
+                        lang: 'en-US',
+                        rate: 0.72,
+                        onEnd: () => setActiveParaIdx(null),
+                      });
+                    }}
+                  >
+                    🐢
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: 32, height: 32, minWidth: 32, minHeight: 32, padding: 0, flexShrink: 0 }}
+                    aria-label={isArabic ? `قراءة الفقرة ${idx + 1}` : `Read paragraph ${idx + 1}`}
+                    title={isArabic ? 'قراءة أمريكية' : 'US pronunciation'}
+                    onClick={() => {
+                      setActiveParaIdx(idx);
+                      ttsSpeaker.speak(para.english, {
+                        lang: 'en-US',
+                        rate,
+                        onEnd: () => setActiveParaIdx(null),
+                      });
+                    }}
+                  >
+                    🔊
+                  </button>
+                </div>
               </div>
               <TranslatableText text={para.english} className="ltr-text" />
               {showArabic && para.arabic ? (

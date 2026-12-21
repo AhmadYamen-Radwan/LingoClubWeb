@@ -232,7 +232,7 @@ export const DailyQuestsCard: React.FC<DailyQuestsCardProps> = ({ open, onToggle
                         : 'Saved locally on this device'
                     : isArabic
                       ? `أكمل ${summary.quests.length - summary.completedCount} مهمة إضافية لفتح المكافأة`
-                      : `Complete ${summary.quests.length - summary.completedCount} more quest(s) to unlock`}
+                      : `Complete ${summary.quests.length - summary.completedCount} more ${summary.quests.length - summary.completedCount === 1 ? 'quest' : 'quests'} to unlock`}
                 </span>
               </div>
             </div>

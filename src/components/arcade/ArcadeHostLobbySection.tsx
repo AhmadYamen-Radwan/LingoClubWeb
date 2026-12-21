@@ -170,7 +170,7 @@ export const ArcadeHostLobbySection: React.FC<ArcadeHostLobbySectionProps> = ({
                   <span className={`badge-pill card-soft-mint ${isArabic ? 'arabic-text' : ''}`}>
                     {isArabic
                       ? `${Object.keys(hostArcadeRoom.players).length} لاعب منضم`
-                      : `${Object.keys(hostArcadeRoom.players).length} player(s) joined`}
+                      : `${Object.keys(hostArcadeRoom.players).length} ${Object.keys(hostArcadeRoom.players).length === 1 ? 'player' : 'players'} joined`}
                   </span>
                   {hostArcadeRoom.locked ? (
                     <span

@@ -1,8 +1,14 @@
 // Complete CuratedDictionary (38 entries), ArabicWordGlossary (180+ entries + suffix stemming),
-// and IndexedDB-backed async TSV loader for 18,600+ EN-AR words
+// and IndexedDB-backed async TSV loader for 18,500+ EN-AR words
 
 import { WEEKLY_CURRICULUM } from './weeklyCurriculum';
 import { DictionaryEntry } from '../types';
+import {
+  formatAmericanIpa,
+  getDictionaryCategoryMeta,
+  isValidDictionaryWord,
+  normalizeDictionaryCategory,
+} from '../utils/dictionaryCategories';
 
 export const CURATED_DICTIONARY: DictionaryEntry[] = [
   { id: 'dict_a1_1', english: 'Hello', arabic: 'مرحباً', transliteration: 'Marhaban', phonetic: '/həˈloʊ/', partOfSpeech: 'Greeting', cefrLevel: 'A1', topic: 'Greetings', exampleEn: 'Hello! Nice to meet you.', exampleAr: 'مرحباً! سعيد بلقائك.', levelLabel: 'A1' },
@@ -368,46 +374,20 @@ export function lookupGlossaryWord(rawToken: string): GlossaryMatch | null {
   return null;
 }
 
-function formatCategoryLabel(raw: string): string {
-  const primary = String(raw || '').split('/')[0].trim().toLowerCase();
-  switch (primary) {
-    case 'daily-life':
-    case 'general':
-      return 'Daily Life';
-    case 'academic':
-      return 'Academic';
-    case 'science':
-    case 'scientific':
-    case 'chemical':
-    case 'chemistry':
-      return 'Science';
-    case 'technology':
-    case 'tech':
-    case 'technical':
-      return 'Technology';
-    case 'medical':
-    case 'psychology':
-      return 'Medical';
-    case 'business':
-      return 'Business';
-    case 'legal':
-      return 'Legal';
-    case 'art':
-    case 'music':
-      return 'Arts';
-    case 'agriculture':
-      return 'Nature';
-    case 'military':
-    case 'political':
-    case 'religious':
-      return 'Society';
-    default:
-      return 'General';
-  }
+function enrichCuratedEntry(entry: DictionaryEntry): DictionaryEntry {
+  const category = entry.category
+    ? normalizeDictionaryCategory(entry.category, entry.english, entry.arabic)
+    : normalizeDictionaryCategory(entry.topic || 'daily-life', entry.english, entry.arabic);
+  return {
+    ...entry,
+    category,
+    phonetic: formatAmericanIpa(entry.phonetic),
+  };
 }
 
 function parseTsvText(tsv: string): DictionaryEntry[] {
-  const existingKeys = new Set(CURATED_DICTIONARY.map((e) => e.english.trim().toLowerCase()));
+  const curated = CURATED_DICTIONARY.map(enrichCuratedEntry);
+  const existingKeys = new Set(curated.map((e) => e.english.trim().toLowerCase()));
   const imported: DictionaryEntry[] = [];
   const lines = tsv.split(/\r?\n/);
   let idx = 0;
@@ -420,30 +400,34 @@ function parseTsvText(tsv: string): DictionaryEntry[] {
     const word = parts[2].trim();
     const arabic = parts[3].trim();
     const ipa = (parts[4] || '').trim();
-    if (!word || !arabic) continue;
+    if (!word || !arabic || !isValidDictionaryWord(word)) continue;
     const key = word.toLowerCase();
     if (existingKeys.has(key)) continue;
     existingKeys.add(key);
 
     const mappedCefr = rawLevel === 'A1' || rawLevel === 'A2' || rawLevel === 'B1' ? rawLevel : 'B2';
-    const label = formatCategoryLabel(rawCategory);
+    const categoryId = normalizeDictionaryCategory(rawCategory, word, arabic);
+    const meta = getDictionaryCategoryMeta(categoryId);
     imported.push({
       id: `pdf_${rawLevel.toLowerCase()}_${idx}`,
       english: word,
       arabic,
       transliteration: '',
-      phonetic: ipa,
-      partOfSpeech: label,
+      phonetic: formatAmericanIpa(ipa),
+      partOfSpeech: '',
       cefrLevel: mappedCefr,
-      topic: label,
+      category: categoryId,
+      topic: meta.labelEn,
       exampleEn: '',
       exampleAr: '',
       levelLabel: rawLevel,
     });
     idx++;
   }
-  return [...CURATED_DICTIONARY, ...imported];
+  return [...curated, ...imported];
 }
+
+const IDB_CACHE_KEY = 'tsv_v3';
 
 function openDictDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -451,11 +435,17 @@ function openDictDb(): Promise<IDBDatabase> {
       reject(new Error('IndexedDB unavailable'));
       return;
     }
-    const req = indexedDB.open('lingoclub_dict_db', 1);
+    const req = indexedDB.open('lingoclub_dict_db', 3);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains('tsv_cache')) {
         db.createObjectStore('tsv_cache');
+      } else {
+        const tx = req.transaction;
+        if (tx) {
+          tx.objectStore('tsv_cache').delete('tsv_v1');
+          tx.objectStore('tsv_cache').delete('tsv_v2');
+        }
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -468,7 +458,7 @@ async function readTsvFromIdb(): Promise<string | null> {
     const db = await openDictDb();
     return await new Promise((resolve) => {
       const tx = db.transaction('tsv_cache', 'readonly');
-      const req = tx.objectStore('tsv_cache').get('tsv_v1');
+      const req = tx.objectStore('tsv_cache').get(IDB_CACHE_KEY);
       req.onsuccess = () => resolve((req.result as string) || null);
       req.onerror = () => resolve(null);
     });
@@ -482,7 +472,7 @@ async function writeTsvToIdb(text: string): Promise<void> {
     const db = await openDictDb();
     await new Promise<void>((resolve) => {
       const tx = db.transaction('tsv_cache', 'readwrite');
-      tx.objectStore('tsv_cache').put(text, 'tsv_v1');
+      tx.objectStore('tsv_cache').put(text, IDB_CACHE_KEY);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });

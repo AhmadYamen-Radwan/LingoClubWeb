@@ -251,6 +251,43 @@ export function shouldAcceptCollectionSnapshot(params: {
   return true;
 }
 
+export function isNetworkDisconnectError(err: unknown): boolean {
+  if (!err) return false;
+  const code =
+    typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+  const msg = err instanceof Error ? err.message : typeof err === 'string' ? err : String(err);
+  const combined = `${code} ${msg}`;
+  if (/permission-denied|missing or insufficient permissions|not-found|invalid-argument/i.test(combined)) {
+    return false;
+  }
+  return /unavailable|client is offline|network|failed to get document|failed to fetch|deadline-exceeded/i.test(
+    combined
+  );
+}
+
+export function shouldBumpRoomListenerEpoch(params: {
+  trigger: 'focus' | 'visibility' | 'pageshow' | 'online' | 'queued';
+  focusLostAtMs: number;
+  lastCompletedAtMs: number;
+  nowMs: number;
+  minAwayMs?: number;
+}): boolean {
+  const { trigger, focusLostAtMs, lastCompletedAtMs, nowMs, minAwayMs = 8000 } = params;
+  if (trigger === 'online') return true;
+  if (focusLostAtMs <= lastCompletedAtMs) return false;
+  return nowMs - focusLostAtMs >= minAwayMs;
+}
+
+export function isNewerOrEqualSnapshot(
+  prevUpdatedAtMs?: number | null,
+  nextUpdatedAtMs?: number | null
+): boolean {
+  const prev = Number(prevUpdatedAtMs || 0);
+  const next = Number(nextUpdatedAtMs || 0);
+  if (!prev || !next) return true;
+  return next >= prev;
+}
+
 export function buildRoomPlayersSignature(
   players: ReadonlyArray<{
     uid?: string;

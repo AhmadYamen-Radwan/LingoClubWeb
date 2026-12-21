@@ -186,7 +186,7 @@ export function buildInteractiveDailyQuests({
       title: 'Voice Spotlight',
       arTitle: 'نجم المايك',
       description: 'Finish 1 Speaking or Roleplay round today',
-      arDescription: 'خلّص جولة تحدّث أو تمثيل أدوار وحدة اليوم',
+      arDescription: 'أكمل جولة تحدّث أو حوار تمثيلي اليوم',
       route: 'speaking',
       current: Math.min(1, speakingToday),
       target: 1,

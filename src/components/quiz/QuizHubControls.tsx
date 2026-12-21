@@ -132,7 +132,7 @@ export const QuizHubControls: React.FC<QuizHubControlsProps> = ({
               onOpenStudio(null);
             }}
           >
-            {tr('✨ + New Quiz', '✨ إنشاء اختبار جديد')}
+            {tr('+ New Quiz', '+ اختبار جديد')}
           </button>
           <button
             type="button"
@@ -144,7 +144,7 @@ export const QuizHubControls: React.FC<QuizHubControlsProps> = ({
               document.getElementById('quiz-library-search')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }}
           >
-            {isArabic ? `📚 اختباراتي المحفوظة (${customQuizzes.length})` : `📚 My Quizzes (${customQuizzes.length})`}
+            {isArabic ? `اختباراتي (${customQuizzes.length})` : `My Quizzes (${customQuizzes.length})`}
           </button>
           {customQuizzes.length > 0 ? (
             <button
@@ -157,8 +157,8 @@ export const QuizHubControls: React.FC<QuizHubControlsProps> = ({
               }}
             >
               {isArabic
-                ? '✏️ تعديل آخر اختبار'
-                : `✏️ Edit “${customQuizzes[0].title.slice(0, 22)}${customQuizzes[0].title.length > 22 ? '…' : ''}”`}
+                ? 'تعديل الأخير'
+                : `Edit “${customQuizzes[0].title.slice(0, 22)}${customQuizzes[0].title.length > 22 ? '…' : ''}”`}
             </button>
           ) : null}
         </div>
@@ -175,10 +175,7 @@ export const QuizHubControls: React.FC<QuizHubControlsProps> = ({
       {cloudPromptAction ? (
         <div className="cloud-bridge-banner" data-testid="quiz-hub-cloud-signin-banner" dir={isArabic ? 'rtl' : 'ltr'}>
           <span className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
-            {tr(
-              '☁️ Sign in with Google to host or connect Cloud Cross-Device Quiz Rooms.',
-              '☁️ سجّل الدخول بحساب Google لاستضافة الغرف السحابية أو الاتصال بها.'
-            )}
+            {tr('☁️ Sign in with Google for Cloud Quiz Rooms.', '☁️ سجّل بـ Google لغرف الاختبارات السحابية.')}
           </span>
           <div className="row-wrap">
             <button
@@ -201,13 +198,13 @@ export const QuizHubControls: React.FC<QuizHubControlsProps> = ({
                   }
                   onSetCloudPromptAction(null);
                 } catch (err) {
-                  onToast(formatRoomErrorMessage(err, tr('Google Sign-In did not complete.', 'لم يكتمل تسجيل الدخول بحساب Google.')), 'error');
+                  onToast(formatRoomErrorMessage(err, tr('Sign-in failed.', 'تعذّر تسجيل الدخول.')), 'error');
                 } finally {
                   onSetSigningInCloud(false);
                 }
               }}
             >
-              {signingInCloud ? tr('Signing in...', 'جارٍ تسجيل الدخول...') : tr('Sign in with Google & Continue', 'سجّل الدخول بحساب Google')}
+              {signingInCloud ? tr('Signing in...', 'جارٍ الدخول...') : tr('Sign In', 'تسجيل الدخول')}
             </button>
             <button
               type="button"
@@ -247,7 +244,7 @@ export const QuizHubControls: React.FC<QuizHubControlsProps> = ({
 
         <div className="card stack-sm" dir={isArabic ? 'rtl' : 'ltr'}>
           <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-            {tr('Difficulty, Studio & Kahoot CSV', 'مستوى الصعوبة والاستوديو وCSV')}
+            {tr('Timer & Difficulty', 'الوقت والصعوبة')}
           </h2>
           <div className="row-wrap">
             {DIFFICULTY_LEVELS.map((d) => (
@@ -266,37 +263,29 @@ export const QuizHubControls: React.FC<QuizHubControlsProps> = ({
               </button>
             ))}
           </div>
-          <div className="row-wrap">
-            <button
-              type="button"
-              className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              data-testid="open-quiz-builder-btn"
-              onClick={() => {
-                onPlayClick();
-                onOpenStudio(null);
-              }}
-            >
-              {uiStrings.views.quizCreateSlidesBtn}
-            </button>
-            <input
-              ref={csvInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              onChange={onHandleCsvUpload}
-              style={{ display: 'none' }}
-            />
-            <button
-              type="button"
-              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => csvInputRef.current?.click()}
-            >
-              {uiStrings.views.quizImportCsvBtn}
-            </button>
-          </div>
+          <input
+            ref={csvInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            onChange={onHandleCsvUpload}
+            style={{ display: 'none' }}
+          />
+          <button
+            type="button"
+            className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            data-testid="open-quiz-builder-btn"
+            style={{ alignSelf: 'flex-start' }}
+            onClick={() => {
+              onPlayClick();
+              onOpenStudio(null);
+            }}
+          >
+            {tr('Open Quiz Editor', 'فتح محرر الاختبارات')}
+          </button>
         </div>
       </div>
 
-      <div className="row-wrap" role="tablist" aria-label={tr('Quiz library category', 'تصنيف مكتبة الاختبارات')} dir={isArabic ? 'rtl' : 'ltr'}>
+      <div className="row-wrap" role="tablist" aria-label={tr('Quiz library', 'مكتبة الاختبارات')} dir={isArabic ? 'rtl' : 'ltr'}>
         <button
           type="button"
           role="tab"
@@ -304,7 +293,7 @@ export const QuizHubControls: React.FC<QuizHubControlsProps> = ({
           className={`chip ${tab === 'EN' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
           onClick={() => onSetTab('EN')}
         >
-          {tr(`🇬🇧 English Quizzes (${englishCount})`, `🇬🇧 اختبارات إنجليزية (${englishCount})`)}
+          {tr(`🇬🇧 English (${englishCount})`, `🇬🇧 إنجليزي (${englishCount})`)}
         </button>
         <button
           type="button"
@@ -314,7 +303,7 @@ export const QuizHubControls: React.FC<QuizHubControlsProps> = ({
           onClick={() => onSetTab('AR')}
         >
           <SyriaLiberationFlag size="xs" />{' '}
-          {tr(`Arabic Mysteries & Facts (${arabicCount})`, `ألغاز وحقائق عربية (${arabicCount})`)}
+          {tr(`Arabic (${arabicCount})`, `عربي (${arabicCount})`)}
         </button>
         <button
           type="button"
@@ -323,7 +312,7 @@ export const QuizHubControls: React.FC<QuizHubControlsProps> = ({
           className={`chip ${tab === 'CUSTOM' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
           onClick={() => onSetTab('CUSTOM')}
         >
-          {tr(`✨ My Saved & CSV (${customQuizzes.length})`, `✨ اختباراتي وCSV (${customQuizzes.length})`)}
+          {tr(`My Saved (${customQuizzes.length})`, `محفوظاتي (${customQuizzes.length})`)}
         </button>
       </div>
 

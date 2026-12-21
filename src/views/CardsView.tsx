@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityType, CefrLevel, FlashcardDeck, FlashcardItem, SrsRating } from '../types';
 import { useApp } from '../context/AppContext';
+import { formatAmericanIpa } from '../utils/dictionaryCategories';
 import { FLASHCARD_DECKS } from '../data/curatedContent';
 import { WEEKLY_CURRICULUM } from '../data/weeklyCurriculum';
 import { CEFR_LEVELS } from '../utils/constants';
@@ -726,7 +727,7 @@ export const CardsView: React.FC = () => {
               <button
                 type="button"
                 className="btn btn-outline btn-sm"
-                onClick={() => ttsSpeaker.speak(curCard.term, { lang: 'en-US', rate: 0.75 })}
+                onClick={() => ttsSpeaker.speak(curCard.term, { lang: 'en-US', rate: 0.72 })}
               >
                 {copy.slowListenBtn}
               </button>
@@ -774,8 +775,12 @@ export const CardsView: React.FC = () => {
                   </div>
                 )}
                 {studyMode !== 'AUDIO' && !reverseDir && (curCard.phonetic || curCard.pronunciation) ? (
-                  <span className="mono small muted ltr-text" style={{ textAlign: 'center' }}>
-                    {curCard.phonetic || curCard.pronunciation}
+                  <span className="mono small muted ltr-text" dir="ltr" style={{ textAlign: 'center' }}>
+                    {(() => {
+                      const raw = String(curCard.phonetic || curCard.pronunciation || '');
+                      const ipa = formatAmericanIpa(raw.replace(/^US\s+/i, ''));
+                      return ipa ? `US ${ipa}` : raw;
+                    })()}
                   </span>
                 ) : (
                   <span className="xs muted">{curItem.deckTitle}</span>

@@ -188,18 +188,28 @@ export function buildChapterComprehensionQuestions(
   return questions.slice(0, 3);
 }
 
+function entryLevelCode(entry: DictionaryEntry): string {
+  return String(entry.levelLabel || entry.cefrLevel || 'B1').trim().toUpperCase();
+}
+
 export function getWordOfTheDay(
   entries: readonly DictionaryEntry[],
   dateKey: string = new Date().toISOString().slice(0, 10),
-  cefrFilter: string = 'ALL'
+  cefrFilter: string = 'ALL',
+  categoryFilter: string = 'ALL'
 ): DictionaryEntry | null {
-  const pool =
-    cefrFilter === 'ALL'
+  const targetLvl = String(cefrFilter || 'ALL').toUpperCase();
+  const byLevel =
+    targetLvl === 'ALL'
       ? entries
-      : entries.filter((e) => e.cefrLevel === cefrFilter);
-  const effective = pool.length > 0 ? pool : entries;
+      : entries.filter((e) => entryLevelCode(e) === targetLvl);
+  const byCat =
+    categoryFilter === 'ALL'
+      ? byLevel
+      : byLevel.filter((e) => (e.category || 'daily-life') === categoryFilter);
+  const effective = byCat.length > 0 ? byCat : byLevel.length > 0 ? byLevel : entries;
   if (effective.length === 0) return null;
-  const idx = hashSeed(`${dateKey}:${cefrFilter}`) % effective.length;
+  const idx = hashSeed(`${dateKey}:${targetLvl}:${categoryFilter}`) % effective.length;
   return effective[idx] || effective[0] || null;
 }
 
@@ -207,6 +217,7 @@ export function buildDictionaryQuizRound(
   entries: readonly DictionaryEntry[],
   options: {
     cefrFilter?: string;
+    categoryFilter?: string;
     direction?: 'EN_AR' | 'AR_EN';
     size?: number;
     seed?: string;
@@ -214,16 +225,36 @@ export function buildDictionaryQuizRound(
 ): DictionaryQuizQuestion[] {
   const {
     cefrFilter = 'ALL',
+    categoryFilter = 'ALL',
     direction = 'EN_AR',
     size = 5,
     seed = String(Date.now()),
   } = options;
 
-  const filtered =
-    cefrFilter === 'ALL'
+  const targetLvl = String(cefrFilter || 'ALL').toUpperCase();
+  const byLevel =
+    targetLvl === 'ALL'
       ? entries
-      : entries.filter((e) => e.cefrLevel === cefrFilter);
-  const validPool = (filtered.length >= 4 ? filtered : entries).filter(
+      : entries.filter((e) => entryLevelCode(e) === targetLvl);
+  const byLevelAndCat =
+    categoryFilter === 'ALL'
+      ? byLevel
+      : byLevel.filter((e) => (e.category || 'daily-life') === categoryFilter);
+  const byCatOnly =
+    categoryFilter === 'ALL'
+      ? entries
+      : entries.filter((e) => (e.category || 'daily-life') === categoryFilter);
+
+  const chosenSource =
+    byLevelAndCat.length >= 4
+      ? byLevelAndCat
+      : byLevel.length >= 4
+        ? byLevel
+        : byCatOnly.length >= 4
+          ? byCatOnly
+          : entries;
+
+  const validPool = chosenSource.filter(
     (e) => e.english?.trim() && e.arabic?.trim()
   );
   if (validPool.length < 4) return [];
@@ -258,7 +289,7 @@ export function buildDictionaryQuizRound(
       optionDir: direction === 'EN_AR' ? 'rtl' : 'ltr',
       options: choices,
       correctIndex: choices.indexOf(correctText.trim()),
-      cefrLevel: target.cefrLevel,
+      cefrLevel: entryLevelCode(target),
       audioWord: target.english,
     };
   });

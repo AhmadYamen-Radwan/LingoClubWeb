@@ -181,7 +181,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </header>
         ) : null}
 
-        <main className={`app-root ${showNav ? '' : 'no-nav'}`}>{children}</main>
+        <main key={route} className={`app-root route-stage-enter ${showNav ? '' : 'no-nav'}`}>{children}</main>
       </div>
 
       {showNav ? (

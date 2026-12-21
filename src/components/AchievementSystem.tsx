@@ -106,7 +106,7 @@ export const AchievementSystem: React.FC = () => {
             {nextRank ? (
               <>
                 <span className="xs muted" style={{ fontWeight: 700 }}>
-                  {tr('Next Rank', 'الرتبة الجاية')}
+                  {tr('Next Rank', 'الرتبة التالية')}
                 </span>
                 <strong className="small">
                   {nextRank.icon} {getRankDisplayTitle(nextRank, uiLanguage)}
@@ -139,7 +139,7 @@ export const AchievementSystem: React.FC = () => {
             <span className="xs muted">
               {nextRank && wordsToNextRank > 0
                 ? isArabic
-                  ? `بقي ${wordsToNextRank} كلمة للرتبة الجاية`
+                  ? `متبقٍ ${wordsToNextRank} كلمة للرتبة التالية`
                   : `${wordsToNextRank} more words for ${getRankDisplayTitle(nextRank, uiLanguage)}`
                 : tr('Word requirement met!', 'حقّقت شرط الكلمات!')}
             </span>
@@ -161,7 +161,7 @@ export const AchievementSystem: React.FC = () => {
             <span className="xs muted">
               {nextRank && lessonsToNextRank > 0
                 ? isArabic
-                  ? `بقي ${lessonsToNextRank} درس للرتبة الجاية`
+                  ? `متبقٍ ${lessonsToNextRank} درس للرتبة التالية`
                   : `${lessonsToNextRank} more lessons for ${getRankDisplayTitle(nextRank, uiLanguage)}`
                 : tr('Lesson requirement met!', 'حقّقت شرط الدروس!')}
             </span>

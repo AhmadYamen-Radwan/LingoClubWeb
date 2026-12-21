@@ -8,6 +8,8 @@ import { resolveTextDirection } from '../utils/gameLogic';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { TranslatableText } from '../components/TranslatableText';
+import { AmericanPronunciationControls } from '../components/AmericanPronunciationControls';
+import { formatAmericanIpa } from '../utils/dictionaryCategories';
 
 type LessonViewMode = 'LESSON' | 'DRILL';
 
@@ -667,14 +669,12 @@ export const CurriculumView: React.FC = () => {
                     </span>
                     <CefrBadge level={activeDrillWord.cefrLevel || 'B1'} />
                   </div>
-                  <div className="row" style={{ gap: 8 }}>
-                    <button
-                      type="button"
-                      className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                      onClick={() => ttsSpeaker.speak(term)}
-                    >
-                      {tr('🔊 Pronounce', '🔊 نطق الكلمة')}
-                    </button>
+                  <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <AmericanPronunciationControls
+                      text={term}
+                      showIpa={false}
+                      isArabic={isArabic}
+                    />
                     <button
                       type="button"
                       className={`btn btn-sm ${isMastered ? 'btn-mint' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
@@ -691,9 +691,19 @@ export const CurriculumView: React.FC = () => {
                   <div className="curriculum-drill-word ltr-text" dir="ltr">
                     {term}
                   </div>
-                  {activeDrillWord.phonetic ? (
-                    <div className="small muted mono" dir="ltr">{activeDrillWord.phonetic}</div>
-                  ) : null}
+                  {activeDrillWord.phonetic ? (() => {
+                    const raw = String(activeDrillWord.phonetic).replace(/^US\s+/i, '');
+                    const ipa = formatAmericanIpa(raw);
+                    return (
+                      <div
+                        className="small muted mono ltr-text"
+                        dir="ltr"
+                        style={{ marginTop: 4 }}
+                      >
+                        US {ipa || raw}
+                      </div>
+                    );
+                  })() : null}
                 </div>
 
                 {drillRevealed ? (
@@ -765,11 +775,16 @@ export const CurriculumView: React.FC = () => {
                 className={`card bilingual-pair curriculum-word-card ${mastered ? 'card-soft-mint' : ''}`}
               >
                 <div className="row-between row-wrap" dir="ltr" style={{ gap: 8 }}>
-                  <div className="row ltr-text" style={{ gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
+                  <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
                     <strong className="card-title" style={{ margin: 0 }}>
                       {term}
                     </strong>
-                    {w.phonetic ? <span className="xs muted mono">{w.phonetic}</span> : null}
+                    <AmericanPronunciationControls
+                      text={term}
+                      phonetic={w.phonetic}
+                      isArabic={isArabic}
+                      compact
+                    />
                   </div>
                   <CefrBadge level={w.cefrLevel || 'B1'} />
                 </div>
@@ -782,14 +797,6 @@ export const CurriculumView: React.FC = () => {
                   </div>
                 ) : null}
                 <div className="row-between row-wrap" style={{ paddingTop: 6, marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                    aria-label={isArabic ? `نطق كلمة ${term}` : `Pronounce ${term}`}
-                    onClick={() => ttsSpeaker.speak(term)}
-                  >
-                    {tr('🔊 Listen', '🔊 استماع')}
-                  </button>
                   <button
                     type="button"
                     className={`chip ${mastered ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}

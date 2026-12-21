@@ -36,7 +36,7 @@ export function getStudioCopy(language: AppLanguage) {
       answerSideLabel: ar ? 'المعنى والاستخدام' : 'MEANING & USAGE',
       audioPromptHint: ar ? 'اسمع الكلمة وخمّن المعنى ثم اقلب البطاقة' : 'Listen first, recall the meaning, then flip',
       listenAgainBtn: ar ? 'استمع مجدداً' : 'Listen Again',
-      slowListenBtn: ar ? 'بطيء 0.75x' : 'Slow 0.75x',
+      slowListenBtn: ar ? 'بطيء 0.72x' : 'Slow 0.72x',
       typePlaceholderEn: ar ? 'اكتب الكلمة الإنجليزية...' : 'Type the English term...',
       typePlaceholderAr: ar ? 'اكتب المعنى بالعربي...' : 'Type the Arabic meaning...',
       checkAnswerBtn: ar ? 'تحقّق' : 'Check',
@@ -63,10 +63,10 @@ export function getStudioCopy(language: AppLanguage) {
       shortcutHint: ar
         ? 'اختصارات: Space للقلب · 1-4 للتقييم · الأسهم للتنقّل'
         : 'Shortcuts: Space to flip · 1-4 to rate · ←/→ to move',
-      speedMatchTitle: ar ? 'تحدي التوصيل السريع' : 'Speed Match Sprint',
+      speedMatchTitle: ar ? 'تحدي التوصيل' : 'Speed Match',
       speedMatchSubtitle: ar
-        ? 'طابق المصطلحات مع معانيها بأسرع وقت لكسب نقاط خبرة!'
-        : 'Match every term with its meaning as fast as you can for bonus XP!',
+        ? 'طابق الكلمات بمعانيها بسرعة.'
+        : 'Match each term to its meaning.',
       speedMatchDone: (secs: number, misses: number) =>
         ar
           ? `أحسنت! أنهيت التحدي خلال ${secs} ثانية (${misses} أخطاء) · +40 XP`
@@ -91,7 +91,7 @@ export function getStudioCopy(language: AppLanguage) {
       listenChapter: ar ? 'استمع للفصل' : 'Listen Chapter',
       arabicOn: ar ? 'العربية: ظاهرة' : 'Arabic On',
       arabicOff: ar ? 'العربية: مخفية' : 'Arabic Off',
-      shadowSlowBtn: ar ? 'ترديد بطيء 0.75x' : 'Shadow 0.75x',
+      shadowSlowBtn: ar ? 'ترديد بطيء 0.72x' : 'Shadow 0.72x',
       chapterProgress: (idx: number, total: number, title: string) =>
         ar ? `الفصل ${idx} من ${total}: ${title}` : `Chapter ${idx} of ${total}: ${title}`,
       readMeta: (min: number, sections: number) =>
@@ -108,13 +108,13 @@ export function getStudioCopy(language: AppLanguage) {
       completedBtn: ar ? 'الفصل مكتمل' : 'Chapter Completed',
       completeBtn: ar ? 'إنهاء الفصل (+55 XP)' : 'Complete Chapter (+55 XP)',
       alreadyCompletedToast: ar
-        ? 'تم إنهاء هذا الفصل مسبقاً — إعادة القراءة لا تكرر نقاط XP.'
-        : 'Chapter already completed — re-reading does not duplicate XP.',
-      finishedToast: ar ? 'أحسنت! تم إنهاء الفصل +55 XP' : 'Chapter finished! +55 XP',
-      challengeTitle: ar ? 'تحدي فهم الفصل' : 'Chapter Comprehension Challenge',
+        ? 'مكتمل مسبقاً — لا تُكرر النقاط.'
+        : 'Already completed — XP counted once.',
+      finishedToast: ar ? 'اكتمل الفصل! +55 XP' : 'Chapter finished! +55 XP',
+      challengeTitle: ar ? 'اختبار الفهم' : 'Comprehension Check',
       challengeSubtitle: ar
-        ? 'اختبر فهمك بأسئلة تفاعلية من هذا الفصل واكسب +35 XP'
-        : 'Check your understanding with interactive questions from this chapter (+35 XP).',
+        ? 'أسئلة سريعة من الفصل (+35 XP).'
+        : 'Quick questions from this chapter (+35 XP).',
       startChallengeBtn: ar ? 'ابدأ التحدي' : 'Start Challenge',
       hideChallengeBtn: ar ? 'إخفاء التحدي' : 'Hide Challenge',
       challengeScore: (score: number, total: number) =>
@@ -137,15 +137,15 @@ export function getStudioCopy(language: AppLanguage) {
       savedDeckBtn: ar ? 'إنشاء مجموعة بطاقات من المحفوظة' : 'Create Flashcard Deck from Saved',
       savedDeckCreated: (n: number) =>
         ar ? `تم إنشاء مجموعة بطاقات من ${n} كلمة محفوظة!` : `Created a flashcard deck from ${n} saved words!`,
-      emptySavedTitle: ar ? 'لا توجد كلمات محفوظة بعد.' : 'No saved words yet.',
+      emptySavedTitle: ar ? 'لا كلمات محفوظة بعد.' : 'No saved words yet.',
       emptySavedHint: ar
-        ? 'اضغط زر الحفظ على أي كلمة لتجميعها وتحويلها لمجموعة بطاقات.'
-        : 'Tap Save on any word to build your personal list and turn it into flashcards.',
-      emptySearch: ar ? 'لم يتم العثور على نتائج مطابقة.' : 'No matching words found.',
-      quizTitle: ar ? 'تحدي القاموس السريع' : 'Vocab Speed Quiz',
+        ? 'اضغط حفظ على أي كلمة لإضافتها هنا.'
+        : 'Tap Save on any word to collect it here.',
+      emptySearch: ar ? 'لا توجد نتائج.' : 'No matches found.',
+      quizTitle: ar ? 'اختبار المفردات' : 'Vocab Quiz',
       quizSubtitle: ar
-        ? 'اختر المعنى الصحيح لأسرع 5 كلمات واكسب نقاط خبرة!'
-        : 'Answer 5 rapid-fire bilingual questions to earn XP!',
+        ? '5 أسئلة سريعة لكسب XP.'
+        : '5 quick bilingual questions for XP.',
       quizDirEnAr: ar ? 'إنجليزي → عربي' : 'English → Arabic',
       quizDirArEn: ar ? 'عربي → إنجليزي' : 'Arabic → English',
       quizStartBtn: ar ? 'ابدأ جولة جديدة' : 'Start New Round',
@@ -183,15 +183,15 @@ export function getStudioCopy(language: AppLanguage) {
       addClubError: ar ? 'تعذّر إضافة النادي.' : 'Unable to add club.',
       removeClubAria: (name: string) =>
         ar ? `إزالة ${name} من الصالة` : `Remove ${name} from Lounge`,
-      hostCardTitle: ar ? 'استضافة غرف الألعاب الجماعية' : 'Host Multiplayer & Party Rooms',
+      hostCardTitle: ar ? 'غرف اللعب الجماعي' : 'Multiplayer Rooms',
       hostCardBody: ar
-        ? 'حابب تلعب مع فريق؟ المضيف يفتح غرف التحدي في الاختبارات أو الأركيد!'
-        : 'Looking to play teams? A Host sets up team matches in Quiz Clash or Interactive Arcade!',
+        ? 'افتح غرفة تحدٍ في المسابقات أو الأركيد.'
+        : 'Start a team match in Quiz Clash or Arcade.',
       quizHostBtn: ar ? '⚡ استضافة اختبار' : '⚡ Quiz Host',
       arcadeHostBtn: ar ? '🎮 استضافة أركيد' : '🎮 Arcade Host',
       emptyMessages: ar
-        ? 'ابدأ المحادثة أو افتح درج الملصقات بالأسفل!'
-        : 'Start the conversation or open the Sticker drawer below!',
+        ? 'ابدأ الدردشة أو أرسل ملصقاً.'
+        : 'Say hi or send a sticker.',
       hostBadge: ar ? 'مضيف' : 'Host',
       pinAria: ar ? 'تثبيت الرسالة' : 'Pin message',
       unpinAria: ar ? 'إلغاء التثبيت' : 'Unpin message',
@@ -224,27 +224,27 @@ export function getStudioCopy(language: AppLanguage) {
             : 'Missing or insufficient permissions for this quiz room.',
       requestBtn: ar ? 'طلب صلاحية' : 'Request Access',
       dismissBtn: ar ? 'إخفاء' : 'Dismiss',
-      modalTitle: ar ? 'طلب صلاحية الدخول للغرفة' : 'Request Room Access',
+      modalTitle: ar ? 'طلب صلاحية' : 'Request Access',
       modalSubtitle: ar
-        ? 'أضف رمز الغرفة ورسالة قصيرة للمضيف، وسيُحفظ الطلب محلياً مع نص جاهز للنسخ والمشاركة.'
-        : 'Enter the room PIN and a short note for the host. Your request is saved locally with a ready-to-share message.',
-      pinLabel: ar ? 'رمز الغرفة (PIN)' : 'Room PIN',
-      nameLabel: ar ? 'اسمك' : 'Your Name',
-      reasonLabel: ar ? 'رسالة للمضيف (اختياري)' : 'Note for the Host (optional)',
+        ? 'أدخل رمز الغرفة وملاحظة قصيرة لنسخها وإرسالها للمضيف.'
+        : 'Enter the PIN and a brief note to share with the host.',
+      pinLabel: ar ? 'رمز الغرفة' : 'Room PIN',
+      nameLabel: ar ? 'الاسم' : 'Your Name',
+      reasonLabel: ar ? 'ملاحظة (اختياري)' : 'Note (optional)',
       reasonPlaceholder: ar
-        ? 'مثال: مرحباً! أرغب بالانضمام لجولة الاختبار.'
-        : 'e.g. Hi! I am joining from class — please let me in.',
-      submitBtn: ar ? 'إرسال الطلب' : 'Submit Request',
+        ? 'مرحباً، أود الانضمام للجولة.'
+        : 'Hi! Please let me join.',
+      submitBtn: ar ? 'إنشاء الطلب' : 'Create Request',
       cancelBtn: ar ? 'إلغاء' : 'Cancel',
       closeAria: ar ? 'إغلاق نافذة طلب الصلاحية' : 'Close request access modal',
       pinError: ar
-        ? 'أدخل رمز غرفة صحيح مكوّن من 6 أحرف أو أرقام.'
-        : 'Enter a valid 6-character room PIN.',
-      nameError: ar ? 'اكتب اسمك قبل إرسال الطلب.' : 'Please enter your name.',
-      successTitle: ar ? 'تم حفظ طلب الصلاحية' : 'Access Request Ready',
+        ? 'أدخل رمزاً من 6 أحرف أو أرقام.'
+        : 'Enter a 6-character PIN.',
+      nameError: ar ? 'أدخل اسمك أولاً.' : 'Enter your name.',
+      successTitle: ar ? 'الطلب جاهز' : 'Request Ready',
       successHint: ar
-        ? 'انسخ الرسالة أدناه وأرسلها لمضيف الغرفة للسماح بدخولك.'
-        : 'Copy the message below and share it directly with the room host so they can unlock or re-invite you.',
+        ? 'انسخ الرسالة وأرسلها للمضيف.'
+        : 'Copy and send this message to the host.',
       copyBtn: ar ? 'نسخ الرسالة' : 'Copy Message',
       copiedBtn: ar ? 'تم النسخ!' : 'Copied!',
       doneBtn: ar ? 'إغلاق' : 'Done',

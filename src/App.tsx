@@ -84,8 +84,6 @@ const ActiveRouteView: React.FC = () => {
         return <QuizArenaView />;
       case 'arcade':
         return <ArcadeView />;
-      case 'leaderboard':
-        return <HomeView />;
       case 'curriculum':
         return <CurriculumView />;
       case 'audiobooks':
@@ -113,11 +111,7 @@ const ActiveRouteView: React.FC = () => {
     }
   };
 
-  return (
-    <div key={route} className="route-stage-enter">
-      <Suspense fallback={<RouteLoadingFallback />}>{renderRoute()}</Suspense>
-    </div>
-  );
+  return <Suspense fallback={<RouteLoadingFallback />}>{renderRoute()}</Suspense>;
 };
 
 export const App: React.FC = () => {

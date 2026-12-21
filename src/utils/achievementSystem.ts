@@ -46,7 +46,7 @@ export const ACHIEVEMENT_RANKS: AchievementRankTier[] = [
     minLearnedWords: 10,
     minCompletedLessons: 2,
     tagline: 'Building steady daily vocabulary & lesson momentum',
-    arTagline: 'عم تبني رصيد مفردات وثبات بالدروس اليومية',
+    arTagline: 'تبني رصيداً من المفردات وثباتاً في الدروس اليومية',
   },
   {
     id: 'SCHOLAR',
@@ -57,7 +57,7 @@ export const ACHIEVEMENT_RANKS: AchievementRankTier[] = [
     minLearnedWords: 35,
     minCompletedLessons: 6,
     tagline: 'Connecting words, stories, and active recall consistently',
-    arTagline: 'عم تربط الكلمات بالقصص والتكرار المتباعد بثقة',
+    arTagline: 'تربط الكلمات بالقصص والتكرار المتباعد بثقة',
   },
   {
     id: 'EXPERT',
@@ -125,7 +125,7 @@ export const ACHIEVEMENT_BADGES: AchievementBadgeDef[] = [
     title: 'Lexicon Scholar',
     arTitle: 'باحث المفردات',
     description: 'Reach 100 learned & mastered words',
-    arDescription: 'وصل لـ 100 كلمة متعلَّمة ومُتقَنة',
+    arDescription: 'بلغ 100 كلمة متعلَّمة ومُتقَنة',
     icon: '🎓',
     category: 'WORDS',
     minLearnedWords: 100,

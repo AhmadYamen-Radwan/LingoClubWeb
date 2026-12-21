@@ -11,6 +11,11 @@ import {
   resolveLanguagePreference,
 } from './i18n';
 import { resolveRoomCloudSyncStatus } from './syncStatus';
+import {
+  isNetworkDisconnectError,
+  isNewerOrEqualSnapshot,
+  shouldBumpRoomListenerEpoch,
+} from './roomAccess';
 
 test('normalizeSystemLanguageTag matches Arabic and English regional variants and rejects others', () => {
   assert.equal(normalizeSystemLanguageTag('ar'), 'ar');
@@ -63,7 +68,7 @@ test('language helpers and bilingual strings expose valid directions and non-emp
   assert.equal(en.sync.syncingLabel, 'Syncing');
   assert.equal(en.sync.offlineLabel, 'Offline');
   assert.equal(ar.sync.onlineLabel, 'متصل');
-  assert.equal(ar.sync.syncingLabel, 'عم يزامن');
+  assert.equal(ar.sync.syncingLabel, 'جارٍ المزامنة');
   assert.equal(ar.sync.offlineLabel, 'غير متصل');
 });
 
@@ -351,3 +356,47 @@ test('languageManager syncs html/body dir & lang attributes, OS languagechange, 
 
   unsub();
 });
+
+test('sync recovery helpers classify network errors, debounce listener epochs, and prevent stale regressions', () => {
+  assert.equal(isNetworkDisconnectError({ code: 'permission-denied', message: 'Missing permissions' }), false);
+  assert.equal(isNetworkDisconnectError(new Error('not-found: Room missing')), false);
+  assert.equal(isNetworkDisconnectError({ code: 'unavailable', message: 'Service unavailable' }), true);
+  assert.equal(isNetworkDisconnectError(new Error('Failed to get document because the client is offline.')), true);
+  assert.equal(isNetworkDisconnectError(new Error('Failed to fetch')), true);
+  assert.equal(isNetworkDisconnectError(null), false);
+
+  assert.equal(
+    shouldBumpRoomListenerEpoch({
+      trigger: 'online',
+      focusLostAtMs: 0,
+      lastCompletedAtMs: 1000,
+      nowMs: 1100,
+    }),
+    true
+  );
+  assert.equal(
+    shouldBumpRoomListenerEpoch({
+      trigger: 'focus',
+      focusLostAtMs: 5000,
+      lastCompletedAtMs: 2000,
+      nowMs: 7000,
+    }),
+    false
+  );
+  assert.equal(
+    shouldBumpRoomListenerEpoch({
+      trigger: 'visibility',
+      focusLostAtMs: 2000,
+      lastCompletedAtMs: 1000,
+      nowMs: 12_000,
+    }),
+    true
+  );
+
+  assert.equal(isNewerOrEqualSnapshot(1000, 1200), true);
+  assert.equal(isNewerOrEqualSnapshot(1200, 1200), true);
+  assert.equal(isNewerOrEqualSnapshot(1500, 1200), false);
+  assert.equal(isNewerOrEqualSnapshot(undefined, 500), true);
+  assert.equal(isNewerOrEqualSnapshot(500, undefined), true);
+});
+

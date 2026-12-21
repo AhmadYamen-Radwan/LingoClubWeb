@@ -116,14 +116,36 @@ class TtsService {
     return Boolean(this.synth);
   }
 
-  private pickVoice(langPrefix: string): SpeechSynthesisVoice | null {
+  private pickVoice(targetLang: string): SpeechSynthesisVoice | null {
     if (!this.voices.length && this.synth) {
       this.voices = this.synth.getVoices() || [];
     }
-    const lower = langPrefix.toLowerCase();
+    const normalized = String(targetLang || 'en-US').toLowerCase().replace('_', '-');
+    const baseLang = normalized.slice(0, 2);
+    const matchesLocale = (v: SpeechSynthesisVoice) =>
+      v.lang.toLowerCase().replace('_', '-') === normalized ||
+      v.lang.toLowerCase().replace('_', '-').startsWith(`${normalized}-`);
+
+    if (normalized === 'en-us') {
+      const preferredUsNames =
+        /(google us english|samantha|ava|aaron|alex|allison|aria|jenny|guy|sara|david|mark|zira|evan|nathan|nicky|susan|tom)/i;
+      const usVoices = this.voices.filter(matchesLocale);
+      return (
+        usVoices.find((v) => preferredUsNames.test(v.name) && v.localService) ||
+        usVoices.find((v) => preferredUsNames.test(v.name)) ||
+        usVoices.find((v) => v.localService) ||
+        usVoices[0] ||
+        this.voices.find((v) => v.lang.toLowerCase().startsWith(baseLang) && v.localService) ||
+        this.voices.find((v) => v.lang.toLowerCase().startsWith(baseLang)) ||
+        null
+      );
+    }
+
     return (
-      this.voices.find((v) => v.lang.toLowerCase().startsWith(lower) && v.localService) ||
-      this.voices.find((v) => v.lang.toLowerCase().startsWith(lower)) ||
+      this.voices.find((v) => matchesLocale(v) && v.localService) ||
+      this.voices.find(matchesLocale) ||
+      this.voices.find((v) => v.lang.toLowerCase().startsWith(baseLang) && v.localService) ||
+      this.voices.find((v) => v.lang.toLowerCase().startsWith(baseLang)) ||
       null
     );
   }
@@ -168,7 +190,7 @@ class TtsService {
     const utt = new SpeechSynthesisUtterance(clean);
     utt.lang = lang;
     utt.rate = Math.min(Math.max(Number(rate) || 1.0, 0.5), 1.8);
-    const voice = this.pickVoice(lang.slice(0, 2));
+    const voice = this.pickVoice(lang);
     if (voice) utt.voice = voice;
 
     this.isSpeaking = true;
@@ -221,7 +243,7 @@ class TtsService {
       const utt = new SpeechSynthesisUtterance(String(paragraphs[idx] || ''));
       utt.lang = lang;
       utt.rate = Math.min(Math.max(Number(rate) || 1.0, 0.5), 1.8);
-      const voice = this.pickVoice(lang.slice(0, 2));
+      const voice = this.pickVoice(lang);
       if (voice) utt.voice = voice;
       this.isSpeaking = true;
       utt.onend = () => {

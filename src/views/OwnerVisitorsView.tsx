@@ -59,7 +59,7 @@ export const OwnerVisitorsView: React.FC = () => {
             portalTag: 'بوابة المالك الخاصة',
             title: 'سجل زوار الموقع والتقارير البريدية',
             subtitle: `عرض زوار اليوم (إيميلات جوجل والأسماء المحلية بدون تسجيل) وإرسال التقرير إلى ${OWNER_DIGEST_EMAIL}.`,
-            loadingAuth: 'عم نتحقق من صلاحية المالك...',
+            loadingAuth: 'جارٍ التحقق من صلاحية المالك...',
             lockedTitle: 'وصول محصور بمالك الموقع فقط',
             lockedSubtitle:
               'هذه الصفحة المخفية متاحة حصرياً لصاحب الموقع الموثق. سجل الدخول بحساب المالك للمتابعة.',
@@ -69,7 +69,7 @@ export const OwnerVisitorsView: React.FC = () => {
             signInGoogle: 'تسجيل الدخول عبر Google',
             dateLabel: 'التاريخ (UTC)',
             refreshBtn: 'تحديث السجلات',
-            refreshingBtn: 'عم يحدّث...',
+            refreshingBtn: 'جارٍ التحديث...',
             gmailSectionTitle: 'حالة الإرسال عبر Gmail والمهمة اليومية',
             recipientLabel: 'المستلم',
             gmailReady: 'Gmail متصل وجاهز للإرسال',
@@ -111,7 +111,7 @@ export const OwnerVisitorsView: React.FC = () => {
             confirmNeedAuthHint:
               'ملاحظة: عند الضغط على تأكيد الإرسال، قد تظهر نافذة Google للموافقة على إذن إرسال البريد.',
             confirmBtn: 'تأكيد وإرسال البريد',
-            sendingBtn: 'عم يبعت الإيميل...',
+            sendingBtn: 'جارٍ إرسال البريد...',
             cancelBtn: 'إلغاء',
           }
         : {

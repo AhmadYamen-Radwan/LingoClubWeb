@@ -31,6 +31,7 @@ class SoundEffectsEngine {
   private preloadPromise: Promise<void> | null = null;
   private preloaded = false;
   private preloadListeners = new Set<(ready: boolean) => void>();
+  private unlockListeners = new Set<(ctx: AudioContext) => void>();
 
   private unlockAttached = false;
 
@@ -62,6 +63,8 @@ class SoundEffectsEngine {
       if (!ctx) return;
       void unlockWebAudioContext(ctx).then((running) => {
         if (running) {
+          this.decodePendingBuffers(ctx);
+          this.unlockListeners.forEach((fn) => fn(ctx));
           window.removeEventListener('touchstart', unlock, true);
           window.removeEventListener('touchend', unlock, true);
           window.removeEventListener('pointerdown', unlock, true);
@@ -73,6 +76,28 @@ class SoundEffectsEngine {
     window.addEventListener('touchend', unlock, { capture: true, passive: true });
     window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
     window.addEventListener('keydown', unlock, { capture: true, passive: true });
+  }
+
+  subscribeContextUnlocked(fn: (ctx: AudioContext) => void): () => void {
+    this.unlockListeners.add(fn);
+    return () => {
+      this.unlockListeners.delete(fn);
+    };
+  }
+
+  private decodePendingBuffers(ctx: AudioContext): void {
+    if (typeof ctx.decodeAudioData !== 'function') return;
+    this.preloadedBytes.forEach((raw, event) => {
+      if (this.decodedBuffers.has(event)) return;
+      void ctx
+        .decodeAudioData(raw.slice(0))
+        .then((decoded) => {
+          this.decodedBuffers.set(event, decoded);
+        })
+        .catch(() => {
+          // Synth fallback remains active
+        });
+    });
   }
 
   subscribe(fn: (state: SoundPreferencesState) => void): () => void {
@@ -94,19 +119,21 @@ class SoundEffectsEngine {
     this.listeners.forEach((fn) => fn(snapshot));
   }
 
-  getAudioContext(options: { allowWhenMuted?: boolean } = {}): AudioContext | null {
+  getAudioContext(options: { allowWhenMuted?: boolean; createIfMissing?: boolean } = {}): AudioContext | null {
     const allowWhenMuted = Boolean(options.allowWhenMuted);
+    const createIfMissing = options.createIfMissing !== false;
     if (!allowWhenMuted && (this.muted || this.volume <= 0)) return null;
     if (typeof window === 'undefined') return null;
     try {
       if (!this.ctx) {
+        if (!createIfMissing) return null;
         const Ctx =
           window.AudioContext ||
           (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (!Ctx) return null;
         this.ctx = new Ctx();
       }
-      if (this.ctx.state === 'suspended' && !this.muted && this.volume > 0) {
+      if (this.ctx.state === 'suspended' && !this.muted && this.volume > 0 && createIfMissing) {
         this.ctx.resume().catch(() => {});
       }
       return this.ctx;
@@ -155,8 +182,8 @@ class SoundEffectsEngine {
             const buf = await resp.arrayBuffer();
             this.preloadedBytes.set(event, buf);
 
-            const ctx = this.ensureContext();
-            if (ctx && typeof ctx.decodeAudioData === 'function') {
+            const ctx = this.getAudioContext({ allowWhenMuted: false, createIfMissing: false });
+            if (ctx && ctx.state === 'running' && typeof ctx.decodeAudioData === 'function') {
               const decoded = await ctx.decodeAudioData(buf.slice(0));
               this.decodedBuffers.set(event, decoded);
             }
@@ -237,7 +264,7 @@ class SoundEffectsEngine {
     }
     if (changed) {
       if (!this.muted && this.volume > 0) {
-        this.ensureContext();
+        this.getAudioContext({ allowWhenMuted: false, createIfMissing: false });
       }
       this.notify();
     }

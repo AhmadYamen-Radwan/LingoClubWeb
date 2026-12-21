@@ -223,6 +223,49 @@ test('soundManager and soundEngine share one AudioContext instance when AudioCon
   assert.equal(createdCount, 1);
 });
 
+test('passive audio preload does not construct AudioContext before a user gesture', async (t) => {
+  const prevWindow = (globalThis as Record<string, unknown>).window;
+  const prevFetch = globalThis.fetch;
+  let createdCount = 0;
+
+  class SpyAudioContext {
+    state = 'suspended';
+    currentTime = 0;
+    destination = {};
+    constructor() {
+      createdCount += 1;
+    }
+    async resume() {
+      this.state = 'running';
+    }
+    async decodeAudioData() {
+      return {};
+    }
+  }
+
+  (globalThis as Record<string, unknown>).window = {
+    AudioContext: SpyAudioContext,
+  };
+  globalThis.fetch = (async () =>
+    new Response(new ArrayBuffer(16), { status: 200 })) as typeof fetch;
+
+  soundEngine.resetPreloadCacheForTesting();
+  soundManager.resetCacheForTesting();
+
+  t.after(() => {
+    soundEngine.resetPreloadCacheForTesting();
+    soundManager.resetCacheForTesting();
+    globalThis.fetch = prevFetch;
+    if (prevWindow === undefined) delete (globalThis as Record<string, unknown>).window;
+    else (globalThis as Record<string, unknown>).window = prevWindow;
+  });
+
+  await Promise.all([soundEngine.preloadAudio(), soundManager.preloadAll()]);
+  assert.equal(createdCount, 0);
+  assert.equal(soundEngine.isPreloaded(), true);
+  assert.equal(soundManager.isReady(), true);
+});
+
 test('computeSyntheticVoiceBands generates bounded speech-reactive bands for iOS meters', () => {
   const idle = computeSyntheticVoiceBands(0.5, 0, 10);
   const active = computeSyntheticVoiceBands(0.5, 1, 10);

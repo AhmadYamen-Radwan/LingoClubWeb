@@ -6,15 +6,30 @@ import {
   getLoadedDictionarySync,
   loadFullDictionary,
 } from '../data/dictionary';
-import { CEFR_LEVELS } from '../utils/constants';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
+import { AmericanPronunciationControls } from '../components/AmericanPronunciationControls';
+import { DictionaryPronunciationPractice } from '../components/DictionaryPronunciationPractice';
 import {
   buildDictionaryQuizRound,
   DictionaryQuizQuestion,
   getWordOfTheDay,
 } from '../utils/studyChallenges';
 import { getStudioCopy } from '../utils/studioStrings';
+import {
+  DICTIONARY_CATEGORIES,
+  getDictionaryCategoryMeta,
+} from '../utils/dictionaryCategories';
+import {
+  buildCategoryFlashcardDeck,
+  buildSynonymsIndex,
+  DICTIONARY_LEVEL_FILTERS,
+  entryMatchesLevel,
+  getContextualExample,
+  getEntryCategoryId,
+  getEntryDisplayLevel,
+  getRelatedSynonyms,
+} from '../utils/dictionaryStudyHelpers';
 
 const BOOKMARKS_KEY = 'lingoclub_v1_dict_bookmarks';
 
@@ -62,8 +77,11 @@ export const DictionaryView: React.FC = () => {
   const [tab, setTab] = useState<DictTab>('BROWSE');
   const [query, setQuery] = useState('');
   const [cefrFilter, setCefrFilter] = useState('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [limit, setLimit] = useState(40);
   const [savedIds, setSavedIds] = useState<string[]>(() => readBookmarks());
+  const [practiceWordId, setPracticeWordId] = useState<string | null>(null);
+  const [lastCreatedDeckTitle, setLastCreatedDeckTitle] = useState<string | null>(null);
 
   // Speed Quiz state
   const [quizDir, setQuizDir] = useState<'EN_AR' | 'AR_EN'>('EN_AR');
@@ -72,6 +90,7 @@ export const DictionaryView: React.FC = () => {
   const [quizScore, setQuizScore] = useState(0);
   const [quizPicked, setQuizPicked] = useState<number | null>(null);
   const [quizDone, setQuizDone] = useState(false);
+  const [quizScopeLabel, setQuizScopeLabel] = useState('');
 
   useEffect(() => {
     let mounted = true;
@@ -80,6 +99,7 @@ export const DictionaryView: React.FC = () => {
     });
     return () => {
       mounted = false;
+      ttsSpeaker.stop();
     };
   }, []);
 
@@ -92,34 +112,85 @@ export const DictionaryView: React.FC = () => {
     });
   };
 
+  const synonymsIndex = useMemo(() => buildSynonymsIndex(entries), [entries]);
+
   const wordOfDay = useMemo(() => {
     const todayKey = new Date().toISOString().slice(0, 10);
-    return getWordOfTheDay(entries, todayKey, cefrFilter);
-  }, [cefrFilter, entries]);
+    return getWordOfTheDay(entries, todayKey, cefrFilter, categoryFilter);
+  }, [categoryFilter, cefrFilter, entries]);
 
   const savedEntries = useMemo(() => {
     const set = new Set(savedIds);
     return entries.filter((e) => set.has(e.id));
   }, [entries, savedIds]);
 
+  const levelCounts = useMemo(() => {
+    const counts: Record<string, number> = { ALL: 0 };
+    for (const item of entries) {
+      const cid = getEntryCategoryId(item);
+      if (categoryFilter !== 'ALL' && cid !== categoryFilter) continue;
+      counts.ALL += 1;
+      const lvl = getEntryDisplayLevel(item);
+      counts[lvl] = (counts[lvl] || 0) + 1;
+    }
+    return counts;
+  }, [categoryFilter, entries]);
+
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of entries) {
+      if (!entryMatchesLevel(item, cefrFilter)) continue;
+      const cid = getEntryCategoryId(item);
+      counts[cid] = (counts[cid] || 0) + 1;
+    }
+    return counts;
+  }, [cefrFilter, entries]);
+
+  const activeLevelTotal = useMemo(
+    () => entries.filter((e) => entryMatchesLevel(e, cefrFilter)).length,
+    [cefrFilter, entries]
+  );
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const rawQ = query.trim();
     return entries.filter((item) => {
-      if (cefrFilter !== 'ALL' && item.cefrLevel !== cefrFilter) return false;
+      if (!entryMatchesLevel(item, cefrFilter)) return false;
+      const cid = getEntryCategoryId(item);
+      if (categoryFilter !== 'ALL' && cid !== categoryFilter) return false;
       if (!q) return true;
+      const meta = getDictionaryCategoryMeta(cid);
       return (
         item.english.toLowerCase().includes(q) ||
-        item.arabic.includes(query.trim()) ||
-        String(item.topic || item.category || '').toLowerCase().includes(q)
+        item.arabic.includes(rawQ) ||
+        meta.labelEn.toLowerCase().includes(q) ||
+        meta.labelAr.includes(rawQ)
       );
     });
-  }, [cefrFilter, entries, query]);
+  }, [categoryFilter, cefrFilter, entries, query]);
 
   const visible = filtered.slice(0, limit);
 
-  const startQuizRound = (nextDir: 'EN_AR' | 'AR_EN' = quizDir) => {
+  const buildScopeLabel = (lvl: string, cat: string) => {
+    const parts: string[] = [];
+    if (cat !== 'ALL') {
+      const meta = getDictionaryCategoryMeta(cat);
+      parts.push(`${meta.icon} ${isArabic ? meta.labelAr : meta.labelEn}`);
+    }
+    if (lvl !== 'ALL') {
+      parts.push(lvl);
+    }
+    return parts.join(' · ');
+  };
+
+  const startQuizRound = (
+    nextDir: 'EN_AR' | 'AR_EN' = quizDir,
+    nextLvl: string = cefrFilter,
+    nextCat: string = categoryFilter
+  ) => {
     const round = buildDictionaryQuizRound(entries, {
-      cefrFilter,
+      cefrFilter: nextLvl,
+      categoryFilter: nextCat,
       direction: nextDir,
       size: 5,
       seed: `${Date.now()}_${Math.random()}`,
@@ -130,15 +201,49 @@ export const DictionaryView: React.FC = () => {
     setQuizScore(0);
     setQuizPicked(null);
     setQuizDone(false);
+    setQuizScopeLabel(buildScopeLabel(nextLvl, nextCat));
     sfx.playClick();
   };
 
   useEffect(() => {
     if (tab === 'QUIZ' && quizQuestions.length === 0 && entries.length >= 4) {
-      startQuizRound(quizDir);
+      startQuizRound(quizDir, cefrFilter, categoryFilter);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, entries.length]);
+
+  const handlePracticeQuizCategory = () => {
+    setTab('QUIZ');
+    startQuizRound(quizDir, cefrFilter, categoryFilter);
+  };
+
+  const handleCreateDeckFromCategory = async () => {
+    const deckPayload = buildCategoryFlashcardDeck(filtered.length >= 4 ? filtered : entries, {
+      levelFilter: cefrFilter,
+      categoryFilter,
+      size: 12,
+      isArabic,
+    });
+    await saveCustomDeck(deckPayload);
+    setLastCreatedDeckTitle(deckPayload.title);
+    sfx.playSuccess();
+    toast(
+      isArabic
+        ? `تم إنشاء مجموعة «${deckPayload.title}» (${deckPayload.cards.length} بطاقة).`
+        : `Created deck "${deckPayload.title}" (${deckPayload.cards.length} cards).`,
+      'info'
+    );
+  };
+
+  const handleLookupSynonym = (word: string) => {
+    sfx.playClick();
+    setTab('BROWSE');
+    setCategoryFilter('ALL');
+    setCefrFilter('ALL');
+    setQuery(word);
+    setLimit(40);
+    setPracticeWordId(null);
+  };
 
   const handleAnswerQuiz = (idx: number) => {
     if (quizPicked !== null) return;
@@ -164,10 +269,16 @@ export const DictionaryView: React.FC = () => {
           triggerConfetti('QUIZ_WIN');
           sfx.playFanfare();
         }
+        const safeAwardLevel =
+          cefrFilter === 'A1' || cefrFilter === 'A2' || cefrFilter === 'B1' || cefrFilter === 'B2'
+            ? cefrFilter
+            : cefrFilter === 'C1' || cefrFilter === 'C2'
+              ? 'B2'
+              : 'B1';
         void awardActivity({
           activityType: ActivityType.CARDS,
           title: copy.quizTitle,
-          cefrLevel: cefrFilter === 'ALL' ? 'B1' : cefrFilter,
+          cefrLevel: safeAwardLevel,
           score: nextScore * 25,
           xpDelta: xp,
           accuracyPct: Math.round((nextScore / Math.max(1, quizQuestions.length)) * 100),
@@ -183,62 +294,145 @@ export const DictionaryView: React.FC = () => {
     const cards: FlashcardItem[] = savedEntries.map((e) => ({
       term: e.english,
       translation: e.arabic,
-      exampleSentence: e.exampleEn || e.example || '',
+      phonetic: e.phonetic,
+      exampleSentence: getContextualExample(e).en,
     }));
+    const safeLevel =
+      cefrFilter === 'A1' || cefrFilter === 'A2' || cefrFilter === 'B1' || cefrFilter === 'B2'
+        ? cefrFilter
+        : cefrFilter === 'C1' || cefrFilter === 'C2'
+          ? 'B2'
+          : 'B1';
     await saveCustomDeck({
       title: isArabic ? 'كلمات القاموس المحفوظة' : 'Saved Dictionary Deck',
       subtitle: `${cards.length} words`,
-      cefrLevel: cefrFilter === 'ALL' ? 'B1' : cefrFilter,
+      cefrLevel: safeLevel,
       cards,
     });
     sfx.playSuccess();
     toast(copy.savedDeckCreated(cards.length), 'info');
   };
 
-  const renderEntryCard = (entry: DictionaryEntry) => {
+  const renderEntryCard = (entry: DictionaryEntry, scopePrefix = 'list') => {
     const isSaved = savedIds.includes(entry.id);
+    const cid = getEntryCategoryId(entry);
+    const catMeta = getDictionaryCategoryMeta(cid);
+    const displayLevel = getEntryDisplayLevel(entry);
+    const example = getContextualExample(entry);
+    const synonyms = getRelatedSynonyms(entry, synonymsIndex, 3);
+    const practiceKey = `${scopePrefix}:${entry.id}`;
+    const isPracticing = practiceWordId === practiceKey;
+
     return (
-      <div key={entry.id} className="card bilingual-pair">
-        <div className="row-between row-wrap" dir="ltr">
-          <div className="row ltr-text" style={{ gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
-            <strong className="card-title" style={{ margin: 0 }}>
-              {entry.english}
-            </strong>
-            {entry.partOfSpeech ? <span className="xs muted">({entry.partOfSpeech})</span> : null}
+      <div key={entry.id} className="card bilingual-pair stack-xs" style={{ gap: 6 }}>
+        <div className="row-between row-wrap" dir="ltr" style={{ gap: 6 }}>
+          <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
+            <div className="row ltr-text" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'baseline' }}>
+              <strong className="card-title" style={{ margin: 0 }}>
+                {entry.english}
+              </strong>
+              {entry.partOfSpeech ? <span className="xs muted">({entry.partOfSpeech})</span> : null}
+            </div>
+            <AmericanPronunciationControls
+              text={entry.english}
+              phonetic={entry.phonetic}
+              isArabic={isArabic}
+              compact
+            />
           </div>
-          <div className="row" style={{ gap: 6 }}>
-            <CefrBadge level={entry.cefrLevel} />
+          <div className="row" style={{ gap: 5, flexWrap: 'wrap' }}>
+            <CefrBadge level={displayLevel} />
+            <button
+              type="button"
+              className={`btn btn-sm ${isPracticing ? 'btn-primary' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
+              style={{ minHeight: 30, padding: '2px 8px', fontSize: '0.72rem' }}
+              onClick={() => {
+                sfx.playClick();
+                setPracticeWordId((cur) => (cur === practiceKey ? null : practiceKey));
+              }}
+              aria-label={isArabic ? `تدرّب على نطق ${entry.english}` : `Practice pronouncing ${entry.english}`}
+            >
+              {isArabic ? '🎤 نطق' : '🎤 Practice'}
+            </button>
             <button
               type="button"
               className={`btn btn-sm ${isSaved ? 'btn-mint' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
-              style={{ minHeight: 32, padding: '2px 10px', fontSize: '0.75rem' }}
+              style={{ minHeight: 30, padding: '2px 9px', fontSize: '0.72rem' }}
               onClick={() => toggleSaved(entry.id)}
             >
               {isSaved ? copy.savedBtn : copy.saveBtn}
             </button>
-            <button
-              type="button"
-              className="btn-icon"
-              aria-label={copy.pronounceAria(entry.english)}
-              onClick={() => ttsSpeaker.speak(entry.english)}
-            >
-              🔊
-            </button>
           </div>
         </div>
-        <div className="small arabic-text" style={{ fontWeight: 700 }} dir="rtl">
-          {entry.arabic}
-        </div>
-        {entry.exampleEn || entry.example ? (
-          <div className="xs muted ltr-text" dir="ltr">
-            {entry.exampleEn || entry.example}
+
+        <div className="row-between row-wrap" style={{ gap: 6 }}>
+          <div className="small arabic-text" style={{ fontWeight: 700 }} dir="rtl">
+            {entry.arabic}
           </div>
+          <span
+            className={`xs muted ${isArabic ? 'arabic-text' : ''}`}
+            style={{
+              padding: '2px 8px',
+              borderRadius: 999,
+              background: 'var(--surface-soft)',
+              border: '1px solid var(--outline-soft)',
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {catMeta.icon} {isArabic ? catMeta.labelAr : catMeta.labelEn}
+          </span>
+        </div>
+
+        <div className="stack-xs" style={{ gap: 2 }}>
+          <div className="xs muted ltr-text" dir="ltr" style={{ fontStyle: 'italic' }}>
+            &ldquo;{example.en}&rdquo;
+          </div>
+          {example.ar ? (
+            <div className="xs muted arabic-text" dir="rtl" style={{ opacity: 0.88 }}>
+              {example.ar}
+            </div>
+          ) : null}
+        </div>
+
+        {synonyms.length > 0 ? (
+          <div className="row row-wrap" style={{ gap: 5, alignItems: 'center', marginTop: 2 }}>
+            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+              {isArabic ? 'كلمات قريبة:' : 'Related:'}
+            </span>
+            {synonyms.map((syn) => (
+              <button
+                key={syn.id}
+                type="button"
+                className="chip"
+                dir="ltr"
+                style={{
+                  fontSize: '0.7rem',
+                  padding: '2px 8px',
+                  minHeight: 24,
+                }}
+                onClick={() => handleLookupSynonym(syn.english)}
+                title={syn.arabic}
+              >
+                {syn.english}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
+        {isPracticing ? (
+          <DictionaryPronunciationPractice
+            word={entry.english}
+            isArabic={isArabic}
+            onClose={() => setPracticeWordId(null)}
+          />
         ) : null}
       </div>
     );
   };
 
   const curQuizQ = quizQuestions[quizIdx];
+  const activeScopeLabel = buildScopeLabel(cefrFilter, categoryFilter);
 
   return (
     <div className="stack-lg" data-testid="dictionary-view">
@@ -261,49 +455,130 @@ export const DictionaryView: React.FC = () => {
       </div>
 
       {/* Word of the Day spotlight */}
-      {wordOfDay ? (
-        <section className="card card-soft-primary stack-xs" data-testid="word-of-the-day">
-          <div className="row-between row-wrap">
-            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
-              {copy.wordOfDayTag}
-            </span>
-            <div className="row" style={{ gap: 6 }}>
-              <CefrBadge level={wordOfDay.cefrLevel} />
-              <button
-                type="button"
-                className={`btn btn-sm ${savedIds.includes(wordOfDay.id) ? 'btn-mint' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => toggleSaved(wordOfDay.id)}
-              >
-                {savedIds.includes(wordOfDay.id) ? copy.savedBtn : copy.saveBtn}
-              </button>
-              <button
-                type="button"
-                className="btn-icon"
-                aria-label={copy.pronounceAria(wordOfDay.english)}
-                onClick={() => ttsSpeaker.speak(wordOfDay.english)}
-              >
-                🔊
-              </button>
-            </div>
-          </div>
-          <div className="row-between row-wrap" style={{ alignItems: 'baseline' }}>
-            <strong className="section-title ltr-text" dir="ltr" style={{ margin: 0 }}>
-              {wordOfDay.english}
-            </strong>
-            <span className="arabic-text" dir="rtl" style={{ fontSize: '1.2rem', fontWeight: 800 }}>
-              {wordOfDay.arabic}
-            </span>
-          </div>
-          {wordOfDay.exampleEn || wordOfDay.example ? (
-            <span className="xs muted ltr-text" dir="ltr">
-              {wordOfDay.exampleEn || wordOfDay.example}
-            </span>
-          ) : null}
-        </section>
-      ) : null}
+      {wordOfDay ? (() => {
+        const wotdCat = getDictionaryCategoryMeta(getEntryCategoryId(wordOfDay));
+        const wotdLevel = getEntryDisplayLevel(wordOfDay);
+        const wotdExample = getContextualExample(wordOfDay);
+        const wotdSynonyms = getRelatedSynonyms(wordOfDay, synonymsIndex, 4);
+        const wotdPracticeKey = `wotd:${wordOfDay.id}`;
+        const wotdPracticing = practiceWordId === wotdPracticeKey;
 
-      {/* Tabs + CEFR Filter */}
-      <div className="row-between row-wrap">
+        return (
+          <section className="card card-soft-primary stack-xs" data-testid="word-of-the-day">
+            <div className="row-between row-wrap" style={{ gap: 6 }}>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
+                  {copy.wordOfDayTag}
+                </span>
+                <span
+                  className={`xs muted ${isArabic ? 'arabic-text' : ''}`}
+                  style={{
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    background: 'var(--surface)',
+                    border: '1px solid var(--outline-soft)',
+                    fontWeight: 700,
+                  }}
+                >
+                  {wotdCat.icon} {isArabic ? wotdCat.labelAr : wotdCat.labelEn}
+                </span>
+              </div>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <CefrBadge level={wotdLevel} />
+                <button
+                  type="button"
+                  className={`btn btn-sm ${wotdPracticing ? 'btn-primary' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
+                  style={{ minHeight: 30, padding: '2px 9px', fontSize: '0.74rem' }}
+                  onClick={() => {
+                    sfx.playClick();
+                    setPracticeWordId((cur) => (cur === wotdPracticeKey ? null : wotdPracticeKey));
+                  }}
+                >
+                  {isArabic ? '🎤 تمرين النطق' : '🎤 Practice US'}
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${savedIds.includes(wordOfDay.id) ? 'btn-mint' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
+                  style={{ minHeight: 30, padding: '2px 9px', fontSize: '0.74rem' }}
+                  onClick={() => toggleSaved(wordOfDay.id)}
+                >
+                  {savedIds.includes(wordOfDay.id) ? copy.savedBtn : copy.saveBtn}
+                </button>
+              </div>
+            </div>
+
+            <div className="row-between row-wrap" style={{ alignItems: 'baseline', gap: 8 }}>
+              <div className="stack-xs" style={{ gap: 2 }}>
+                <strong className="section-title ltr-text" dir="ltr" style={{ margin: 0 }}>
+                  {wordOfDay.english}
+                </strong>
+                <AmericanPronunciationControls
+                  text={wordOfDay.english}
+                  phonetic={wordOfDay.phonetic}
+                  isArabic={isArabic}
+                  compact
+                />
+              </div>
+              <span className="arabic-text" dir="rtl" style={{ fontSize: '1.2rem', fontWeight: 800 }}>
+                {wordOfDay.arabic}
+              </span>
+            </div>
+
+            <div
+              className="stack-xs"
+              style={{
+                gap: 2,
+                padding: '6px 10px',
+                borderRadius: 'var(--r-sm)',
+                background: 'var(--surface)',
+                borderInlineStart: '3px solid var(--primary)',
+                alignItems: 'flex-start',
+              }}
+            >
+              <span className="xs muted ltr-text" dir="ltr" style={{ fontStyle: 'italic', textAlign: 'start' }}>
+                &ldquo;{wotdExample.en}&rdquo;
+              </span>
+              {wotdExample.ar ? (
+                <span className="xs muted arabic-text" dir="rtl" style={{ opacity: 0.9, textAlign: 'start' }}>
+                  {wotdExample.ar}
+                </span>
+              ) : null}
+            </div>
+
+            {wotdSynonyms.length > 0 ? (
+              <div className="row row-wrap" style={{ gap: 5, alignItems: 'center' }}>
+                <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+                  {isArabic ? 'كلمات قريبة:' : 'Related:'}
+                </span>
+                {wotdSynonyms.map((syn) => (
+                  <button
+                    key={syn.id}
+                    type="button"
+                    className="chip"
+                    dir="ltr"
+                    style={{ fontSize: '0.72rem', padding: '2px 9px', minHeight: 25 }}
+                    onClick={() => handleLookupSynonym(syn.english)}
+                    title={syn.arabic}
+                  >
+                    {syn.english}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            {wotdPracticing ? (
+              <DictionaryPronunciationPractice
+                word={wordOfDay.english}
+                isArabic={isArabic}
+                onClose={() => setPracticeWordId(null)}
+              />
+            ) : null}
+          </section>
+        );
+      })() : null}
+
+      {/* Tabs + Split A1–C2 Level Filter */}
+      <div className="row-between row-wrap" style={{ gap: 8 }}>
         <div className="row-wrap">
           <button
             type="button"
@@ -339,21 +614,25 @@ export const DictionaryView: React.FC = () => {
           </button>
         </div>
 
-        <div className="row-wrap">
-          {['ALL', ...CEFR_LEVELS].map((lvl) => (
-            <button
-              key={lvl}
-              type="button"
-              className={`chip ${cefrFilter === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => {
-                sfx.playClick();
-                setCefrFilter(lvl);
-                setLimit(40);
-              }}
-            >
-              {lvl === 'ALL' ? v.allChip : lvl}
-            </button>
-          ))}
+        <div className="row-wrap" data-testid="dict-level-filters">
+          {DICTIONARY_LEVEL_FILTERS.map((lvl) => {
+            const count = levelCounts[lvl] || 0;
+            return (
+              <button
+                key={lvl}
+                type="button"
+                data-testid={`dict-level-${lvl}`}
+                className={`chip ${cefrFilter === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => {
+                  sfx.playClick();
+                  setCefrFilter(lvl);
+                  setLimit(40);
+                }}
+              >
+                {lvl === 'ALL' ? v.allChip : lvl} ({count.toLocaleString()})
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -362,7 +641,7 @@ export const DictionaryView: React.FC = () => {
           <section className="card stack-sm">
             <input
               type="search"
-              dir="auto"
+              dir={isArabic ? 'rtl' : 'ltr'}
               className="field"
               value={query}
               onChange={(e) => {
@@ -372,9 +651,95 @@ export const DictionaryView: React.FC = () => {
               placeholder={v.dictionaryPlaceholder}
               aria-label={v.dictionaryAria}
             />
-            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-              {v.showingWords(visible.length, filtered.length.toLocaleString())}
-            </span>
+            <div
+              className="row dict-category-chips"
+              data-testid="dict-category-chips"
+              style={{
+                gap: 6,
+                overflowX: 'auto',
+                paddingBottom: 4,
+                WebkitOverflowScrolling: 'touch',
+                scrollbarWidth: 'thin',
+              }}
+            >
+              <button
+                type="button"
+                className={`chip ${categoryFilter === 'ALL' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                style={{ flexShrink: 0, fontSize: '0.78rem', padding: '5px 11px' }}
+                onClick={() => {
+                  sfx.playClick();
+                  setCategoryFilter('ALL');
+                  setLimit(40);
+                }}
+              >
+                {v.allChip} ({activeLevelTotal.toLocaleString()})
+              </button>
+              {DICTIONARY_CATEGORIES.map((cat) => {
+                const count = categoryCounts[cat.id] || 0;
+                if (count === 0) return null;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    data-testid={`dict-cat-${cat.id}`}
+                    className={`chip ${categoryFilter === cat.id ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                    style={{ flexShrink: 0, fontSize: '0.78rem', padding: '5px 11px' }}
+                    onClick={() => {
+                      sfx.playClick();
+                      setCategoryFilter(cat.id);
+                      setLimit(40);
+                    }}
+                  >
+                    {cat.icon} {isArabic ? cat.labelAr : cat.labelEn} ({count.toLocaleString()})
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Practice Category action bar */}
+            <div
+              className="row-between row-wrap"
+              data-testid="dict-practice-bar"
+              style={{
+                gap: 8,
+                paddingTop: 8,
+                borderTop: '1px solid var(--outline-soft)',
+              }}
+            >
+              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                {v.showingWords(visible.length, filtered.length.toLocaleString())}
+                {activeScopeLabel ? ` · ${activeScopeLabel}` : ''}
+              </span>
+              <div className="row-wrap" style={{ gap: 6 }}>
+                <button
+                  type="button"
+                  data-testid="dict-practice-quiz-btn"
+                  className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                  disabled={entries.length < 4}
+                  onClick={handlePracticeQuizCategory}
+                >
+                  {isArabic ? '⚡ اختبار هذه الفئة' : '⚡ Quiz this Category'}
+                </button>
+                <button
+                  type="button"
+                  data-testid="dict-practice-deck-btn"
+                  className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                  disabled={filtered.length === 0}
+                  onClick={() => void handleCreateDeckFromCategory()}
+                >
+                  {isArabic ? '🗂 إنشاء مجموعة بطاقات' : '🗂 Make Flashcard Deck'}
+                </button>
+                {lastCreatedDeckTitle ? (
+                  <button
+                    type="button"
+                    className={`btn btn-mint btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                    onClick={() => navigate('cards')}
+                  >
+                    {isArabic ? 'فتح البطاقات ←' : 'Open Cards →'}
+                  </button>
+                ) : null}
+              </div>
+            </div>
           </section>
 
           {visible.length === 0 ? (
@@ -384,7 +749,7 @@ export const DictionaryView: React.FC = () => {
               </span>
             </div>
           ) : (
-            <div className="grid-2">{visible.map(renderEntryCard)}</div>
+            <div className="grid-2">{visible.map((e) => renderEntryCard(e, 'browse'))}</div>
           )}
 
           {filtered.length > visible.length ? (
@@ -415,7 +780,7 @@ export const DictionaryView: React.FC = () => {
                   {copy.savedDeckBtn}
                 </button>
               </div>
-              <div className="grid-2">{savedEntries.map(renderEntryCard)}</div>
+              <div className="grid-2">{savedEntries.map((e) => renderEntryCard(e, 'saved'))}</div>
             </>
           ) : (
             <div className="card stack-xs" style={{ textAlign: 'center', alignItems: 'center' }}>
@@ -441,21 +806,21 @@ export const DictionaryView: React.FC = () => {
                 {copy.quizTitle}
               </h2>
               <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                {copy.quizSubtitle}
+                {quizScopeLabel || copy.quizSubtitle}
               </span>
             </div>
             <div className="row-wrap">
               <button
                 type="button"
                 className={`chip ${quizDir === 'EN_AR' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => startQuizRound('EN_AR')}
+                onClick={() => startQuizRound('EN_AR', cefrFilter, categoryFilter)}
               >
                 {copy.quizDirEnAr}
               </button>
               <button
                 type="button"
                 className={`chip ${quizDir === 'AR_EN' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => startQuizRound('AR_EN')}
+                onClick={() => startQuizRound('AR_EN', cefrFilter, categoryFilter)}
               >
                 {copy.quizDirArEn}
               </button>
@@ -470,7 +835,7 @@ export const DictionaryView: React.FC = () => {
               <button
                 type="button"
                 className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => startQuizRound(quizDir)}
+                onClick={() => startQuizRound(quizDir, cefrFilter, categoryFilter)}
               >
                 {copy.quizStartBtn}
               </button>
@@ -483,14 +848,12 @@ export const DictionaryView: React.FC = () => {
                 </span>
                 <div className="row" style={{ gap: 6 }}>
                   <CefrBadge level={curQuizQ.cefrLevel} />
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    aria-label={copy.pronounceAria(curQuizQ.audioWord)}
-                    onClick={() => ttsSpeaker.speak(curQuizQ.audioWord)}
-                  >
-                    🔊
-                  </button>
+                  <AmericanPronunciationControls
+                    text={curQuizQ.audioWord}
+                    showIpa={false}
+                    isArabic={isArabic}
+                    compact
+                  />
                 </div>
               </div>
 

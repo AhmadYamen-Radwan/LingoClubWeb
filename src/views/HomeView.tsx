@@ -250,16 +250,16 @@ export const HomeView: React.FC = () => {
   };
 
   return (
-    <div className="stack-lg">
+    <div className="stack-lg home-page-stack">
       {/* Studio Hero Banner */}
-      <section className="hero-banner">
+      <section className="hero-banner home-hero-banner">
         <div className="hero-banner-media">
           <img
             src="/assets/img_hero_studio.jpg"
             alt={isArabic ? 'مساحة استوديو LingoClub' : 'LingoClub studio workspace'}
           />
           <div className="hero-banner-overlay row-between row-wrap">
-            <div className="stack-xs" style={{ flex: 1, minWidth: 210 }}>
+            <div className="stack-xs" style={{ flex: 1, minWidth: 200 }}>
               <div className="row-wrap">
                 <CefrBadge level={profile.learningLevel} />
                 <span
@@ -272,7 +272,7 @@ export const HomeView: React.FC = () => {
               <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ color: '#FFFFFF', margin: 0 }}>
                 {isArabic ? (
                   <>
-                    يا هلا{' '}
+                    مرحباً{' '}
                     <bdi
                       dir={resolveTextDirection(displayPlayerName)}
                       className={hasArabicChars(displayPlayerName) ? 'arabic-text' : ''}
@@ -297,7 +297,7 @@ export const HomeView: React.FC = () => {
               <p className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ color: 'rgba(255,255,255,0.92)', margin: 0 }}>
                 {h.heroSubtitle}
               </p>
-              <div className="row-wrap" style={{ paddingTop: 6 }}>
+              <div className="row-wrap home-hero-ctas" style={{ paddingTop: 4 }}>
                 <button
                   type="button"
                   className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
@@ -308,7 +308,13 @@ export const HomeView: React.FC = () => {
                 <button
                   type="button"
                   className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                  style={{ background: 'rgba(255,255,255,0.16)', color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.38)' }}
+                  style={{
+                    background: 'rgba(17, 24, 39, 0.56)',
+                    backdropFilter: 'blur(8px)',
+                    WebkitBackdropFilter: 'blur(8px)',
+                    color: '#FFFFFF',
+                    borderColor: 'rgba(255, 255, 255, 0.55)',
+                  }}
                   onClick={() => navigate('arcade')}
                 >
                   {h.openArcadeCta}
@@ -585,13 +591,17 @@ export const HomeView: React.FC = () => {
             <input
               id="home-pin-input"
               type="text"
-              dir="ltr"
-              className="field mono flex-1"
+              dir={isArabic && !pinInput ? 'rtl' : 'ltr'}
+              className={`field flex-1 ${isArabic && !pinInput ? 'arabic-text' : 'mono'}`}
               value={pinInput}
               onChange={(e) => setPinInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
               placeholder={h.pinPlaceholder}
               maxLength={6}
-              style={{ textTransform: 'uppercase', letterSpacing: '0.12em', fontWeight: 800 }}
+              style={{
+                textTransform: isArabic && !pinInput ? 'none' : 'uppercase',
+                letterSpacing: isArabic && !pinInput ? 0 : '0.12em',
+                fontWeight: 800,
+              }}
             />
             <button
               type="submit"

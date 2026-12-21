@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { hasConfiguredFirestoreDatabase, testConnection } from '../firebase';
 import { idbStorage } from '../services/idbStorage';
+import { isNetworkDisconnectError } from '../utils/roomAccess';
 
 export interface CloudMetadataState {
   hasPendingWrites: boolean;
@@ -16,13 +17,16 @@ export interface StorageDiagnosticsState {
   cacheStoragePopulated: boolean;
 }
 
+function getNavigatorOnline(): boolean {
+  return typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
+    ? navigator.onLine
+    : true;
+}
+
 export function useCloudConnectionState() {
-  const [browserOnline, setBrowserOnline] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true
-  );
-  const [firestoreConnected, setFirestoreConnected] = useState<boolean>(() =>
-    hasConfiguredFirestoreDatabase &&
-    (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean' ? navigator.onLine : true)
+  const [browserOnline, setBrowserOnline] = useState<boolean>(() => getNavigatorOnline());
+  const [firestoreConnected, setFirestoreConnected] = useState<boolean>(
+    () => hasConfiguredFirestoreDatabase && getNavigatorOnline()
   );
   const [cloudMetadata, setCloudMetadata] = useState<CloudMetadataState>({
     hasPendingWrites: false,
@@ -38,14 +42,20 @@ export function useCloudConnectionState() {
     cacheStoragePopulated: false,
   });
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
+  const recheckInFlightRef = useRef<Promise<boolean> | null>(null);
 
   const reportCloudMetadata = useCallback(
     (meta: { hasPendingWrites: boolean; fromCache: boolean }) => {
-      setFirestoreConnected(true);
+      const nextPending = Boolean(meta.hasPendingWrites);
+      const nextFromCache = Boolean(meta.fromCache);
+      const navOnline = getNavigatorOnline();
+      if (!nextFromCache && navOnline) {
+        setFirestoreConnected(true);
+      } else if (!navOnline) {
+        setFirestoreConnected(false);
+      }
       setCloudMetadata((prev) => {
-        const nextPending = Boolean(meta.hasPendingWrites);
-        const nextFromCache = Boolean(meta.fromCache);
-        const synced = !nextPending && !nextFromCache;
+        const synced = !nextPending && !nextFromCache && navOnline;
         const now = Date.now();
         if (
           prev.hasPendingWrites === nextPending &&
@@ -65,50 +75,60 @@ export function useCloudConnectionState() {
   );
 
   const recheckCloudConnection = useCallback(async (silent = false) => {
-    const online =
-      typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean'
-        ? navigator.onLine
-        : true;
+    const online = getNavigatorOnline();
     setBrowserOnline(online);
     if (!online) {
       setFirestoreConnected(false);
       return false;
     }
+    if (recheckInFlightRef.current) {
+      return recheckInFlightRef.current;
+    }
     if (!silent) {
       setActiveSyncOps((c) => c + 1);
     }
-    try {
-      const ok = await testConnection();
-      setFirestoreConnected(ok);
-      if (ok) {
-        setCloudMetadata((prev) => ({
-          ...prev,
-          lastSyncedAtMs: Date.now(),
-        }));
+    const probe = (async () => {
+      try {
+        const ok = await testConnection();
+        const stillOnline = getNavigatorOnline();
+        const connected = ok && stillOnline;
+        setBrowserOnline(stillOnline);
+        setFirestoreConnected(connected);
+        if (connected) {
+          setCloudMetadata((prev) => ({
+            ...prev,
+            fromCache: false,
+            lastSyncedAtMs: Date.now(),
+          }));
+        }
+        return connected;
+      } finally {
+        recheckInFlightRef.current = null;
+        if (!silent) {
+          setActiveSyncOps((c) => Math.max(0, c - 1));
+        }
       }
-      return ok;
-    } finally {
-      if (!silent) {
-        setActiveSyncOps((c) => Math.max(0, c - 1));
-      }
-    }
+    })();
+    recheckInFlightRef.current = probe;
+    return probe;
   }, []);
 
   const trackCloudSync = useCallback(async <T,>(task: () => Promise<T>): Promise<T> => {
     setActiveSyncOps((c) => c + 1);
     try {
       const result = await task();
-      setFirestoreConnected(true);
-      setCloudMetadata((prev) => ({
-        ...prev,
-        lastSyncedAtMs: Date.now(),
-      }));
+      const online = getNavigatorOnline();
+      setBrowserOnline(online);
+      if (online) {
+        setFirestoreConnected(true);
+        setCloudMetadata((prev) => ({
+          ...prev,
+          lastSyncedAtMs: Date.now(),
+        }));
+      }
       return result;
     } catch (err) {
-      if (
-        err instanceof Error &&
-        /offline|unavailable|network|failed to get document/i.test(err.message)
-      ) {
+      if (isNetworkDisconnectError(err) || !getNavigatorOnline()) {
         setFirestoreConnected(false);
       }
       throw err;

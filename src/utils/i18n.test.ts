@@ -67,7 +67,7 @@ test('getUiStrings and formatRelTimeLocalized return complete bilingual EN/AR st
   assert.equal(Object.keys(ar.home.modeTiles).length, Object.keys(en.home.modeTiles).length);
 
   assert.equal(formatRelTimeLocalized(0, 'en'), 'just now');
-  assert.equal(formatRelTimeLocalized(0, 'ar'), 'هلق');
+  assert.equal(formatRelTimeLocalized(0, 'ar'), 'الآن');
   assert.ok(formatRelTimeLocalized(Date.now() - 120_000, 'en').includes('m ago'));
   assert.ok(formatRelTimeLocalized(Date.now() - 120_000, 'ar').includes('د'));
 });

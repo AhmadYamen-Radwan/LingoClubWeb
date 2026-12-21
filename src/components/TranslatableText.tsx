@@ -4,6 +4,7 @@ import { ttsSpeaker } from '../services/speechMedia';
 import { useApp } from '../context/AppContext';
 import { hasArabicChars, hasLatinChars, resolveTextDirection } from '../utils/gameLogic';
 import { getStudioCopy } from '../utils/studioStrings';
+import { formatAmericanIpa } from '../utils/dictionaryCategories';
 
 export const TranslatableText: React.FC<{
   text: string;
@@ -82,8 +83,10 @@ export const TranslatableText: React.FC<{
                 <h3 className="section-title ltr-text" dir="ltr" style={{ margin: 0 }}>
                   {selected.word}
                 </h3>
-                {selected.phonetic ? (
-                  <span className="mono small muted ltr-text" dir="ltr">{selected.phonetic}</span>
+                {formatAmericanIpa(selected.phonetic) ? (
+                  <span className="mono small muted ltr-text" dir="ltr">
+                    US {formatAmericanIpa(selected.phonetic)}
+                  </span>
                 ) : null}
               </div>
               <button
@@ -122,10 +125,20 @@ export const TranslatableText: React.FC<{
                 className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => {
                   sfx.playClick();
-                  ttsSpeaker.speak(selected.word, { lang: 'en-US' });
+                  ttsSpeaker.speak(selected.word, { lang: 'en-US', rate: 1.0 });
                 }}
               >
                 {copy.listenBtn}
+              </button>
+              <button
+                type="button"
+                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => {
+                  sfx.playClick();
+                  ttsSpeaker.speak(selected.word, { lang: 'en-US', rate: 0.72 });
+                }}
+              >
+                {isArabic ? '🐢 بطيء 0.72x' : '🐢 Slow 0.72x'}
               </button>
               <button
                 type="button"
