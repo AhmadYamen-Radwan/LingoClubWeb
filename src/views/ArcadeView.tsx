@@ -48,8 +48,25 @@ import { ArcadeEvidenceStage } from '../components/arcade/ArcadeEvidenceStage';
 import { ArcadeVaultStage } from '../components/arcade/ArcadeVaultStage';
 import { ArcadeMemoryStage } from '../components/arcade/ArcadeMemoryStage';
 import { ArcadeMazeStage } from '../components/arcade/ArcadeMazeStage';
+import { ArcadeGamificationHud } from '../components/arcade/ArcadeGamificationHud';
+import { ArcadeActiveHud, type ScorePopEvent } from '../components/arcade/ArcadeActiveHud';
 import { formatRoomErrorMessage } from '../utils/roomAccess';
 import { computeArcadeMiniGamePoints } from '../utils/activityRewards';
+import {
+  type ArcadeGamificationState,
+  type ArcadePowerUpId,
+  buyPowerUp,
+  claimArcadeMission,
+  consumePowerUp,
+  getComboMultiplierInfo,
+  getDailyFeaturedModeId,
+  loadArcadeGamificationState,
+  POWER_UP_CATALOG,
+  recordArcadeRunResult,
+  type RunRewardSummary,
+  saveArcadeGamificationState,
+  todayDateKey,
+} from '../utils/arcadeGamification';
 
 type ArcadeModeId =
   | 'BALLOON'
@@ -217,17 +234,55 @@ export const ArcadeView: React.FC = () => {
   const [waves, setWaves] = useState<CanvasWave[]>([]);
   const [waveIdx, setWaveIdx] = useState(0);
   const [hiddenIndices, setHiddenIndices] = useState<number[]>([]);
-  const [used5050, setUsed5050] = useState(false);
-  const [usedFreeze, setUsedFreeze] = useState(false);
   const [frozenUntilMs, setFrozenUntilMs] = useState(0);
   const [progressNorm, setProgressNorm] = useState(0.15);
   const progressNormRef = useRef(0.15);
   const arcadeTimerRef = useRef<number | null>(null);
+  const scorePopSeqRef = useRef(0);
+  const scorePopTimerRef = useRef<number | null>(null);
+
+  // Gamification & interactive juice state (localStorage persisted)
+  const [gamification, setGamification] = useState<ArcadeGamificationState>(() =>
+    loadArcadeGamificationState()
+  );
+  const gamificationRef = useRef<ArcadeGamificationState>(gamification);
+  gamificationRef.current = gamification;
+  const [lastRewardSummary, setLastRewardSummary] = useState<RunRewardSummary | null>(null);
+  const [scorePop, setScorePop] = useState<ScorePopEvent | null>(null);
+  const [freezeClockTick, setFreezeClockTick] = useState(0);
+
+  useEffect(() => {
+    saveArcadeGamificationState(gamification);
+  }, [gamification]);
+
+  useEffect(() => {
+    if (frozenUntilMs <= Date.now()) return;
+    const remaining = Math.max(50, frozenUntilMs - Date.now() + 30);
+    const tid = window.setTimeout(() => setFreezeClockTick((n) => n + 1), remaining);
+    return () => window.clearTimeout(tid);
+  }, [frozenUntilMs]);
+
+  const isFrozen = frozenUntilMs > Date.now() && freezeClockTick >= 0;
+
+  const flashScorePop = useCallback((text: string, kind: ScorePopEvent['kind']) => {
+    scorePopSeqRef.current += 1;
+    setScorePop({ id: scorePopSeqRef.current, text, kind });
+    if (scorePopTimerRef.current !== null) {
+      window.clearTimeout(scorePopTimerRef.current);
+    }
+    scorePopTimerRef.current = window.setTimeout(() => {
+      setScorePop(null);
+      scorePopTimerRef.current = null;
+    }, 950);
+  }, []);
 
   useEffect(() => {
     return () => {
       if (arcadeTimerRef.current !== null) {
         window.clearTimeout(arcadeTimerRef.current);
+      }
+      if (scorePopTimerRef.current !== null) {
+        window.clearTimeout(scorePopTimerRef.current);
       }
     };
   }, []);
@@ -342,6 +397,19 @@ export const ArcadeView: React.FC = () => {
     [cards, hubCat, hubLang]
   );
 
+  const featuredModeId = useMemo(
+    () => getDailyFeaturedModeId(cards.map((c) => c.id), todayDateKey()),
+    [cards]
+  );
+  const featuredCard = useMemo(
+    () => cards.find((c) => c.id === featuredModeId) || null,
+    [cards, featuredModeId]
+  );
+  const activeModeRef = useRef<ArcadeModeId | null>(activeMode);
+  activeModeRef.current = activeMode;
+  const featuredModeIdRef = useRef(featuredModeId);
+  featuredModeIdRef.current = featuredModeId;
+
   const isHostOfRoom = Boolean(hostArcadeRoom && hostArcadeRoom.hostUid === currentUid);
   const myRoomTeamId = hostArcadeRoom?.players[currentUid]?.teamId || hostArcadeRoom?.teams[0]?.id;
 
@@ -364,6 +432,20 @@ export const ArcadeView: React.FC = () => {
       setFinished(true);
       if (!sfxMuted) playSoundEffect('game-win');
       triggerConfetti('QUIZ_WIN');
+
+      const curModeId = activeModeRef.current || 'DASH';
+      const { nextState, rewardSummary } = recordArcadeRunResult(gamificationRef.current, {
+        modeId: curModeId,
+        score: finalScore,
+        accuracyPct,
+        correctCount: Math.max(0, Math.round((accuracyPct / 100) * Math.max(1, practiced))),
+        bestCombo: bestStreak,
+        featuredModeId: featuredModeIdRef.current,
+      });
+      gamificationRef.current = nextState;
+      setGamification(nextState);
+      setLastRewardSummary(rewardSummary);
+
       const xp = Math.round(Math.max(18, Math.round(finalScore / 14)) * diffCfg.xpMultiplier);
       const roomTeam = hostArcadeRoom?.teams.find((t) => t.id === myRoomTeamId);
       await awardActivity({
@@ -386,6 +468,58 @@ export const ArcadeView: React.FC = () => {
     [awardActivity, diffCfg.xpMultiplier, hostArcadeRoom, myRoomTeamId, playSoundEffect, profile.learningLevel, profile.teamId, profile.teamName, sfxMuted, triggerConfetti]
   );
 
+  const handleClaimMission = useCallback(
+    (missionId: string) => {
+      const res = claimArcadeMission(gamificationRef.current, missionId);
+      if (!res.claimed) return;
+      gamificationRef.current = res.nextState;
+      setGamification(res.nextState);
+      sfx.playSuccess();
+      triggerConfetti();
+      toast(
+        isArabic
+          ? `🎉 حصلت على +${res.rewardCoins} عملة و +${res.rewardXp} XP!`
+          : `🎉 Claimed +${res.rewardCoins} coins & +${res.rewardXp} XP!`,
+        'info'
+      );
+      void awardActivity({
+        activityType: ActivityType.GAME,
+        title: isArabic ? 'مهمة أركيد يومية' : 'Daily Arcade Mission',
+        cefrLevel: profile.learningLevel,
+        score: res.rewardCoins,
+        xpDelta: res.rewardXp,
+        arcadePlayed: true,
+      });
+    },
+    [awardActivity, isArabic, profile.learningLevel, sfx, toast, triggerConfetti]
+  );
+
+  const handleBuyPowerUp = useCallback(
+    (powerUpId: ArcadePowerUpId) => {
+      const def = POWER_UP_CATALOG.find((p) => p.id === powerUpId);
+      const res = buyPowerUp(gamificationRef.current, powerUpId);
+      if (!res.purchased) {
+        toast(
+          isArabic ? 'العملات غير كافية!' : 'Not enough coins yet — play a round to earn more!',
+          'error'
+        );
+        return;
+      }
+      gamificationRef.current = res.nextState;
+      setGamification(res.nextState);
+      sfx.playSuccess();
+      if (def) {
+        toast(
+          isArabic
+            ? `${def.icon} تمت إضافة ${def.nameAr} إلى مخزونك!`
+            : `${def.icon} Added ${def.nameEn} to your inventory!`,
+          'info'
+        );
+      }
+    },
+    [isArabic, sfx, toast]
+  );
+
   const startMode = useCallback(
     (modeId: ArcadeModeId) => {
       if (arcadeTimerRef.current !== null) {
@@ -400,9 +534,9 @@ export const ArcadeView: React.FC = () => {
       setTotalAnswered(0);
       setHearts(3);
       setFinished(false);
+      setLastRewardSummary(null);
+      setScorePop(null);
       setHiddenIndices([]);
-      setUsed5050(false);
-      setUsedFreeze(false);
       setFrozenUntilMs(0);
       playGameSound('button-click');
 
@@ -792,6 +926,11 @@ export const ArcadeView: React.FC = () => {
         const pts = computeArcadeMiniGamePoints('STANDARD', diffCfg.xpMultiplier, { streak: nextCombo });
         nextScore = score + pts;
         setScore(nextScore);
+        const tier = getComboMultiplierInfo(nextCombo);
+        flashScorePop(
+          tier.isFever ? `🔥 +${pts} FEVER 3×!` : tier.multiplier > 1 ? `⚡ +${pts} (${tier.multiplier}×)` : `+${pts}`,
+          tier.isFever ? 'fever' : 'hit'
+        );
         recordArcadeOutcome(true, pts, nextCombo, `Hit: ${cur.targetLabel}`);
 
         if (activeMode === 'ROCKET' && !hostArcadeRoom) {
@@ -812,6 +951,7 @@ export const ArcadeView: React.FC = () => {
       } else {
         playGameSound('answer-wrong');
         setCombo(0);
+        flashScorePop(isArabic ? 'خطأ!' : 'MISS', 'miss');
         recordArcadeOutcome(false, 0, 0, `Missed: ${cur.targetLabel}`);
         recordMistake({
           source: 'ARCADE',
@@ -843,8 +983,156 @@ export const ArcadeView: React.FC = () => {
         setWaveIdx(nextWave % waves.length);
       }
     },
-    [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, diffCfg.xpMultiplier, finished, hostArcadeRoom, playGameSound, profile.learningLevel, recordArcadeOutcome, recordMistake, score, toast, totalAnswered, waveIdx, waves]
+    [activeMode, bestCombo, cards, combo, completeArcadeRun, correctCount, diffCfg.xpMultiplier, finished, flashScorePop, hostArcadeRoom, isArabic, playGameSound, profile.learningLevel, recordArcadeOutcome, recordMistake, score, toast, totalAnswered, waveIdx, waves]
   );
+
+  const handleSurpriseMe = useCallback(() => {
+    const pool = visibleCards.length > 0 ? visibleCards : cards;
+    if (pool.length === 0) return;
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    sfx.playClick();
+    startMode(picked.id);
+  }, [cards, sfx, startMode, visibleCards]);
+
+  const handleUsePowerUp = useCallback(
+    (powerUpId: ArcadePowerUpId) => {
+      if (!activeMode || finished) return;
+      const owned = gamification.inventory[powerUpId] || 0;
+      if (owned <= 0) return;
+
+      if (powerUpId === 'freeze') {
+        if (frozenUntilMs > Date.now()) return;
+        setGamification((prev) => consumePowerUp(prev, 'freeze').nextState);
+        setFrozenUntilMs(Date.now() + 5000);
+        playSoundEffect('answer-reveal');
+        flashScorePop('❄️ +5s', 'power');
+        toast(isArabic ? '❄️ تم تجميد الوقت لمدة 5 ثوانٍ!' : '❄️ Time frozen for 5 seconds!', 'info');
+        return;
+      }
+
+      if (powerUpId === 'fiftyFifty') {
+        const curWave = waves[waveIdx];
+        const curDuel = duelRounds[duelIdx % Math.max(1, duelRounds.length)];
+        if (activeMode === 'DUEL' || activeMode === 'AR_DUEL') {
+          if (!curDuel) return;
+          const wrongIdxs = curDuel.opts
+            .map((_, i) => (i !== curDuel.oddIndex ? i : -1))
+            .filter((i) => i >= 0 && !hiddenIndices.includes(i));
+          if (wrongIdxs.length === 0) return;
+          setGamification((prev) => consumePowerUp(prev, 'fiftyFifty').nextState);
+          setHiddenIndices((prev) => [...new Set([...prev, ...wrongIdxs.slice(0, 2)])]);
+        } else if (curWave) {
+          const wrongIdxs = curWave.opts
+            .map((o, i) => (o !== curWave.answer ? i : -1))
+            .filter((i) => i >= 0 && !hiddenIndices.includes(i));
+          if (wrongIdxs.length === 0) return;
+          setGamification((prev) => consumePowerUp(prev, 'fiftyFifty').nextState);
+          setHiddenIndices((prev) => [...new Set([...prev, ...wrongIdxs.slice(0, 2)])]);
+        } else {
+          return;
+        }
+        sfx.playPop();
+        flashScorePop('✂️ 50/50', 'power');
+        return;
+      }
+
+      if (powerUpId === 'extraHeart') {
+        if (hearts >= 3) return;
+        setGamification((prev) => consumePowerUp(prev, 'extraHeart').nextState);
+        setHearts((h) => Math.min(3, h + 1));
+        sfx.playSuccess();
+        flashScorePop('❤️ +1', 'power');
+        return;
+      }
+
+      if (powerUpId === 'hint') {
+        if (activeMode === 'DETECTIVE' || activeMode === 'AR_DETECTIVE') {
+          const unguessed = Array.from(detectiveTarget).find((c) => !detectiveGuessed.includes(c));
+          if (!unguessed) return;
+          setGamification((prev) => consumePowerUp(prev, 'hint').nextState);
+          setDetectiveGuessed((prev) => [...prev, unguessed]);
+          playSoundEffect('answer-reveal');
+          flashScorePop(`💡 ${unguessed}`, 'power');
+          return;
+        }
+        if (activeMode === 'VAULT' || activeMode === 'AR_VAULT') {
+          const targetChars = Array.from(vaultWord);
+          const idx = Array.from(vaultInput).length;
+          if (idx >= targetChars.length) return;
+          setGamification((prev) => consumePowerUp(prev, 'hint').nextState);
+          setVaultInput((v) => v + targetChars[idx]);
+          playSoundEffect('answer-reveal');
+          flashScorePop(`💡 ${targetChars[idx]}`, 'power');
+        }
+      }
+    },
+    [activeMode, detectiveGuessed, detectiveTarget, duelIdx, duelRounds, finished, flashScorePop, frozenUntilMs, gamification.inventory, hearts, hiddenIndices, isArabic, playSoundEffect, sfx, toast, vaultInput, vaultWord, waveIdx, waves]
+  );
+
+  // Global 1-4 keyboard shortcut listener for Blitz / Wave / Duel games
+  useEffect(() => {
+    if (!activeMode || finished) return;
+    const isWaveHotkeyMode =
+      activeMode === 'DASH' ||
+      activeMode === 'AR_BLITZ' ||
+      activeMode === 'BALLOON' ||
+      activeMode === 'METEOR' ||
+      activeMode === 'AR_METEOR' ||
+      activeMode === 'ROCKET' ||
+      activeMode === 'AR_RUNNER';
+    const isDuelHotkeyMode = activeMode === 'DUEL' || activeMode === 'AR_DUEL';
+    if (!isWaveHotkeyMode && !isDuelHotkeyMode) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const num = Number(e.key);
+      if (num < 1 || num > 4 || Number.isNaN(num)) return;
+      const idx = num - 1;
+      if (hiddenIndices.includes(idx)) return;
+
+      if (isWaveHotkeyMode) {
+        const cur = waves[waveIdx];
+        if (!cur || !cur.opts[idx]) return;
+        e.preventDefault();
+        if (activeMode === 'AR_RUNNER') setRunnerLane(idx);
+        handleWaveOption(cur.opts[idx]);
+      } else if (isDuelHotkeyMode) {
+        const round = duelRounds[duelIdx % Math.max(1, duelRounds.length)];
+        if (!round || !round.opts[idx]) return;
+        e.preventDefault();
+        setHiddenIndices([]);
+        setTotalAnswered((n) => n + 1);
+        if (idx === round.oddIndex) {
+          sfx.playSuccess();
+          const nextC = combo + 1;
+          setCombo(nextC);
+          setBestCombo((b) => Math.max(b, nextC));
+          setCorrectCount((c) => c + 1);
+          const pts = computeArcadeMiniGamePoints('STANDARD', diffCfg.xpMultiplier, { streak: nextC });
+          setScore((s) => s + pts);
+          const tier = getComboMultiplierInfo(nextC);
+          flashScorePop(
+            tier.isFever ? `🔥 +${pts} FEVER 3×!` : `+${pts}`,
+            tier.isFever ? 'fever' : 'hit'
+          );
+          recordArcadeOutcome(true, pts, nextC, round.scenarioTitle || 'Duel hit');
+        } else {
+          sfx.playError();
+          setCombo(0);
+          flashScorePop(isArabic ? 'خطأ!' : 'MISS', 'miss');
+          recordArcadeOutcome(false, 0, 0, round.scenarioTitle || 'Duel miss');
+          toast(round.explanation, 'error');
+        }
+        setDuelIdx((i) => i + 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeMode, combo, diffCfg.xpMultiplier, duelIdx, duelRounds, finished, flashScorePop, handleWaveOption, hiddenIndices, isArabic, recordArcadeOutcome, sfx, toast, waveIdx, waves]);
 
   const handleSendHostChat = (e?: React.FormEvent, customText?: string) => {
     if (e) e.preventDefault();
@@ -1049,6 +1337,62 @@ export const ArcadeView: React.FC = () => {
         backLabel={isArabic ? '← العودة للأركيد' : '← Back to Arcade'}
         testId="arcade-round-recap"
       >
+        {lastRewardSummary ? (
+          <div
+            className="arcade-recap-rewards stack-xs"
+            dir={isArabic ? 'rtl' : 'ltr'}
+            data-testid="arcade-recap-rewards"
+          >
+            <div className="arcade-recap-reward-row">
+              <span className="arcade-reward-chip is-coins">
+                🪙 <bdi dir="ltr">+{lastRewardSummary.coinsEarned}</bdi>{' '}
+                {isArabic ? 'عملة' : 'Coins'}
+              </span>
+              <span className="arcade-reward-chip is-stars" aria-label={`${lastRewardSummary.starsEarned} stars`}>
+                {[0, 1, 2].map((i) => (
+                  <span key={i} className={i < lastRewardSummary.starsEarned ? 'is-lit' : 'is-dim'}>
+                    ★
+                  </span>
+                ))}
+              </span>
+              {lastRewardSummary.isNewBest ? (
+                <span className="arcade-reward-chip is-best">
+                  🏅 {isArabic ? 'رقم قياسي جديد!' : 'NEW BEST!'}
+                </span>
+              ) : null}
+              {lastRewardSummary.featuredBonusCoins > 0 ? (
+                <span className="arcade-reward-chip is-featured">
+                  ✨ {isArabic ? 'مضاعفة اليوم 2×' : '2× Daily Bonus'}
+                </span>
+              ) : null}
+              {lastRewardSummary.rankedUp ? (
+                <span className="arcade-reward-chip is-rankup">
+                  {lastRewardSummary.newRank.icon}{' '}
+                  {isArabic
+                    ? `ترقية إلى ${lastRewardSummary.newRank.nameAr}!`
+                    : `Rank Up: ${lastRewardSummary.newRank.nameEn}!`}
+                </span>
+              ) : null}
+            </div>
+            {lastRewardSummary.newlyUnlockedAchievements.length > 0 ? (
+              <div className={`xs ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700, color: 'var(--primary)' }}>
+                🏆{' '}
+                {isArabic ? 'كؤوس جديدة: ' : 'Trophies Unlocked: '}
+                {lastRewardSummary.newlyUnlockedAchievements
+                  .map((a) => `${a.icon} ${isArabic ? a.titleAr : a.titleEn}`)
+                  .join(' · ')}
+              </div>
+            ) : null}
+            {lastRewardSummary.claimableMissionsCount > 0 ? (
+              <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+                🎯{' '}
+                {isArabic
+                  ? `لديك ${lastRewardSummary.claimableMissionsCount} مهمة جاهزة للاستلام في الأركيد!`
+                  : `${lastRewardSummary.claimableMissionsCount} daily mission(s) ready to claim in the Arcade Hub!`}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         {hostArcadeRoom ? (
           <div style={{ textAlign: isArabic ? 'right' : 'left' }}>
             <ArcadeTeamProgress
@@ -1124,41 +1468,13 @@ export const ArcadeView: React.FC = () => {
           <div className="stack-md">
             <div className="row-between row-wrap">
               <span className="badge-pill card-soft-secondary mono">⏱ {timeLeft}s</span>
-              <span className="mono" style={{ fontWeight: 800 }}>
-                Score: {score} · 🔥{combo}x
+              <span className={`mono ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
+                {isArabic ? (
+                  <>النقاط: <bdi dir="ltr">{score}</bdi> · 🔥<bdi dir="ltr">{combo}x</bdi></>
+                ) : (
+                  <>Score: {score} · 🔥{combo}x</>
+                )}
               </span>
-              <div className="row">
-                <button
-                  type="button"
-                  className="chip"
-                  disabled={used5050}
-                  onClick={() => {
-                    if (used5050) return;
-                    const wrongIdxs = cur.opts
-                      .map((o, i) => (o !== cur.answer ? i : -1))
-                      .filter((i) => i >= 0);
-                    setHiddenIndices(wrongIdxs.slice(0, 2));
-                    setUsed5050(true);
-                    sfx.playPop();
-                  }}
-                >
-                  50/50
-                </button>
-                <button
-                  type="button"
-                  className="chip"
-                  disabled={usedFreeze}
-                  onClick={() => {
-                    if (usedFreeze) return;
-                    setFrozenUntilMs(Date.now() + 5000);
-                    setUsedFreeze(true);
-                    playSoundEffect('answer-reveal');
-                    toast('❄️ Clock frozen for 5s!', 'info');
-                  }}
-                >
-                  ❄️ Freeze
-                </button>
-              </div>
             </div>
             <WordStageCanvas
               title={cur.targetLabel}
@@ -1298,8 +1614,14 @@ export const ArcadeView: React.FC = () => {
                   key={`wave-${waveIdx}-${idx}`}
                   type="button"
                   dir="ltr"
+                  disabled={hiddenIndices.includes(idx)}
                   className="btn btn-outline"
-                  style={{ minHeight: 54, justifyContent: 'space-between', whiteSpace: 'normal' }}
+                  style={{
+                    minHeight: 54,
+                    opacity: hiddenIndices.includes(idx) ? 0.25 : 1,
+                    justifyContent: 'space-between',
+                    whiteSpace: 'normal',
+                  }}
                   onClick={(e) => {
                     e.currentTarget.blur();
                     if (activeMode === 'AR_RUNNER') setRunnerLane(idx);
@@ -1499,6 +1821,7 @@ export const ArcadeView: React.FC = () => {
                 const solvePts = computeArcadeMiniGamePoints('CASE_SOLVE', diffCfg.xpMultiplier, { streak: nextC });
                 setScore((s) => s + solvePts);
                 setCorrectCount((c) => c + 1);
+                flashScorePop(`+${solvePts}`, nextC >= 3 ? 'fever' : 'hit');
                 recordArcadeOutcome(true, solvePts, nextC, `Solved ${curCase.title}`);
                 toast(
                   isArabic
@@ -1590,6 +1913,7 @@ export const ArcadeView: React.FC = () => {
                 setCorrectCount((c) => c + 1);
                 const matchPts = computeArcadeMiniGamePoints('CHALLENGE', diffCfg.xpMultiplier, { streak: nextC });
                 setScore((sc) => sc + matchPts);
+                flashScorePop(`+${matchPts}`, nextC >= 3 ? 'fever' : 'hit');
                 recordArcadeOutcome(true, matchPts, nextC, `Matched ${selected.title}`);
                 toast(
                   isArabic
@@ -1776,10 +2100,16 @@ export const ArcadeView: React.FC = () => {
                   key={`duel-${duelIdx}-${idx}`}
                   type="button"
                   dir={resolveTextDirection(opt)}
+                  disabled={hiddenIndices.includes(idx)}
                   className={`btn btn-outline ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
-                  style={{ minHeight: 58, whiteSpace: 'normal' }}
+                  style={{
+                    minHeight: 58,
+                    opacity: hiddenIndices.includes(idx) ? 0.25 : 1,
+                    whiteSpace: 'normal',
+                  }}
                   onClick={(e) => {
                     e.currentTarget.blur();
+                    setHiddenIndices([]);
                     setTotalAnswered((n) => n + 1);
                     if (idx === round.oddIndex) {
                       sfx.playSuccess();
@@ -1789,10 +2119,16 @@ export const ArcadeView: React.FC = () => {
                       setCorrectCount((c) => c + 1);
                       const pts = computeArcadeMiniGamePoints('STANDARD', diffCfg.xpMultiplier, { streak: nextC });
                       setScore((s) => s + pts);
+                      const tier = getComboMultiplierInfo(nextC);
+                      flashScorePop(
+                        tier.isFever ? `🔥 +${pts} FEVER 3×!` : `+${pts}`,
+                        tier.isFever ? 'fever' : 'hit'
+                      );
                       recordArcadeOutcome(true, pts, nextC, round.scenarioTitle || 'Duel hit');
                     } else {
                       sfx.playError();
                       setCombo(0);
+                      flashScorePop(isArabic ? 'خطأ!' : 'MISS', 'miss');
                       recordArcadeOutcome(false, 0, 0, round.scenarioTitle || 'Duel miss');
                       recordMistake({
                         source: 'ARCADE',
@@ -1807,6 +2143,7 @@ export const ArcadeView: React.FC = () => {
                     setDuelIdx((i) => i + 1);
                   }}
                 >
+                  <span className="badge-pill card-soft-primary mono" style={{ marginInlineEnd: 6 }}>{idx + 1}</span>
                   {opt}
                 </button>
               ))}
@@ -1854,6 +2191,7 @@ export const ArcadeView: React.FC = () => {
                     setScore((s) => s + pts);
                     setCorrectCount(nextMatched.length);
                     setTotalAnswered(movesSnapshot);
+                    flashScorePop(`+${pts}`, nextMatched.length >= 4 ? 'fever' : 'hit');
                     recordArcadeOutcome(true, pts, nextMatched.length, `Matched: ${a.text}`);
                     if (nextMatched.length === 6) {
                       void completeArcadeRun(
@@ -1923,6 +2261,16 @@ export const ArcadeView: React.FC = () => {
                     bonusFlat: chosen.bonusXp * 4,
                   });
                   setScore((s) => s + wheelPts);
+                  setGamification((prev) =>
+                    recordArcadeRunResult(prev, {
+                      modeId: 'WHEEL',
+                      score: wheelPts,
+                      accuracyPct: 100,
+                      correctCount: 1,
+                      bestCombo: 1,
+                      featuredModeId: featuredModeIdRef.current,
+                    }).nextState
+                  );
                   recordArcadeOutcome(true, wheelPts, 1, `Wheel: ${chosen.title}`);
                   void awardActivity({
                     activityType: ActivityType.GAME,
@@ -2015,6 +2363,7 @@ export const ArcadeView: React.FC = () => {
                 });
                 setScore((s) => s + cluePts);
                 setCorrectCount((c) => c + 1);
+                flashScorePop(`+${cluePts}`, nextC >= 5 ? 'fever' : 'hit');
                 recordArcadeOutcome(true, cluePts, nextC, q.scenarioTitle || 'Maze clue unlocked');
                 setMazeAwaitingMove(true);
               } else {
@@ -2091,6 +2440,18 @@ export const ArcadeView: React.FC = () => {
         </div>
 
         {renderHostLiveHud()}
+        {!finished && activeMode !== 'WHEEL' ? (
+          <ArcadeActiveHud
+            modeId={activeMode}
+            combo={combo}
+            inventory={gamification.inventory}
+            hearts={hearts}
+            isFrozen={isFrozen}
+            isArabic={isArabic}
+            scorePop={scorePop}
+            onUsePowerUp={handleUsePowerUp}
+          />
+        ) : null}
         {renderBody()}
         <InGameChatModal open={chatOpen} onClose={() => setChatOpen(false)} />
       </div>
@@ -2127,6 +2488,17 @@ export const ArcadeView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <ArcadeGamificationHud
+        state={gamification}
+        featuredCard={featuredCard}
+        totalMaxStars={cards.length * 3}
+        isArabic={isArabic}
+        onLaunchFeatured={(modeId) => startMode(modeId as ArcadeModeId)}
+        onSurpriseMe={handleSurpriseMe}
+        onClaimMission={handleClaimMission}
+        onBuyPowerUp={handleBuyPowerUp}
+      />
 
       {/* Host Multiplayer Lobby + Solo/Host/Join Controls (extracted module) */}
       <ArcadeHostLobbySection
@@ -2194,6 +2566,8 @@ export const ArcadeView: React.FC = () => {
           teamContributionsCount={teamContributions.length}
           isArabic={isArabic}
           defaultNickname={joinNickInput || profile.displayName || 'Challenger'}
+          modeStats={gamification.modeStats}
+          featuredModeId={featuredModeId}
           onSetHubLang={setHubLang}
           onSetHubCat={setHubCat}
           onSetDifficulty={(lvl) => {

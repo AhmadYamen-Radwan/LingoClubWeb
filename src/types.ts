@@ -238,7 +238,9 @@ export interface RoleplayHighlight {
 export interface RoleplayLine {
   speakerRole: 'A' | 'B';
   text: string;
+  arabic?: string;
   keyHint?: string;
+  keyHintAr?: string;
   highlights?: RoleplayHighlight[];
 }
 

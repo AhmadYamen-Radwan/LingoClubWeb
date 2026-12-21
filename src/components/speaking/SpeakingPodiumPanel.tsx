@@ -23,8 +23,10 @@ export interface SpeakingPodiumPanelProps {
   onSpeak?: (text: string) => void;
   onCopySuccess?: (msg: string) => void;
   onAdvanceTurn: () => void | Promise<void>;
+  onQuickReplay?: () => void;
   onNewCompetition: () => void;
   onBackHome: () => void;
+  duelXpEarned?: number;
 }
 
 export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
@@ -41,10 +43,36 @@ export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
   onSpeak,
   onCopySuccess,
   onAdvanceTurn,
+  onQuickReplay,
   onNewCompetition,
   onBackHome,
+  duelXpEarned,
 }) => {
   const champion = standings[0];
+
+  const topVocabPlayerId = (() => {
+    let bestId = '';
+    let bestVal = 0;
+    for (const st of standings) {
+      if (st.bonusWordsMatched > bestVal) {
+        bestVal = st.bonusWordsMatched;
+        bestId = st.playerId;
+      }
+    }
+    return bestVal > 0 ? bestId : '';
+  })();
+
+  const topTurnPlayerId = (() => {
+    let bestId = '';
+    let bestVal = 0;
+    for (const st of standings) {
+      if (st.bestTurnScore > bestVal) {
+        bestVal = st.bestTurnScore;
+        bestId = st.playerId;
+      }
+    }
+    return bestVal > 0 ? bestId : '';
+  })();
 
   const podiumItems: RecapReviewItem[] = (() => {
     const seen = new Set<string>();
@@ -78,7 +106,7 @@ export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
     correct: totalMatched,
     total: Math.max(1, totalValidated),
     bestStreak: champion?.bonusWordsMatched || 0,
-    xpEarned: 65,
+    xpEarned: typeof duelXpEarned === 'number' ? duelXpEarned : 65,
   });
 
   return (
@@ -89,21 +117,32 @@ export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
           <div className="row-between row-wrap">
             <div className="stack-xs" style={{ gap: 2 }}>
               <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
-                {isArabic ? `نتيجة دور الجولة ${roundNumber}` : `ROUND ${roundNumber} TURN RESULT`}
+                {isArabic ? (
+                  <>نتيجة دور الجولة <bdi dir="ltr">{roundNumber}</bdi></>
+                ) : (
+                  `ROUND ${roundNumber} TURN RESULT`
+                )}
               </span>
               <h2 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
                 {isArabic ? (
                   <>
-                    حقق {activePlayer.name} <bdi dir="ltr">{lastTurnEval.totalScore}/100</bdi>
+                    حقق <bdi dir="auto">{activePlayer.name}</bdi> <bdi dir="ltr">{lastTurnEval.totalScore}/100</bdi>
                   </>
                 ) : (
                   `${activePlayer.name} scored ${lastTurnEval.totalScore}/100`
                 )}
               </h2>
             </div>
-            <span className="badge-pill card-soft-mint mono tabular-nums" dir="ltr">
-              {lastTurnEval.wordCount} {isArabic ? 'كلمة' : 'words'} · {lastTurnEval.wpm} WPM ·{' '}
-              {lastTurnEval.pronunciationScore}% pron.
+            <span className={`badge-pill card-soft-mint tabular-nums ${isArabic ? 'arabic-text' : 'mono'}`}>
+              {isArabic ? (
+                <>
+                  <bdi dir="ltr" className="mono">{lastTurnEval.wordCount}</bdi> كلمة ·{' '}
+                  <bdi dir="ltr" className="mono">{lastTurnEval.wpm} WPM</bdi> · نطق{' '}
+                  <bdi dir="ltr" className="mono">{lastTurnEval.pronunciationScore}%</bdi>
+                </>
+              ) : (
+                `${lastTurnEval.wordCount} words · ${lastTurnEval.wpm} WPM · ${lastTurnEval.pronunciationScore}% pron.`
+              )}
             </span>
           </div>
 
@@ -157,7 +196,7 @@ export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
                   {wv.status === 'MATCHED'
                     ? `✓ ${wv.word} (${wv.similarityPct}%)`
                     : wv.status === 'CLOSE'
-                    ? `~ ${wv.word} (${isArabic ? 'سُمعت' : 'heard'} "${wv.heardAs}")`
+                    ? `~ ${wv.word} (heard "${wv.heardAs}")`
                     : `○ ${wv.word}`}
                 </span>
               ))}
@@ -179,17 +218,23 @@ export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
             onClick={() => void onAdvanceTurn()}
             data-testid="next-speaker-btn"
           >
-            {playerTurnIdx + 1 < players.length
-              ? isArabic
-                ? `المتحدث التالي: ${players[playerTurnIdx + 1].name} ←`
-                : `Next Speaker: ${players[playerTurnIdx + 1].name} →`
-              : roundNumber < totalRounds
-              ? isArabic
-                ? `ابدأ الجولة ${roundNumber + 1} ←`
-                : `Start Round ${roundNumber + 1} →`
-              : isArabic
-              ? '🏆 عرض منصة التتويج النهائية'
-              : '🏆 Reveal Final Podium'}
+            {playerTurnIdx + 1 < players.length ? (
+              isArabic ? (
+                <>المتحدث التالي: <bdi dir="auto">{players[playerTurnIdx + 1].name}</bdi> ←</>
+              ) : (
+                `Next Speaker: ${players[playerTurnIdx + 1].name} →`
+              )
+            ) : roundNumber < totalRounds ? (
+              isArabic ? (
+                <>ابدأ الجولة <bdi dir="ltr">{roundNumber + 1}</bdi> ←</>
+              ) : (
+                `Start Round ${roundNumber + 1} →`
+              )
+            ) : isArabic ? (
+              '🏆 عرض منصة التتويج النهائية'
+            ) : (
+              '🏆 Reveal Final Podium'
+            )}
           </button>
         </section>
       ) : null}
@@ -200,6 +245,18 @@ export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
           <div style={{ display: 'flex', justifyContent: 'center' }}>
             <TrophyCanvas size={96} />
           </div>
+          {onQuickReplay ? (
+            <div className="row-wrap" style={{ justifyContent: 'center', gap: 10 }}>
+              <button
+                type="button"
+                className={`btn btn-mint ${isArabic ? 'arabic-text' : ''}`}
+                onClick={onQuickReplay}
+                data-testid="speaking-quick-replay-btn"
+              >
+                {isArabic ? '⚡ جولة سريعة بنفس اللاعبين' : '⚡ Quick Replay (Same Players)'}
+              </button>
+            </div>
+          ) : null}
           <RoundRecapCard
             gameTitle={
               isArabic ? 'منافسة المحادثة والنطق' : 'Speaking Competition Champion'
@@ -233,40 +290,70 @@ export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
               {isArabic ? 'ترتيب المنافسة المباشر' : 'Live Competition Standings'}
             </h3>
             <span className={`xs muted tabular-nums ${isArabic ? 'arabic-text' : ''}`}>
-              {isArabic ? `${turns.length} أدوار مسجّلة` : `${turns.length} turn(s) scored`}
+              {isArabic ? (
+                <><bdi dir="ltr">{turns.length}</bdi> أدوار مسجّلة</>
+              ) : (
+                `${turns.length} turn(s) scored`
+              )}
             </span>
           </div>
           <div className="stack-xs">
-            {standings.map((st) => (
-              <div key={st.playerId} className="reveal-lb-row">
-                <div className="row" style={{ minWidth: 0 }}>
-                  <span className="reveal-lb-rank" dir="ltr">
-                    #{st.rank}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      width: 12,
-                      height: 12,
-                      borderRadius: '50%',
-                      background: st.accentColor,
-                      flexShrink: 0,
-                    }}
-                  />
-                  <div className="stack-xs" style={{ gap: 1 }}>
-                    <strong className="small">{st.playerName}</strong>
-                    <span className={`xs muted tabular-nums ${isArabic ? 'arabic-text' : ''}`}>
-                      {isArabic
-                        ? `${st.turnsPlayed} دور · الأفضل ${st.bestTurnScore}/100 · ${st.bonusWordsMatched} كلمات إضافية`
-                        : `${st.turnsPlayed} turn(s) · Best ${st.bestTurnScore}/100 · ${st.bonusWordsMatched} bonus words`}
+            {standings.map((st) => {
+              const isVocabAce = standings.length > 1 && st.playerId === topVocabPlayerId;
+              const isBestTurn = standings.length > 1 && st.playerId === topTurnPlayerId;
+              return (
+                <div key={st.playerId} className="reveal-lb-row">
+                  <div className="row" style={{ minWidth: 0, gap: 8 }}>
+                    <span className="reveal-lb-rank" dir="ltr">
+                      #{st.rank}
                     </span>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 12,
+                        height: 12,
+                        borderRadius: '50%',
+                        background: st.accentColor,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
+                      <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+                        <strong className="small" dir="auto">{st.playerName}</strong>
+                        {isVocabAce ? (
+                          <span className={`speaking-standout-tag is-vocab ${isArabic ? 'arabic-text' : ''}`}>
+                            {isArabic ? 'نجم المفردات' : 'Vocab Ace'}
+                          </span>
+                        ) : null}
+                        {isBestTurn ? (
+                          <span className={`speaking-standout-tag is-best ${isArabic ? 'arabic-text' : ''}`}>
+                            {isArabic ? 'أفضل دور' : 'Best Turn'}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className={`xs muted tabular-nums ${isArabic ? 'arabic-text' : ''}`}>
+                        {isArabic ? (
+                          <>
+                            <bdi dir="ltr">{st.turnsPlayed}</bdi> دور · الأفضل{' '}
+                            <bdi dir="ltr">{st.bestTurnScore}/100</bdi> ·{' '}
+                            <bdi dir="ltr">{st.bonusWordsMatched}</bdi> كلمات إضافية
+                          </>
+                        ) : (
+                          `${st.turnsPlayed} turn(s) · Best ${st.bestTurnScore}/100 · ${st.bonusWordsMatched} bonus words`
+                        )}
+                      </span>
+                    </div>
                   </div>
+                  <strong className={`tabular-nums ${isArabic ? 'arabic-text' : 'mono'}`}>
+                    {isArabic ? (
+                      <><bdi dir="ltr" className="mono">{st.totalScore}</bdi> نقطة</>
+                    ) : (
+                      `${st.totalScore} pts`
+                    )}
+                  </strong>
                 </div>
-                <strong className="mono tabular-nums" dir="ltr">
-                  {st.totalScore} pts
-                </strong>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       ) : null}

@@ -934,6 +934,166 @@ export const FLASHCARD_DECKS: FlashcardDeck[] = [
         "teachingTip": "Lifesaver when telling funny stories with friends."
       }
     ]
+  },
+  {
+    "id": "deck_academic_c1",
+    "title": "Academic & Executive Discourse (C1)",
+    "subtitle": "Precision verbs and rhetoric for debates, essays, and panels",
+    "cefrLevel": "C1",
+    "cards": [
+      {
+        "term": "Corroborate",
+        "translation": "يؤيّد / يُثبت بدليل",
+        "phonetic": "/kəˈrɑbəreɪt/",
+        "partOfSpeech": "Verb",
+        "meaning": "Confirm or give support to a claim or finding with evidence.",
+        "example": "Two independent studies corroborate the team's hypothesis.",
+        "teachingTip": "Stronger and more formal than 'confirm' in essays and reports."
+      },
+      {
+        "term": "Pragmatic",
+        "translation": "عملي / واقعي",
+        "phonetic": "/præɡˈmætɪk/",
+        "partOfSpeech": "Adjective",
+        "meaning": "Dealing with problems sensibly and realistically rather than theoretically.",
+        "example": "We took a pragmatic approach and launched a pilot first.",
+        "teachingTip": "Pairs naturally with approach, solution, or compromise."
+      },
+      {
+        "term": "Alleviate",
+        "translation": "يُخفّف / يلطّف",
+        "phonetic": "/əˈliviˌeɪt/",
+        "partOfSpeech": "Verb",
+        "meaning": "Make suffering, pressure, or a problem less severe.",
+        "example": "Clear documentation helped alleviate onboarding stress.",
+        "teachingTip": "Use for pain, bottlenecks, congestion, or anxiety."
+      },
+      {
+        "term": "Ambiguous",
+        "translation": "غامض / يحتمل أكثر من معنى",
+        "phonetic": "/æmˈbɪɡjuəs/",
+        "partOfSpeech": "Adjective",
+        "meaning": "Open to more than one interpretation; not having one clear meaning.",
+        "example": "The policy wording was ambiguous, so teams interpreted it differently.",
+        "teachingTip": "Stress the second syllable: am-BIG-you-us."
+      },
+      {
+        "term": "Substantiate",
+        "translation": "يُدعّم بالأدلة / يُبرهن",
+        "phonetic": "/səbˈstænʃieɪt/",
+        "partOfSpeech": "Verb",
+        "meaning": "Provide evidence to support or prove the truth of a statement.",
+        "example": "Please substantiate your forecast with last quarter's numbers.",
+        "teachingTip": "A staple C1 verb for persuasive arguments."
+      },
+      {
+        "term": "Scrutinize",
+        "translation": "يفحص بدقة / يُمحّص",
+        "phonetic": "/ˈskrutəˌnaɪz/",
+        "partOfSpeech": "Verb",
+        "meaning": "Examine or inspect closely and thoroughly.",
+        "example": "Editors scrutinize every citation before publication.",
+        "teachingTip": "Often used in legal, academic, and journalism contexts."
+      },
+      {
+        "term": "Mitigate",
+        "translation": "يُقلّل من أثر / يحدّ من",
+        "phonetic": "/ˈmɪtɪˌɡeɪt/",
+        "partOfSpeech": "Verb",
+        "meaning": "Make something bad less harmful, serious, or painful.",
+        "example": "Backup plans mitigate the risk of unexpected delays.",
+        "teachingTip": "Classic collocation: mitigate risk, mitigate impact."
+      },
+      {
+        "term": "Underscore",
+        "translation": "يُشدّد على / يُبرز",
+        "phonetic": "/ˌʌndərˈskɔr/",
+        "partOfSpeech": "Verb",
+        "meaning": "Emphasize or draw strong attention to an important point.",
+        "example": "These results underscore the value of consistent daily review.",
+        "teachingTip": "Elegant alternative to 'highlight' or 'stress' in presentations."
+      }
+    ]
+  },
+  {
+    "id": "deck_nuance_c2",
+    "title": "Nuance, Rhetoric & Precision (C2)",
+    "subtitle": "High-register idioms and expressions for effortless mastery",
+    "cefrLevel": "C2",
+    "cards": [
+      {
+        "term": "Equivocal",
+        "translation": "مُراوِغ / غير حاسم",
+        "phonetic": "/ɪˈkwɪvəkəl/",
+        "partOfSpeech": "Adjective",
+        "meaning": "Uncertain or deliberately vague in nature or response.",
+        "example": "His equivocal reply left both committees guessing.",
+        "teachingTip": "Sharp contrast with 'unequivocal' (unmistakably clear)."
+      },
+      {
+        "term": "Salient",
+        "translation": "بارز / جوهري",
+        "phonetic": "/ˈseɪliənt/",
+        "partOfSpeech": "Adjective",
+        "meaning": "Most noticeable, important, or central to a discussion.",
+        "example": "She distilled the report into three salient takeaways.",
+        "teachingTip": "Common collocations: salient point, salient feature."
+      },
+      {
+        "term": "Ubiquitous",
+        "translation": "منتشر في كل مكان",
+        "phonetic": "/juˈbɪkwɪtəs/",
+        "partOfSpeech": "Adjective",
+        "meaning": "Present, appearing, or found seemingly everywhere.",
+        "example": "Short audio notes have become ubiquitous in remote teams.",
+        "teachingTip": "Pronounced you-BIK-wih-tus."
+      },
+      {
+        "term": "Intractable",
+        "translation": "مستعصٍ / عسير الحل",
+        "phonetic": "/ɪnˈtræktəbəl/",
+        "partOfSpeech": "Adjective",
+        "meaning": "Hard to control, manage, or resolve despite repeated effort.",
+        "example": "What seemed intractable became manageable once broken into stages.",
+        "teachingTip": "Often pairs with dispute, problem, or challenge."
+      },
+      {
+        "term": "Cogent",
+        "translation": "مُقنع / سديد الحجة",
+        "phonetic": "/ˈkoʊdʒənt/",
+        "partOfSpeech": "Adjective",
+        "meaning": "Clear, logical, and genuinely convincing.",
+        "example": "She delivered a cogent defense of bilingual immersion.",
+        "teachingTip": "Higher-register praise for a well-structured argument."
+      },
+      {
+        "term": "Ephemeral",
+        "translation": "زائل / عابر",
+        "phonetic": "/ɪˈfɛmərəl/",
+        "partOfSpeech": "Adjective",
+        "meaning": "Lasting for a very short time.",
+        "example": "Viral fame is often ephemeral compared with lasting craft.",
+        "teachingTip": "Literary word often used in cultural essays."
+      },
+      {
+        "term": "Tacit",
+        "translation": "ضمني / غير مصرّح به",
+        "phonetic": "/ˈtæsɪt/",
+        "partOfSpeech": "Adjective",
+        "meaning": "Understood or implied without being stated openly.",
+        "example": "There was a tacit agreement to keep meetings under thirty minutes.",
+        "teachingTip": "Great pairing: tacit approval, tacit understanding."
+      },
+      {
+        "term": "Nuanced",
+        "translation": "دقيق التفاصيل / متعدّد الأبعاد",
+        "phonetic": "/ˈnuɑnst/",
+        "partOfSpeech": "Adjective",
+        "meaning": "Characterized by subtle shades of meaning or balanced perspective.",
+        "example": "A nuanced critique weighs both strengths and trade-offs.",
+        "teachingTip": "Signals C2 analytical maturity in speaking and writing."
+      }
+    ]
   }
 ];
 export const SENTENCE_PUZZLES: SentencePuzzle[] = [
@@ -2162,6 +2322,204 @@ export const ROLEPLAY_SCENARIOS: RoleplayScenario[] = [
       "Plot Twist: Another shopper walks up offering £60—persuade the seller to keep your bundle deal!",
       "Plot Twist: You discover a funny old concert ticket inside the jacket pocket!",
       "Plot Twist: It suddenly starts pouring rain—negotiate an umbrella into the bundle!"
+    ]
+  },
+  {
+    "id": "rp_c1_panel",
+    "title": "Climate Tech Panel Debate (C1)",
+    "setting": "Live university symposium Q&A with researchers and policy analysts",
+    "cefrLevel": "C1",
+    "roleAName": "Dr. Layla (Panelist)",
+    "roleBName": "Moderator",
+    "goal": "Defend a pragmatic transition plan using evidence, qualifiers, and precise C1 verbs.",
+    "lines": [
+      {
+        "speakerRole": "B",
+        "text": "Welcome back, everyone. Dr. Layla, critics argue your regional grid plan moves too cautiously. How would you substantiate the phased timeline?",
+        "arabic": "مرحباً بكم مجدداً جميعاً. دكتورة ليلى، يرى المنتقدون أن خطتكم لشبكة الطاقة الإقليمية تتحرك بحذر شديد. كيف تُدعّمين الجدول الزمني المرحلي بالأدلة؟",
+        "keyHint": "Frame a thorny critique diplomatically and invite evidence.",
+        "keyHintAr": "اطرح النقد بأسلوب دبلوماسي واطلب دليلاً داعماً.",
+        "highlights": [
+          {
+            "phrase": "substantiate",
+            "meaning": "Support a claim with concrete evidence",
+            "example": "Please substantiate that projection with field data."
+          },
+          {
+            "phrase": "phased timeline",
+            "meaning": "A schedule divided into clear sequential stages",
+            "example": "A phased timeline keeps rollout risk manageable."
+          }
+        ]
+      },
+      {
+        "speakerRole": "A",
+        "text": "That skepticism is fair, and I want to underscore that caution does not mean complacency. Our pilot data corroborate that grid storage must scale before older plants retire.",
+        "arabic": "هذا التشكيك في محله، وأودّ التأكيد على أن الحذر لا يعني التراخي. تؤيد بياناتنا التجريبية أن تخزين الشبكة يجب أن يتوسع قبل إغلاق المحطات القديمة.",
+        "keyHint": "Validate concern first, then pivot with 'underscore' and 'corroborate'.",
+        "keyHintAr": "اعترف بمشروعية القلق أولاً ثم انتقل للحجة باستخدام «underscore» و«corroborate».",
+        "highlights": [
+          {
+            "phrase": "underscore",
+            "meaning": "Emphasize an essential point strongly",
+            "example": "The survey underscores the need for public transit."
+          },
+          {
+            "phrase": "corroborate",
+            "meaning": "Confirm or back up with independent findings",
+            "example": "Three reports corroborate our initial estimate."
+          }
+        ]
+      },
+      {
+        "speakerRole": "B",
+        "text": "What concrete measure could alleviate community concerns about short-term electricity prices while those upgrades are underway?",
+        "arabic": "ما الإجراء الملموس الذي يمكن أن يُخفّف مخاوف المجتمع بشأن أسعار الكهرباء على المدى القصير أثناء تنفيذ هذه التحديثات؟",
+        "keyHint": "Press for a specific, practical safeguard.",
+        "keyHintAr": "اطلب ضمانة عملية ومحددة.",
+        "highlights": [
+          {
+            "phrase": "alleviate",
+            "meaning": "Reduce the severity of anxiety or difficulty",
+            "example": "Flexible billing can alleviate household pressure."
+          }
+        ]
+      },
+      {
+        "speakerRole": "A",
+        "text": "A pragmatic safeguard is pairing tiered rebates with transparent quarterly audits so households can scrutinize every cost adjustment in real time.",
+        "arabic": "تتمثل الضمانة العملية في الجمع بين الخصومات المتدرجة والتدقيقات ربع السنوية الشفافة حتى تتمكن الأسر من تدقيق كل تعديل في التكلفة لحظة بلحظة.",
+        "keyHint": "Offer a realistic mechanism and invite accountability.",
+        "keyHintAr": "قدّم آلية واقعية واشرك الجمهور في الرقابة والمساءلة.",
+        "highlights": [
+          {
+            "phrase": "pragmatic",
+            "meaning": "Practical and realistic rather than idealistic",
+            "example": "We need a pragmatic budget for the first year."
+          },
+          {
+            "phrase": "scrutinize",
+            "meaning": "Inspect very carefully and thoroughly",
+            "example": "Watchdogs scrutinize public contracts closely."
+          }
+        ]
+      },
+      {
+        "speakerRole": "B",
+        "text": "That directly mitigates the transparency gap. Thank you for offering a nuanced roadmap.",
+        "arabic": "هذا يقلّص فجوة الشفافية بشكل مباشر. شكراً لتقديم خارطة طريق دقيقة ومتوازنة.",
+        "keyHint": "Summarize cleanly using C1 synthesis vocabulary.",
+        "keyHintAr": "اختم بتلخيص دقيق باستخدام مفردات C1.",
+        "highlights": [
+          {
+            "phrase": "mitigates",
+            "meaning": "Reduces the harm or severity of an issue",
+            "example": "Early testing mitigates launch-day failures."
+          },
+          {
+            "phrase": "nuanced",
+            "meaning": "Balanced and attentive to subtle trade-offs",
+            "example": "Her analysis gave a nuanced view of both sides."
+          }
+        ]
+      }
+    ],
+    "plotTwists": [
+      "Plot Twist: An audience member interrupts claiming storage costs spiked 20%—respond calmly without losing composure!",
+      "Plot Twist: The moderator gives you only 20 seconds for a final soundbite—distill your entire argument into two crisp sentences!",
+      "Plot Twist: A rival panelist agrees with your goal but challenges your audit schedule—bridge the disagreement diplomatically!"
+    ]
+  },
+  {
+    "id": "rp_c2_mediation",
+    "title": "Diplomatic Summit Mediation (C2)",
+    "setting": "Closed-door roundtable resolving a stalled cultural heritage treaty",
+    "cefrLevel": "C2",
+    "roleAName": "Envoy Karim",
+    "roleBName": "Mediator Elena",
+    "goal": "Navigate ambiguous wording, avoid equivocal promises, and reach a cogent written compromise.",
+    "lines": [
+      {
+        "speakerRole": "B",
+        "text": "Both delegations agree in principle, yet Article Four remains an intractable sticking point. Where does the tacit hesitation actually lie?",
+        "arabic": "يتفق الوفدان من حيث المبدأ، لكن المادة الرابعة ما تزال نقطة خلاف مستعصية. أين يكمن التردّد الضمني حقاً؟",
+        "keyHint": "Acknowledge broad alignment, then surface the unspoken obstacle.",
+        "keyHintAr": "أكّد الاتفاق العام ثم استوضح العائق غير المصرّح به.",
+        "highlights": [
+          {
+            "phrase": "intractable",
+            "meaning": "Stubbornly difficult to resolve",
+            "example": "The border dispute proved intractable for decades."
+          },
+          {
+            "phrase": "tacit",
+            "meaning": "Understood without being explicitly spoken",
+            "example": "Silence signaled tacit consent during the vote."
+          }
+        ]
+      },
+      {
+        "speakerRole": "A",
+        "text": "To speak plainly, the draft language strikes us as unduly equivocal. If provenance rules are left ambiguous, goodwill will be ephemeral.",
+        "arabic": "للتحدث بصراحة، تبدو صياغة المسودة مراوغة أكثر من اللازم. وإذا بقيت قواعد إثبات المصدر غامضة، فسيكون حسن النية عابراً.",
+        "keyHint": "Signal candor and pinpoint why vague phrasing erodes trust.",
+        "keyHintAr": "عبّر بصراحة عن سبب تقويض الصياغة الغامضة للثقة.",
+        "highlights": [
+          {
+            "phrase": "equivocal",
+            "meaning": "Deliberately unclear or open to two interpretations",
+            "example": "An equivocal promise satisfies neither side."
+          },
+          {
+            "phrase": "ephemeral",
+            "meaning": "Short-lived and quick to vanish",
+            "example": "Seasonal enthusiasm is often ephemeral."
+          }
+        ]
+      },
+      {
+        "speakerRole": "B",
+        "text": "That is a cogent distinction. Would spelling out three salient verification benchmarks make the clause mutually binding without stalling ratification?",
+        "arabic": "هذا تمييز سديد ومقنع. هل إن توضيح ثلاثة معايير جوهرية للتحقّق سيجعل البند ملزماً للطرفين دون تعطيل التصديق؟",
+        "keyHint": "Affirm the reasoning and propose a narrow, testable fix.",
+        "keyHintAr": "أثنِ على وجاهة الطرح واقترح تعديلاً محدداً وقابلاً للتطبيق.",
+        "highlights": [
+          {
+            "phrase": "cogent",
+            "meaning": "Clear, logical, and thoroughly persuasive",
+            "example": "He offered a cogent rebuttal to every objection."
+          },
+          {
+            "phrase": "salient",
+            "meaning": "Most prominent and essential",
+            "example": "Focus on the salient facts before drafting the decree."
+          }
+        ]
+      },
+      {
+        "speakerRole": "A",
+        "text": "Provided the arbitration panel itself is genuinely impartial and our archival notes carry equal evidentiary weight, I can recommend conditional endorsement tonight.",
+        "arabic": "بشرط أن تكون لجنة التحكيم محايدة حقاً وأن تحظى ملاحظاتنا الأرشيفية بنفس الوزن الإثباتي، يمكنني التوصية بالموافقة المشروطة الليلة.",
+        "keyHint": "Set crisp conditions using formal C2 subordination ('Provided...').",
+        "keyHintAr": "حدّد شروطاً واضحة باستخدام أسلوب شرط رسمي («Provided...»).",
+        "highlights": [
+          {
+            "phrase": "evidentiary weight",
+            "meaning": "The degree to which proof counts in judgment",
+            "example": "Signed ledgers carry substantial evidentiary weight."
+          },
+          {
+            "phrase": "conditional endorsement",
+            "meaning": "Approval that takes effect once conditions are met",
+            "example": "The board granted conditional endorsement pending review."
+          }
+        ]
+      }
+    ],
+    "plotTwists": [
+      "Plot Twist: A leaked draft appears in the press—draft a calm, unequivocal joint statement in 30 seconds!",
+      "Plot Twist: One envoy demands replacing 'shall' with 'may'—explain why that single word alters the entire treaty!",
+      "Plot Twist: The summit chair arrives early expecting a handshake summary—synthesize the compromise in three polished sentences!"
     ]
   }
 ];

@@ -192,6 +192,24 @@ function entryLevelCode(entry: DictionaryEntry): string {
   return String(entry.levelLabel || entry.cefrLevel || 'B1').trim().toUpperCase();
 }
 
+const BLOCKED_WOTD_WORDS = new Set([
+  'urinal',
+  'urine',
+  'urinate',
+  'toilet',
+  'latrine',
+  'excrement',
+  'feces',
+  'manure',
+  'vomit',
+  'pus',
+  'corpse',
+  'cadaver',
+  'groin',
+  'buttock',
+  'buttocks',
+]);
+
 export function getWordOfTheDay(
   entries: readonly DictionaryEntry[],
   dateKey: string = new Date().toISOString().slice(0, 10),
@@ -199,15 +217,21 @@ export function getWordOfTheDay(
   categoryFilter: string = 'ALL'
 ): DictionaryEntry | null {
   const targetLvl = String(cefrFilter || 'ALL').toUpperCase();
+  const safeEntries = entries.filter(
+    (e) => !BLOCKED_WOTD_WORDS.has(String(e.english || '').trim().toLowerCase())
+  );
+  const pool = safeEntries.length > 0 ? safeEntries : entries;
   const byLevel =
     targetLvl === 'ALL'
-      ? entries
-      : entries.filter((e) => entryLevelCode(e) === targetLvl);
+      ? pool
+      : pool.filter((e) => entryLevelCode(e) === targetLvl);
   const byCat =
     categoryFilter === 'ALL'
       ? byLevel
       : byLevel.filter((e) => (e.category || 'daily-life') === categoryFilter);
-  const effective = byCat.length > 0 ? byCat : byLevel.length > 0 ? byLevel : entries;
+  const basePool = byCat.length > 0 ? byCat : byLevel.length > 0 ? byLevel : pool;
+  const withExamples = basePool.filter((e) => Boolean(e.exampleEn && e.exampleEn.trim().length > 0));
+  const effective = withExamples.length > 0 ? withExamples : basePool;
   if (effective.length === 0) return null;
   const idx = hashSeed(`${dateKey}:${targetLvl}:${categoryFilter}`) % effective.length;
   return effective[idx] || effective[0] || null;

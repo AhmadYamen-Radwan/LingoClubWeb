@@ -6,6 +6,7 @@ import { CefrBadge } from '../components/CefrBadge';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 import { DAILY_XP_TARGET, epochDayNow } from '../utils/constants';
 import { DailyQuestsCard } from '../components/DailyQuestsCard';
+import { DailySrsSummaryCard } from '../components/DailySrsSummaryCard';
 import { ttsSpeaker } from '../services/speechMedia';
 import { useSound } from '../hooks/useSound';
 import { SPEAKING_COMPETITION_CHALLENGES } from '../utils/speakingCompetition';
@@ -381,6 +382,9 @@ export const HomeView: React.FC = () => {
           <span>{isArabic ? 'إنشاء اختبار' : 'Create Quiz'}</span>
         </button>
       </nav>
+
+      {/* Daily Spaced-Repetition Due Card */}
+      <DailySrsSummaryCard compact />
 
       {/* Rejoin Bookmarked Room Banner */}
       {showBookmarkBanner && activeRoomBookmark ? (

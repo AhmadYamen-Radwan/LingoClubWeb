@@ -10,6 +10,9 @@ import { CEFR_LEVELS } from '../utils/constants';
 import { buildChapterComprehensionQuestions } from '../utils/studyChallenges';
 import { computeChallengeXp } from '../utils/activityRewards';
 import { getStudioCopy } from '../utils/studioStrings';
+import { clampFirestoreCefrLevel } from '../utils/weeklyIpa';
+
+const AUDIOBOOK_LEVEL_FILTERS: readonly string[] = [...CEFR_LEVELS, 'C1', 'C2'];
 
 export const AudiobooksView: React.FC = () => {
   const {
@@ -165,7 +168,7 @@ export const AudiobooksView: React.FC = () => {
     await saveCustomDeck({
       title: `${book.title} · Ch ${safeChapIdx + 1}`,
       subtitle: `${cards.length} ${isArabic ? 'كلمات من القصة' : 'story words'}`,
-      cefrLevel: book.cefrLevel,
+      cefrLevel: clampFirestoreCefrLevel(book.cefrLevel),
       cards,
     });
     sfx.playSuccess();
@@ -204,7 +207,7 @@ export const AudiobooksView: React.FC = () => {
       void awardActivity({
         activityType: ActivityType.AUDIOBOOK,
         title: `${book.title} · ${copy.challengeTitle}`,
-        cefrLevel: book.cefrLevel,
+        cefrLevel: clampFirestoreCefrLevel(book.cefrLevel),
         score: accuracyPct,
         xpDelta: computeChallengeXp(challengeScore, total, 40),
         accuracyPct,
@@ -225,7 +228,7 @@ export const AudiobooksView: React.FC = () => {
     await awardActivity({
       activityType: ActivityType.AUDIOBOOK,
       title: `${book.title} · ${chapter?.title || 'Chapter'}`,
-      cefrLevel: book.cefrLevel,
+      cefrLevel: clampFirestoreCefrLevel(book.cefrLevel),
       score: 120,
       xpDelta: 55,
       audiobooksFinishedDelta: 1,
@@ -260,10 +263,11 @@ export const AudiobooksView: React.FC = () => {
       <section className="card stack-sm" aria-label={copy.storyLibraryAria}>
         <div className="row-between row-wrap">
           <div className="row-wrap">
-            {(['ALL', ...CEFR_LEVELS] as string[]).map((lvl) => (
+            {(['ALL', ...AUDIOBOOK_LEVEL_FILTERS] as string[]).map((lvl) => (
               <button
                 key={lvl}
                 type="button"
+                data-testid={`audiobook-filter-${lvl}`}
                 className={`chip ${cefrFilter === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => {
                   sfx.playClick();
@@ -315,13 +319,23 @@ export const AudiobooksView: React.FC = () => {
                 className={`card tactile-card stack-xs ${active ? 'card-soft-primary' : ''}`}
                 style={{
                   textAlign: 'start',
-                  padding: 13,
+                  padding: '11px 14px',
+                  minHeight: 'auto',
+                  justifyContent: 'flex-start',
+                  gap: 4,
                   borderColor: active ? 'var(--primary)' : 'var(--outline-soft)',
                 }}
                 onClick={() => selectBook(b.id)}
               >
-                <div className="row-between" style={{ width: '100%' }}>
-                  <strong className="small ltr-text" dir="ltr">{b.title}</strong>
+                <div className="row-between" style={{ width: '100%', gap: 8 }}>
+                  <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
+                    <strong className="small ltr-text" dir="ltr">{b.title}</strong>
+                    {isArabic && b.arabicTitle ? (
+                      <span className="xs muted arabic-text" dir="rtl" style={{ fontWeight: 700 }}>
+                        {b.arabicTitle}
+                      </span>
+                    ) : null}
+                  </div>
                   <CefrBadge level={b.cefrLevel} />
                 </div>
                 <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
@@ -337,10 +351,15 @@ export const AudiobooksView: React.FC = () => {
       {/* Player Card */}
       <section className="card card-soft-primary stack-sm">
         <div className="row-between row-wrap">
-          <div className="stack-xs" style={{ gap: 2 }}>
+          <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
             <h2 className="card-title ltr-text" dir="ltr" style={{ margin: 0 }}>
               {book.title}
             </h2>
+            {isArabic && book.arabicTitle ? (
+              <span className="small arabic-text" dir="rtl" style={{ fontWeight: 700 }}>
+                {book.arabicTitle}
+              </span>
+            ) : null}
             <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
               <bdi dir="ltr">{book.subtitle || book.genre}</bdi> · {copy.narratedBy(book.narrator || 'Lingo Studio')}
             </span>
@@ -545,7 +564,7 @@ export const AudiobooksView: React.FC = () => {
                 ) : currentQuestion ? (
                   <div className="stack-sm">
                     <div className="row-between">
-                      <span className="xs muted mono">
+                      <span className="xs muted mono tabular-nums" dir="ltr">
                         {qIdx + 1} / {challengeQuestions.length}
                       </span>
                       <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
@@ -555,6 +574,11 @@ export const AudiobooksView: React.FC = () => {
                     <p className="small ltr-text" dir="ltr" style={{ margin: 0, fontWeight: 700, whiteSpace: 'pre-line' }}>
                       {currentQuestion.prompt}
                     </p>
+                    {showArabic && currentQuestion.promptArabic ? (
+                      <p className="xs muted arabic-text" dir="rtl" style={{ margin: 0 }}>
+                        {currentQuestion.promptArabic}
+                      </p>
+                    ) : null}
                     <div className="grid-2" style={{ gap: 8 }}>
                       {currentQuestion.options.map((opt, idx) => {
                         const isPicked = selectedOpt === idx;

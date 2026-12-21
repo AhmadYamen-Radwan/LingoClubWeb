@@ -2,6 +2,7 @@ import React from 'react';
 import { DifficultyLevel, HostArcadeRoom } from '../../types';
 import { DIFFICULTY_CONFIG, DIFFICULTY_LEVELS } from '../../utils/constants';
 import { filterActiveCloudRooms, formatRoomErrorMessage } from '../../utils/roomAccess';
+import type { ArcadeModeStats } from '../../utils/arcadeGamification';
 import { SyriaLiberationFlag } from '../SyriaLiberationFlag';
 
 export interface ArcadeCatalogCardItem {
@@ -36,6 +37,8 @@ export interface ArcadeCatalogSectionProps {
   onJoinOpenRoom: (roomCode: string, nickname: string) => Promise<void>;
   onAfterJoinOpenRoom: () => void;
   onToastError: (msg: string) => void;
+  modeStats?: Record<string, ArcadeModeStats>;
+  featuredModeId?: string;
 }
 
 const CAT_ITEMS: Array<{ id: 'ALL' | 'ROBLOX' | 'BLITZ' | 'DETECTIVE' | 'MEMORY'; en: string; ar: string }> = [
@@ -71,6 +74,8 @@ export const ArcadeCatalogSection: React.FC<ArcadeCatalogSectionProps> = ({
   onJoinOpenRoom,
   onAfterJoinOpenRoom,
   onToastError,
+  modeStats = {},
+  featuredModeId = '',
 }) => {
   const diffCfg = DIFFICULTY_CONFIG[difficulty];
   const robloxCount = cards.filter((c) => c.lang === 'ROBLOX').length;
@@ -211,11 +216,14 @@ export const ArcadeCatalogSection: React.FC<ArcadeCatalogSectionProps> = ({
           const showArText = g.lang === 'AR' || isArabic;
           const displayTitle = g.lang === 'AR' ? g.title : isArabic && g.titleAr ? g.titleAr : g.title;
           const displayDesc = g.lang === 'AR' ? g.desc : isArabic && g.descAr ? g.descAr : g.desc;
+          const stats = modeStats[g.id];
+          const isFeatured = Boolean(featuredModeId && g.id === featuredModeId);
+          const starsEarned = stats?.stars || 0;
           return (
             <button
               key={g.id}
               type="button"
-              className={`tactile-card arcade-mode-card ${showArText ? 'arabic-text' : ''}`}
+              className={`tactile-card arcade-mode-card ${isFeatured ? 'is-featured-card' : ''} ${showArText ? 'arabic-text' : ''}`}
               dir={cardDir}
               style={{ background: g.bg, color: g.ink }}
               onClick={() => onStartMode(g.id)}
@@ -223,7 +231,12 @@ export const ArcadeCatalogSection: React.FC<ArcadeCatalogSectionProps> = ({
             >
               <div className="row-between" dir="ltr">
                 <span style={{ fontSize: '1.9rem' }}>{g.icon}</span>
-                <div className="row" style={{ gap: 4 }}>
+                <div className="row" style={{ gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {isFeatured ? (
+                    <span className="arcade-card-2x mono" dir="ltr">
+                      2×
+                    </span>
+                  ) : null}
                   {hostArcadeRoom ? (
                     <span className="badge-pill arcade-host-badge">
                       {isArabic ? '📡 غرفة مباشرة' : '📡 HOST ROOM'}
@@ -249,6 +262,28 @@ export const ArcadeCatalogSection: React.FC<ArcadeCatalogSectionProps> = ({
                 <div className="xs" style={{ opacity: 0.9 }}>
                   {displayDesc}
                 </div>
+              </div>
+              <div className="arcade-card-mastery" dir={cardDir}>
+                <span className="arcade-card-stars" aria-label={`${starsEarned} of 3 stars`}>
+                  {[0, 1, 2].map((i) => (
+                    <span key={i} className={i < starsEarned ? 'is-lit' : 'is-dim'}>
+                      ★
+                    </span>
+                  ))}
+                </span>
+                {stats && stats.plays > 0 ? (
+                  <span className={`arcade-card-best mono ${isArabic ? 'arabic-text' : ''}`}>
+                    {isArabic ? (
+                      <>أفضل: <bdi dir="ltr">{stats.bestScore}</bdi></>
+                    ) : (
+                      <>Best: <bdi dir="ltr">{stats.bestScore}</bdi></>
+                    )}
+                  </span>
+                ) : (
+                  <span className={`arcade-card-new ${showArText ? 'arabic-text' : ''}`}>
+                    {isArabic ? 'جديدة' : 'New'}
+                  </span>
+                )}
               </div>
             </button>
           );

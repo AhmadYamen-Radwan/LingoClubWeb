@@ -1,7 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { QuizPack, WeeklyWord } from '../types';
 import { useApp } from '../context/AppContext';
 import { WEEKLY_CURRICULUM } from '../data/weeklyCurriculum';
+import {
+  getLoadedDictionarySync,
+  loadFullDictionary,
+  lookupGlossaryWord,
+} from '../data/dictionary';
 import { VOCAB_DOMAIN_LABELS, VOCAB_DOMAIN_LABELS_AR } from '../utils/constants';
 import { computeQuickCheckReward } from '../utils/activityRewards';
 import { resolveTextDirection } from '../utils/gameLogic';
@@ -9,7 +14,17 @@ import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { TranslatableText } from '../components/TranslatableText';
 import { AmericanPronunciationControls } from '../components/AmericanPronunciationControls';
-import { formatAmericanIpa } from '../utils/dictionaryCategories';
+import { DictionaryPronunciationPractice } from '../components/DictionaryPronunciationPractice';
+import { DailySrsSummaryCard } from '../components/DailySrsSummaryCard';
+import {
+  buildDictionaryIpaMap,
+  clampFirestoreCefrLevel,
+  formatSessionDayLabel,
+  formatSessionTabLabel,
+  formatWeekTabLabel,
+  resolveWeeklyWordIpa,
+  stripDuplicateSessionPrefix,
+} from '../utils/weeklyIpa';
 
 type LessonViewMode = 'LESSON' | 'DRILL';
 
@@ -44,6 +59,28 @@ export const CurriculumView: React.FC = () => {
   const [quickMissed, setQuickMissed] = useState<Array<{ word: string; answer: string }>>([]);
   const [quickSummaryOpen, setQuickSummaryOpen] = useState(false);
   const [savingQuiz, setSavingQuiz] = useState(false);
+  const [practicingWordId, setPracticingWordId] = useState<string | null>(null);
+  const [dictVersion, setDictVersion] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    void loadFullDictionary().then(() => {
+      if (active) setDictVersion((v) => v + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const dictIpaMap = useMemo(() => {
+    void dictVersion;
+    return buildDictionaryIpaMap(getLoadedDictionarySync());
+  }, [dictVersion]);
+
+  const getWordIpa = (w: WeeklyWord): string => {
+    const term = String(w.word || w.english || '');
+    return resolveWeeklyWordIpa(term, w.phonetic, dictIpaMap, lookupGlossaryWord);
+  };
 
   const week = WEEKLY_CURRICULUM[weekIdx] || WEEKLY_CURRICULUM[0];
   const progress = weeklyProgress[String(week.weekNumber)] || {
@@ -158,11 +195,12 @@ export const CurriculumView: React.FC = () => {
         };
       });
 
+      const cleanSessionTitle = stripDuplicateSessionPrefix(activeSessionInfo?.title || 'Vocab Check');
       const pack: Omit<QuizPack, 'id'> = {
-        title: `Week ${week.weekNumber} · S${sessionNum}: ${activeSessionInfo?.title || 'Vocab Check'}`,
+        title: `Week ${week.weekNumber} · S${sessionNum}: ${cleanSessionTitle}`,
         topic: `English Lesson · Week ${week.weekNumber}`,
         description: `Auto-generated teaching quiz from ${sessionWords.length} vocabulary items.`,
-        cefrLevel: week.cefrLevel || 'B1',
+        cefrLevel: clampFirestoreCefrLevel(week.cefrLevel || 'B1'),
         language: 'EN',
         questions,
       };
@@ -273,6 +311,9 @@ export const CurriculumView: React.FC = () => {
         </div>
       </div>
 
+      {/* Daily Spaced-Repetition Summary */}
+      <DailySrsSummaryCard />
+
       {/* Week selector + Progress bar */}
       <section className="card stack-sm">
         <div className="row-between row-wrap">
@@ -293,15 +334,10 @@ export const CurriculumView: React.FC = () => {
                   setDrillRevealed(false);
                   setQuickQuizIdx(null);
                   setQuickSummaryOpen(false);
+                  setPracticingWordId(null);
                 }}
               >
-                {isArabic ? (
-                  <>
-                    الأسبوع {wk.weekNumber}: <bdi dir="auto">{wk.title}</bdi>
-                  </>
-                ) : (
-                  `Week ${wk.weekNumber}: ${wk.title}`
-                )}
+                {formatWeekTabLabel(wk.weekNumber, wk.title, isArabic)}
               </button>
             ))}
           </div>
@@ -318,7 +354,7 @@ export const CurriculumView: React.FC = () => {
       </section>
 
       {/* Session Tabs */}
-      <div className="scroll-x" role="tablist" aria-label={tr('Lesson sessions', 'جلسات الدرس')}>
+      <div className="row-wrap" style={{ gap: 8 }} role="tablist" aria-label={tr('Lesson sessions', 'جلسات الدرس')}>
         {week.sessions.map((sess) => {
           const done = progress.completedSessions.includes(sess.sessionNumber);
           return (
@@ -338,16 +374,11 @@ export const CurriculumView: React.FC = () => {
                 setDrillRevealed(false);
                 setQuickQuizIdx(null);
                 setQuickSummaryOpen(false);
+                setPracticingWordId(null);
               }}
             >
               {done ? '✅ ' : ''}
-              {isArabic ? (
-                <>
-                  الجلسة {sess.sessionNumber}: <bdi dir="auto">{sess.title}</bdi>
-                </>
-              ) : (
-                `Session ${sess.sessionNumber}: ${sess.title}`
-              )}
+              {formatSessionTabLabel(week.weekNumber, sess.sessionNumber, sess.title, isArabic)}
             </button>
           );
         })}
@@ -359,7 +390,7 @@ export const CurriculumView: React.FC = () => {
           <div className="row-between row-wrap">
             <div>
               <span className="xs muted">
-                {activeSessionInfo.dayLabel || tr(`Session ${sessionNum}`, `الجلسة ${sessionNum}`)}
+                {formatSessionDayLabel(activeSessionInfo.dayLabel, sessionNum, isArabic)}
               </span>
               <h2 className="card-title" style={{ margin: 0 }} dir={resolveTextDirection(activeSessionInfo.storyTitle || activeSessionInfo.title)}>
                 {activeSessionInfo.storyTitle || activeSessionInfo.title}
@@ -506,7 +537,7 @@ export const CurriculumView: React.FC = () => {
                     void awardActivity({
                       activityType: 'WEEKLY_SESSION',
                       title: `Week ${week.weekNumber} Quick Check`,
-                      cefrLevel: week.cefrLevel || 'B1',
+                      cefrLevel: clampFirestoreCefrLevel(week.cefrLevel || 'B1'),
                       score: reward.score,
                       xpDelta: reward.xpDelta,
                       accuracyPct: reward.accuracyPct,
@@ -657,6 +688,8 @@ export const CurriculumView: React.FC = () => {
           {(() => {
             const term = String(activeDrillWord.word || activeDrillWord.english || '');
             const isMastered = masteredSet.has(activeDrillWord.id);
+            const drillIpa = getWordIpa(activeDrillWord);
+            const isPracticing = practicingWordId === activeDrillWord.id;
             return (
               <>
                 <div className="row-between row-wrap">
@@ -677,6 +710,19 @@ export const CurriculumView: React.FC = () => {
                     />
                     <button
                       type="button"
+                      data-testid="curriculum-drill-practice-btn"
+                      className={`btn btn-sm ${isPracticing ? 'btn-primary' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
+                      onClick={() => {
+                        sfx.playClick();
+                        setPracticingWordId((cur) => (cur === activeDrillWord.id ? null : activeDrillWord.id));
+                      }}
+                    >
+                      {isPracticing
+                        ? tr('✕ Close Mic', '✕ إغلاق التدريب')
+                        : tr('🎤 Practice', '🎤 تدرّب')}
+                    </button>
+                    <button
+                      type="button"
                       className={`btn btn-sm ${isMastered ? 'btn-mint' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
                       onClick={() => void toggleWeeklyWordMastered(week.weekNumber, activeDrillWord.id)}
                     >
@@ -691,20 +737,25 @@ export const CurriculumView: React.FC = () => {
                   <div className="curriculum-drill-word ltr-text" dir="ltr">
                     {term}
                   </div>
-                  {activeDrillWord.phonetic ? (() => {
-                    const raw = String(activeDrillWord.phonetic).replace(/^US\s+/i, '');
-                    const ipa = formatAmericanIpa(raw);
-                    return (
-                      <div
-                        className="small muted mono ltr-text"
-                        dir="ltr"
-                        style={{ marginTop: 4 }}
-                      >
-                        US {ipa || raw}
-                      </div>
-                    );
-                  })() : null}
+                  {drillIpa ? (
+                    <div
+                      className="small muted mono ltr-text"
+                      dir="ltr"
+                      data-testid="curriculum-drill-ipa"
+                      style={{ marginTop: 4 }}
+                    >
+                      US {drillIpa}
+                    </div>
+                  ) : null}
                 </div>
+
+                {isPracticing ? (
+                  <DictionaryPronunciationPractice
+                    word={term}
+                    isArabic={isArabic}
+                    onClose={() => setPracticingWordId(null)}
+                  />
+                ) : null}
 
                 {drillRevealed ? (
                   <div className="card card-soft-mint stack-xs" style={{ textAlign: 'center' }}>
@@ -744,6 +795,7 @@ export const CurriculumView: React.FC = () => {
                     onClick={() => {
                       setDrillIdx((i) => Math.max(0, i - 1));
                       setDrillRevealed(false);
+                      setPracticingWordId(null);
                     }}
                   >
                     {tr('← Previous', '→ السابقة')}
@@ -755,6 +807,7 @@ export const CurriculumView: React.FC = () => {
                     onClick={() => {
                       setDrillIdx((i) => Math.min(filteredWords.length - 1, i + 1));
                       setDrillRevealed(false);
+                      setPracticingWordId(null);
                     }}
                   >
                     {tr('Next Word →', 'الكلمة التالية ←')}
@@ -769,19 +822,21 @@ export const CurriculumView: React.FC = () => {
           {filteredWords.map((w: WeeklyWord) => {
             const term = String(w.word || w.english || '');
             const mastered = masteredSet.has(w.id);
+            const wordIpa = getWordIpa(w);
+            const isPracticing = practicingWordId === w.id;
             return (
               <div
                 key={w.id}
                 className={`card bilingual-pair curriculum-word-card ${mastered ? 'card-soft-mint' : ''}`}
               >
-                <div className="row-between row-wrap" dir="ltr" style={{ gap: 8 }}>
-                  <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
+                <div className="row-between row-wrap" dir="ltr" style={{ gap: 8, alignItems: 'flex-start' }}>
+                  <div className="stack-xs" style={{ gap: 3, minWidth: 0, flex: '1 1 180px' }}>
                     <strong className="card-title" style={{ margin: 0 }}>
                       {term}
                     </strong>
                     <AmericanPronunciationControls
                       text={term}
-                      phonetic={w.phonetic}
+                      phonetic={wordIpa}
                       isArabic={isArabic}
                       compact
                     />
@@ -796,13 +851,33 @@ export const CurriculumView: React.FC = () => {
                     {w.storyLine || w.exampleSentence}
                   </div>
                 ) : null}
-                <div className="row-between row-wrap" style={{ paddingTop: 6, marginTop: 'auto' }}>
+                {isPracticing ? (
+                  <div style={{ marginTop: 4 }}>
+                    <DictionaryPronunciationPractice
+                      word={term}
+                      isArabic={isArabic}
+                      onClose={() => setPracticingWordId(null)}
+                    />
+                  </div>
+                ) : null}
+                <div className="row-between row-wrap curriculum-word-actions" style={{ gap: 8, paddingTop: 6, marginTop: 'auto' }}>
                   <button
                     type="button"
                     className={`chip ${mastered ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                     onClick={() => void toggleWeeklyWordMastered(week.weekNumber, w.id)}
                   >
                     {mastered ? tr('✓ Mastered', '✓ متقَنة') : tr('Master', 'إتقان')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid={`curriculum-practice-${w.id}`}
+                    className={`chip ${isPracticing ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                    onClick={() => {
+                      sfx.playClick();
+                      setPracticingWordId((cur) => (cur === w.id ? null : w.id));
+                    }}
+                  >
+                    {isPracticing ? tr('✕ Close', '✕ إغلاق') : tr('🎤 Say it', '🎤 انطقها')}
                   </button>
                 </div>
               </div>

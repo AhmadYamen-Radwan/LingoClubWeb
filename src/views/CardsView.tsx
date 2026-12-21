@@ -20,7 +20,12 @@ import { buildSpeedMatchPairs, SpeedMatchTile } from '../utils/studyChallenges';
 import { getStudioCopy } from '../utils/studioStrings';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
+import { DailySrsSummaryCard } from '../components/DailySrsSummaryCard';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
+import { clampFirestoreCefrLevel } from '../utils/weeklyIpa';
+
+const CARD_LEVEL_FILTERS: readonly string[] = ['ALL', ...CEFR_LEVELS, 'C1', 'C2'];
+const DECK_CREATE_LEVELS: readonly string[] = [...CEFR_LEVELS, 'C1', 'C2'];
 
 type StudyMode = 'FLIP' | 'TYPE' | 'AUDIO' | 'MATCH';
 
@@ -56,8 +61,10 @@ export const CardsView: React.FC = () => {
   const allDecks = useMemo(() => [...customDecks, ...FLASHCARD_DECKS], [customDecks]);
 
   const [scope, setScope] = useState<string>(SMART_DUE_QUEUE_ID);
+  const [deckLevelFilter, setDeckLevelFilter] = useState<string>('ALL');
   const [studyMode, setStudyMode] = useState<StudyMode>('FLIP');
   const [dueOnly, setDueOnly] = useState<boolean>(false);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const [reverseDir, setReverseDir] = useState<boolean>(false);
   const [cardIdx, setCardIdx] = useState<number>(0);
   const [flipped, setFlipped] = useState<boolean>(false);
@@ -197,7 +204,7 @@ export const CardsView: React.FC = () => {
         await awardActivity({
           activityType: ActivityType.CARDS,
           title: `${curItem.deckTitle} · ${curCard.term}`,
-          cefrLevel: curItem.cefrLevel,
+          cefrLevel: clampFirestoreCefrLevel(curItem.cefrLevel),
           score: xpDelta * 2,
           xpDelta,
           cardsMasteredDelta: 1,
@@ -327,7 +334,7 @@ export const CardsView: React.FC = () => {
           void awardActivity({
             activityType: ActivityType.CARDS,
             title: copy.speedMatchTitle,
-            cefrLevel: profile.learningLevel || CefrLevel.B1,
+            cefrLevel: clampFirestoreCefrLevel(profile.learningLevel || CefrLevel.B1),
             score: Math.max(60, 200 - finalSec * 2 - matchMisses * 10),
             xpDelta: 40,
             wordsPracticed: matchBoard.pairCount,
@@ -378,7 +385,7 @@ export const CardsView: React.FC = () => {
     await saveCustomDeck({
       title: newTitle.trim(),
       subtitle: `${parsed.length} cards`,
-      cefrLevel: newLevel,
+      cefrLevel: clampFirestoreCefrLevel(newLevel),
       cards: parsed,
     });
     sfx.playSuccess();
@@ -386,18 +393,36 @@ export const CardsView: React.FC = () => {
     setNewTitle('');
   };
 
+  const filteredDecks = useMemo(() => {
+    if (deckLevelFilter === 'ALL') return allDecks;
+    return allDecks.filter((d) => String(d.cefrLevel || '').toUpperCase() === deckLevelFilter);
+  }, [allDecks, deckLevelFilter]);
+
   const scopeOptions: { id: string; label: string }[] = useMemo(
     () => [
       { id: SMART_DUE_QUEUE_ID, label: copy.smartQueueLabel },
       { id: MISTAKES_SRS_DECK_ID, label: `${copy.mistakeBankLabel} (${mistakes.length})` },
       { id: LEARNED_WEEKLY_DECK_ID, label: copy.weeklyLearnedLabel },
-      ...allDecks.map((d: FlashcardDeck) => ({
+      ...filteredDecks.map((d: FlashcardDeck) => ({
         id: d.id,
-        label: `${d.title} (${d.cards.length})`,
+        label: `[${d.cefrLevel}] ${d.title} (${d.cards.length})`,
       })),
     ],
-    [allDecks, copy.mistakeBankLabel, copy.smartQueueLabel, copy.weeklyLearnedLabel, mistakes.length]
+    [copy.mistakeBankLabel, copy.smartQueueLabel, copy.weeklyLearnedLabel, filteredDecks, mistakes.length]
   );
+
+  const handleStartDueReview = () => {
+    sfx.playClick();
+    setDeckLevelFilter('ALL');
+    setScope(SMART_DUE_QUEUE_ID);
+    setDueOnly(true);
+    setStudyMode('FLIP');
+    setCardIdx(0);
+    resetCardInteraction();
+    window.setTimeout(() => {
+      stageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  };
 
   const ratingLabels: Record<SrsRating, string> = {
     AGAIN: copy.rateAgain,
@@ -441,6 +466,9 @@ export const CardsView: React.FC = () => {
         </div>
       </div>
 
+      {/* Daily SRS Due Summary Card */}
+      <DailySrsSummaryCard compact onStartReview={handleStartDueReview} />
+
       {/* Create custom deck form */}
       {creating ? (
         <form onSubmit={handleCreateDeck} className="card card-soft-primary stack-sm">
@@ -462,7 +490,7 @@ export const CardsView: React.FC = () => {
               onChange={(e) => setNewLevel(e.target.value)}
               aria-label={copy.deckLevelAria}
             >
-              {CEFR_LEVELS.map((l) => (
+              {DECK_CREATE_LEVELS.map((l) => (
                 <option key={l} value={l}>
                   {l}
                 </option>
@@ -481,6 +509,30 @@ export const CardsView: React.FC = () => {
           </button>
         </form>
       ) : null}
+
+      {/* CEFR Level Picker (A1–C2) */}
+      <div className="row-wrap" data-testid="cards-level-filters" style={{ gap: 6 }}>
+        {CARD_LEVEL_FILTERS.map((lvl) => (
+          <button
+            key={lvl}
+            type="button"
+            data-testid={`cards-level-${lvl}`}
+            className={`chip ${deckLevelFilter === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => {
+              sfx.playClick();
+              setDeckLevelFilter(lvl);
+              if (lvl !== 'ALL') {
+                const firstMatch = allDecks.find(
+                  (d) => String(d.cefrLevel || '').toUpperCase() === lvl
+                );
+                if (firstMatch) handleSelectScope(firstMatch.id);
+              }
+            }}
+          >
+            {lvl === 'ALL' ? uiStrings.views.allChip : lvl}
+          </button>
+        ))}
+      </div>
 
       {/* Deck / Smart Queue selector */}
       <div className="scroll-x">
@@ -701,7 +753,7 @@ export const CardsView: React.FC = () => {
         </section>
       ) : curItem && curCard ? (
         /* FLIP / TYPE / AUDIO STAGE */
-        <div className="stack-md" style={{ maxWidth: 640, margin: '0 auto', width: '100%' }}>
+        <div ref={stageRef} className="stack-md" style={{ maxWidth: 640, margin: '0 auto', width: '100%' }}>
           <div className="row-between row-wrap">
             <div className="row-wrap">
               <CefrBadge level={curItem.cefrLevel} />

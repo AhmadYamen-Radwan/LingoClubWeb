@@ -9,6 +9,7 @@ import {
   isValidDictionaryWord,
   normalizeDictionaryCategory,
 } from '../utils/dictionaryCategories';
+import { DICTIONARY_IPA_OVERRIDES } from '../utils/weeklyIpa';
 
 export const CURATED_DICTIONARY: DictionaryEntry[] = [
   { id: 'dict_a1_1', english: 'Hello', arabic: 'مرحباً', transliteration: 'Marhaban', phonetic: '/həˈloʊ/', partOfSpeech: 'Greeting', cefrLevel: 'A1', topic: 'Greetings', exampleEn: 'Hello! Nice to meet you.', exampleAr: 'مرحباً! سعيد بلقائك.', levelLabel: 'A1' },
@@ -413,7 +414,7 @@ function parseTsvText(tsv: string): DictionaryEntry[] {
       english: word,
       arabic,
       transliteration: '',
-      phonetic: formatAmericanIpa(ipa),
+      phonetic: formatAmericanIpa(DICTIONARY_IPA_OVERRIDES[key] || ipa),
       partOfSpeech: '',
       cefrLevel: mappedCefr,
       category: categoryId,

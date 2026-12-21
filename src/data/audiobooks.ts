@@ -729,4 +729,361 @@ export const CURATED_AUDIOBOOKS: AudiobookItem[] = [
       },
     ],
   },
+  {
+    id: 'ab_c1_cartographer',
+    title: 'The Cartographer of Forgotten Rain',
+    arabicTitle: 'خرائطيّ المطر المنسي',
+    subtitle: 'An urban archivist maps vanished stone channels across a hillside city before redevelopment seals them forever.',
+    narrator: 'Layla & Professor Haddad',
+    cefrLevel: 'C1',
+    genre: 'Literary Fiction',
+    chapters: [
+      {
+        id: 'ab_c1_cart_c1',
+        chapterNumber: 1,
+        title: 'Ink Under the Asphalt',
+        durationMin: 6,
+        paragraphs: [
+          {
+            id: 'ab_c1_cart_c1_p1',
+            english:
+              'Layla viewed the hillside district as a living palimpsest where Ottoman cisterns, limestone terraces, and hurried concrete expansions competed for the same narrow footprint. Beneath every traffic circle lingered the ephemeral rumor of winter rain that once ran cleanly to the orchards.',
+            arabic:
+              'نظرت ليلى إلى الحيّ الجبلي بوصفه مخطوطة حيّة تتراكب فيها صهاريج عثمانية ومدرجات جيرية وتوسعات إسمنتية متعجلة على المساحة الضيقة ذاتها. وتحت كل دوّار مروري كان يتردد أثرٌ عابر لمطر الشتاء الذي كان يجري قديماً صافياً نحو البساتين.',
+            keyVocabulary: ['palimpsest', 'ephemeral', 'footprint'],
+          },
+          {
+            id: 'ab_c1_cart_c1_p2',
+            english:
+              'With unflinching patience, Professor Haddad unrolled a fragile linen chart beside her desk. "Developers speak fluently of efficiency," he murmured with discreet irony, "yet a city that forgets the trajectory of its own water always pays for it in silence later."',
+            arabic:
+              'بصبرٍ لا يتزعزع، بسط الأستاذ حداد خريطة كتانية هشّة بجانب مكتبها وهمس بسخريةٍ مهذبة: «يتحدث المطورون بطلاقة عن الكفاءة، غير أن المدينة التي تنسى مسار مياهها تدفع ثمن ذلك بصمت لاحقاً».',
+            keyVocabulary: ['unflinching', 'discreet', 'trajectory'],
+          },
+        ],
+        reflectionPrompt:
+          'When modernizing a historic neighborhood, how should planners reconcile efficiency with collective memory?',
+      },
+      {
+        id: 'ab_c1_cart_c2',
+        chapterNumber: 2,
+        title: 'A Pragmatic Truce',
+        durationMin: 6,
+        paragraphs: [
+          {
+            id: 'ab_c1_cart_c2_p1',
+            english:
+              'When municipal engineers dismissed Layla’s initial survey as overly sentimental, she refused to retreat into frustration. Instead, she adopted a pragmatic approach, overlaying nineteenth-century drainage contours onto recent flood telemetry until the resonance between past and present became undeniable.',
+            arabic:
+              'وحين قلّل مهندسو البلدية من شأن مسح ليلى الأولي واعتبروه عاطفياً أكثر من اللازم، رفضت الاستسلام للإحباط. واعتمدت نهجاً عملياً بمطابقة خرائط التصريف القديمة مع بيانات السيول الحديثة حتى غدا التناغم بين الماضي والحاضر لا يمكن إنكاره.',
+            keyVocabulary: ['pragmatic', 'contours', 'resonance'],
+          },
+          {
+            id: 'ab_c1_cart_c2_p2',
+            english:
+              'That single visual exhibit proved to be the unexpected catalyst in the hearing room. Even the most skeptical director paused, admitting that the zoning draft had left crucial drainage rights deliberately ambiguous.',
+            arabic:
+              'وأثبت ذلك العرض البصري وحده أنه الشرارة غير المتوقعة داخل قاعة الاجتماع. حتى أشدّ المديرين تشككاً توقف وأقرّ بأن مسودة التنظيم تركت حقوق التصريف الحيوية غامضة عن قصد.',
+            keyVocabulary: ['catalyst', 'skeptical', 'ambiguous'],
+          },
+        ],
+        reflectionPrompt:
+          'Why is reframing an emotional argument through concrete evidence often a catalyst for persuasion?',
+      },
+      {
+        id: 'ab_c1_cart_c3',
+        chapterNumber: 3,
+        title: 'Stewardship of the Slope',
+        durationMin: 5,
+        paragraphs: [
+          {
+            id: 'ab_c1_cart_c3_p1',
+            english:
+              'Months later, a retrospective exhibition opened inside the restored stone pump house. Glass panels above the channel offered crisp verisimilitude, allowing residents to watch storm runoff glide along the carved conduits that their grandparents had built.',
+            arabic:
+              'وبعد أشهر، افتُتح معرض استعادي داخل محطة الضخ الحجرية المرممة. ومنحت الألواح الزجاجية فوق القناة واقعيةً لافتة، مما أتاح للسكان مشاهدة مياه الأمطار تنساب عبر المجاري المنحوتة التي شيّدها أجدادهم.',
+            keyVocabulary: ['retrospective', 'verisimilitude', 'conduits'],
+          },
+          {
+            id: 'ab_c1_cart_c3_p2',
+            english:
+              'Standing under the luminous courtyard lantern, Haddad told Layla with rare candor that true stewardship rarely asks us to relinquish progress—only to ensure our designs stand as a generous testament to the generations following our counterpart footsteps.',
+            arabic:
+              'وتحت فانوس الفناء المضيء، أخبر حداد ليلى بصراحة نادرة بأن الرعاية المسؤولة نادراً ما تطلب منا التخلي عن التقدم، بل تقتضي فقط أن تبقى تصاميمنا شهادةً كريمة للأجيال التي تسير على خطانا.',
+            keyVocabulary: ['luminous', 'candor', 'stewardship'],
+          },
+        ],
+        reflectionPrompt:
+          'Use "retrospective", "candor", and "stewardship" in a short paragraph about a civic project you admire.',
+      },
+    ],
+  },
+  {
+    id: 'ab_c1_atacama',
+    title: 'Quiet Signal Over the Atacama',
+    arabicTitle: 'إشارة هادئة فوق صحراء أتاكاما',
+    subtitle: 'High-altitude astronomers face intense international scrutiny when a faint radio pulse refuses to match known noise.',
+    narrator: 'Dr. Nadia & Mateo',
+    cefrLevel: 'C1',
+    genre: 'Science & Diplomacy',
+    chapters: [
+      {
+        id: 'ab_c1_ata_c1',
+        chapterNumber: 1,
+        title: 'Thin Air, Strict Thresholds',
+        durationMin: 6,
+        paragraphs: [
+          {
+            id: 'ab_c1_ata_c1_p1',
+            english:
+              'Five thousand meters above sea level, oxygen grows scarce and small miscalculations magnify quickly. At three in the morning, Nadia flagged a rhythmic anomaly hovering just above the instrument threshold, resisting every urge to celebrate before rigorous verification.',
+            arabic:
+              'على ارتفاع خمسة آلاف متر فوق سطح البحر يندر الأكسجين وتتضخم الأخطاء الصغيرة بسرعة. وفي الثالثة صباحاً رصدت نادية شذوذاً إيقاعياً يحوم فوق عتبة القياس مباشرة، فقاومت أي رغبة في الاحتفاء قبل التحقق الصارم.',
+            keyVocabulary: ['anomaly', 'threshold', 'rigorous'],
+          },
+          {
+            id: 'ab_c1_ata_c1_p2',
+            english:
+              'Mateo pulled the maintenance log across the glowing desk. "Before anyone whispers a wild conjecture, we must corroborate the burst across at least two independent arrays," he said, knowing how swiftly rumors outrun consensus in modern science.',
+            arabic:
+              'سحب ماتيو سجل الصيانة عبر المكتب المضيء وقال: «قبل أن يهمس أحد بتخمين جامح، لا بد أن نثبت صحة النبضة عبر مصفوفتين مستقلتين على الأقل»، مدركاً سرعة تفوق الإشاعات على الإجماع في العلم الحديث.',
+            keyVocabulary: ['conjecture', 'corroborate', 'consensus'],
+          },
+        ],
+        reflectionPrompt:
+          'What separates disciplined scientific restraint from cynicism when an unexpected anomaly appears?',
+      },
+      {
+        id: 'ab_c1_ata_c2',
+        chapterNumber: 2,
+        title: 'Under Global Scrutiny',
+        durationMin: 6,
+        paragraphs: [
+          {
+            id: 'ab_c1_ata_c2_p1',
+            english:
+              'By noon, an unauthorized screenshot triggered unprecedented scrutiny from journalists demanding an immediate verdict. Nadia insisted on drafting a calm preliminary memo, explaining that any public interpretation remained contingent on ruling out low-orbit satellite reflections.',
+            arabic:
+              'وعند الظهيرة أشعلت لقطة شاشة غير مصرّح بها تدقيقاً غير مسبوق من الصحفيين المطالبين بحكم فوري. فأصرّت نادية على صياغة مذكرة أولية هادئة موضحةً أن أي تفسير عام يبقى مشروطاً باستبعاد انعكاسات الأقمار الاصطناعية المنخفضة.',
+            keyVocabulary: ['unprecedented', 'scrutiny', 'contingent'],
+          },
+          {
+            id: 'ab_c1_ata_c2_p2',
+            english:
+              'Their director praised that restraint during the briefing. "An impartial benchmark protects our credibility," she reminded the observers. "A reassuring headline today means nothing if tomorrow’s calibration exposes a plausible local interference."',
+            arabic:
+              'وأثنت المديرة على ذلك الضبط أثناء الإحاطة قائلة للمراقبين: «المعيار المحايد يحمي مصداقيتنا؛ فعنوان مطمئن اليوم لا قيمة له إن كشفت معايرة الغد عن تداخل محلي معقول».',
+            keyVocabulary: ['restraint', 'impartial', 'plausible'],
+          },
+        ],
+        reflectionPrompt:
+          'How should researchers communicate uncertainty to the public without undermining trust?',
+      },
+      {
+        id: 'ab_c1_ata_c3',
+        chapterNumber: 3,
+        title: 'A Worthy Precedent',
+        durationMin: 5,
+        paragraphs: [
+          {
+            id: 'ab_c1_ata_c3_p1',
+            english:
+              'Forty hours later, cross-referencing revealed the pulse originated from an aging weather relay drifting across a steep northern horizon. Yet instead of burying the incident, the observatory published every timestamp in full transparency so junior teams could calibrate against their workflow.',
+            arabic:
+              'وبعد أربعين ساعة كشفت المقارنة المتقاطعة أن النبضة صادرة عن مُرسِل أرصاد قديم يعبر أفقاً شمالياً حاداً. ومع ذلك، وبدلاً من طمس الحادثة، نشر المرصد جميع الطوابع الزمنية بشفافية كاملة كي تتمكن الفرق الشابة من المعايرة وفق منهجهم.',
+            keyVocabulary: ['transparency', 'calibrate', 'horizon'],
+          },
+          {
+            id: 'ab_c1_ata_c3_p2',
+            english:
+              'The decision established a reassuring precedent for cooperative research. No extraordinary discovery had arrived that week, yet the quiet discipline of their endeavor left the entire network stronger than before.',
+            arabic:
+              'أرسى القرار سابقةً مطمئنة للبحث التعاوني. لم يصل أي اكتشاف خارق في ذلك الأسبوع، غير أن الانضباط الهادئ لمسعاهم جعل الشبكة بأكملها أقوى مما كانت عليه.',
+            keyVocabulary: ['reassuring', 'precedent', 'endeavor'],
+          },
+        ],
+        reflectionPrompt:
+          'Describe a time when publishing or admitting a mistake openly created a stronger long-term precedent.',
+      },
+    ],
+  },
+  {
+    id: 'ab_c2_marginalia',
+    title: 'An Apology Written in Marginalia',
+    arabicTitle: 'اعتذار مكتوب في الهوامش',
+    subtitle: 'A rare-books curator discovers a century-old confession tucked inside penciled notes defending a disputed provenance.',
+    narrator: 'Samira & Curator Vance',
+    cefrLevel: 'C2',
+    genre: 'Historical Mystery',
+    chapters: [
+      {
+        id: 'ab_c2_marg_c1',
+        chapterNumber: 1,
+        title: 'Whispers Along the Gutter',
+        durationMin: 7,
+        paragraphs: [
+          {
+            id: 'ab_c2_marg_c1_p1',
+            english:
+              'Samira had spent a decade decoding the fastidious marginalia left behind by nineteenth-century bookbinders, yet the leather atlas on her velvet cradle defied tidy categorization. Every entry contesting its provenance bore a trenchant precision that unsettled the auction house’s glossy catalog.',
+            arabic:
+              'أمضت سميرة عقداً في فكّ رموز الحواشي الدقيقة التي خلفها مجلدو الكتب في القرن التاسع عشر، غير أن الأطلس الجلدي الموضوع أمامها أبى أي تصنيف سهل. فكل تعليق يعترض على منشئه حمل دقةً لاذعة أربكت الدليل الفاخر لدار المزادات.',
+            keyVocabulary: ['fastidious', 'marginalia', 'trenchant'],
+          },
+          {
+            id: 'ab_c2_marg_c1_p2',
+            english:
+              'When Curator Vance offered an equivocal explanation blaming clerical haste, Samira gently turned to plate fourteen. Beneath a watermarked fold lay an unimpeachable receipt proving the disputed folio had changed hands quietly during a wartime evacuation.',
+            arabic:
+              'وعندما قدّم أمين المتحف تفسيراً مراوغاً يُلقي باللوم على استعجال الكتبة، قلّبت سميرة بلطف إلى اللوحة الرابعة عشرة. وتحت ثنية تحمل علامة مائية قبع إيصال لا يُطعن فيه يثبت أن المخطوطة المتنازع عليها انتقلت سراً أثناء إجلاءٍ زمن الحرب.',
+            keyVocabulary: ['equivocal', 'unimpeachable', 'provenance'],
+          },
+        ],
+        reflectionPrompt:
+          'How does the tone of "equivocal" contrast with "trenchant" in academic or legal writing?',
+      },
+      {
+        id: 'ab_c2_marg_c2',
+        chapterNumber: 2,
+        title: 'The Cost of Obfuscation',
+        durationMin: 7,
+        paragraphs: [
+          {
+            id: 'ab_c2_marg_c2_p1',
+            english:
+              'Rather than seek to excoriate the estate’s current stewards—who had inadvertently inherited flawed documentation—Samira reconstructed the ledger’s idiosyncratic numbering system. Her findings revealed how small omissions, left unchecked, can obfuscate ownership across three generations.',
+            arabic:
+              'وبدلاً من السعي إلى التشهير بالقائمين الحاليين على التركة—الذين ورثوا سهواً وثائق معيبة—أعادت سميرة بناء نظام الترقيم الفريد للسجل. وكشفت نتائجها كيف يمكن لثغرات صغيرة تُترك دون مراجعة أن تطمس الملكية عبر ثلاثة أجيال.',
+            keyVocabulary: ['excoriate', 'idiosyncratic', 'obfuscate'],
+          },
+          {
+            id: 'ab_c2_marg_c2_p2',
+            english:
+              'The opposing counsel clung to a tenuous technicality regarding ink dating, yet even the panel recognized that Samira’s chemical spectroscopy offered irrefutable proof of when the apologetic postscript had actually been inscribed.',
+            arabic:
+              'وتشبّث محامي الطرف الآخر بثغرة شكلية واهية حول تأريخ الحبر، غير أن اللجنة أدركت أن التحليل الطيفي الذي أجرته سميرة قدّم برهاناً قاطعاً على اللحظة الحقيقية التي خُطّ فيها التعليق الاعتذاري.',
+            keyVocabulary: ['tenuous', 'irrefutable', 'inscribed'],
+          },
+        ],
+        reflectionPrompt:
+          'Draft two concise sentences distinguishing between someone who tries to "obfuscate" a record and someone trying to "rectify" it.',
+      },
+      {
+        id: 'ab_c2_marg_c3',
+        chapterNumber: 3,
+        title: 'Magnanimous Redress',
+        durationMin: 6,
+        paragraphs: [
+          {
+            id: 'ab_c2_marg_c3_p1',
+            english:
+              'In a remarkably magnanimous settlement, the foundation agreed to redress the historical oversight without forcing a protracted courtroom battle. Returning the atlas to the coastal library brought a concomitant surge of public archives volunteering their own dusty inventories for audit.',
+            arabic:
+              'وفي تسويةٍ سمحة ولافتة، وافقت المؤسسة على جبر الخلل التاريخي دون جرّ القضية إلى معركة قضائية مطوّلة. وأحدثت إعادة الأطلس إلى المكتبة الساحلية موجةً متزامنة من الأرشيفات العامة التي تطوعت لتدقيق مخزوناتها المغبرة.',
+            keyVocabulary: ['magnanimous', 'redress', 'concomitant'],
+          },
+          {
+            id: 'ab_c2_marg_c3_p2',
+            english:
+              'Looking back, Samira remained sanguine about the slow craft of archival truth. She had not merely managed to vindicate a forgotten librarian’s honor; she had shown an institution how gracefully it could rectify its own blind spot.',
+            arabic:
+              'وبالنظر إلى الوراء، بقيت سميرة متفائلة حيال الحرفة البطيئة للحقيقة الأرشيفية. فهي لم تكتفِ بتبرئة سمعة أمين مكتبة منسي، بل أرشدت مؤسسةً كاملة إلى كيف تُصحح ثغرتها برقيّ.',
+            keyVocabulary: ['sanguine', 'vindicate', 'rectify'],
+          },
+        ],
+        reflectionPrompt:
+          'Evaluate whether institutional credibility grows stronger after a "magnanimous redress" than after quiet concealment.',
+      },
+    ],
+  },
+  {
+    id: 'ab_c2_acoustics',
+    title: 'The Acoustics of a Borrowed Hall',
+    arabicTitle: 'صوتيات قاعةٍ مستعارة',
+    subtitle: 'An acoustic architect and a skeptical cellist transform an abandoned grain hall into a luminous chamber venue.',
+    narrator: 'Rami & Elena',
+    cefrLevel: 'C2',
+    genre: 'Arts & Essays',
+    chapters: [
+      {
+        id: 'ab_c2_aco_c1',
+        chapterNumber: 1,
+        title: 'Clarity Against Cacophony',
+        durationMin: 7,
+        paragraphs: [
+          {
+            id: 'ab_c2_aco_c1_p1',
+            english:
+              'When Rami first drew a bow across the cello strings inside the vacant warehouse, the concrete ceiling swallowed the harmonic core and returned a metallic cacophony. Yet beneath the harsh reverberation, Elena sensed an unorthodox warmth waiting inside the cedar floor joists.',
+            arabic:
+              'حين مرّر رامي قوس التشيلو أول مرة داخل المستودع المهجور، ابتلع السقف الإسمنتي جوهر النغمة وأعاد ضجيجاً معدنياً صاخباً. غير أن إيلينا التقطت تحت ذلك الصدى القاسي دفئاً غير تقليدي كامناً في عوارض الأرضية المصنوعة من الأرز.',
+            keyVocabulary: ['cacophony', 'reverberation', 'unorthodox'],
+          },
+          {
+            id: 'ab_c2_aco_c1_p2',
+            english:
+              'Rejecting the municipal propensity to over-engineer every renovation, Elena advocated strict parsimony. "We do not need cavernous marble balconies," she noted with impeccable composure; "we need angled timber baffles that let a whispered phrase arrive completely pellucid in the back row."',
+            arabic:
+              'وبرفضٍ لميل البلدية إلى المبالغة الهندسية في كل ترميم، دافعت إيلينا عن اقتصادٍ صارم في التصميم قائلة برباطة جأش لا تُضاهى: «لسنا بحاجة إلى شرفات رخامية ضخمة؛ نحتاج فقط إلى ألواح خشبية مائلة تجعل الهمسة تصل صافية تماماً إلى الصف الأخير».',
+            keyVocabulary: ['propensity', 'parsimony', 'pellucid'],
+          },
+        ],
+        reflectionPrompt:
+          'How can "parsimony" in design or writing elevate clarity rather than feel barren?',
+      },
+      {
+        id: 'ab_c2_aco_c2',
+        chapterNumber: 2,
+        title: 'Unencumbered Rehearsal',
+        durationMin: 7,
+        paragraphs: [
+          {
+            id: 'ab_c2_aco_c2_p1',
+            english:
+              'Volunteers answered the restoration call with startling alacrity, sanding salvaged oak planks through cool October evenings. Even a curious carpenter noticed how the hall’s acoustic idiosyncrasy rewarded intimate phrasing while gently softening abrupt brass attacks.',
+            arabic:
+              'ولبّى المتطوعون نداء الترميم بهمةٍ مدهشة، فصنفروا ألواح البلوط المستصلحة طوال أمسيات أكتوبر الباردة. حتى إن نجّاراً فضولياً لاحظ كيف تكافئ الخصوصية الصوتية للقاعة العبارات الحميمة بينما تلطف الاندفاعات النحاسية الحادة.',
+            keyVocabulary: ['alacrity', 'idiosyncrasy', 'salvaged'],
+          },
+          {
+            id: 'ab_c2_aco_c2_p2',
+            english:
+              'During the final dress rehearsal, Rami slipped in a surreptitious improvisation between movements. Unencumbered by rigid conservatory habits, the ensemble breathed together until the room itself ceased to feel borrowed and began to carry the unmistakable pulse of the neighborhood’s zeitgeist.',
+            arabic:
+              'وفي البروفة النهائية، أدرج رامي ارتجالاً خفياً بين الحركات الموسيقية. ومتحرّرةً من العادات الأكاديمية الصارمة، تنفّست الفرقة معاً حتى كفّ المكان عن الشعور بأنه مستعار وبدأ يحمل النبض الذي لا تخطئه الأذن لروح الحيّ.',
+            keyVocabulary: ['surreptitious', 'unencumbered', 'zeitgeist'],
+          },
+        ],
+        reflectionPrompt:
+          'What makes a creative space feel genuinely "unencumbered", and how does that influence collaboration?',
+      },
+      {
+        id: 'ab_c2_aco_c3',
+        chapterNumber: 3,
+        title: 'An Indelible Premiere',
+        durationMin: 6,
+        paragraphs: [
+          {
+            id: 'ab_c2_aco_c3_p1',
+            english:
+              'The premiere air felt redolent of beeswax, espresso, and autumn rain dripping off the steel eaves. When the quartet lowered their bows after the closing cadence, the three-second stillness left an indelible mark on listeners accustomed to hurried applause.',
+            arabic:
+              'عبقت ليلة الافتتاح برائحة شمع العسل والإسبريسو ومطر الخريف المتساقط من الأفاريز الفولاذية. وحين خفض الرباعي أقواسهم بعد القفلة الختامية، ترك السكون الذي دام ثلاث ثوانٍ أثراً لا يُمحى في نفوس مستمعين اعتادوا التصفيق المتعجل.',
+            keyVocabulary: ['redolent', 'indelible', 'cadence'],
+          },
+          {
+            id: 'ab_c2_aco_c3_p2',
+            english:
+              'Critics agreed the acoustic revival offered a triumph fully commensurate with decades of neglected civic craft. In the end, Elena’s quiet grain hall became the quintessential proof that modest spaces can shelter enduring art.',
+            arabic:
+              'وأجمع النقاد على أن هذا الإحياء الصوتي حقق نجاحاً مكافئاً بحق لعقود من الحِرفة المدنية المهملة. وفي النهاية، غدت قاعة الحبوب الهادئة لإيلينا البرهان الأمثل على أن الفضاءات المتواضعة قادرة على احتضان فنٍ خالد.',
+            keyVocabulary: ['commensurate', 'quintessential', 'enduring'],
+          },
+        ],
+        reflectionPrompt:
+          'Reflect on an artistic or learning milestone that left an "indelible" impression on you, using two additional C2 words from this chapter.',
+      },
+    ],
+  },
 ];
+

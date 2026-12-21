@@ -8,6 +8,7 @@ import {
   WeeklyProgressRecord,
 } from '../types';
 import { sanitizeId } from './constants';
+import { resolveWeeklyWordIpa } from './weeklyIpa';
 
 export const SRS_DEFAULT_EASE_FACTOR = 2.5;
 export const SRS_MIN_EASE_FACTOR = 1.3;
@@ -193,7 +194,7 @@ export function buildLearnedWeeklyDeck(
         term,
         translation: w.arabic,
         meaning: w.meaning,
-        phonetic: w.phonetic,
+        phonetic: resolveWeeklyWordIpa(term, w.phonetic) || w.phonetic,
         partOfSpeech: `${w.domain} · ${w.cefrLevel || 'B1'}`,
         exampleSentence: w.exampleSentence || w.storyLine || '',
         teachingTip:
@@ -486,3 +487,91 @@ export function summarizeSrsProgress(
     nextUpcomingAtMs,
   };
 }
+
+export interface DailySrsSummary {
+  totalDueNow: number;
+  overdueCount: number;
+  dueLaterTodayCount: number;
+  reviewedTodayCount: number;
+  weeklyLearnedDue: number;
+  mistakesDue: number;
+  deckDue: number;
+  newCount: number;
+  totalTracked: number;
+  masteredCount: number;
+  nextReviewAtMs: number | null;
+}
+
+/**
+ * Compute a concise daily spaced-repetition snapshot across unified queue items
+ * so learners immediately see how many cards are due now, overdue, reviewed today,
+ * and waiting from their learned weekly words or mistake bank.
+ */
+export function computeDailySrsSummary(
+  items: readonly Pick<SrsQueueCard, 'source' | 'state' | 'isDue'>[],
+  nowMs: number = Date.now()
+): DailySrsSummary {
+  const startOfDay = new Date(nowMs);
+  startOfDay.setHours(0, 0, 0, 0);
+  const startOfDayMs = startOfDay.getTime();
+  const endOfDayMs = startOfDayMs + 24 * 3600000 - 1;
+
+  let totalDueNow = 0;
+  let overdueCount = 0;
+  let dueLaterTodayCount = 0;
+  let reviewedTodayCount = 0;
+  let weeklyLearnedDue = 0;
+  let mistakesDue = 0;
+  let deckDue = 0;
+  let newCount = 0;
+  let totalTracked = 0;
+  let masteredCount = 0;
+  let nextReviewAtMs: number | null = null;
+
+  for (const item of items) {
+    const st = item.state;
+    const isTracked = Boolean(st && st.reviewCount > 0);
+    if (isTracked && st) {
+      totalTracked += 1;
+      if (st.mastered) masteredCount += 1;
+      if (st.lastReviewedAtMs >= startOfDayMs && st.lastReviewedAtMs <= nowMs) {
+        reviewedTodayCount += 1;
+      }
+    } else {
+      newCount += 1;
+    }
+
+    const isDueNow = st ? st.nextReviewAtMs <= nowMs : true;
+    if (isDueNow) {
+      totalDueNow += 1;
+      if (st && st.nextReviewAtMs < nowMs) {
+        overdueCount += 1;
+      }
+      if (item.source === 'WEEKLY_LEARNED') weeklyLearnedDue += 1;
+      else if (item.source === 'MISTAKE_SYNC') mistakesDue += 1;
+      else deckDue += 1;
+    } else if (st) {
+      if (st.nextReviewAtMs <= endOfDayMs) {
+        dueLaterTodayCount += 1;
+      }
+      if (nextReviewAtMs === null || st.nextReviewAtMs < nextReviewAtMs) {
+        nextReviewAtMs = st.nextReviewAtMs;
+      }
+    }
+  }
+
+  return {
+    totalDueNow,
+    overdueCount,
+    dueLaterTodayCount,
+    reviewedTodayCount,
+    weeklyLearnedDue,
+    mistakesDue,
+    deckDue,
+    newCount,
+    totalTracked,
+    masteredCount,
+    nextReviewAtMs,
+  };
+}
+
