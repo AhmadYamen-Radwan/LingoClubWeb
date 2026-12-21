@@ -1,31 +1,29 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityType } from '../types';
 import { useApp } from '../context/AppContext';
-import { CEFR_LEVELS } from '../utils/constants';
-import { CefrBadge } from '../components/CefrBadge';
 import { SpeakingMilestoneModal } from '../components/SpeakingMilestoneModal';
-import { HostRoomControlDrawer } from '../components/HostRoomControlDrawer';
 import { SpeakingPodiumPanel } from '../components/speaking/SpeakingPodiumPanel';
+import { SpeakingDuelSetupPanel } from '../components/speaking/SpeakingDuelSetupPanel';
+import { SpeakingRoomSection } from '../components/speaking/SpeakingRoomSection';
 import { filterVisibleSpeakingTurns } from '../utils/sessionRecap';
+import { computeSpeakingDuelXp, computeSpeakingTurnXp } from '../utils/activityRewards';
+import { resolveTextDirection } from '../utils/gameLogic';
 import {
   LiveSpeechSnapshot,
   SpeechInputController,
   isSpeechRecognitionAvailable,
   ttsSpeaker,
 } from '../services/speechMedia';
-import {
-  filterActiveCloudRooms,
-  formatRoomErrorMessage,
-} from '../utils/roomAccess';
+import { formatRoomErrorMessage } from '../utils/roomAccess';
 import { useSoundEffects } from '../hooks/useSoundEffects';
 import { shouldCelebrateSpeakingTurn } from '../utils/confetti';
 import {
   CATEGORY_LABELS,
+  CATEGORY_LABELS_AR,
   SPEAKING_COMPETITION_CHALLENGES,
   SPEAKING_GOAL_OPTIONS,
   SPEAKING_MILESTONE_TARGET,
   SpeakingChallenge,
-  SpeakingChallengeCategory,
   SpeakingCompetitor,
   SpeakingMilestoneSummary,
   SpeakingTurnEvaluation,
@@ -75,6 +73,12 @@ const GOAL_TIER_LABELS: Record<number, string> = {
   3: '3 · Bronze',
   5: '5 · Silver',
   8: '8 · Gold',
+};
+
+const GOAL_TIER_LABELS_AR: Record<number, string> = {
+  3: '3 · برونزي',
+  5: '5 · فضي',
+  8: '8 · ذهبي',
 };
 
 export const SpeakingView: React.FC = () => {
@@ -452,12 +456,13 @@ export const SpeakingView: React.FC = () => {
         (mx, t) => Math.max(mx, t.evaluation.matchedTargetWords.length),
         0
       );
+      const duelXp = computeSpeakingDuelXp(winner?.totalScore || 0, Math.max(1, totalRounds));
       await awardActivity({
         activityType: ActivityType.SPEAKING,
         title: `Speaking Clash · ${winner?.playerName || 'Winner'} (${totalRounds}R)`,
         cefrLevel: currentChallenge.cefrLevel,
-        score: Math.max(60, winner?.totalScore || 80),
-        xpDelta: 65,
+        score: winner?.totalScore || 0,
+        xpDelta: duelXp,
         accuracyPct: topTurn,
         wordsPracticed: turns.reduce((s, t) => s + t.evaluation.wordCount, 0),
         highCombo: peakMatched,
@@ -465,7 +470,12 @@ export const SpeakingView: React.FC = () => {
         publishLeaderboard: true,
         gameMode: 'SPEAKING_CLASH',
       });
-      toast('Speaking Competition saved to Leaderboard! +65 XP', 'info');
+      toast(
+        isArabic
+          ? `تم حفظ منافسة المحادثة في لوحة الصدارة! +${duelXp} XP`
+          : `Speaking Competition saved to Leaderboard! +${duelXp} XP`,
+        'info'
+      );
     }
   };
 
@@ -727,16 +737,17 @@ export const SpeakingView: React.FC = () => {
     if (roomCelebratePreset) {
       triggerConfetti(roomCelebratePreset);
     }
+    const turnXp = computeSpeakingTurnXp(evaluation.totalScore);
     await awardActivity({
       activityType: ActivityType.SPEAKING,
       title: `Live Speaking Room · ${roomChallenge.title}`,
       cefrLevel: roomChallenge.cefrLevel,
       score: evaluation.totalScore,
-      xpDelta: 45,
+      xpDelta: turnXp,
       accuracyPct: evaluation.pronunciationScore,
       wordsPracticed: evaluation.wordCount,
       highCombo: evaluation.matchedTargetWords.length,
-      roleplayCompleted: true,
+      roleplayCompleted: evaluation.totalScore >= 50,
       publishLeaderboard: true,
       gameMode: 'SPEAKING_CLASH',
     });
@@ -836,275 +847,59 @@ export const SpeakingView: React.FC = () => {
       {arenaMode === 'DUEL' ? (
         <div className="stack-md">
           {duelPhase === 'SETUP' ? (
-            <div className="stack-md">
-              {/* Players Roster Setup */}
-              <section className="card stack-md">
-                <div className="row-between row-wrap">
-                  <div className="stack-xs" style={{ gap: 2 }}>
-                    <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-                      {isArabic ? (
-                        <>
-                          1. المتحدثون المتنافسون <bdi dir="ltr">({players.length}/4)</bdi>
-                        </>
-                      ) : (
-                        `1. Competing Speakers (${players.length}/4)`
-                      )}
-                    </h2>
-                    <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                      {isArabic
-                        ? 'أضف من 2 إلى 4 لاعبين للتنافس جولةً بجولة مع سيناريوهات جديدة'
-                        : 'Enter 2 to 4 players to battle round by round with fresh scenarios every turn'}
-                    </span>
-                  </div>
-                  {players.length < 4 ? (
-                    <button
-                      type="button"
-                      className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                      onClick={handleAddPlayer}
-                      data-testid="add-speaker-btn"
-                    >
-                      {isArabic ? '+ إضافة لاعب' : '+ Add Player'}
-                    </button>
-                  ) : null}
-                </div>
-
-                <div className="grid-2">
-                  {players.map((pl, idx) => (
-                    <div key={pl.id} className="row" style={{ gap: 8 }}>
-                      <span
-                        aria-hidden="true"
-                        style={{
-                          width: 14,
-                          height: 14,
-                          borderRadius: '50%',
-                          background: pl.accentColor,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <input
-                        type="text"
-                        dir="auto"
-                        className="field flex-1"
-                        value={pl.name}
-                        onChange={(e) =>
-                          setPlayers((prev) =>
-                            prev.map((item) =>
-                              item.id === pl.id ? { ...item, name: e.target.value } : item
-                            )
-                          )
-                        }
-                        aria-label={`Speaker ${idx + 1} name`}
-                        placeholder={`Speaker ${idx + 1}`}
-                        maxLength={28}
-                      />
-                      {players.length > 2 ? (
-                        <button
-                          type="button"
-                          className="btn-icon"
-                          aria-label={`Remove ${pl.name}`}
-                          onClick={() => handleRemovePlayer(pl.id)}
-                        >
-                          ✕
-                        </button>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-
-                {/* Topic Filters & Match Rules */}
-                <div className="grid-2">
-                  <div className="stack-xs">
-                    <span className="field-label">Topic &amp; Scenario Filter</span>
-                    <div className="select-row">
-                      <select
-                        className="field"
-                        aria-label="Speaking CEFR filter"
-                        value={cefrFilter}
-                        onChange={(e) => {
-                          const next = e.target.value;
-                          setCefrFilter(next);
-                          rollChallenge(next, categoryFilter);
-                        }}
-                      >
-                        <option value="ALL">All CEFR Levels</option>
-                        {CEFR_LEVELS.map((lvl) => (
-                          <option key={lvl} value={lvl}>
-                            Level {lvl}
-                          </option>
-                        ))}
-                      </select>
-                      <select
-                        className="field"
-                        aria-label="Speaking scenario category"
-                        value={categoryFilter}
-                        onChange={(e) => {
-                          const next = e.target.value;
-                          setCategoryFilter(next);
-                          rollChallenge(cefrFilter, next);
-                        }}
-                      >
-                        {(Object.keys(CATEGORY_LABELS) as Array<SpeakingChallengeCategory | 'ALL'>).map(
-                          (cat) => (
-                            <option key={cat} value={cat}>
-                              {CATEGORY_LABELS[cat]}
-                            </option>
-                          )
-                        )}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="stack-xs">
-                    <span className="field-label">Rounds &amp; Turn Timer</span>
-                    <div className="row-wrap">
-                      {[1, 2, 3].map((r) => (
-                        <button
-                          key={r}
-                          type="button"
-                          className={`chip ${totalRounds === r ? 'selected' : ''}`}
-                          onClick={() => setTotalRounds(r)}
-                        >
-                          {r} {r === 1 ? 'Round' : 'Rounds'}
-                        </button>
-                      ))}
-                      {[30, 45, 60].map((sec) => (
-                        <button
-                          key={sec}
-                          type="button"
-                          className={`chip ${turnSec === sec ? 'selected' : ''}`}
-                          onClick={() => setTurnSec(sec)}
-                        >
-                          {sec}s
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="row-between row-wrap">
-                  <div className="row-wrap">
-                    <button
-                      type="button"
-                      className={`chip ${freshTopicEachTurn ? 'selected' : ''}`}
-                      onClick={() => setFreshTopicEachTurn(true)}
-                    >
-                      Fresh Topic Each Turn
-                    </button>
-                    <button
-                      type="button"
-                      className={`chip ${!freshTopicEachTurn ? 'selected' : ''}`}
-                      onClick={() => setFreshTopicEachTurn(false)}
-                    >
-                      Same Topic Head-to-Head
-                    </button>
-                  </div>
-                </div>
-              </section>
-
-              {/* Preview Random Topic & Scenario Card */}
-              <section className="card card-soft-primary stack-sm" data-testid="random-topic-card">
-                <div className="row-between row-wrap">
-                  <div className="stack-xs" style={{ gap: 2 }}>
-                    <span className="xs muted" style={{ fontWeight: 800 }}>
-                      RANDOM TOPIC &amp; SCENARIO PREVIEW · {CATEGORY_LABELS[currentChallenge.category]}
-                    </span>
-                    <h3 className="section-title" style={{ margin: 0 }}>
-                      {currentChallenge.title}
-                    </h3>
-                  </div>
-                  <div className="row">
-                    <CefrBadge level={currentChallenge.cefrLevel} />
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={() => rollChallenge()}
-                      data-testid="roll-random-topic-btn"
-                    >
-                      🎲 Roll New Topic
-                    </button>
-                  </div>
-                </div>
-                <p className="small" style={{ margin: 0, fontWeight: 600 }}>
-                  {currentChallenge.topicPrompt}
-                </p>
-                <div className="card card-soft-amber small" style={{ padding: 12, fontWeight: 700 }}>
-                  {currentChallenge.scenarioTwist}
-                </div>
-                {showArabicCue ? (
-                  <p className="small muted arabic-text" dir="rtl" style={{ margin: 0 }}>
-                    {currentChallenge.arabicCue}
-                  </p>
-                ) : null}
-                <div className="stack-xs">
-                  <span className="xs muted" style={{ fontWeight: 700 }}>
-                    Target Pronunciation Words (tap to toggle or listen before starting):
-                  </span>
-                  <div className="target-word-grid">
-                    {currentChallenge.targetWords.map((w) => {
-                      const isSelected = selectedTargetWords.includes(w);
-                      return (
-                        <div
-                          key={w}
-                          className={`target-word-item ${isSelected ? 'is-selected' : 'is-muted'}`}
-                        >
-                          <button
-                            type="button"
-                            className="target-word-toggle"
-                            aria-pressed={isSelected}
-                            onClick={() => toggleTargetWord(w, setSelectedTargetWords)}
-                          >
-                            <span>{isSelected ? '✓' : '+'}</span>
-                            <span>{w}</span>
-                          </button>
-                          <button
-                            type="button"
-                            className="target-word-tts"
-                            aria-label={`Hear pronunciation of ${w}`}
-                            onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.95 })}
-                          >
-                            🔊
-                          </button>
-                          <button
-                            type="button"
-                            className="target-word-replay-slow"
-                            aria-label={`Hear slow pronunciation of ${w}`}
-                            onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.72 })}
-                          >
-                            🐢 0.72x
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </section>
-
-              <button
-                type="button"
-                className="btn btn-primary btn-lg"
-                onClick={handleStartDuel}
-                data-testid="start-speaking-duel-btn"
-              >
-                ▶ Start Speaking Competition
-              </button>
-            </div>
+            <SpeakingDuelSetupPanel
+              isArabic={isArabic}
+              players={players}
+              cefrFilter={cefrFilter}
+              categoryFilter={categoryFilter}
+              totalRounds={totalRounds}
+              turnSec={turnSec}
+              freshTopicEachTurn={freshTopicEachTurn}
+              currentChallenge={currentChallenge}
+              showArabicCue={showArabicCue}
+              selectedTargetWords={selectedTargetWords}
+              onAddPlayer={handleAddPlayer}
+              onUpdatePlayerName={(id, name) =>
+                setPlayers((prev) =>
+                  prev.map((item) => (item.id === id ? { ...item, name } : item))
+                )
+              }
+              onRemovePlayer={handleRemovePlayer}
+              onSetCefrFilter={setCefrFilter}
+              onSetCategoryFilter={setCategoryFilter}
+              onSetTotalRounds={setTotalRounds}
+              onSetTurnSec={setTurnSec}
+              onSetFreshTopicEachTurn={setFreshTopicEachTurn}
+              onRollChallenge={rollChallenge}
+              onToggleTargetWord={(w) => toggleTargetWord(w, setSelectedTargetWords)}
+              onStartDuel={handleStartDuel}
+            />
           ) : null}
 
           {/* ACTIVE TURN STAGE */}
           {duelPhase === 'TURN' ? (
-            <div className="stack-md">
+            <div className="stack-md" dir={isArabic ? 'rtl' : 'ltr'}>
               <div className="speaker-turn-banner row-between row-wrap">
                 <div className="stack-xs" style={{ gap: 2 }}>
                   <span className="xs" style={{ opacity: 0.86, fontWeight: 800 }}>
-                    ROUND {roundNumber} OF {totalRounds} · SPEAKER {playerTurnIdx + 1} OF {players.length}
+                    {isArabic
+                      ? `الجولة ${roundNumber} من ${totalRounds} · المتحدث ${playerTurnIdx + 1} من ${players.length}`
+                      : `ROUND ${roundNumber} OF ${totalRounds} · SPEAKER ${playerTurnIdx + 1} OF ${players.length}`}
                   </span>
                   <h2 className="display-title" style={{ color: '#FFFFFF', margin: 0 }}>
-                    {activePlayer.name}&apos;s Turn
+                    {isArabic ? (
+                      <>
+                        دور <bdi dir={resolveTextDirection(activePlayer.name)}>{activePlayer.name}</bdi>
+                      </>
+                    ) : (
+                      `${activePlayer.name}'s Turn`
+                    )}
                   </h2>
                 </div>
                 <div className="row" style={{ gap: 10 }}>
                   <span
                     className="mono tabular-nums"
+                    dir="ltr"
                     style={{
                       fontSize: '1.5rem',
                       fontWeight: 900,
@@ -1117,7 +912,7 @@ export const SpeakingView: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    className="btn btn-sm"
+                    className={`btn btn-sm ${isArabic ? 'arabic-text' : ''}`}
                     style={{
                       background: 'rgba(255,255,255,0.22)',
                       color: '#FFFFFF',
@@ -1125,7 +920,13 @@ export const SpeakingView: React.FC = () => {
                     }}
                     onClick={() => setTimerRunning((r) => !r)}
                   >
-                    {timerRunning ? '⏸ Pause' : '▶ Timer'}
+                    {timerRunning
+                      ? isArabic
+                        ? '⏸ إيقاف مؤقت'
+                        : '⏸ Pause'
+                      : isArabic
+                      ? '▶ تشغيل المؤقت'
+                      : '▶ Timer'}
                   </button>
                 </div>
               </div>
@@ -1135,38 +936,41 @@ export const SpeakingView: React.FC = () => {
                 <div className="row-between row-wrap">
                   <div className="stack-xs" style={{ gap: 2 }}>
                     <span className="xs muted" style={{ fontWeight: 800 }}>
-                      {CATEGORY_LABELS[currentChallenge.category]} · {currentChallenge.cefrLevel}
+                      {isArabic
+                        ? CATEGORY_LABELS_AR[currentChallenge.category] || CATEGORY_LABELS[currentChallenge.category]
+                        : CATEGORY_LABELS[currentChallenge.category]}{' '}
+                      · {currentChallenge.cefrLevel}
                     </span>
-                    <h3 className="section-title" style={{ margin: 0 }}>
+                    <h3 className="section-title" style={{ margin: 0 }} dir={resolveTextDirection(currentChallenge.title)}>
                       {currentChallenge.title}
                     </h3>
                   </div>
                   <div className="row-wrap">
                     <button
                       type="button"
-                      className="btn btn-outline btn-sm"
+                      className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                       onClick={() =>
                         ttsSpeaker.speak(`${currentChallenge.topicPrompt} ${currentChallenge.scenarioTwist}`)
                       }
                     >
-                      🔊 Listen
+                      {isArabic ? '🔊 استماع' : '🔊 Listen'}
                     </button>
                     <button
                       type="button"
-                      className="btn btn-outline btn-sm"
+                      className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                       onClick={() => {
                         rollChallenge();
                         setTranscript('');
                       }}
                       data-testid="reroll-turn-scenario-btn"
                     >
-                      🎲 Re-roll Scenario
+                      {isArabic ? '🎲 سيناريو جديد' : '🎲 Re-roll Scenario'}
                     </button>
                   </div>
                 </div>
 
-                <p style={{ margin: 0, fontWeight: 600 }}>{currentChallenge.topicPrompt}</p>
-                <div className="card card-soft-amber small" style={{ padding: 12, fontWeight: 700 }}>
+                <p dir="ltr" style={{ margin: 0, fontWeight: 600 }}>{currentChallenge.topicPrompt}</p>
+                <div className="card card-soft-amber small" dir="ltr" style={{ padding: 12, fontWeight: 700 }}>
                   {currentChallenge.scenarioTwist}
                 </div>
                 {showArabicCue ? (
@@ -1178,20 +982,21 @@ export const SpeakingView: React.FC = () => {
                 {/* Selectable Target Words + Real-Time Phonetic Validation */}
                 <div className="stack-xs">
                   <div className="row-between row-wrap">
-                    <span className="xs muted" style={{ fontWeight: 700 }}>
-                      Target Words to Validate ({duelLiveAnalysis.matchedCount}/{duelLiveAnalysis.selectedWords.length} matched
-                      {duelLiveAnalysis.closeCount > 0 ? ` · ${duelLiveAnalysis.closeCount} close` : ''}):
+                    <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+                      {isArabic
+                        ? `كلمات النطق المستهدفة (${duelLiveAnalysis.matchedCount}/${duelLiveAnalysis.selectedWords.length} مطابقة${duelLiveAnalysis.closeCount > 0 ? ` · ${duelLiveAnalysis.closeCount} قريبة` : ''}):`
+                        : `Target Words to Validate (${duelLiveAnalysis.matchedCount}/${duelLiveAnalysis.selectedWords.length} matched${duelLiveAnalysis.closeCount > 0 ? ` · ${duelLiveAnalysis.closeCount} close` : ''}):`}
                     </span>
                     <button
                       type="button"
-                      className="btn btn-ghost btn-sm"
+                      className={`btn btn-ghost btn-sm ${isArabic ? 'arabic-text' : ''}`}
                       style={{ minHeight: 30, padding: '2px 8px' }}
                       onClick={() => setSelectedTargetWords(currentChallenge.targetWords)}
                     >
-                      Select All
+                      {isArabic ? 'تحديد الكل' : 'Select All'}
                     </button>
                   </div>
-                  <div className="target-word-grid" data-testid="target-words-selector">
+                  <div className="target-word-grid" dir="ltr" data-testid="target-words-selector">
                     {currentChallenge.targetWords.map((w) => {
                       const isSelected = selectedTargetWords.includes(w);
                       const validation = validationByWord.get(w);
@@ -1234,7 +1039,7 @@ export const SpeakingView: React.FC = () => {
                           <button
                             type="button"
                             className="target-word-tts"
-                            aria-label={`Pronounce ${w}`}
+                            aria-label={isArabic ? `نطق ${w}` : `Pronounce ${w}`}
                             onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.95 })}
                           >
                             🔊
@@ -1242,7 +1047,7 @@ export const SpeakingView: React.FC = () => {
                           <button
                             type="button"
                             className="target-word-replay-slow"
-                            aria-label={`Pronounce ${w} slowly`}
+                            aria-label={isArabic ? `نطق ${w} ببطء` : `Pronounce ${w} slowly`}
                             onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.72 })}
                           >
                             🐢 0.72x
@@ -1258,41 +1063,57 @@ export const SpeakingView: React.FC = () => {
               <section className="card stack-sm" data-testid="voice-analysis-panel">
                 <div className="row-between row-wrap">
                   <div className="stack-xs" style={{ gap: 2 }}>
-                    <h3 className="card-title" style={{ margin: 0 }}>
-                      🎙️ Real-Time Voice-to-Text Pronunciation Lab
+                    <h3 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                      {isArabic ? '🎙️ مختبر تحليل النطق المباشر' : '🎙️ Real-Time Voice-to-Text Pronunciation Lab'}
                     </h3>
-                    <span className="xs muted">
+                    <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
                       {listening
-                        ? 'Web Speech API actively capturing & validating pronunciation live'
+                        ? isArabic
+                          ? 'الميكروفون يلتقط صوتك ويحلّل النطق مباشرةً الآن'
+                          : 'Web Speech API actively capturing & validating pronunciation live'
                         : speechEngineSupported
-                        ? 'Web Speech API ready — tap Start Microphone or type to run live validation'
+                        ? isArabic
+                          ? 'التعرّف الصوتي جاهز — اضغط تشغيل الميكروفون أو اكتب للتحقق المباشر'
+                          : 'Web Speech API ready — tap Start Microphone or type to run live validation'
+                        : isArabic
+                        ? 'محلّل النطق جاهز — اكتب أو أملِ إجابتك للتقييم الفوري'
                         : 'Live speech validation ready — type or dictate to score pronunciation in real time'}
                     </span>
                   </div>
                   <div className="row-wrap" style={{ gap: 6 }}>
                     <span className={`badge-pill ${listening ? 'card-soft-secondary' : 'card-soft-primary'} mono`}>
-                      {listening ? '● LIVE MIC' : speechEngineSupported ? 'WEB SPEECH API' : 'INSTANT ANALYZER'}
+                      {listening
+                        ? isArabic
+                          ? '● بث مباشر'
+                          : '● LIVE MIC'
+                        : speechEngineSupported
+                        ? 'WEB SPEECH API'
+                        : isArabic
+                        ? 'محلّل فوري'
+                        : 'INSTANT ANALYZER'}
                     </span>
                   </div>
                 </div>
 
                 <div className="row-between row-wrap">
-                  <span className="xs muted" style={{ fontWeight: 700 }}>
-                    Milestone Goal:
+                  <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+                    {isArabic ? 'هدف الإنجاز:' : 'Milestone Goal:'}
                   </span>
                   <div className="row-wrap" style={{ gap: 6 }}>
                     {SPEAKING_GOAL_OPTIONS.map((goalOpt) => (
                       <button
                         key={goalOpt}
                         type="button"
-                        className={`chip ${milestoneGoal === goalOpt ? 'selected' : ''}`}
+                        className={`chip ${milestoneGoal === goalOpt ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                         onClick={() => {
                           sfx.playClick();
                           setMilestoneGoal(goalOpt);
                         }}
                         data-testid={`speaking-goal-${goalOpt}`}
                       >
-                        {GOAL_TIER_LABELS[goalOpt] || `${goalOpt} Words`}
+                        {isArabic
+                          ? GOAL_TIER_LABELS_AR[goalOpt] || `${goalOpt} كلمات`
+                          : GOAL_TIER_LABELS[goalOpt] || `${goalOpt} Words`}
                       </button>
                     ))}
                   </div>
@@ -1315,7 +1136,7 @@ export const SpeakingView: React.FC = () => {
                 <div className="pronunciation-lab">
                   <div className="kpi-strip">
                     <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                      <span className="xs muted">Pronunciation</span>
+                      <span className="xs muted">{isArabic ? 'النطق' : 'Pronunciation'}</span>
                       <strong
                         className="section-title mono tabular-nums"
                         data-testid="live-pronunciation-pct"
@@ -1324,7 +1145,7 @@ export const SpeakingView: React.FC = () => {
                       </strong>
                     </div>
                     <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                      <span className="xs muted">Words Validated</span>
+                      <span className="xs muted">{isArabic ? 'كلمات مطابقة' : 'Words Validated'}</span>
                       <strong
                         className="section-title mono tabular-nums"
                         data-testid="live-words-validated"
@@ -1333,15 +1154,16 @@ export const SpeakingView: React.FC = () => {
                       </strong>
                     </div>
                     <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                      <span className="xs muted">Fluency Pace</span>
-                      <strong className="section-title mono tabular-nums">
+                      <span className="xs muted">{isArabic ? 'سرعة الطلاقة' : 'Fluency Pace'}</span>
+                      <strong className="section-title mono tabular-nums" dir="ltr">
                         {duelLiveAnalysis.wpm} WPM
                       </strong>
                     </div>
                     <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                      <span className="xs muted">Projected Score</span>
+                      <span className="xs muted">{isArabic ? 'النتيجة المتوقعة' : 'Projected Score'}</span>
                       <strong
                         className="section-title mono tabular-nums"
+                        dir="ltr"
                         data-testid="live-projected-score"
                       >
                         {duelLiveAnalysis.projectedScore}/100
@@ -1352,11 +1174,15 @@ export const SpeakingView: React.FC = () => {
                   <div className="stack-xs">
                     <div className="row-between">
                       <span className="xs muted" style={{ fontWeight: 700 }}>
-                        Pronunciation Match Meter
+                        {isArabic ? 'مقياس دقة النطق' : 'Pronunciation Match Meter'}
                       </span>
                       <span className="xs mono tabular-nums muted">
                         {duelLiveAnalysis.speechConfidencePct !== null
-                          ? `ASR Confidence ${duelLiveAnalysis.speechConfidencePct}%`
+                          ? isArabic
+                            ? `ثقة التعرّف ${duelLiveAnalysis.speechConfidencePct}%`
+                            : `ASR Confidence ${duelLiveAnalysis.speechConfidencePct}%`
+                          : isArabic
+                          ? `${duelLiveAnalysis.wordCount} كلمة ملتقطة`
                           : `${duelLiveAnalysis.wordCount} words captured`}
                       </span>
                     </div>
@@ -1371,25 +1197,26 @@ export const SpeakingView: React.FC = () => {
                   {speechSnapshot.interimText ? (
                     <div className="live-interim-box">
                       <span className="xs muted" style={{ fontWeight: 800 }}>
-                        INTERIM CAPTURE:{' '}
+                        {isArabic ? 'التقاط مؤقت: ' : 'INTERIM CAPTURE: '}
                       </span>
-                      <span>{speechSnapshot.interimText}</span>
+                      <span dir="auto">{speechSnapshot.interimText}</span>
                     </div>
                   ) : null}
 
-                  <div className="small" style={{ fontWeight: 600 }} data-testid="live-coach-cue">
+                  <div className="small" dir={resolveTextDirection(duelLiveAnalysis.liveCoachCue)} style={{ fontWeight: 600 }} data-testid="live-coach-cue">
                     💡 {duelLiveAnalysis.liveCoachCue}
                   </div>
 
                   {duelLiveAnalysis.matchedCount >= milestoneGoal ? (
                     <div className="lab-milestone-banner" data-testid="duel-lab-milestone-banner">
                       <span className="small" style={{ fontWeight: 800 }}>
-                        {duelLiveAnalysis.matchedCount}/{milestoneGoal} Target Words Matched —{' '}
-                        {getSpeakingMilestoneTier(milestoneGoal, duelLiveAnalysis.pronunciationAccuracyPct)} Milestone!
+                        {isArabic
+                          ? `${duelLiveAnalysis.matchedCount}/${milestoneGoal} كلمات مطابقة — إنجاز ${getSpeakingMilestoneTier(milestoneGoal, duelLiveAnalysis.pronunciationAccuracyPct)}!`
+                          : `${duelLiveAnalysis.matchedCount}/${milestoneGoal} Target Words Matched — ${getSpeakingMilestoneTier(milestoneGoal, duelLiveAnalysis.pronunciationAccuracyPct)} Milestone!`}
                       </span>
                       <button
                         type="button"
-                        className="btn btn-mint btn-sm whitespace-nowrap shrink-0"
+                        className={`btn btn-mint btn-sm whitespace-nowrap shrink-0 ${isArabic ? 'arabic-text' : ''}`}
                         onClick={() => {
                           triggerConfetti('MILESTONE');
                           setMilestoneModal({
@@ -1402,7 +1229,7 @@ export const SpeakingView: React.FC = () => {
                           });
                         }}
                       >
-                        View Celebration
+                        {isArabic ? 'عرض الاحتفال' : 'View Celebration'}
                       </button>
                     </div>
                   ) : null}
@@ -1414,25 +1241,35 @@ export const SpeakingView: React.FC = () => {
                   rows={4}
                   value={transcript}
                   onChange={(e) => setTranscript(e.target.value)}
-                  placeholder={`Speak into your microphone or type ${activePlayer.name}'s response...`}
-                  aria-label="Speaking competition transcript"
+                  placeholder={
+                    isArabic
+                      ? `تحدّث عبر الميكروفون أو اكتب إجابة ${activePlayer.name}...`
+                      : `Speak into your microphone or type ${activePlayer.name}'s response...`
+                  }
+                  aria-label={isArabic ? 'نص منافسة المحادثة' : 'Speaking competition transcript'}
                   data-testid="speaking-transcript-input"
                 />
                 <div className="row-between row-wrap">
                   <button
                     type="button"
-                    className={`btn ${listening ? 'btn-secondary' : 'btn-outline'}`}
+                    className={`btn ${listening ? 'btn-secondary' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
                     onClick={() => void toggleMic(setTranscript, transcript)}
                   >
-                    {listening ? '⏹ Stop Microphone' : '🎤 Start Microphone'}
+                    {listening
+                      ? isArabic
+                        ? '⏹ إيقاف الميكروفون'
+                        : '⏹ Stop Microphone'
+                      : isArabic
+                      ? '🎤 تشغيل الميكروفون'
+                      : '🎤 Start Microphone'}
                   </button>
                   <button
                     type="button"
-                    className="btn btn-primary"
+                    className={`btn btn-primary ${isArabic ? 'arabic-text' : ''}`}
                     onClick={handleSubmitTurn}
                     data-testid="submit-speaking-turn-btn"
                   >
-                    Submit &amp; Score Turn →
+                    {isArabic ? 'إرسال وتقييم الدور ←' : 'Submit & Score Turn →'}
                   </button>
                 </div>
               </section>
@@ -1464,539 +1301,116 @@ export const SpeakingView: React.FC = () => {
 
       {/* ========================= LIVE PIN SPEAKING ROOM ========================= */}
       {arenaMode === 'ROOM' ? (
-        <div className="stack-md">
-          {!speakingRoom ? (
-            <div className="grid-2">
-              <section className="card card-soft-primary stack-sm">
-                <h2 className="card-title" style={{ margin: 0 }}>
-                  Host a Live Speaking Room
-                </h2>
-                <p className="small muted" style={{ margin: 0 }}>
-                  Generate a 6-character PIN so friends in nearby tabs or across cloud devices can speak on the same rolled scenario and compare live scores.
-                </p>
-                <div className="row-wrap" style={{ gap: 6 }}>
-                  <button
-                    type="button"
-                    className={`chip ${roomModeChoice === 'LOCAL' ? 'selected' : ''}`}
-                    onClick={() => setRoomModeChoice('LOCAL')}
-                  >
-                    📡 Local Cross-Tab
-                  </button>
-                  <button
-                    type="button"
-                    className={`chip ${roomModeChoice === 'CLOUD' ? 'selected' : ''}`}
-                    onClick={() => setRoomModeChoice('CLOUD')}
-                  >
-                    ☁️ Cloud Cross-Device
-                  </button>
-                </div>
-                <div className="select-row">
-                  <select
-                    className="field"
-                    aria-label="Room CEFR filter"
-                    value={cefrFilter}
-                    onChange={(e) => setCefrFilter(e.target.value)}
-                  >
-                    <option value="ALL">All CEFR Levels</option>
-                    {CEFR_LEVELS.map((lvl) => (
-                      <option key={lvl} value={lvl}>
-                        Level {lvl}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    className="field"
-                    aria-label="Room topic category"
-                    value={categoryFilter}
-                    onChange={(e) => setCategoryFilter(e.target.value)}
-                  >
-                    {(Object.keys(CATEGORY_LABELS) as Array<SpeakingChallengeCategory | 'ALL'>).map(
-                      (cat) => (
-                        <option key={cat} value={cat}>
-                          {CATEGORY_LABELS[cat]}
-                        </option>
-                      )
-                    )}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={creatingRoom}
-                  onClick={() => void handleCreateSpeakingRoom()}
-                  data-testid="create-speaking-room-btn"
-                >
-                  {creatingRoom
-                    ? 'Creating Room...'
-                    : roomModeChoice === 'CLOUD'
-                    ? '☁️ Create Cloud Room PIN'
-                    : '🎙️ Create Local Room PIN'}
-                </button>
-              </section>
-
-              <form onSubmit={(e) => void handleJoinSpeakingRoom(e)} className="card stack-sm">
-                <h2 className="card-title" style={{ margin: 0 }}>
-                  Join by Room PIN
-                </h2>
-                <p className="small muted" style={{ margin: 0 }}>
-                  Enter the host&apos;s 6-character PIN to compete from another browser tab or cloud account.
-                </p>
-                <input
-                  type="text"
-                  className="field mono"
-                  value={pinInput}
-                  onChange={(e) =>
-                    setPinInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))
-                  }
-                  placeholder="ENTER 6-CHAR PIN"
-                  maxLength={6}
-                  style={{ letterSpacing: '0.12em', fontWeight: 800 }}
-                />
-                <button type="submit" className="btn btn-mint" disabled={joiningRoom}>
-                  {joiningRoom ? 'Joining...' : 'Join Speaking Room →'}
-                </button>
-
-                {(() => {
-                  const discoverableSpeaking = filterActiveCloudRooms(cloudSpeakingRooms, ['FINISHED']);
-                  if (discoverableSpeaking.length === 0) return null;
-                  return (
-                    <div className="stack-xs" data-testid="speaking-open-rooms-list" style={{ marginTop: 4 }}>
-                      <span className="xs muted" style={{ fontWeight: 700 }}>
-                        🟢 Open Cloud Speaking Rooms ({discoverableSpeaking.length}):
-                      </span>
-                      <div className="row-wrap" style={{ gap: 6 }}>
-                        {discoverableSpeaking.slice(0, 6).map((rm) => (
-                          <button
-                            key={rm.roomCode}
-                            type="button"
-                            className="chip"
-                            disabled={joiningRoom}
-                            onClick={() => void joinRoomByCode(rm.roomCode, 'CLOUD')}
-                          >
-                            🎙️ <span className="mono">{rm.roomCode}</span> · {rm.hostName} ({Object.keys(rm.players || {}).length})
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
-              </form>
-            </div>
-          ) : (
-            <div className="stack-md">
-              <div className="host-pin-hero">
-                <div className="host-pin-hero-top">
-                  <div className="stack-xs" style={{ gap: 2 }}>
-                    <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
-                      <span className="xs" style={{ opacity: 0.85, fontWeight: 800 }}>
-                        {speakingRoomMode === 'CLOUD' ? '☁️ CLOUD' : '📡 LOCAL'}{' '}
-                        {isArabic
-                          ? `غرفة المحادثة · الجولة ${speakingRoom.roundNumber} · ${Object.keys(speakingRoom.players).length} مشارك`
-                          : `SPEAKING ROOM · ROUND ${speakingRoom.roundNumber} · ${Object.keys(speakingRoom.players).length} PLAYER(S)`}
-                      </span>
-                      {speakingRoom.locked ? (
-                        <span
-                          className="badge-pill"
-                          data-testid="speaking-room-locked-badge"
-                          style={{
-                            background: 'rgba(255, 214, 102, 0.94)',
-                            color: '#3A2500',
-                            fontWeight: 800,
-                          }}
-                        >
-                          {isArabic ? '🔒 مغلقة' : '🔒 Locked'}
-                        </span>
-                      ) : null}
-                    </div>
-                    <h2 className="section-title" style={{ margin: 0, color: '#FFFFFF' }}>
-                      {roomChallenge.title}
-                    </h2>
-                  </div>
-                  <div className="row-wrap">
-                    <div className="host-pin-code">{speakingRoom.roomCode}</div>
-                  {speakingRoomMode === 'LOCAL' && speakingRoom.hostUid === currentUid ? (
-                    <button
-                      type="button"
-                      className="btn btn-mint btn-sm"
-                      disabled={bridgingCloud}
-                      onClick={() => void handleConnectSpeakingRoomToCloud()}
-                      data-testid="speaking-connect-cloud-btn"
-                    >
-                      {bridgingCloud ? 'Connecting...' : '☁️ Connect to Cloud'}
-                    </button>
-                  ) : null}
-                  {speakingRoom.hostUid === currentUid ? (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      style={{
-                        background: 'rgba(255,255,255,0.22)',
-                        color: '#FFFFFF',
-                        border: '1px solid rgba(255,255,255,0.38)',
-                      }}
-                      onClick={async () => {
-                        const next = pickRandomSpeakingChallenge({
-                          cefrFilter: speakingRoom.cefrFilter,
-                          categoryFilter: speakingRoom.categoryFilter,
-                          excludeIds: [roomChallenge.id],
-                        });
-                        const nextRound = speakingRoom.roundNumber + 1;
-                        try {
-                          await updateSpeakingRoomChallenge({
-                            challengeId: next.id,
-                            challengeTitle: next.title,
-                            nextRound,
-                          });
-                        } catch (err) {
-                          toast(formatRoomErrorMessage(err, 'Could not advance speaking round.'), 'error');
-                          return;
-                        }
-                        setRoomTranscript('');
-                        setRoomLastEval(null);
-                        setSpeechSnapshot({
-                          ...EMPTY_SPEECH_SNAPSHOT,
-                          speechApiSupported: isSpeechRecognitionAvailable(),
-                        });
-                      }}
-                    >
-                      🎲 Next Round Topic
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="btn btn-danger-soft btn-sm"
-                    onClick={async () => {
-                      stopMicIfActive();
-                      await leaveSpeakingRoom();
-                    }}
-                  >
-                    {isArabic ? 'مغادرة الغرفة' : 'Leave Room'}
-                  </button>
-                  </div>
-                </div>
-                {speakingRoom.hostUid === currentUid ? (
-                  <HostRoomControlDrawer
-                    locked={Boolean(speakingRoom.locked)}
-                    isArabic={isArabic}
-                    players={Object.values(speakingRoom.players || {})
-                      .filter((p) => p.playerUid !== speakingRoom.hostUid && p.playerUid !== currentUid)
-                      .map((p) => ({
-                        uid: p.playerUid,
-                        nickname: p.nickname,
-                        subtitle: `${p.totalScore} pts`,
-                      }))}
-                    onSyncNow={() => void syncSpeakingRoomNow(false)}
-                    onToggleLock={() => void toggleSpeakingRoomLock()}
-                    onKickPlayer={(uid) => {
-                      const target = speakingRoom.players?.[uid];
-                      void kickSpeakingRoomPlayer(uid, target?.nickname || 'Speaker');
-                    }}
-                    testIdPrefix="speaking-host-banner"
-                  />
-                ) : (
-                  <div className="host-pin-hero-controls">
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      data-testid="speaking-player-sync-btn"
-                      onClick={() => void syncSpeakingRoomNow(false)}
-                    >
-                      {isArabic ? '↻ مزامنة' : '↻ Sync'}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {speakingRoomMode === 'LOCAL' &&
-              speakingRoom.hostUid !== currentUid &&
-              speakingRoom.bridgedCloudPin ? (
-                <div className="cloud-bridge-banner">
-                  <span className="small" style={{ fontWeight: 700 }}>
-                    ☁️ Host upgraded this Speaking Room to Cloud (<span className="mono">{speakingRoom.bridgedCloudPin}</span>)!
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => void joinRoomByCode(speakingRoom.bridgedCloudPin || speakingRoom.roomCode, 'CLOUD')}
-                  >
-                    Switch to Cloud Room →
-                  </button>
-                </div>
-              ) : null}
-
-              <div className="host-stage-grid">
-                <div className="stack-md">
-                  <section className="card stack-sm">
-                    <div className="row-between row-wrap">
-                      <span className="xs muted" style={{ fontWeight: 800 }}>
-                        {CATEGORY_LABELS[roomChallenge.category]} · {roomChallenge.cefrLevel}
-                      </span>
-                      <CefrBadge level={roomChallenge.cefrLevel} />
-                    </div>
-                    <p style={{ margin: 0, fontWeight: 600 }}>{roomChallenge.topicPrompt}</p>
-                    <div className="card card-soft-amber small" style={{ padding: 12, fontWeight: 700 }}>
-                      {roomChallenge.scenarioTwist}
-                    </div>
-                    {showArabicCue ? (
-                      <p className="small muted arabic-text" dir="rtl" style={{ margin: 0 }}>
-                        {roomChallenge.arabicCue}
-                      </p>
-                    ) : null}
-
-                    <div className="target-word-grid">
-                      {roomChallenge.targetWords.map((w) => {
-                        const isSelected = (roomSelectedWords.length ? roomSelectedWords : roomChallenge.targetWords).includes(w);
-                        const validation = roomValidationByWord.get(w);
-                        const statusClass =
-                          isSelected && validation ? `status-${validation.status}` : '';
-                        return (
-                          <div
-                            key={w}
-                            className={`target-word-item ${isSelected ? 'is-selected' : 'is-muted'} ${statusClass}`}
-                          >
-                            <button
-                              type="button"
-                              className="target-word-toggle"
-                              aria-pressed={isSelected}
-                              onClick={() => toggleTargetWord(w, setRoomSelectedWords)}
-                            >
-                              <span>
-                                {!isSelected
-                                  ? '+'
-                                  : validation?.status === 'MATCHED'
-                                  ? '✓'
-                                  : validation?.status === 'CLOSE'
-                                  ? '~'
-                                  : '○'}
-                              </span>
-                              <span>{w}</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="target-word-tts"
-                              aria-label={`Pronounce ${w}`}
-                              onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.95 })}
-                            >
-                              🔊
-                            </button>
-                            <button
-                              type="button"
-                              className="target-word-replay-slow"
-                              aria-label={`Pronounce ${w} slowly`}
-                              onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.72 })}
-                            >
-                              🐢 0.72x
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </section>
-
-                  <section className="card stack-sm">
-                    <div className="row-between row-wrap">
-                      <span className="xs muted" style={{ fontWeight: 700 }}>
-                        Milestone Goal:
-                      </span>
-                      <div className="row-wrap" style={{ gap: 6 }}>
-                        {SPEAKING_GOAL_OPTIONS.map((goalOpt) => (
-                          <button
-                            key={goalOpt}
-                            type="button"
-                            className={`chip ${milestoneGoal === goalOpt ? 'selected' : ''}`}
-                            onClick={() => {
-                              sfx.playClick();
-                              setMilestoneGoal(goalOpt);
-                            }}
-                          >
-                            {GOAL_TIER_LABELS[goalOpt] || `${goalOpt} Words`}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="voice-waveform" aria-hidden="true">
-                      {micBands.map((band, idx) => {
-                        const effective = listening ? Math.max(0.14, band) : roomTranscript.trim() ? 0.22 + ((idx % 3) * 0.14) : 0.14 + ((idx % 2) * 0.08);
-                        return (
-                          <div
-                            key={idx}
-                            className="voice-wave-bar"
-                            style={{ height: `${Math.max(4, Math.round(effective * 24))}px` }}
-                          />
-                        );
-                      })}
-                    </div>
-
-                    <div className="pronunciation-lab">
-                      <div className="kpi-strip">
-                        <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                          <span className="xs muted">Pronunciation</span>
-                          <strong className="section-title mono tabular-nums">
-                            {roomLiveAnalysis.pronunciationAccuracyPct}%
-                          </strong>
-                        </div>
-                        <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                          <span className="xs muted">Target Hit</span>
-                          <strong className="section-title mono tabular-nums">
-                            {roomLiveAnalysis.matchedCount}/{roomLiveAnalysis.selectedWords.length}
-                          </strong>
-                        </div>
-                        <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                          <span className="xs muted">Pace</span>
-                          <strong className="section-title mono tabular-nums">
-                            {roomLiveAnalysis.wpm} WPM
-                          </strong>
-                        </div>
-                        <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                          <span className="xs muted">Projected</span>
-                          <strong className="section-title mono tabular-nums">
-                            {roomLiveAnalysis.projectedScore}/100
-                          </strong>
-                        </div>
-                      </div>
-                      <span className="xs" style={{ fontWeight: 600 }}>
-                        💡 {roomLiveAnalysis.liveCoachCue}
-                      </span>
-
-                      {roomLiveAnalysis.matchedCount >= milestoneGoal ? (
-                        <div className="lab-milestone-banner" data-testid="room-lab-milestone-banner">
-                          <span className="small" style={{ fontWeight: 800 }}>
-                            {roomLiveAnalysis.matchedCount}/{milestoneGoal} Target Words Matched —{' '}
-                            {getSpeakingMilestoneTier(milestoneGoal, roomLiveAnalysis.pronunciationAccuracyPct)} Milestone!
-                          </span>
-                          <button
-                            type="button"
-                            className="btn btn-mint btn-sm whitespace-nowrap shrink-0"
-                            onClick={() => {
-                              triggerConfetti('MILESTONE');
-                              setMilestoneModal({
-                                mode: 'ROOM',
-                                summary: buildSpeakingMilestoneSummary(
-                                  roomLiveAnalysis,
-                                  profile.displayName || 'Speaker',
-                                  milestoneGoal
-                                ),
-                              });
-                            }}
-                          >
-                            View Celebration
-                          </button>
-                        </div>
-                      ) : null}
-                    </div>
-
-                    <textarea
-                      dir="auto"
-                      className="field"
-                      rows={4}
-                      value={roomTranscript}
-                      onChange={(e) => setRoomTranscript(e.target.value)}
-                      placeholder="Speak into your mic or type your competitive response..."
-                      aria-label="Live room spoken response"
-                    />
-                    <div className="row-between row-wrap">
-                      <button
-                        type="button"
-                        className={`btn ${listening ? 'btn-secondary' : 'btn-outline'}`}
-                        onClick={() => void toggleMic(setRoomTranscript, roomTranscript)}
-                      >
-                        {listening ? '⏹ Stop Microphone' : '🎤 Start Microphone'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => void handleSubmitRoomTurn()}
-                      >
-                        Submit Turn (+45 XP)
-                      </button>
-                    </div>
-
-                    {roomLastEval ? (
-                      <div className="card card-soft-mint stack-xs" style={{ padding: 12 }}>
-                        <strong>
-                          Scored {roomLastEval.totalScore}/100 · {roomLastEval.pronunciationScore}% pronunciation ({roomLastEval.wordCount} words)
-                        </strong>
-                        <span className="xs muted">{roomLastEval.feedbackSummary}</span>
-                        <span className="xs muted">{roomLastEval.coachTip}</span>
-                      </div>
-                    ) : null}
-                  </section>
-                </div>
-
-                <aside className="card stack-sm">
-                  <h3 className="card-title" style={{ margin: 0 }}>
-                    Live Room Leaderboard
-                  </h3>
-                  {roomPlayersSorted.map((pl, idx) => (
-                    <div key={pl.playerUid} className="reveal-lb-row">
-                      <div className="row" style={{ minWidth: 0 }}>
-                        <span className="reveal-lb-rank">#{idx + 1}</span>
-                        <div className="stack-xs" style={{ gap: 1 }}>
-                          <strong className="small">{pl.nickname}</strong>
-                          <span className="xs muted tabular-nums">
-                            {pl.turnsPlayed} turn(s) · Best {pl.bestTurnScore}/100
-                          </span>
-                        </div>
-                      </div>
-                      <strong className="mono tabular-nums">{pl.totalScore} pts</strong>
-                    </div>
-                  ))}
-                </aside>
-              </div>
-            </div>
-          )}
-
-          {cloudPromptAction ? (
-            <div className="cloud-bridge-banner" data-testid="speaking-cloud-signin-banner">
-              <span className="small" style={{ fontWeight: 700 }}>
-                ☁️ Sign in with Google to host or connect Speaking Rooms across Cloud devices.
-              </span>
-              <div className="row-wrap">
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  disabled={signingInCloud}
-                  onClick={async () => {
-                    setSigningInCloud(true);
-                    try {
-                      await signInWithGoogle(true);
-                      if (cloudPromptAction === 'HOST') {
-                        await createRoomInMode('CLOUD');
-                      } else if (cloudPromptAction === 'BRIDGE' && speakingRoom) {
-                        await handleConnectSpeakingRoomToCloud(true);
-                      } else if (cloudPromptAction === 'JOIN' && pinInput.trim().length === 6) {
-                        await joinRoomByCode(pinInput.trim().toUpperCase(), 'CLOUD');
-                      }
-                      setCloudPromptAction(null);
-                    } catch (err) {
-                      toast(formatRoomErrorMessage(err, 'Google Sign-In did not complete.'), 'error');
-                    } finally {
-                      setSigningInCloud(false);
-                    }
-                  }}
-                >
-                  {signingInCloud ? 'Signing in...' : 'Sign in with Google & Continue'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => setCloudPromptAction(null)}
-                >
-                  Dismiss
-                </button>
-              </div>
-            </div>
-          ) : null}
-        </div>
+        <SpeakingRoomSection
+          isArabic={isArabic}
+          speakingRoom={speakingRoom}
+          speakingRoomMode={speakingRoomMode}
+          currentUid={currentUid}
+          roomModeChoice={roomModeChoice}
+          cefrFilter={cefrFilter}
+          categoryFilter={categoryFilter}
+          creatingRoom={creatingRoom}
+          joiningRoom={joiningRoom}
+          bridgingCloud={bridgingCloud}
+          signingInCloud={signingInCloud}
+          pinInput={pinInput}
+          cloudSpeakingRooms={cloudSpeakingRooms}
+          roomChallenge={roomChallenge}
+          showArabicCue={showArabicCue}
+          roomSelectedWords={roomSelectedWords}
+          roomValidationByWord={roomValidationByWord}
+          milestoneGoal={milestoneGoal}
+          listening={listening}
+          micBands={micBands}
+          roomTranscript={roomTranscript}
+          roomLiveAnalysis={roomLiveAnalysis}
+          roomLastEval={roomLastEval}
+          roomPlayersSorted={roomPlayersSorted}
+          cloudPromptAction={cloudPromptAction}
+          onSetRoomModeChoice={setRoomModeChoice}
+          onSetCefrFilter={setCefrFilter}
+          onSetCategoryFilter={setCategoryFilter}
+          onSetPinInput={setPinInput}
+          onSetMilestoneGoal={setMilestoneGoal}
+          onSetRoomTranscript={setRoomTranscript}
+          onSetSigningInCloud={setSigningInCloud}
+          onSetCloudPromptAction={setCloudPromptAction}
+          onCreateSpeakingRoom={handleCreateSpeakingRoom}
+          onCreateRoomInMode={createRoomInMode}
+          onJoinSpeakingRoom={handleJoinSpeakingRoom}
+          onJoinRoomByCode={joinRoomByCode}
+          onConnectCloud={handleConnectSpeakingRoomToCloud}
+          onNextRoundTopic={async () => {
+            if (!speakingRoom) return;
+            const next = pickRandomSpeakingChallenge({
+              cefrFilter: speakingRoom.cefrFilter,
+              categoryFilter: speakingRoom.categoryFilter,
+              excludeIds: [roomChallenge.id],
+            });
+            const nextRound = speakingRoom.roundNumber + 1;
+            try {
+              await updateSpeakingRoomChallenge({
+                challengeId: next.id,
+                challengeTitle: next.title,
+                nextRound,
+              });
+            } catch (err) {
+              toast(
+                formatRoomErrorMessage(
+                  err,
+                  isArabic ? 'تعذّر بدء الجولة التالية.' : 'Could not advance speaking round.'
+                ),
+                'error'
+              );
+              return;
+            }
+            setRoomTranscript('');
+            setRoomLastEval(null);
+            setSpeechSnapshot({
+              ...EMPTY_SPEECH_SNAPSHOT,
+              speechApiSupported: isSpeechRecognitionAvailable(),
+            });
+          }}
+          onLeaveRoom={async () => {
+            stopMicIfActive();
+            await leaveSpeakingRoom();
+          }}
+          onSyncNow={() => void syncSpeakingRoomNow(false)}
+          onToggleLock={() => void toggleSpeakingRoomLock()}
+          onKickPlayer={(uid, nickname) => void kickSpeakingRoomPlayer(uid, nickname)}
+          onToggleTargetWord={(w) => toggleTargetWord(w, setRoomSelectedWords)}
+          onToggleMic={() => void toggleMic(setRoomTranscript, roomTranscript)}
+          onSubmitRoomTurn={handleSubmitRoomTurn}
+          onOpenMilestoneCelebration={() => {
+            triggerConfetti('MILESTONE');
+            setMilestoneModal({
+              mode: 'ROOM',
+              summary: buildSpeakingMilestoneSummary(
+                roomLiveAnalysis,
+                profile.displayName || (isArabic ? 'متحدث' : 'Speaker'),
+                milestoneGoal
+              ),
+            });
+          }}
+          onSignInWithGoogle={signInWithGoogle}
+          onPlayClick={() => sfx.playClick()}
+          onToast={toast}
+        />
       ) : null}
 
       <SpeakingMilestoneModal
         open={Boolean(milestoneModal)}
         summary={milestoneModal?.summary || null}
         pronunciationStreak={profile.pronunciationStreak || 0}
+        isArabic={isArabic}
         submitLabel={
-          milestoneModal?.mode === 'ROOM' ? 'Submit Turn (+45 XP)' : 'Submit & Score Turn →'
+          milestoneModal?.mode === 'ROOM'
+            ? isArabic
+              ? 'إرسال الدور (15–55 XP)'
+              : 'Submit Turn (15–55 XP)'
+            : isArabic
+            ? 'إرسال وتقييم الدور ←'
+            : 'Submit & Score Turn →'
         }
         onClose={() => setMilestoneModal(null)}
         onSubmitTurn={() => {

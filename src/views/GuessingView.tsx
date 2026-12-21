@@ -78,7 +78,7 @@ export const GuessingView: React.FC = () => {
     [outcomes]
   );
 
-  const xpEarned = Math.max(20, gotCount * 18 + bestStreak * 4);
+  const xpEarned = gotCount === 0 ? 5 : Math.max(10, gotCount * 15 + bestStreak * 4);
   const recapStats = useMemo(
     () =>
       computeRoundRecapStats({

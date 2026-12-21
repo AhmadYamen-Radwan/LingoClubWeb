@@ -9,6 +9,7 @@ import {
 import { CefrBadge } from '../components/CefrBadge';
 import { RoundRecapCard } from '../components/RoundRecapCard';
 import { computeRoundRecapStats, RecapReviewItem } from '../utils/gameRecap';
+import { computePuzzleReward } from '../utils/activityRewards';
 import { shuffleAvoidingFirst, shuffleWithRng } from '../utils/randomization';
 import { ttsSpeaker } from '../services/speechMedia';
 
@@ -54,6 +55,7 @@ export const PuzzlesView: React.FC = () => {
   const [pickedIndices, setPickedIndices] = useState<number[]>([]);
   const [sentenceSolved, setSentenceSolved] = useState(false);
   const [showSentenceHint, setShowSentenceHint] = useState(false);
+  const [sentenceMistakes, setSentenceMistakes] = useState(0);
 
   // Pair Match state
   const [matchIdx, setMatchIdx] = useState(0);
@@ -63,7 +65,7 @@ export const PuzzlesView: React.FC = () => {
   const [selLeft, setSelLeft] = useState<string | null>(null);
   const [matchedPairs, setMatchedPairs] = useState<string[]>([]);
   const [wrongRightFlash, setWrongRightFlash] = useState<string | null>(null);
-  const [matchHadMistake, setMatchHadMistake] = useState(false);
+  const [matchMistakes, setMatchMistakes] = useState(0);
 
   // Cloze Fill state
   const [clozeIdx, setClozeIdx] = useState(0);
@@ -107,6 +109,8 @@ export const PuzzlesView: React.FC = () => {
       setSessionXp((x) => x + xpDelta);
     } else {
       setStreak(0);
+      if (scoreDelta > 0) setSessionScore((s) => s + scoreDelta);
+      if (xpDelta > 0) setSessionXp((x) => x + xpDelta);
     }
   };
 
@@ -136,10 +140,11 @@ export const PuzzlesView: React.FC = () => {
     setPickedIndices([]);
     setSentenceSolved(false);
     setShowSentenceHint(false);
+    setSentenceMistakes(0);
     setMatchIdx(0);
     setMatchedPairs([]);
     setSelLeft(null);
-    setMatchHadMistake(false);
+    setMatchMistakes(0);
     setClozeIdx(0);
     setClozePick(null);
     setShowClozeHint(false);
@@ -162,13 +167,14 @@ export const PuzzlesView: React.FC = () => {
       setSentIdx(0);
       setPickedIndices([]);
       setSentenceSolved(false);
+      setSentenceMistakes(0);
       setTab('SENTENCE');
     } else if (missedMatch.length > 0) {
       setMatchQueue(missedMatch);
       setMatchIdx(0);
       setMatchedPairs([]);
       setSelLeft(null);
-      setMatchHadMistake(false);
+      setMatchMistakes(0);
       setTab('MATCH');
     } else if (missedCloze.length > 0) {
       setClozeQueue(missedCloze);
@@ -446,6 +452,10 @@ export const PuzzlesView: React.FC = () => {
                   const target = curSentence.tokens.join(' ');
                   const itemId = `sent_${curSentence.tokens.join('_')}`;
                   if (builtSentence.trim() === target.trim()) {
+                    const reward = computePuzzleReward('SENTENCE', {
+                      mistakes: sentenceMistakes,
+                      usedHint: showSentenceHint,
+                    });
                     sfx.playSuccess();
                     triggerConfetti();
                     setSentenceSolved(true);
@@ -453,22 +463,28 @@ export const PuzzlesView: React.FC = () => {
                       {
                         id: itemId,
                         label: target,
-                        status: 'MASTERED',
+                        status: sentenceMistakes > 0 ? 'MISSED' : 'MASTERED',
                         speakText: target,
                       },
-                      85,
-                      30
+                      reward.score,
+                      reward.xpDelta
                     );
                     void awardActivity({
                       activityType: ActivityType.PUZZLE,
                       title: 'Word Forge · Sentence Builder',
                       cefrLevel: curSentence.cefrLevel,
-                      score: 85,
-                      xpDelta: 30,
+                      score: reward.score,
+                      xpDelta: reward.xpDelta,
                       wordsPracticed: curSentence.tokens.length,
                     });
-                    toast(isArabic ? 'إجابة مثالية! +30 XP' : 'Spot on! +30 XP', 'info');
+                    toast(
+                      isArabic
+                        ? `إجابة صحيحة! ${reward.score}/100 · +${reward.xpDelta} XP`
+                        : `Spot on! ${reward.score}/100 · +${reward.xpDelta} XP`,
+                      'info'
+                    );
                   } else {
+                    setSentenceMistakes((m) => m + 1);
                     sfx.playError();
                     recordOutcome(
                       {
@@ -519,6 +535,7 @@ export const PuzzlesView: React.FC = () => {
                     setPickedIndices([]);
                     setSentenceSolved(false);
                     setShowSentenceHint(false);
+                    setSentenceMistakes(0);
                   }}
                 >
                   {isArabic ? 'اللغز التالي ←' : 'Next Puzzle →'}
@@ -595,32 +612,35 @@ export const PuzzlesView: React.FC = () => {
                         setMatchedPairs(next);
                         setSelLeft(null);
                         if (next.length === curMatch.pairs.length) {
+                          const reward = computePuzzleReward('MATCH', { mistakes: matchMistakes });
                           triggerConfetti();
                           recordOutcome(
                             {
                               id: `match_${curMatch.title}`,
                               label: curMatch.title,
-                              status: matchHadMistake ? 'MISSED' : 'MASTERED',
+                              status: matchMistakes > 0 ? 'MISSED' : 'MASTERED',
                             },
-                            120,
-                            40
+                            reward.score,
+                            reward.xpDelta
                           );
                           void awardActivity({
                             activityType: ActivityType.PUZZLE,
                             title: `Pair Match · ${curMatch.title}`,
                             cefrLevel: curMatch.cefrLevel,
-                            score: 120,
-                            xpDelta: 40,
+                            score: reward.score,
+                            xpDelta: reward.xpDelta,
                             wordsPracticed: curMatch.pairs.length,
                           });
                           toast(
-                            isArabic ? 'تمت مطابقة كل الأزواج! +40 XP' : 'All pairs matched! +40 XP',
+                            isArabic
+                              ? `تمت مطابقة كل الأزواج! ${reward.score}/100 · +${reward.xpDelta} XP`
+                              : `All pairs matched! ${reward.score}/100 · +${reward.xpDelta} XP`,
                             'info'
                           );
                         }
                       } else {
                         sfx.playError();
-                        setMatchHadMistake(true);
+                        setMatchMistakes((m) => m + 1);
                         setWrongRightFlash(rightText);
                         window.setTimeout(() => setWrongRightFlash(null), 500);
                         if (matchObj) {
@@ -660,7 +680,7 @@ export const PuzzlesView: React.FC = () => {
                 setMatchIdx((i) => i + 1);
                 setMatchedPairs([]);
                 setSelLeft(null);
-                setMatchHadMistake(false);
+                setMatchMistakes(0);
               }}
             >
               {isArabic ? 'المجموعة التالية ←' : 'Next Set →'}
@@ -724,6 +744,7 @@ export const PuzzlesView: React.FC = () => {
                     setClozePick(opt);
                     const fullSentence = `${curCloze.before || curCloze.beforeBlank || ''} ${target} ${curCloze.after || curCloze.afterBlank || ''}`.trim();
                     if (opt === target) {
+                      const reward = computePuzzleReward('CLOZE', { usedHint: showClozeHint });
                       sfx.playSuccess();
                       recordOutcome(
                         {
@@ -732,15 +753,15 @@ export const PuzzlesView: React.FC = () => {
                           status: 'MASTERED',
                           speakText: fullSentence,
                         },
-                        70,
-                        25
+                        reward.score,
+                        reward.xpDelta
                       );
                       void awardActivity({
                         activityType: ActivityType.PUZZLE,
                         title: 'Word Forge · Cloze Fill',
                         cefrLevel: curCloze.cefrLevel,
-                        score: 70,
-                        xpDelta: 25,
+                        score: reward.score,
+                        xpDelta: reward.xpDelta,
                         wordsPracticed: 1,
                       });
                     } else {

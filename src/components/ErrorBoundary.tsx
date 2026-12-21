@@ -20,11 +20,21 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
 
   render() {
     if (this.state.hasError) {
+      const isArabic =
+        typeof document !== 'undefined' &&
+        (document.documentElement.dir === 'rtl' ||
+          document.documentElement.lang.toLowerCase().startsWith('ar'));
       return (
-        <div className="app-root" style={{ paddingTop: 48 }}>
+        <div
+          dir={isArabic ? 'rtl' : 'ltr'}
+          className={`app-root ${isArabic ? 'arabic-text' : ''}`}
+          style={{ paddingTop: 48 }}
+        >
           <div className="card stack-md" role="alert">
-            <h1 className="section-title">Something slipped out of sync</h1>
-            <p className="muted">{this.state.message}</p>
+            <h1 className="section-title">
+              {isArabic ? 'حدث خلل مؤقت في الواجهة' : 'Something slipped out of sync'}
+            </h1>
+            <p className="muted bidi-auto" dir="auto">{this.state.message}</p>
             <div className="row-wrap">
               <button
                 type="button"
@@ -34,7 +44,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
                   window.location.href = '/?view=home';
                 }}
               >
-                Reload Home Studio
+                {isArabic ? 'إعادة تحميل الصفحة الرئيسية' : 'Reload Home Studio'}
               </button>
             </div>
           </div>

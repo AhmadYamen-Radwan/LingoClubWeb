@@ -296,7 +296,7 @@ test('applyUserProgressUpdate atomically increments XP, high scores, and dedupli
   assert.deepEqual(updated.earnedBadges, ['first_quiz', 'vocab_10', 'streak_3']);
 });
 
-test('calculateMasterQuestionAnswerOutcome validates MC against master question and computes speed-adjusted points', () => {
+test('calculateMasterQuestionAnswerOutcome validates answers against master question with exact pure-speed parity', () => {
   const mcQuestion = {
     prompt: 'Which word means resilient?',
     options: ['Fragile', 'Adaptable', 'Indifferent', 'Static'],
@@ -306,7 +306,7 @@ test('calculateMasterQuestionAnswerOutcome validates MC against master question 
     tip: 'Adaptable means able to adjust.',
   };
 
-  // Client claims false or 9999 points, but selectedIndex=1 matches master correctIndex=1 at 4s elapsed
+  // Client claims false or 10 points, but selectedIndex=1 matches master correctIndex=1 at 4s elapsed
   const startedAt = 100_000;
   const correctRes = calculateMasterQuestionAnswerOutcome({
     question: mcQuestion,
@@ -319,7 +319,31 @@ test('calculateMasterQuestionAnswerOutcome validates MC against master question 
   });
   assert.equal(correctRes.correct, true);
   assert.equal(correctRes.nextStreak, 2);
-  assert.ok(correctRes.pointsEarned >= 800 && correctRes.pointsEarned <= 2000);
+  // 500 + Math.round(500 * (16 / 20)) = 900 exact parity with Solo/Local
+  assert.equal(correctRes.pointsEarned, 900);
+
+  // Millisecond precision: faster player (1200ms) strictly beats slower player (1800ms) even with 0 streak vs 5 streak
+  const fastPlayer = calculateMasterQuestionAnswerOutcome({
+    question: mcQuestion,
+    questionStartedAtMs: startedAt,
+    answeredAtMs: startedAt + 1_200,
+    prevStreak: 0,
+    selectedIndex: 1,
+    clientCorrect: true,
+    clientPointsEarned: 0,
+  });
+  const slowPlayer = calculateMasterQuestionAnswerOutcome({
+    question: mcQuestion,
+    questionStartedAtMs: startedAt,
+    answeredAtMs: startedAt + 1_800,
+    prevStreak: 5,
+    selectedIndex: 1,
+    clientCorrect: true,
+    clientPointsEarned: 1000,
+  });
+  assert.ok(fastPlayer.pointsEarned > slowPlayer.pointsEarned);
+  assert.equal(fastPlayer.pointsEarned, 970);
+  assert.equal(slowPlayer.pointsEarned, 955);
 
   // Spoofed clientCorrect=true with wrong selectedIndex=0 must still fail and award 0 points
   const spoofedWrong = calculateMasterQuestionAnswerOutcome({
@@ -335,6 +359,20 @@ test('calculateMasterQuestionAnswerOutcome validates MC against master question 
   assert.equal(spoofedWrong.pointsEarned, 0);
   assert.equal(spoofedWrong.nextStreak, 0);
 
+  // POLL returns flat 250 participation points regardless of speed
+  const pollOutcome = calculateMasterQuestionAnswerOutcome({
+    question: { prompt: 'Vote', options: ['Tea', 'Coffee'], correctIndex: 0, type: 'POLL', timeLimitSec: 20 },
+    questionStartedAtMs: startedAt,
+    answeredAtMs: startedAt + 500,
+    prevStreak: 2,
+    selectedIndex: 1,
+    clientCorrect: false,
+    clientPointsEarned: 1000,
+  });
+  assert.equal(pollOutcome.correct, true);
+  assert.equal(pollOutcome.pointsEarned, 250);
+  assert.equal(pollOutcome.nextStreak, 2);
+
   // SLIDE question always marks ready with 0 points and preserves streak safely
   const slideOutcome = calculateMasterQuestionAnswerOutcome({
     question: { prompt: 'Briefing', options: ['Continue'], correctIndex: 0, type: 'SLIDE' },
@@ -348,23 +386,53 @@ test('calculateMasterQuestionAnswerOutcome validates MC against master question 
   assert.equal(slideOutcome.pointsEarned, 0);
   assert.equal(slideOutcome.nextStreak, 2);
 
-  // TYPE_ANSWER respects bounded clientPointsEarned within streak ceiling
-  const typedOutcome = calculateMasterQuestionAnswerOutcome({
-    question: {
-      prompt: 'Type the synonym',
-      options: ['eloquent'],
-      correctIndex: 0,
-      type: 'TYPE_ANSWER',
-      timeLimitSec: 20,
-    },
+  // TYPE_ANSWER verifies typedAnswer when supplied and rejects wrong answers
+  const typeQuestion = {
+    prompt: 'Type the synonym',
+    options: ['eloquent'],
+    acceptedAnswers: ['eloquent'],
+    correctIndex: 0,
+    type: 'TYPE_ANSWER' as const,
+    timeLimitSec: 20,
+  };
+  const wrongTyped = calculateMasterQuestionAnswerOutcome({
+    question: typeQuestion,
+    questionStartedAtMs: startedAt,
+    answeredAtMs: startedAt + 1_000,
+    prevStreak: 2,
+    selectedIndex: 0,
+    typedAnswer: 'clumsy',
+    clientCorrect: true,
+    clientPointsEarned: 9999,
+  });
+  assert.equal(wrongTyped.correct, false);
+  assert.equal(wrongTyped.pointsEarned, 0);
+  assert.equal(wrongTyped.nextStreak, 0);
+
+  const rightTyped = calculateMasterQuestionAnswerOutcome({
+    question: typeQuestion,
+    questionStartedAtMs: startedAt,
+    answeredAtMs: startedAt + 5_000,
+    prevStreak: 0,
+    selectedIndex: 0,
+    typedAnswer: ' Eloquent! ',
+    clientCorrect: false,
+    clientPointsEarned: 9999,
+  });
+  assert.equal(rightTyped.correct, true);
+  assert.equal(rightTyped.pointsEarned, 875);
+
+  // Missing questionStartedAtMs falls back to capped ceiling <= 1000
+  const fallbackTyped = calculateMasterQuestionAnswerOutcome({
+    question: typeQuestion,
     prevStreak: 0,
     answeredAtMs: startedAt,
     selectedIndex: 0,
     clientCorrect: true,
     clientPointsEarned: 9999,
   });
-  assert.equal(typedOutcome.correct, true);
-  assert.ok(typedOutcome.pointsEarned > 0 && typedOutcome.pointsEarned <= 1150);
+  assert.equal(fallbackTyped.correct, true);
+  assert.equal(fallbackTyped.pointsEarned, 1000);
 });
 
 test('sanitizeMasterLeaderboardEntries and computeLeaderboardSignature normalize standings for Firestore master state', () => {

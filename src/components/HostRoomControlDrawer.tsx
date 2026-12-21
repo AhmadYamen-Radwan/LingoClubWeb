@@ -13,9 +13,6 @@ export interface HostRoomControlDrawerProps {
   onSyncNow?: () => void;
   onToggleLock: () => void;
   onKickPlayer: (uid: string) => void;
-  showProjectorButton?: boolean;
-  projectorMode?: boolean;
-  onToggleProjector?: () => void;
   testIdPrefix?: string;
 }
 
@@ -26,9 +23,6 @@ export const HostRoomControlDrawer: React.FC<HostRoomControlDrawerProps> = ({
   onSyncNow,
   onToggleLock,
   onKickPlayer,
-  showProjectorButton = false,
-  projectorMode = false,
-  onToggleProjector,
   testIdPrefix = 'host-banner',
 }) => {
   const [kickDrawerOpen, setKickDrawerOpen] = useState(false);
@@ -57,22 +51,6 @@ export const HostRoomControlDrawer: React.FC<HostRoomControlDrawerProps> = ({
             onClick={onSyncNow}
           >
             {isArabic ? '↻ مزامنة' : '↻ Sync'}
-          </button>
-        ) : null}
-        {showProjectorButton && onToggleProjector ? (
-          <button
-            type="button"
-            className={`btn btn-sm ${projectorMode ? 'btn-primary' : 'btn-outline'}`}
-            data-testid={`${testIdPrefix}-projector-btn`}
-            onClick={onToggleProjector}
-          >
-            {projectorMode
-              ? isArabic
-                ? '✕ خروج العرض'
-                : '✕ Exit Projector'
-              : isArabic
-              ? '🖥️ وضع العرض'
-              : '🖥️ Projector'}
           </button>
         ) : null}
         <button

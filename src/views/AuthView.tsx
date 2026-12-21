@@ -132,12 +132,12 @@ export const AuthView: React.FC = () => {
             <img
               className="auth-hero-bg"
               src="/assets/img_hero_studio.jpg"
-              alt="LingoClub social English and Arabic learning studio"
+              alt={isArabic ? 'استوديو LingoClub لتعلّم الإنجليزية والعربية معاً' : 'LingoClub social English and Arabic learning studio'}
             />
             <div className="auth-hero-scrim" aria-hidden="true" />
             <div className="auth-hero-content stack-md">
               <div className="row-between row-wrap" style={{ gap: 10 }}>
-                <span className="auth-hero-eyebrow">{a.heroEyebrow}</span>
+                <span className={`auth-hero-eyebrow ${isArabic ? 'arabic-text' : ''}`}>{a.heroEyebrow}</span>
                 <LanguageToggle variant="intro" testId="auth-intro-language-toggle" />
               </div>
 
@@ -167,7 +167,7 @@ export const AuthView: React.FC = () => {
             {a.showcaseCards.map((item) => (
               <article key={item.id} className="auth-showcase-card">
                 <div className="auth-showcase-thumb">
-                  <img src={item.image} alt={item.title} loading="lazy" />
+                  <img src={item.image} alt={item.title} loading="lazy" decoding="async" />
                   <span className={`auth-showcase-tag ${isArabic ? 'arabic-text' : ''}`}>
                     {item.tag}
                   </span>
@@ -343,16 +343,28 @@ export const AuthView: React.FC = () => {
                   onChange={(e) => setNickname(e.target.value)}
                   placeholder={a.displayNamePlaceholder}
                   maxLength={40}
+                  aria-describedby="auth-nickname-hint"
                 />
+                <span id="auth-nickname-hint" className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                  {nickname.trim()
+                    ? isArabic
+                      ? `ستدخل باسم «${nickname.trim()}» (يمكنك تغييره لاحقاً من الملف الشخصي).`
+                      : `Joining as “${nickname.trim()}” (you can change this anytime in Profile).`
+                    : isArabic
+                      ? `اترك الحقل فارغاً للدخول باسم «${a.defaultOfflineName}».`
+                      : `Leave blank to join as “${a.defaultOfflineName}”.`}
+                </span>
               </div>
 
               <div className="stack-xs">
                 <span className={`field-label ${isArabic ? 'arabic-text' : ''}`}>{a.cefrLabel}</span>
-                <div className="row-wrap">
+                <div className="row-wrap" role="group" aria-label={a.cefrLabel}>
                   {CEFR_LEVELS.map((lvl) => (
                     <button
                       key={lvl}
                       type="button"
+                      aria-pressed={selectedCefr === lvl}
+                      data-testid={`auth-cefr-chip-${lvl.toLowerCase()}`}
                       className={`chip ${selectedCefr === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                       onClick={() => {
                         play('button-click');

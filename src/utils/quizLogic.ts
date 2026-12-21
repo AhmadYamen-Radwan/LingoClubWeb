@@ -111,14 +111,14 @@ export function computeQuizPointsEarned(
   isCorrect: boolean,
   timeRemainingSec: number,
   totalLimitSec: number,
-  currentStreak: number
+  _currentStreak = 0
 ): number {
   if (!isCorrect) return 0;
-  const safeLimit = Math.max(totalLimitSec, 1);
-  const ratio = Math.min(Math.max(timeRemainingSec / safeLimit, 0), 1);
+  const safeLimit = Math.max(Number(totalLimitSec) || 0, 1);
+  const safeRemaining = Math.max(0, Number(timeRemainingSec) || 0);
+  const ratio = Math.min(Math.max(safeRemaining / safeLimit, 0), 1);
   const speedBonus = Math.round(500 * ratio);
-  const streakBonus = Math.min(Math.max(currentStreak, 0), 5) * 50;
-  return 500 + speedBonus + streakBonus;
+  return 500 + speedBonus;
 }
 
 export function computeQuizPointsForQuestion(
@@ -143,13 +143,12 @@ export function computeQuizPointsForQuestion(
 }
 
 /**
- * Returns the streak bonus points already included in a correct answer scored
- * while reaching `resultingStreak` (matches `computeQuizPointsEarned` cap of 5 * 50 = 250).
+ * Per-question scoring is strictly speed-based (500–1000 pts) so the fastest
+ * correct player always earns the highest points regardless of prior streak.
+ * Streaks remain tracked for momentum and "On Fire" badges.
  */
-export function computeQuizStreakBonus(resultingStreak: number, isCorrect: boolean): number {
-  if (!isCorrect) return 0;
-  const priorStreak = Math.max(0, Math.floor(Number(resultingStreak || 0)) - 1);
-  return Math.min(priorStreak, 5) * 50;
+export function computeQuizStreakBonus(_resultingStreak: number, _isCorrect: boolean): number {
+  return 0;
 }
 
 /**
@@ -233,6 +232,34 @@ export function sanitizeMediaUrl(raw: unknown): string {
     return '';
   }
   return '';
+}
+
+export function computeLiveQuestionRemainingSecPrecise({
+  limitSec,
+  questionStartedAtMs,
+  paused = false,
+  pausedRemainingSec,
+  nowMs = Date.now(),
+}: {
+  limitSec: number;
+  questionStartedAtMs?: number;
+  paused?: boolean;
+  pausedRemainingSec?: number;
+  nowMs?: number;
+}): number {
+  const safeLimit = Math.max(0, Math.min(120, Number(limitSec) || 0));
+  if (safeLimit === 0) return 0;
+  if (paused) {
+    const frozen = Number(pausedRemainingSec);
+    if (Number.isFinite(frozen)) {
+      return Math.max(0, Math.min(safeLimit, frozen));
+    }
+    return safeLimit;
+  }
+  const startedAt = Number(questionStartedAtMs || 0);
+  if (!startedAt) return safeLimit;
+  const elapsedSec = Math.max(0, (nowMs - startedAt) / 1000);
+  return Math.max(0, Math.min(safeLimit, safeLimit - elapsedSec));
 }
 
 export function computeLiveQuestionRemainingSec({
@@ -518,16 +545,18 @@ export function resolveQuestionLimitSec(
   return DIFFICULTY_CONFIG[difficulty]?.timeLimitSec ?? 20;
 }
 
+function compareRoomStandings(a: RoomPlayer, b: RoomPlayer): number {
+  const scoreDiff = Number(b.score || 0) - Number(a.score || 0);
+  if (scoreDiff !== 0) return scoreDiff;
+  const deltaDiff = Number(b.lastPointsEarned || 0) - Number(a.lastPointsEarned || 0);
+  if (deltaDiff !== 0) return deltaDiff;
+  const streakDiff = Number(b.streak || 0) - Number(a.streak || 0);
+  if (streakDiff !== 0) return streakDiff;
+  return String(a.nickname || '').localeCompare(String(b.nickname || ''));
+}
+
 export function buildRoomLeaderboardEntries(players: RoomPlayer[] = []): RoomPlayer[] {
-  return [...players]
-    .sort((a, b) => {
-      const scoreDiff = Number(b.score || 0) - Number(a.score || 0);
-      if (scoreDiff !== 0) return scoreDiff;
-      const deltaDiff = Number(b.lastPointsEarned || 0) - Number(a.lastPointsEarned || 0);
-      if (deltaDiff !== 0) return deltaDiff;
-      return String(a.nickname || '').localeCompare(String(b.nickname || ''));
-    })
-    .slice(0, 25);
+  return [...players].sort(compareRoomStandings).slice(0, 25);
 }
 
 /**
@@ -555,15 +584,7 @@ export function buildRevealLeaderboardStandings(
     byUid.set(uid, { ...player, uid, playerUid: uid });
   }
 
-  const sorted = Array.from(byUid.values()).sort((a, b) => {
-    const scoreDiff = Number(b.score || 0) - Number(a.score || 0);
-    if (scoreDiff !== 0) return scoreDiff;
-    const streakDiff = Number(b.streak || 0) - Number(a.streak || 0);
-    if (streakDiff !== 0) return streakDiff;
-    const deltaDiff = Number(b.lastPointsEarned || 0) - Number(a.lastPointsEarned || 0);
-    if (deltaDiff !== 0) return deltaDiff;
-    return String(a.nickname || '').localeCompare(String(b.nickname || ''));
-  });
+  const sorted = Array.from(byUid.values()).sort(compareRoomStandings);
 
   return sorted.map((p, index) => {
     const uid = String(p.playerUid || p.uid || '');

@@ -20,6 +20,7 @@ import android.webkit.WebViewClient
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.InputStream
 
 class MainActivity : Activity() {
@@ -37,6 +38,10 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        runCatching {
+            File(cacheDir, "WebView/Default/HTTP Cache/Code Cache/js").mkdirs()
+        }
 
         webView = WebView(this).apply {
             layoutParams = ViewGroup.LayoutParams(

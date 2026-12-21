@@ -61,14 +61,15 @@ export const AchievementSystem: React.FC = () => {
 
   return (
     <section
-      className="card stack-md"
+      className={`card stack-md ${isArabic ? 'arabic-text' : ''}`}
+      dir={isArabic ? 'rtl' : 'ltr'}
       aria-label={tr('Achievement System and Mastery Ranks', 'نظام الإنجازات والرتب')}
       data-testid="achievement-system"
     >
       {/* Header & Unlock Summary */}
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
-          <h2 className="card-title" style={{ margin: 0 }}>
+          <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
             {tr('🎖️ Achievement & Rank System', '🎖️ نظام الإنجازات والرتب')}
           </h2>
           <span className="xs muted">
@@ -200,6 +201,9 @@ export const AchievementSystem: React.FC = () => {
           <button
             key={tabKey}
             type="button"
+            role="tab"
+            aria-selected={filter === tabKey}
+            data-testid={`achievement-filter-${tabKey.toLowerCase()}`}
             className={`chip ${filter === tabKey ? 'selected' : ''}`}
             onClick={() => {
               sfx.playClick();

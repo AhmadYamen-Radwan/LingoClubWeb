@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildRevealLeaderboardStandings,
+  buildRoomLeaderboardEntries,
   buildSoloBlitzStandings,
   computeAdaptiveDifficulty,
   computeAnswerDistribution,
   computeLiveQuestionRemainingSec,
+  computeLiveQuestionRemainingSecPrecise,
   computeQuizPointsEarned,
   computeQuizPointsForQuestion,
   convertQuizToFlashcardDeck,
@@ -28,14 +30,88 @@ import { parseKahootCsv, quizToKahootCsv } from './gameLogic';
 import { buildOfflineQuizDraft } from '../services/aiService';
 import { DifficultyLevel, QuizPack, QuizQuestion, RoomPlayer, RoomStatus } from '../types';
 
-test('computeQuizPointsEarned calculates base, speed bonus, and capped streak bonus', () => {
+test('computeQuizPointsEarned uses pure fair speed scoring so faster answers always win regardless of streak', () => {
   assert.equal(computeQuizPointsEarned(false, 20, 20, 5), 0);
-  // Full speed + 0 streak => 500 + 500 + 0 = 1000
+  // Full speed + 0 streak => 500 + 500 = 1000
   assert.equal(computeQuizPointsEarned(true, 20, 20, 0), 1000);
-  // Half time + streak 3 => 500 + 250 + 150 = 900
-  assert.equal(computeQuizPointsEarned(true, 10, 20, 3), 900);
-  // Streak capped at 5 => 500 + 0 + 250 = 750
-  assert.equal(computeQuizPointsEarned(true, 0, 20, 12), 750);
+  // Half time + streak 3 => 500 + 250 = 750 (streak never inflates points)
+  assert.equal(computeQuizPointsEarned(true, 10, 20, 3), 750);
+  // 0s left + streak 12 => 500 + 0 = 500
+  assert.equal(computeQuizPointsEarned(true, 0, 20, 12), 500);
+  // Faster player with 0 streak ALWAYS outscores slower player with 5 streak
+  const fasterNoStreak = computeQuizPointsEarned(true, 16, 20, 0);
+  const slowerHighStreak = computeQuizPointsEarned(true, 14, 20, 5);
+  assert.ok(fasterNoStreak > slowerHighStreak);
+});
+
+test('computeLiveQuestionRemainingSecPrecise distinguishes sub-second answers so fastest player earns more points', () => {
+  const start = 1_000_000;
+  const remFast = computeLiveQuestionRemainingSecPrecise({
+    limitSec: 20,
+    questionStartedAtMs: start,
+    paused: false,
+    nowMs: start + 1_200,
+  });
+  const remSlow = computeLiveQuestionRemainingSecPrecise({
+    limitSec: 20,
+    questionStartedAtMs: start,
+    paused: false,
+    nowMs: start + 1_800,
+  });
+  assert.ok(remFast > remSlow);
+  assert.equal(remFast, 18.8);
+  assert.equal(remSlow, 18.2);
+  const fastPoints = computeQuizPointsEarned(true, remFast, 20, 0);
+  const slowPoints = computeQuizPointsEarned(true, remSlow, 20, 10);
+  assert.ok(fastPoints > slowPoints, `Expected fast (${fastPoints}) > slow (${slowPoints})`);
+
+  // Paused returns exact pausedRemainingSec clamped to [0, limitSec]
+  assert.equal(
+    computeLiveQuestionRemainingSecPrecise({
+      limitSec: 20,
+      questionStartedAtMs: start,
+      paused: true,
+      pausedRemainingSec: 12.5,
+      nowMs: start + 50_000,
+    }),
+    12.5
+  );
+});
+
+test('buildRoomLeaderboardEntries and buildRevealLeaderboardStandings share identical tie-break order', () => {
+  const players: RoomPlayer[] = [
+    {
+      uid: 'slow_streak',
+      playerUid: 'slow_streak',
+      nickname: 'Alpha',
+      avatarColor: 'INDIGO',
+      score: 1500,
+      streak: 5,
+      lastAnswerIndex: 0,
+      lastAnsweredQuestion: 1,
+      lastAnswerCorrect: true,
+      lastPointsEarned: 600,
+    },
+    {
+      uid: 'fast_nostreak',
+      playerUid: 'fast_nostreak',
+      nickname: 'Zeta',
+      avatarColor: 'MINT',
+      score: 1500,
+      streak: 1,
+      lastAnswerIndex: 0,
+      lastAnsweredQuestion: 1,
+      lastAnswerCorrect: true,
+      lastPointsEarned: 950,
+    },
+  ];
+
+  const roomBoard = buildRoomLeaderboardEntries(players);
+  const revealBoard = buildRevealLeaderboardStandings(players, [], 1, 'slow_streak');
+  assert.equal(roomBoard[0].playerUid, 'fast_nostreak');
+  assert.equal(revealBoard[0].playerUid, 'fast_nostreak');
+  assert.equal(roomBoard[1].playerUid, 'slow_streak');
+  assert.equal(revealBoard[1].playerUid, 'slow_streak');
 });
 
 test('computeAdaptiveDifficulty scales smoothly across Easy/Medium/Hard', () => {
@@ -140,7 +216,7 @@ test('computeQuizPointsForQuestion handles SLIDE (0 pts), POLL (250 participatio
   assert.deepEqual(computeQuizPointsForQuestion(slide, true, 10, 20, 4), { points: 0, nextStreak: 4 });
   assert.deepEqual(computeQuizPointsForQuestion(poll, false, 10, 20, 0), { points: 250, nextStreak: 1 });
   assert.deepEqual(computeQuizPointsForQuestion(poll, true, 10, 20, 3), { points: 250, nextStreak: 3 });
-  assert.deepEqual(computeQuizPointsForQuestion(tf, true, 20, 20, 2), { points: 1100, nextStreak: 3 });
+  assert.deepEqual(computeQuizPointsForQuestion(tf, true, 20, 20, 2), { points: 1000, nextStreak: 3 });
   assert.deepEqual(computeQuizPointsForQuestion(tf, false, 20, 20, 2), { points: 0, nextStreak: 0 });
 });
 

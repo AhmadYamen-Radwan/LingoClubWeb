@@ -16,12 +16,24 @@ import { useApp } from '../context/AppContext';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 import { summarizeQuizComposition } from '../utils/quizLogic';
 
-const PRESET_TOPICS: Array<{ label: string; domain: QuizSubjectDomain; lang?: QuizOutputLanguage }> = [
-  { label: 'Deep Space & Black Holes', domain: 'SCIENCE_TECH' },
-  { label: 'World Capitals & Ancient Wonders', domain: 'HISTORY_GEO' },
-  { label: 'TypeScript & Web Algorithms', domain: 'CODING_MATH' },
-  { label: 'Coffee shop phrasal verbs & idioms', domain: 'LANGUAGE_EN' },
-  { label: 'ألغاز ذكاء وعلوم الفضاء الممتعة', domain: 'LANGUAGE_AR', lang: 'AR' },
+const DOMAIN_LABELS_AR: Record<QuizSubjectDomain, string> = {
+  GENERAL_KNOWLEDGE: 'معلومات عامة',
+  SCIENCE_TECH: 'العلوم والتقنية',
+  HISTORY_GEO: 'التاريخ والجغرافيا',
+  CODING_MATH: 'البرمجة والرياضيات',
+  LOGIC_RIDDLES: 'الألغاز والمنطق',
+  POP_CULTURE: 'الثقافة العامة',
+  LANGUAGE_EN: 'الإنجليزية CEFR',
+  LANGUAGE_AR: 'استوديو العربية',
+  CUSTOM_NOTES: 'ملاحظات دراسية',
+};
+
+const PRESET_TOPICS: Array<{ label: string; labelAr: string; domain: QuizSubjectDomain; lang?: QuizOutputLanguage }> = [
+  { label: 'Deep Space & Black Holes', labelAr: 'الفضاء السحيق والثقوب السوداء', domain: 'SCIENCE_TECH' },
+  { label: 'World Capitals & Ancient Wonders', labelAr: 'عواصم العالم وعجائب التاريخ', domain: 'HISTORY_GEO' },
+  { label: 'TypeScript & Web Algorithms', labelAr: 'تايب سكريبت وخوارزميات الويب', domain: 'CODING_MATH' },
+  { label: 'Coffee shop phrasal verbs & idioms', labelAr: 'تعابير ومصطلحات المقهى بالإنجليزية', domain: 'LANGUAGE_EN' },
+  { label: 'ألغاز ذكاء وعلوم الفضاء الممتعة', labelAr: 'ألغاز ذكاء وعلوم الفضاء الممتعة', domain: 'LANGUAGE_AR', lang: 'AR' },
 ];
 
 export const QuizGeneratorCard: React.FC<{
@@ -30,7 +42,8 @@ export const QuizGeneratorCard: React.FC<{
   onEditDraft?: (quiz: QuizPack) => void;
   onCreateFlashcards?: (quiz: QuizPack) => void;
 }> = ({ onGenerated, onStartNow, onEditDraft, onCreateFlashcards }) => {
-  const { profile, saveCustomQuiz, toast, sfx } = useApp();
+  const { profile, isArabic, saveCustomQuiz, toast, sfx } = useApp();
+  const tr = (en: string, ar: string) => (isArabic ? ar : en);
   const [prompt, setPrompt] = useState('');
   const [subjectDomain, setSubjectDomain] = useState<QuizSubjectDomain>('GENERAL_KNOWLEDGE');
   const [difficultyLevel, setDifficultyLevel] = useState<QuizDifficultySetting>('MEDIUM');
@@ -91,7 +104,7 @@ export const QuizGeneratorCard: React.FC<{
 
   const handleBuildOfflineOrNotes = () => {
     if (!prompt.trim() && !sourceText.trim()) {
-      toast('Enter a topic or paste study notes first!', 'error');
+      toast(tr('Enter a topic or paste study notes first!', 'أدخل موضوعاً أو الصق ملاحظات دراسية أولاً!'), 'error');
       return;
     }
     sfx.playClick();
@@ -112,8 +125,14 @@ export const QuizGeneratorCard: React.FC<{
     sfx.playSuccess();
     toast(
       sourceText.trim()
-        ? `Built ${localPack.questions.length} items from your notes!`
-        : `Built ${localPack.questions.length}-item offline deck!`,
+        ? tr(
+            `Built ${localPack.questions.length} items from your notes!`,
+            `تم إنشاء ${localPack.questions.length} عنصراً من ملاحظاتك!`
+          )
+        : tr(
+            `Built ${localPack.questions.length}-item offline deck!`,
+            `تم إنشاء مجموعة محلية من ${localPack.questions.length} عنصراً!`
+          ),
       'info'
     );
   };
@@ -121,7 +140,7 @@ export const QuizGeneratorCard: React.FC<{
   const handleGenerate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!prompt.trim() && !sourceText.trim()) {
-      toast('Describe a topic or paste study notes first!', 'error');
+      toast(tr('Describe a topic or paste study notes first!', 'صف موضوعاً أو الصق ملاحظات دراسية أولاً!'), 'error');
       return;
     }
     setLoading(true);
@@ -143,10 +162,17 @@ export const QuizGeneratorCard: React.FC<{
       setDraft(quiz);
       onGenerated?.(quiz);
       sfx.playSuccess();
-      toast(`Generated "${quiz.title}" (${quiz.questions.length} items)!`, 'info');
+      toast(
+        tr(
+          `Generated "${quiz.title}" (${quiz.questions.length} items)!`,
+          `تم إنشاء "${quiz.title}" (${quiz.questions.length} عنصراً)!`
+        ),
+        'info'
+      );
     } catch (err) {
       void refreshHealth();
-      const message = err instanceof Error ? err.message : 'Could not generate AI quiz.';
+      const message =
+        err instanceof Error ? err.message : tr('Could not generate AI quiz.', 'تعذّر إنشاء الاختبار بالذكاء الاصطناعي.');
       const code = err instanceof AiGenerationError ? err.code : 'AI_REQUEST_FAILED';
       setAiError({ message, code });
       toast(message, 'error');
@@ -158,31 +184,48 @@ export const QuizGeneratorCard: React.FC<{
   const summary = draft ? summarizeQuizComposition(draft.questions) : null;
 
   return (
-    <section className="card stack-md" aria-label="Universal AI & Study-Notes Quiz Studio" data-testid="quiz-generator-studio">
+    <section
+      dir={isArabic ? 'rtl' : 'ltr'}
+      className={`card stack-md ${isArabic ? 'arabic-text' : ''}`}
+      aria-label={tr('Universal AI & Study-Notes Quiz Studio', 'استوديو الاختبارات بالذكاء الاصطناعي والملاحظات')}
+      data-testid="quiz-generator-studio"
+    >
       <div className="row-between row-wrap">
         <div className="stack-xs">
           <h2 className="card-title" style={{ margin: 0 }}>
-            Universal AI &amp; Notes Quiz Studio
+            {tr('Universal AI & Notes Quiz Studio', 'استوديو الاختبارات بالذكاء الاصطناعي والملاحظات')}
           </h2>
           <span className="small muted">
-            Generate trivia, STEM, coding, languages, riddles, or turn pasted study notes into 5–50 slides &amp; live questions.
+            {tr(
+              'Generate trivia, STEM, coding, languages, riddles, or turn pasted study notes into 5–50 slides & live questions.',
+              'أنشئ أسئلة ثقافية وعلمية وبرمجية ولغوية وألغازاً، أو حوّل ملاحظاتك إلى ٥–٥٠ شريحة وسؤالاً مباشراً.'
+            )}
           </span>
         </div>
         {aiConfigured !== null ? (
           <span className={`badge-pill ${aiConfigured ? 'card-soft-mint' : 'card-soft-amber'}`} data-testid="gemini-health-badge">
             {aiConfigured
-              ? `✨ Gemini Connected (${aiModel || 'gemini-4-hydrogen'})`
+              ? tr(
+                  `✨ Gemini Connected (${aiModel || 'gemini-4-hydrogen'})`,
+                  `✨ Gemini متصل (${aiModel || 'gemini-4-hydrogen'})`
+                )
               : staticHost
-              ? '⚡ Offline / Notes Ready · Static Host (No /api)'
-              : '⚡ Offline / Notes Ready · Gemini Key Needed'}
+              ? tr(
+                  '⚡ Offline / Notes Ready · Static Host (No /api)',
+                  '⚡ جاهز محلياً / بالملاحظات · استضافة ثابتة (بلا خادم /api)'
+                )
+              : tr(
+                  '⚡ Offline / Notes Ready · Gemini Key Needed',
+                  '⚡ جاهز محلياً / بالملاحظات · يلزم مفتاح Gemini'
+                )}
           </span>
         ) : null}
       </div>
 
       {/* Subject Domain Chips */}
       <div className="stack-xs">
-        <span className="field-label">Subject Domain</span>
-        <div className="row-wrap" role="group" aria-label="Quiz Subject Domain">
+        <span className="field-label">{tr('Subject Domain', 'مجال الموضوع')}</span>
+        <div className="row-wrap" role="group" aria-label={tr('Quiz Subject Domain', 'مجال موضوع الاختبار')}>
           {QUIZ_SUBJECT_DOMAINS.map((dom) => (
             <button
               key={dom.id}
@@ -195,7 +238,7 @@ export const QuizGeneratorCard: React.FC<{
                 if (dom.id === 'LANGUAGE_AR' && language === 'AUTO') setLanguage('AR');
               }}
             >
-              {dom.icon} {dom.label}
+              {dom.icon} {isArabic ? DOMAIN_LABELS_AR[dom.id] : dom.label}
             </button>
           ))}
         </div>
@@ -203,29 +246,32 @@ export const QuizGeneratorCard: React.FC<{
 
       {/* Topic Quick-Pick Ideas */}
       <div className="row-wrap">
-        {PRESET_TOPICS.map((item) => (
-          <button
-            key={item.label}
-            type="button"
-            dir={resolveTextDirection(item.label)}
-            className={`chip ${hasArabicChars(item.label) ? 'arabic-text' : ''}`}
-            onClick={() => {
-              sfx.playClick();
-              setPrompt(item.label);
-              setSubjectDomain(item.domain);
-              if (item.lang) setLanguage(item.lang);
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
+        {PRESET_TOPICS.map((item) => {
+          const displayLabel = isArabic ? item.labelAr : item.label;
+          return (
+            <button
+              key={item.label}
+              type="button"
+              dir={resolveTextDirection(displayLabel)}
+              className={`chip ${hasArabicChars(displayLabel) ? 'arabic-text' : ''}`}
+              onClick={() => {
+                sfx.playClick();
+                setPrompt(displayLabel);
+                setSubjectDomain(item.domain);
+                if (item.lang) setLanguage(item.lang);
+              }}
+            >
+              {displayLabel}
+            </button>
+          );
+        })}
       </div>
 
       <form onSubmit={handleGenerate} className="stack-sm">
         <div className="stack-xs">
           <div className="row-between row-wrap">
             <label htmlFor="quiz-gen-prompt" className="field-label">
-              Any Topic, Concept, or Quiz Title
+              {tr('Any Topic, Concept, or Quiz Title', 'أي موضوع أو مفهوم أو عنوان اختبار')}
             </label>
             <button
               type="button"
@@ -235,7 +281,9 @@ export const QuizGeneratorCard: React.FC<{
                 setShowNotes((v) => !v);
               }}
             >
-              {showNotes ? 'Hide Study Notes' : '📝 Paste Study Notes / Article'}
+              {showNotes
+                ? tr('Hide Study Notes', 'إخفاء الملاحظات الدراسية')
+                : tr('📝 Paste Study Notes / Article', '📝 لصق ملاحظات دراسية / مقال')}
             </button>
           </div>
           <input
@@ -245,14 +293,20 @@ export const QuizGeneratorCard: React.FC<{
             className="field"
             value={prompt}
             onChange={(e) => setPrompt(e.target.value)}
-            placeholder="e.g., Solar System moons, SQL Joins, World Cup history, Idioms, ألغاز علمية..."
+            placeholder={tr(
+              'e.g., Solar System moons, SQL Joins, World Cup history, Idioms, ألغاز علمية...',
+              'مثال: أقمار المجموعة الشمسية، قواعد البيانات، تاريخ كأس العالم، ألغاز علمية...'
+            )}
           />
         </div>
 
         {showNotes ? (
           <div className="stack-xs">
             <label htmlFor="quiz-gen-notes" className="field-label">
-              Study Notes / Key Terms / Reading Passage (optional — converted into slides &amp; questions)
+              {tr(
+                'Study Notes / Key Terms / Reading Passage (optional — converted into slides & questions)',
+                'ملاحظات دراسية / مصطلحات / نص قراءة (اختياري — يُحوَّل إلى شرائح وأسئلة)'
+              )}
             </label>
             <textarea
               id="quiz-gen-notes"
@@ -261,48 +315,51 @@ export const QuizGeneratorCard: React.FC<{
               rows={4}
               value={sourceText}
               onChange={(e) => setSourceText(e.target.value)}
-              placeholder="Paste bullet points, definitions (Term: Meaning), or short paragraphs here..."
+              placeholder={tr(
+                'Paste bullet points, definitions (Term: Meaning), or short paragraphs here...',
+                'الصق نقاطاً أو تعريفات (المصطلح: المعنى) أو فقرات قصيرة هنا...'
+              )}
             />
           </div>
         ) : null}
 
         <div className="stack-xs">
-          <span className="field-label">Question Format</span>
-          <div className="row-wrap" role="group" aria-label="Quiz Format Mode">
+          <span className="field-label">{tr('Question Format', 'صيغة الأسئلة')}</span>
+          <div className="row-wrap" role="group" aria-label={tr('Quiz Format Mode', 'وضع صيغة الاختبار')}>
             <button
               type="button"
               className={`chip ${questionMode === 'SLIDES_AND_QUIZ' ? 'chip-active' : ''}`}
               onClick={() => setQuestionMode('SLIDES_AND_QUIZ')}
             >
-              🖼️ Slides + Mixed
+              {tr('🖼️ Slides + Mixed', '🖼️ شرائح + متنوع')}
             </button>
             <button
               type="button"
               className={`chip ${questionMode === 'MIXED' ? 'chip-active' : ''}`}
               onClick={() => setQuestionMode('MIXED')}
             >
-              🎭 Mixed Types
+              {tr('🎭 Mixed Types', '🎭 أنواع متنوعة')}
             </button>
             <button
               type="button"
               className={`chip ${questionMode === 'MCQ' ? 'chip-active' : ''}`}
               onClick={() => setQuestionMode('MCQ')}
             >
-              🟦 4-Option MCQ
+              {tr('🟦 4-Option MCQ', '🟦 اختيار من ٤')}
             </button>
             <button
               type="button"
               className={`chip ${questionMode === 'TRUE_FALSE' ? 'chip-active' : ''}`}
               onClick={() => setQuestionMode('TRUE_FALSE')}
             >
-              ⚖️ True / False
+              {tr('⚖️ True / False', '⚖️ صحيح / خطأ')}
             </button>
             <button
               type="button"
               className={`chip ${questionMode === 'TYPE_ANSWER' ? 'chip-active' : ''}`}
               onClick={() => setQuestionMode('TYPE_ANSWER')}
             >
-              ⌨️ Type Answer
+              {tr('⌨️ Type Answer', '⌨️ كتابة الإجابة')}
             </button>
             <button
               type="button"
@@ -317,7 +374,9 @@ export const QuizGeneratorCard: React.FC<{
                 });
               }}
             >
-              {isStoryline ? '✓ 📖 Storyline Sequence' : '📖 Storyline Mode'}
+              {isStoryline
+                ? tr('✓ 📖 Storyline Sequence', '✓ 📖 تسلسل قصصي')
+                : tr('📖 Storyline Mode', '📖 وضع القصة')}
             </button>
           </div>
         </div>
@@ -325,7 +384,7 @@ export const QuizGeneratorCard: React.FC<{
         <div className="grid-3">
           <div className="stack-xs">
             <label htmlFor="quiz-gen-lang" className="field-label">
-              Output Language
+              {tr('Output Language', 'لغة الأسئلة')}
             </label>
             <select
               id="quiz-gen-lang"
@@ -333,17 +392,17 @@ export const QuizGeneratorCard: React.FC<{
               value={language}
               onChange={(e) => setLanguage(e.target.value as QuizOutputLanguage)}
             >
-              <option value="AUTO">Auto-Detect</option>
-              <option value="EN">English</option>
-              <option value="AR">Arabic (العربية)</option>
-              <option value="BILINGUAL">Bilingual (EN + AR notes)</option>
+              <option value="AUTO">{tr('Auto-Detect', 'تحديد تلقائي')}</option>
+              <option value="EN">{tr('English', 'الإنجليزية')}</option>
+              <option value="AR">{tr('Arabic (العربية)', 'العربية')}</option>
+              <option value="BILINGUAL">{tr('Bilingual (EN + AR notes)', 'ثنائي اللغة (إنجليزي + عربي)')}</option>
             </select>
           </div>
 
           {subjectDomain === 'LANGUAGE_EN' ? (
             <div className="stack-xs">
               <label htmlFor="quiz-gen-cefr" className="field-label">
-                CEFR Level
+                {tr('CEFR Level', 'مستوى CEFR')}
               </label>
               <select
                 id="quiz-gen-cefr"
@@ -361,7 +420,7 @@ export const QuizGeneratorCard: React.FC<{
           ) : (
             <div className="stack-xs">
               <label htmlFor="quiz-gen-diff" className="field-label">
-                Challenge Depth
+                {tr('Challenge Depth', 'مستوى التحدي')}
               </label>
               <select
                 id="quiz-gen-diff"
@@ -369,17 +428,17 @@ export const QuizGeneratorCard: React.FC<{
                 value={difficultyLevel}
                 onChange={(e) => setDifficultyLevel(e.target.value as QuizDifficultySetting)}
               >
-                <option value="EASY">Starter / Easy</option>
-                <option value="MEDIUM">Standard / Medium</option>
-                <option value="HARD">Challenge / Hard</option>
-                <option value="EXPERT">Expert / Deep Trivia</option>
+                <option value="EASY">{tr('Starter / Easy', 'مبتدئ / سهل')}</option>
+                <option value="MEDIUM">{tr('Standard / Medium', 'قياسي / متوسط')}</option>
+                <option value="HARD">{tr('Challenge / Hard', 'تحدٍّ / صعب')}</option>
+                <option value="EXPERT">{tr('Expert / Deep Trivia', 'خبير / متعمق')}</option>
               </select>
             </div>
           )}
 
           <div className="stack-xs">
             <label htmlFor="quiz-gen-count" className="field-label">
-              Items
+              {tr('Items', 'عدد العناصر')}
             </label>
             <select
               id="quiz-gen-count"
@@ -389,7 +448,7 @@ export const QuizGeneratorCard: React.FC<{
             >
               {[5, 8, 10, 12, 15, 20, 25, 30, 40, 50].map((n) => (
                 <option key={n} value={n}>
-                  {n} items
+                  {tr(`${n} items`, `${n} عنصر`)}
                 </option>
               ))}
             </select>
@@ -398,7 +457,9 @@ export const QuizGeneratorCard: React.FC<{
 
         <div className="row-wrap">
           <button type="submit" className="btn btn-primary" disabled={loading}>
-            {loading ? 'Generating with Gemini AI...' : '✨ Generate with AI'}
+            {loading
+              ? tr('Generating with Gemini AI...', 'جارٍ التوليد عبر Gemini...')
+              : tr('✨ Generate with AI', '✨ إنشاء بالذكاء الاصطناعي')}
           </button>
           <button
             type="button"
@@ -407,7 +468,9 @@ export const QuizGeneratorCard: React.FC<{
             data-testid="build-offline-notes-btn"
             onClick={handleBuildOfflineOrNotes}
           >
-            {sourceText.trim() ? '📝 Build Instantly from Notes' : '⚡ Quick Offline Builder'}
+            {sourceText.trim()
+              ? tr('📝 Build Instantly from Notes', '📝 إنشاء فوري من الملاحظات')
+              : tr('⚡ Quick Offline Builder', '⚡ منشئ محلي سريع')}
           </button>
         </div>
       </form>
@@ -417,10 +480,10 @@ export const QuizGeneratorCard: React.FC<{
           <div className="row-between row-wrap">
             <strong>
               {aiError.code === 'AI_NOT_CONFIGURED' || aiError.code === 'AI_KEY_INVALID'
-                ? 'Gemini Connection Setup Needed'
+                ? tr('Gemini Connection Setup Needed', 'يلزم إعداد اتصال Gemini')
                 : aiError.code === 'AI_BACKEND_UNREACHABLE'
-                ? 'Backend API Unavailable on This Host'
-                : 'AI Generation Notice'}
+                ? tr('Backend API Unavailable on This Host', 'واجهة الخادم غير متوفرة على هذه الاستضافة')
+                : tr('AI Generation Notice', 'تنبيه من مولّد الذكاء الاصطناعي')}
             </strong>
             <div className="row-wrap">
               <button
@@ -428,7 +491,7 @@ export const QuizGeneratorCard: React.FC<{
                 className="btn btn-outline btn-sm"
                 onClick={() => void handleGenerate()}
               >
-                ↻ Retry AI
+                {tr('↻ Retry AI', '↻ إعادة المحاولة')}
               </button>
               <button
                 type="button"
@@ -436,11 +499,11 @@ export const QuizGeneratorCard: React.FC<{
                 data-testid="ai-error-offline-fallback-btn"
                 onClick={handleBuildOfflineOrNotes}
               >
-                ⚡ Build Offline from Topic / Notes
+                {tr('⚡ Build Offline from Topic / Notes', '⚡ إنشاء محلي من الموضوع / الملاحظات')}
               </button>
             </div>
           </div>
-          <span className="small">{aiError.message}</span>
+          <span className="small bidi-auto" dir="auto">{aiError.message}</span>
         </div>
       ) : null}
 
@@ -457,12 +520,17 @@ export const QuizGeneratorCard: React.FC<{
               <div className="xs muted row-wrap" style={{ gap: 6, alignItems: 'center' }}>
                 {draft.isStoryline ? (
                   <span className="badge badge-primary" style={{ fontSize: 10 }}>
-                    📖 Storyline
+                    {tr('📖 Storyline', '📖 قصة متسلسلة')}
                   </span>
                 ) : null}
                 <span>
-                  {summary.slides > 0 ? `${summary.slides} slides · ` : ''}
-                  {summary.playableQuestions} questions · {draft.cefrLevel} · {draft.source || 'OFFLINE'}
+                  {summary.slides > 0
+                    ? tr(`${summary.slides} slides · `, `${summary.slides} شريحة · `)
+                    : ''}
+                  {tr(
+                    `${summary.playableQuestions} questions · ${draft.cefrLevel} · ${draft.source || 'OFFLINE'}`,
+                    `${summary.playableQuestions} سؤال · ${draft.cefrLevel} · ${draft.source === 'OFFLINE' || !draft.source ? 'محلي' : draft.source}`
+                  )}
                 </span>
               </div>
             </div>
@@ -472,7 +540,7 @@ export const QuizGeneratorCard: React.FC<{
                 className="btn btn-outline btn-sm"
                 onClick={() => void saveCustomQuiz(draft)}
               >
-                💾 Save to Library
+                {tr('💾 Save to Library', '💾 حفظ في المكتبة')}
               </button>
               {onEditDraft ? (
                 <button
@@ -480,7 +548,7 @@ export const QuizGeneratorCard: React.FC<{
                   className="btn btn-outline btn-sm"
                   onClick={() => onEditDraft(draft)}
                 >
-                  ✏️ Edit in Studio
+                  {tr('✏️ Edit in Studio', '✏️ تعديل في الاستوديو')}
                 </button>
               ) : null}
               {onCreateFlashcards ? (
@@ -489,7 +557,7 @@ export const QuizGeneratorCard: React.FC<{
                   className="btn btn-outline btn-sm"
                   onClick={() => onCreateFlashcards(draft)}
                 >
-                  🃏 Flashcards
+                  {tr('🃏 Flashcards', '🃏 بطاقات مراجعة')}
                 </button>
               ) : null}
               {onStartNow ? (
@@ -498,7 +566,7 @@ export const QuizGeneratorCard: React.FC<{
                   className="btn btn-mint btn-sm"
                   onClick={() => onStartNow(draft)}
                 >
-                  ▶ Play Now
+                  {tr('▶ Play Now', '▶ ابدأ اللعب الآن')}
                 </button>
               ) : null}
             </div>

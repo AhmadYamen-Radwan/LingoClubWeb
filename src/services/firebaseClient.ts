@@ -1849,8 +1849,6 @@ class FirebaseClient {
     selectedIndex,
     correct,
     pointsEarned,
-    newScore,
-    newStreak,
     answerText,
     preserveStreak,
     actorUid,
@@ -1898,19 +1896,9 @@ class FirebaseClient {
         if (delta.alreadyAnswered) {
           return;
         }
-        const safeScore =
-          typeof newScore === 'number' && Number.isFinite(newScore)
-            ? Math.max(delta.score, Math.min(Math.max(0, Math.round(newScore)), 500000))
-            : delta.score;
-        const safeStreak = preserveStreak
-          ? delta.streak
-          : typeof newStreak === 'number' && Number.isFinite(newStreak)
-            ? Math.min(Math.max(0, Math.round(newStreak)), 50)
-            : delta.streak;
-
         const payload: Record<string, unknown> = {
-          score: safeScore,
-          streak: safeStreak,
+          score: delta.score,
+          streak: delta.streak,
           lastAnswerIndex: delta.lastAnswerIndex,
           lastAnsweredQuestion: delta.lastAnsweredQuestion,
           lastAnswerCorrect: delta.lastAnswerCorrect,

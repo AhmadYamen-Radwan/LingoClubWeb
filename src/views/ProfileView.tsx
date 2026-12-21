@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { CEFR_LEVELS, computePlayerRank, LINGO_BADGES } from '../utils/constants';
 import { CefrBadge } from '../components/CefrBadge';
@@ -55,6 +55,8 @@ export const ProfileView: React.FC = () => {
       : profile.displayName;
 
   const [nameInput, setNameInput] = useState(profile.displayName);
+  const [badgeFilter, setBadgeFilter] = useState<'ALL' | 'EARNED' | 'LOCKED'>('ALL');
+  const [activityFilter, setActivityFilter] = useState<string>('ALL');
   useEffect(() => {
     setNameInput(profile.displayName);
   }, [profile.displayName]);
@@ -62,11 +64,39 @@ export const ProfileView: React.FC = () => {
   const rank = computePlayerRank(profile.xp);
   const localizedRankTitle = p.rankTitles[rank.level] || rank.title;
   const initials = (displayNameForUI || 'EX').trim().slice(0, 2).toUpperCase();
+  const canSaveName = nameInput.trim().length > 0 && nameInput.trim() !== profile.displayName.trim();
+
+  const earnedBadgesCount = profile.earnedBadges.length;
+  const lockedBadgesCount = Math.max(0, LINGO_BADGES.length - earnedBadgesCount);
+  const filteredBadges = useMemo(() => {
+    if (badgeFilter === 'EARNED') {
+      return LINGO_BADGES.filter((b) => profile.earnedBadges.includes(b.id));
+    }
+    if (badgeFilter === 'LOCKED') {
+      return LINGO_BADGES.filter((b) => !profile.earnedBadges.includes(b.id));
+    }
+    return LINGO_BADGES;
+  }, [badgeFilter, profile.earnedBadges]);
+
+  const activityTypes = useMemo(() => {
+    const counts = new Map<string, number>();
+    sessions.forEach((s) => {
+      const key = String(s.activityType || '').toUpperCase() || 'OTHER';
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    return Array.from(counts.entries());
+  }, [sessions]);
+
+  const filteredSessions = useMemo(() => {
+    if (activityFilter === 'ALL') return sessions;
+    return sessions.filter((s) => (String(s.activityType || '').toUpperCase() || 'OTHER') === activityFilter);
+  }, [activityFilter, sessions]);
 
   const handleSaveName = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canSaveName) return;
     sfx.playSuccess();
-    updateDisplayName(nameInput);
+    updateDisplayName(nameInput.trim());
   };
 
   const handleConnectGoogle = async () => {
@@ -102,7 +132,7 @@ export const ProfileView: React.FC = () => {
   };
 
   return (
-    <div className="stack-lg" data-testid="profile-view">
+    <div className="stack-lg" data-testid="profile-view" dir={isArabic ? 'rtl' : 'ltr'}>
       {/* Page Header */}
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
@@ -190,6 +220,8 @@ export const ProfileView: React.FC = () => {
               />
               <button
                 type="submit"
+                disabled={!canSaveName}
+                data-testid="profile-save-name-btn"
                 className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
               >
                 {p.saveBtn}
@@ -197,98 +229,121 @@ export const ProfileView: React.FC = () => {
             </div>
           </form>
 
-          <div className="stack-xs">
+          <div className="stack-sm">
             <span className={`field-label ${isArabic ? 'arabic-text' : ''}`}>
               {p.settingsLabel}
             </span>
-            <div className="row-wrap">
-              <ThemeToggle
-                variant="pill"
-                theme={theme}
-                onToggle={toggleTheme}
-                testId="profile-theme-toggle"
-                announceChanges={false}
-              />
-              <button
-                type="button"
-                aria-pressed={!hasManualOverride}
-                aria-label={hasManualOverride ? p.themeAutoAriaManual : p.themeAutoAriaActive}
-                className={`chip ${!hasManualOverride ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-                data-testid="profile-theme-auto"
-                onClick={() => {
-                  sfx.playClick();
-                  const next = resetToSystem();
-                  toast(p.themeAutoToast(next), 'info');
-                }}
-              >
-                {hasManualOverride ? p.themeResetManual : p.themeResetAuto}
-              </button>
-              <LanguageToggle variant="pill" testId="profile-lang-toggle" />
-              <button
-                type="button"
-                aria-pressed={!hasManualLanguageOverride}
-                className={`chip ${!hasManualLanguageOverride ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-                data-testid="profile-lang-auto"
-                onClick={() => {
-                  sfx.playClick();
-                  const nextLang = resetLanguageToSystem();
-                  toast(uiStrings.language.systemToast(nextLang), 'info');
-                }}
-              >
-                {hasManualLanguageOverride
-                  ? uiStrings.language.manualResetLabel
-                  : uiStrings.language.autoSystemLabel}
-              </button>
-              <button
-                type="button"
-                className={`chip ${!sfx.muted ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-                onClick={toggleSfxMuted}
-              >
-                {sfx.muted ? p.sfxMutedChip : p.sfxActiveChip}
-              </button>
-              <button
-                type="button"
-                aria-pressed={reduceEffects}
-                className={`switch-btn ${reduceEffects ? 'is-on' : ''} ${isArabic ? 'arabic-text' : ''}`}
-                onClick={toggleReduceEffects}
-                data-testid="reduce-effects-toggle"
-              >
-                {reduceEffects ? p.reduceEffectsOn : p.reduceEffectsOff}
-              </button>
-              <button
-                type="button"
-                aria-pressed={hapticsEnabled}
-                aria-label={hapticsEnabled ? p.hapticsOnAria : p.hapticsOffAria}
-                className={`chip ${hapticsEnabled ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-                data-no-haptic="true"
-                data-testid="haptics-toggle"
-                onClick={() => {
-                  sfx.playClick();
-                  toggleHaptics();
-                }}
-              >
-                {hapticsEnabled ? p.hapticsOn : p.hapticsOff}
-              </button>
-              <PWAInstallButton variant="chip" testId="profile-pwa-install-btn" />
-              {isOfflineMode ? (
+
+            <div className="profile-settings-group">
+              <span className={`xs muted profile-group-label ${isArabic ? 'arabic-text' : ''}`}>
+                {isArabic ? 'المظهر واللغة' : 'Appearance & Language'}
+              </span>
+              <div className="row-wrap" style={{ gap: 8 }}>
+                <ThemeToggle
+                  variant="pill"
+                  theme={theme}
+                  onToggle={toggleTheme}
+                  testId="profile-theme-toggle"
+                  announceChanges={false}
+                />
                 <button
                   type="button"
-                  className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                  disabled={googleBusy}
-                  onClick={() => void handleConnectGoogle()}
+                  aria-pressed={!hasManualOverride}
+                  aria-label={hasManualOverride ? p.themeAutoAriaManual : p.themeAutoAriaActive}
+                  className={`chip ${!hasManualOverride ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                  data-testid="profile-theme-auto"
+                  onClick={() => {
+                    sfx.playClick();
+                    const next = resetToSystem();
+                    toast(p.themeAutoToast(next), 'info');
+                  }}
                 >
-                  {googleBusy ? p.openingGoogle : p.connectGoogleSync}
+                  {hasManualOverride ? p.themeResetManual : p.themeResetAuto}
                 </button>
-              ) : (
+                <LanguageToggle variant="pill" testId="profile-lang-toggle" />
                 <button
                   type="button"
-                  className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                  onClick={() => void signOut()}
+                  aria-pressed={!hasManualLanguageOverride}
+                  className={`chip ${!hasManualLanguageOverride ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                  data-testid="profile-lang-auto"
+                  onClick={() => {
+                    sfx.playClick();
+                    const nextLang = resetLanguageToSystem();
+                    toast(uiStrings.language.systemToast(nextLang), 'info');
+                  }}
                 >
-                  {p.signOutBtn}
+                  {hasManualLanguageOverride
+                    ? uiStrings.language.manualResetLabel
+                    : uiStrings.language.autoSystemLabel}
                 </button>
-              )}
+              </div>
             </div>
+
+            <div className="profile-settings-group">
+              <span className={`xs muted profile-group-label ${isArabic ? 'arabic-text' : ''}`}>
+                {isArabic ? 'الصوت والحركة' : 'Sound & Motion'}
+              </span>
+              <div className="row-wrap" style={{ gap: 8 }}>
+                <button
+                  type="button"
+                  className={`chip ${!sfx.muted ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                  onClick={toggleSfxMuted}
+                >
+                  {sfx.muted ? p.sfxMutedChip : p.sfxActiveChip}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={reduceEffects}
+                  className={`switch-btn ${reduceEffects ? 'is-on' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                  onClick={toggleReduceEffects}
+                  data-testid="reduce-effects-toggle"
+                >
+                  {reduceEffects ? p.reduceEffectsOn : p.reduceEffectsOff}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={hapticsEnabled}
+                  aria-label={hapticsEnabled ? p.hapticsOnAria : p.hapticsOffAria}
+                  className={`chip ${hapticsEnabled ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                  data-no-haptic="true"
+                  data-testid="haptics-toggle"
+                  onClick={() => {
+                    sfx.playClick();
+                    toggleHaptics();
+                  }}
+                >
+                  {hapticsEnabled ? p.hapticsOn : p.hapticsOff}
+                </button>
+              </div>
+            </div>
+
+            <div className="profile-settings-group">
+              <span className={`xs muted profile-group-label ${isArabic ? 'arabic-text' : ''}`}>
+                {isArabic ? 'الحساب والتطبيق' : 'Account & App'}
+              </span>
+              <div className="row-wrap" style={{ gap: 8 }}>
+                <PWAInstallButton variant="chip" testId="profile-pwa-install-btn" />
+                {isOfflineMode ? (
+                  <button
+                    type="button"
+                    className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                    disabled={googleBusy}
+                    onClick={() => void handleConnectGoogle()}
+                  >
+                    {googleBusy ? p.openingGoogle : p.connectGoogleSync}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                    onClick={() => void signOut()}
+                  >
+                    {p.signOutBtn}
+                  </button>
+                )}
+              </div>
+            </div>
+
             <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
               {p.shortcutTip} · {p.langTip}
             </span>
@@ -333,11 +388,13 @@ export const ProfileView: React.FC = () => {
 
         <div className="stack-xs">
           <span className={`field-label ${isArabic ? 'arabic-text' : ''}`}>{p.activeCefrLabel}</span>
-          <div className="row-wrap">
+          <div className="row-wrap" role="group" aria-label={p.activeCefrLabel}>
             {CEFR_LEVELS.map((lvl) => (
               <button
                 key={lvl}
                 type="button"
+                aria-pressed={profile.learningLevel === lvl}
+                data-testid={`profile-cefr-chip-${lvl.toLowerCase()}`}
                 className={`chip ${profile.learningLevel === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => void setLearningLevel(lvl)}
               >
@@ -397,64 +454,184 @@ export const ProfileView: React.FC = () => {
       <AchievementSystem />
 
       {/* Badges Grid */}
-      <section className="card stack-sm">
+      <section className="card stack-sm" data-testid="profile-badges-section">
         <div className="row-between row-wrap">
           <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-            {p.badgesHeading(profile.earnedBadges.length, LINGO_BADGES.length)}
+            {p.badgesHeading(earnedBadgesCount, LINGO_BADGES.length)}
           </h2>
           <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>{p.badgesSubtitle}</span>
         </div>
-        <div className="grid-3">
-          {LINGO_BADGES.map((badge) => {
-            const earned = profile.earnedBadges.includes(badge.id);
-            const copy = p.badgeCopy[badge.id];
-            return (
-              <div
-                key={badge.id}
-                className={`card stack-xs ${earned ? 'card-soft-amber' : ''}`}
-                style={{ opacity: earned ? 1 : 0.62, padding: 14 }}
+        <div className="row-wrap" role="group" aria-label={isArabic ? 'تصفية الأوسمة' : 'Filter badges'}>
+          {(
+            [
+              ['ALL', isArabic ? `الكل (${LINGO_BADGES.length})` : `All (${LINGO_BADGES.length})`],
+              ['EARNED', isArabic ? `مكتسبة (${earnedBadgesCount})` : `Earned (${earnedBadgesCount})`],
+              ['LOCKED', isArabic ? `مقفلة (${lockedBadgesCount})` : `Locked (${lockedBadgesCount})`],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={badgeFilter === key}
+              data-testid={`profile-badge-filter-${key.toLowerCase()}`}
+              className={`chip ${badgeFilter === key ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => {
+                sfx.playClick();
+                setBadgeFilter(key);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {filteredBadges.length === 0 ? (
+          <div className="card card-soft-primary stack-sm" style={{ padding: 16 }}>
+            <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+              {badgeFilter === 'EARNED'
+                ? isArabic ? 'لم تكسب أي وسام بعد' : 'No badges earned yet'
+                : isArabic ? 'أحسنت! فتحت كل الأوسمة' : 'Nice! You unlocked every badge'}
+            </strong>
+            <p className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+              {badgeFilter === 'EARNED'
+                ? isArabic
+                  ? 'أكمل مسابقة أو جولة أركيد لفتح أول وسام لك.'
+                  : 'Finish a quiz or Arcade round to unlock your first badge.'
+                : isArabic
+                  ? 'كل أوسمة النادي مكتملة الآن.'
+                  : 'All club badges are now unlocked.'}
+            </p>
+            <div className="row-wrap">
+              <button
+                type="button"
+                className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => navigate('quiz')}
               >
-                <div className="row-between">
-                  <span style={{ fontSize: '1.55rem' }}>{badge.icon}</span>
-                  <span
-                    className={`badge-pill ${isArabic ? 'arabic-text' : ''}`}
-                    style={{
-                      background: earned ? 'var(--accent)' : 'var(--surface-variant)',
-                      color: earned ? '#171625' : 'var(--muted)',
-                    }}
-                  >
-                    {earned ? p.badgeUnlocked : p.badgeLocked}
+                {isArabic ? 'ابدأ مسابقة' : 'Start a Quiz'}
+              </button>
+              <button
+                type="button"
+                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => setBadgeFilter('ALL')}
+              >
+                {isArabic ? 'عرض كل الأوسمة' : 'Show All Badges'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid-3">
+            {filteredBadges.map((badge) => {
+              const earned = profile.earnedBadges.includes(badge.id);
+              const copy = p.badgeCopy[badge.id];
+              return (
+                <div
+                  key={badge.id}
+                  className={`card stack-xs ${earned ? 'card-soft-amber' : ''}`}
+                  style={{ opacity: earned ? 1 : 0.62, padding: 14 }}
+                >
+                  <div className="row-between">
+                    <span style={{ fontSize: '1.55rem' }} aria-hidden="true">{badge.icon}</span>
+                    <span
+                      className={`badge-pill ${isArabic ? 'arabic-text' : ''}`}
+                      style={{
+                        background: earned ? 'var(--accent)' : 'var(--surface-variant)',
+                        color: earned ? '#171625' : 'var(--muted)',
+                      }}
+                    >
+                      {earned ? p.badgeUnlocked : p.badgeLocked}
+                    </span>
+                  </div>
+                  <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+                    {copy?.title || badge.title}
+                  </strong>
+                  <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                    {copy?.criteria || badge.criteria}
                   </span>
                 </div>
-                <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
-                  {copy?.title || badge.title}
-                </strong>
-                <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                  {copy?.criteria || badge.criteria}
-                </span>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Activity Log */}
-      <section className="card stack-sm">
+      <section className="card stack-sm" data-testid="profile-activity-section">
         <div className="row-between row-wrap">
           <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
             {p.activityHeading}
           </h2>
           <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-            {p.activityCount(sessions.length)}
+            {p.activityCount(filteredSessions.length)}
           </span>
         </div>
+        {activityTypes.length > 1 ? (
+          <div className="row-wrap" role="group" aria-label={isArabic ? 'تصفية سجل النشاط' : 'Filter activity log'}>
+            <button
+              type="button"
+              aria-pressed={activityFilter === 'ALL'}
+              data-testid="profile-activity-filter-all"
+              className={`chip ${activityFilter === 'ALL' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => {
+                sfx.playClick();
+                setActivityFilter('ALL');
+              }}
+            >
+              {isArabic ? `الكل (${sessions.length})` : `All (${sessions.length})`}
+            </button>
+            {activityTypes.map(([typeKey, count]) => (
+              <button
+                key={typeKey}
+                type="button"
+                aria-pressed={activityFilter === typeKey}
+                data-testid={`profile-activity-filter-${typeKey.toLowerCase()}`}
+                className={`chip ${activityFilter === typeKey ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => {
+                  sfx.playClick();
+                  setActivityFilter(typeKey);
+                }}
+              >
+                {p.activityLabels[typeKey] || typeKey} ({count})
+              </button>
+            ))}
+          </div>
+        ) : null}
         {sessions.length === 0 ? (
-          <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-            {p.activityEmpty}
-          </p>
+          <div className="card card-soft-primary stack-sm" style={{ padding: 16 }}>
+            <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+              {p.activityEmpty}
+            </p>
+            <div className="row-wrap">
+              <button
+                type="button"
+                className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => navigate('quiz')}
+              >
+                {isArabic ? 'ابدأ مسابقة سريعة' : 'Start a Quick Quiz'}
+              </button>
+              <button
+                type="button"
+                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => navigate('arcade')}
+              >
+                {isArabic ? 'العب في الأركيد' : 'Play Arcade'}
+              </button>
+            </div>
+          </div>
+        ) : filteredSessions.length === 0 ? (
+          <div className="card card-soft-primary row-between row-wrap" style={{ padding: 14 }}>
+            <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+              {isArabic ? 'لا توجد جلسات ضمن هذا التصنيف.' : 'No sessions match this filter.'}
+            </span>
+            <button
+              type="button"
+              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => setActivityFilter('ALL')}
+            >
+              {isArabic ? 'إظهار الكل' : 'Show All'}
+            </button>
+          </div>
         ) : (
           <div className="stack-xs">
-            {sessions.slice(0, 12).map((s, idx) => (
+            {filteredSessions.slice(0, 12).map((s, idx) => (
               <div key={s.id || idx} className="row-between row-wrap card" style={{ padding: 12 }}>
                 <div className="stack-xs" style={{ gap: 2, minWidth: 0, flex: 1 }}>
                   <strong

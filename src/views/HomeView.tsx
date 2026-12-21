@@ -175,7 +175,7 @@ export const HomeView: React.FC = () => {
         roomCode: r.roomCode,
         title:
           SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === r.challengeId)?.title ||
-          'Speaking Competition',
+          (isArabic ? 'تحدي التحدث' : 'Speaking Competition'),
         hostName: r.hostName,
         playersCount: Object.keys(r.players || {}).length,
       }));
@@ -186,6 +186,7 @@ export const HomeView: React.FC = () => {
     cloudQuizRooms,
     cloudSpeakingRooms,
     hostArcadeRoom?.roomCode,
+    isArabic,
     roomSession?.roomCode,
     speakingRoom?.roomCode,
   ]);
@@ -253,7 +254,10 @@ export const HomeView: React.FC = () => {
       {/* Studio Hero Banner */}
       <section className="hero-banner">
         <div className="hero-banner-media">
-          <img src="/assets/img_hero_studio.jpg" alt="LingoClub studio workspace" />
+          <img
+            src="/assets/img_hero_studio.jpg"
+            alt={isArabic ? 'مساحة استوديو LingoClub' : 'LingoClub studio workspace'}
+          />
           <div className="hero-banner-overlay row-between row-wrap">
             <div className="stack-xs" style={{ flex: 1, minWidth: 210 }}>
               <div className="row-wrap">
@@ -494,13 +498,20 @@ export const HomeView: React.FC = () => {
         <div className="card card-soft-amber row-between row-wrap">
           <div>
             <strong className={isArabic ? 'arabic-text' : ''}>
-              🎙️ {speakingRoom.roomCode} ·{' '}
-              {SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === speakingRoom.challengeId)?.title ||
-                'Speaking Room'}
+              🎙️ <bdi dir="ltr" className="mono">{speakingRoom.roomCode}</bdi> ·{' '}
+              <bdi
+                dir={resolveTextDirection(
+                  SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === speakingRoom.challengeId)?.title || ''
+                )}
+              >
+                {SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === speakingRoom.challengeId)?.title ||
+                  (isArabic ? 'غرفة التحدث' : 'Speaking Room')}
+              </bdi>
             </strong>
             <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-              Round {speakingRoom.roundNumber}/{speakingRoom.totalRounds} ·{' '}
-              {Object.keys(speakingRoom.players || {}).length} player(s)
+              {isArabic
+                ? `الجولة ${speakingRoom.roundNumber}/${speakingRoom.totalRounds} · ${Object.keys(speakingRoom.players || {}).length} لاعب`
+                : `Round ${speakingRoom.roundNumber}/${speakingRoom.totalRounds} · ${Object.keys(speakingRoom.players || {}).length} player(s)`}
             </div>
           </div>
           <button
@@ -595,7 +606,7 @@ export const HomeView: React.FC = () => {
           </span>
           {discoverableCloudRooms.length > 0 ? (
             <div className="stack-xs" style={{ paddingTop: 4 }} data-testid="home-open-cloud-rooms">
-              <span className="xs muted" style={{ fontWeight: 700 }}>
+              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
                 {isArabic ? 'غرف نشطة متاحة للانضمام المباشر:' : 'Live open rooms ready to join:'}
               </span>
               <div className="row-wrap" style={{ gap: 6 }}>
@@ -633,9 +644,10 @@ export const HomeView: React.FC = () => {
                     }}
                   >
                     <span>{rm.kind === 'QUIZ' ? '⚡' : rm.kind === 'ARCADE' ? '🎮' : '🗣️'}</span>
-                    <strong className="mono">{rm.roomCode}</strong>
-                    <span className="xs muted">
-                      {rm.title} · {rm.hostName}
+                    <strong className="mono" dir="ltr">{rm.roomCode}</strong>
+                    <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                      <bdi dir={resolveTextDirection(rm.title)}>{rm.title}</bdi> ·{' '}
+                      <bdi dir={resolveTextDirection(rm.hostName)}>{rm.hostName}</bdi>
                     </span>
                   </button>
                 ))}
@@ -776,8 +788,12 @@ export const HomeView: React.FC = () => {
                     </div>
                     <div className="row-between row-wrap">
                       <div className="row-wrap" style={{ gap: 8 }}>
-                        <span className="small" style={{ color: 'var(--tertiary)', fontWeight: 800 }}>
-                          ✓ {m.correctAnswer}
+                        <span
+                          dir={resolveTextDirection(m.correctAnswer)}
+                          className={`small ${hasArabicChars(m.correctAnswer) ? 'arabic-text' : ''}`}
+                          style={{ color: 'var(--tertiary)', fontWeight: 800 }}
+                        >
+                          ✓ <bdi dir={resolveTextDirection(m.correctAnswer)}>{m.correctAnswer}</bdi>
                         </span>
                         {m.userAnswer ? (
                           <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
@@ -795,7 +811,12 @@ export const HomeView: React.FC = () => {
                       </button>
                     </div>
                     {m.explanation ? (
-                      <div className="xs muted">{m.explanation}</div>
+                      <div
+                        dir={resolveTextDirection(m.explanation)}
+                        className={`xs muted ${hasArabicChars(m.explanation) ? 'arabic-text' : ''}`}
+                      >
+                        {m.explanation}
+                      </div>
                     ) : null}
                   </div>
                 ))}

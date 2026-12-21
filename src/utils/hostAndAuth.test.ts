@@ -873,12 +873,12 @@ test('nearbySync setLocalQuizLocked and kickLocalQuizPlayer block fresh joins an
   assert.equal(nearbySync.kickLocalQuizPlayer(room.roomCode, 'host_lock_1'), null);
 });
 
-test('computeQuizStreakBonus and annotateStandingsMomentum flag streak bonuses, on-fire, rank deltas, and comebacks', async () => {
+test('computeQuizStreakBonus and annotateStandingsMomentum flag on-fire, rank deltas, and comebacks without inflating points', async () => {
   const { computeQuizStreakBonus, annotateStandingsMomentum } = await import('./quizLogic');
   assert.equal(computeQuizStreakBonus(1, true), 0);
-  assert.equal(computeQuizStreakBonus(2, true), 50);
-  assert.equal(computeQuizStreakBonus(4, true), 150);
-  assert.equal(computeQuizStreakBonus(9, true), 250);
+  assert.equal(computeQuizStreakBonus(2, true), 0);
+  assert.equal(computeQuizStreakBonus(4, true), 0);
+  assert.equal(computeQuizStreakBonus(9, true), 0);
   assert.equal(computeQuizStreakBonus(5, false), 0);
 
   const annotated = annotateStandingsMomentum(
@@ -913,7 +913,7 @@ test('computeQuizStreakBonus and annotateStandingsMomentum flag streak bonuses, 
   );
 
   assert.equal(annotated[0].rankDelta, 3);
-  assert.equal(annotated[0].streakBonus, 100);
+  assert.equal(annotated[0].streakBonus, 0);
   assert.equal(annotated[0].isOnFire, true);
   assert.equal(annotated[0].isComeback, true);
 

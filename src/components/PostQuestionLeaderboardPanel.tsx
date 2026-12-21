@@ -15,6 +15,7 @@ export interface PostQuestionLeaderboardPanelProps {
   standings: RevealStandingEntry[];
   hostUid?: string;
   showMomentum?: boolean;
+  isArabic?: boolean;
   onKickPlayer?: (playerUid: string, nickname: string) => void;
 }
 
@@ -23,8 +24,10 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
   standings,
   hostUid,
   showMomentum = true,
+  isArabic = false,
   onKickPlayer,
 }) => {
+  const tr = (en: string, ar: string) => (isArabic ? ar : en);
   const [confirmKickUid, setConfirmKickUid] = useState<string | null>(null);
 
   useEffect(() => {
@@ -35,25 +38,36 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
 
   return (
     <section
-      className="card stack-sm"
-      aria-label="Post-question reveal leaderboard"
+      dir={isArabic ? 'rtl' : 'ltr'}
+      className={`card stack-sm ${isArabic ? 'arabic-text' : ''}`}
+      aria-label={tr('Post-question reveal leaderboard', 'لوحة الترتيب بعد السؤال')}
       data-testid="post-question-leaderboard"
       style={{ border: '1.5px solid var(--primary)', background: 'var(--surface)' }}
     >
       <div className="row-between row-wrap">
-        <h3 className="card-title" style={{ margin: 0 }}>
+        <h3 className="card-title bidi-auto" dir="auto" style={{ margin: 0 }}>
           {title}
         </h3>
-        <span className="xs muted">{standings.length} contender(s)</span>
+        <span className="xs muted">
+          {tr(`${standings.length} contender(s)`, `${standings.length} متنافس`)}
+        </span>
       </div>
 
       {standings.length === 0 ? (
         <p className="small muted" style={{ margin: 0 }}>
-          No players scored on this round yet.
+          {tr('No players scored on this round yet.', 'لم يحقق أي لاعب نقاطاً في هذه الجولة بعد.')}
         </p>
       ) : (
         <div className="stack-xs">
-          {standings.slice(0, 8).map((entry) => {
+          {(() => {
+            const maxRoundPoints = standings.reduce(
+              (best, item) =>
+                item.answeredThisQuestion && item.lastAnswerCorrect && item.lastPointsEarned > best
+                  ? item.lastPointsEarned
+                  : best,
+              0
+            );
+            return standings.slice(0, 8).map((entry) => {
             const colorHex = avatarColorForTag(entry.avatarColor);
             const isRoomHost = Boolean(hostUid && entry.playerUid === hostUid);
             const canKick = Boolean(onKickPlayer && !isRoomHost && !entry.isCurrentUser);
@@ -62,6 +76,12 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
             const streakBonus = Number(entry.streakBonus || 0);
             const isComeback = showMomentum && Boolean(entry.isComeback);
             const isOnFire = showMomentum && Boolean(entry.isOnFire);
+            const isFastest =
+              showMomentum &&
+              maxRoundPoints > 0 &&
+              entry.answeredThisQuestion &&
+              entry.lastAnswerCorrect &&
+              entry.lastPointsEarned === maxRoundPoints;
 
             return (
               <div
@@ -83,20 +103,26 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
                         className={`small bidi-auto ${hasArabicChars(entry.nickname) ? 'arabic-text' : ''}`}
                         style={{ fontWeight: 800 }}
                       >
-                        {entry.nickname} {isRoomHost ? '👑 Host' : ''} {entry.isCurrentUser ? '(You)' : ''}
+                        {entry.nickname} {isRoomHost ? tr('👑 Host', '👑 المضيف') : ''}{' '}
+                        {entry.isCurrentUser ? tr('(You)', '(أنت)') : ''}
                       </span>
                       {showMomentum && rankDelta !== 0 ? (
                         <span
                           className={`lb-rank-delta ${rankDelta > 0 ? 'is-up' : 'is-down'}`}
                           data-testid={`rank-delta-${entry.rank}`}
-                          aria-label={rankDelta > 0 ? `Moved up ${rankDelta} places` : `Moved down ${Math.abs(rankDelta)} places`}
+                          dir="ltr"
+                          aria-label={
+                            rankDelta > 0
+                              ? tr(`Moved up ${rankDelta} places`, `تقدّم ${rankDelta} مراكز`)
+                              : tr(`Moved down ${Math.abs(rankDelta)} places`, `تراجع ${Math.abs(rankDelta)} مراكز`)
+                          }
                         >
                           {rankDelta > 0 ? `▲ +${rankDelta}` : `▼ ${rankDelta}`}
                         </span>
                       ) : null}
                       {isComeback ? (
                         <span className="lb-comeback-badge" data-testid={`comeback-badge-${entry.rank}`}>
-                          ⚡ Comeback!
+                          {tr('⚡ Comeback!', '⚡ عودة قوية!')}
                         </span>
                       ) : null}
                     </div>
@@ -104,6 +130,7 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
                       {entry.answeredThisQuestion ? (
                         <span
                           className="badge-pill"
+                          dir="ltr"
                           style={{
                             background: entry.lastAnswerCorrect ? 'var(--tertiary-soft)' : 'var(--secondary-soft)',
                             color: entry.lastAnswerCorrect ? 'var(--on-tertiary-soft)' : 'var(--on-secondary-soft)',
@@ -112,14 +139,20 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
                           {entry.lastAnswerCorrect ? `+${entry.lastPointsEarned}` : '+0'}
                         </span>
                       ) : null}
+                      {isFastest ? (
+                        <span className="lb-streak-bonus-badge" data-testid={`fastest-badge-${entry.rank}`}>
+                          {tr('⚡ Fastest', '⚡ الأسرع')}
+                        </span>
+                      ) : null}
                       {showMomentum && streakBonus > 0 ? (
                         <span className="lb-streak-bonus-badge" data-testid={`streak-bonus-${entry.rank}`}>
-                          +{streakBonus} streak
+                          {tr(`+${streakBonus} streak`, `+${streakBonus} سلسلة`)}
                         </span>
                       ) : null}
                       {entry.streak >= 2 ? (
                         <span
                           className={`badge-pill ${isOnFire ? 'lb-on-fire-badge' : ''}`}
+                          dir="ltr"
                           style={
                             isOnFire
                               ? undefined
@@ -129,8 +162,8 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
                           🔥 {entry.streak}{isOnFire ? 'x' : ''}
                         </span>
                       ) : null}
-                      <span className="mono small tabular-nums" style={{ fontWeight: 800 }}>
-                        {entry.score.toLocaleString()} pts
+                      <span className="mono small tabular-nums" dir="ltr" style={{ fontWeight: 800 }}>
+                        {entry.score.toLocaleString()} {tr('pts', 'نقطة')}
                       </span>
                       {canKick ? (
                         <button
@@ -139,8 +172,8 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
                           data-testid={`leaderboard-kick-${entry.playerUid}`}
                           aria-label={
                             isConfirmingKick
-                              ? `Confirm removing ${entry.nickname}`
-                              : `Remove ${entry.nickname}`
+                              ? tr(`Confirm removing ${entry.nickname}`, `تأكيد إزالة ${entry.nickname}`)
+                              : tr(`Remove ${entry.nickname}`, `إزالة ${entry.nickname}`)
                           }
                           onClick={() => {
                             if (isConfirmingKick) {
@@ -151,7 +184,7 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
                             }
                           }}
                         >
-                          {isConfirmingKick ? 'Kick?' : '✕'}
+                          {isConfirmingKick ? tr('Kick?', 'إزالة؟') : '✕'}
                         </button>
                       ) : null}
                     </div>
@@ -159,7 +192,8 @@ export const PostQuestionLeaderboardPanel: React.FC<PostQuestionLeaderboardPanel
                 </div>
               </div>
             );
-          })}
+          });
+          })()}
         </div>
       )}
     </section>

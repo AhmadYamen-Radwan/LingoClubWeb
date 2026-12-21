@@ -2,7 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { QuizPack, WeeklyWord } from '../types';
 import { useApp } from '../context/AppContext';
 import { WEEKLY_CURRICULUM } from '../data/weeklyCurriculum';
-import { VOCAB_DOMAIN_LABELS } from '../utils/constants';
+import { VOCAB_DOMAIN_LABELS, VOCAB_DOMAIN_LABELS_AR } from '../utils/constants';
+import { computeQuickCheckReward } from '../utils/activityRewards';
+import { resolveTextDirection } from '../utils/gameLogic';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { TranslatableText } from '../components/TranslatableText';
@@ -24,6 +26,8 @@ export const CurriculumView: React.FC = () => {
     uiStrings,
   } = useApp();
 
+  const tr = (en: string, ar: string) => (isArabic ? ar : en);
+
   const [weekIdx, setWeekIdx] = useState(0);
   const [sessionNum, setSessionNum] = useState(1);
   const [domainFilter, setDomainFilter] = useState('ALL');
@@ -34,6 +38,7 @@ export const CurriculumView: React.FC = () => {
   const [readingStory, setReadingStory] = useState(false);
   const [quickQuizIdx, setQuickQuizIdx] = useState<number | null>(null);
   const [quickScore, setQuickScore] = useState(0);
+  const [quickXpEarned, setQuickXpEarned] = useState(0);
   const [quickMissed, setQuickMissed] = useState<Array<{ word: string; answer: string }>>([]);
   const [quickSummaryOpen, setQuickSummaryOpen] = useState(false);
   const [savingQuiz, setSavingQuiz] = useState(false);
@@ -85,6 +90,7 @@ export const CurriculumView: React.FC = () => {
     100,
     Math.round((sessionMasteredCount / Math.max(1, sessionWords.length)) * 100)
   );
+  const sessionAlreadyCompleted = progress.completedSessions.includes(sessionNum);
 
   const safeDrillIdx =
     filteredWords.length > 0 ? Math.min(drillIdx, filteredWords.length - 1) : 0;
@@ -164,17 +170,33 @@ export const CurriculumView: React.FC = () => {
       } catch {
         // Ignore sessionStorage error
       }
-      toast('Saved lesson quiz! Launch or edit it in Quiz Arena.', 'info');
+      toast(
+        tr(
+          'Saved lesson quiz! Launch or edit it in Quiz Arena.',
+          'تم حفظ اختبار الدرس! شغّله أو عدّله في ساحة الاختبارات.'
+        ),
+        'info'
+      );
       navigate('quiz');
     } catch {
-      toast('Could not create lesson quiz right now.', 'error');
+      toast(
+        tr('Could not create lesson quiz right now.', 'تعذّر إنشاء اختبار الدرس حالياً.'),
+        'error'
+      );
     } finally {
       setSavingQuiz(false);
     }
   };
 
+  const domainLabel = (dom: string) =>
+    isArabic ? VOCAB_DOMAIN_LABELS_AR[dom] || VOCAB_DOMAIN_LABELS[dom] || dom : VOCAB_DOMAIN_LABELS[dom] || dom;
+
   return (
-    <div className="stack-lg" data-testid="curriculum-view">
+    <div
+      className={`stack-lg ${isArabic ? 'arabic-text' : ''}`}
+      dir={isArabic ? 'rtl' : 'ltr'}
+      data-testid="curriculum-view"
+    >
       {/* Header */}
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
@@ -188,17 +210,17 @@ export const CurriculumView: React.FC = () => {
         <div className="row-wrap" style={{ gap: 8 }}>
           <button
             type="button"
-            className="btn btn-soft btn-sm"
+            className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => navigate('cards')}
           >
-            🃏 Flashcards
+            {tr('🃏 Flashcards', '🃏 البطاقات التعليمية')}
           </button>
           <button
             type="button"
-            className="btn btn-soft btn-sm"
+            className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => navigate('dictionary')}
           >
-            📖 Dictionary
+            {tr('📖 Dictionary', '📖 القاموس')}
           </button>
           <button
             type="button"
@@ -213,32 +235,38 @@ export const CurriculumView: React.FC = () => {
       {/* Teaching Progress Summary Strip */}
       <div className="stat-grid curriculum-stats-strip">
         <div className="stat-box card-soft-primary">
-          <span className="xs muted" style={{ fontWeight: 700, textTransform: 'uppercase' }}>
-            Week {week.weekNumber} Mastery
+          <span className="xs muted" style={{ fontWeight: 700 }}>
+            {tr(`Week ${week.weekNumber} Mastery`, `إتقان الأسبوع ${week.weekNumber}`)}
           </span>
           <span className="stat-num tabular-nums">{weekPct}%</span>
           <span className="xs muted tabular-nums">
-            {weekMasteredCount}/{week.words.length} words mastered
+            {tr(
+              `${weekMasteredCount}/${week.words.length} words mastered`,
+              `${weekMasteredCount}/${week.words.length} كلمة متقَنة`
+            )}
           </span>
         </div>
         <div className="stat-box card-soft-mint">
-          <span className="xs muted" style={{ fontWeight: 700, textTransform: 'uppercase' }}>
-            Session {sessionNum} Progress
+          <span className="xs muted" style={{ fontWeight: 700 }}>
+            {tr(`Session ${sessionNum} Progress`, `تقدّم الجلسة ${sessionNum}`)}
           </span>
           <span className="stat-num tabular-nums">{sessionPct}%</span>
           <span className="xs muted tabular-nums">
-            {sessionMasteredCount}/{sessionWords.length} ready
+            {tr(
+              `${sessionMasteredCount}/${sessionWords.length} ready`,
+              `${sessionMasteredCount}/${sessionWords.length} جاهزة`
+            )}
           </span>
         </div>
         <div className="stat-box card-soft-amber">
-          <span className="xs muted" style={{ fontWeight: 700, textTransform: 'uppercase' }}>
-            Completed Sessions
+          <span className="xs muted" style={{ fontWeight: 700 }}>
+            {tr('Completed Sessions', 'الجلسات المكتملة')}
           </span>
           <span className="stat-num tabular-nums">
             {progress.completedSessions.length}/{week.sessions.length}
           </span>
           <span className="xs muted">
-            Level {week.cefrLevel || 'B1'} track
+            {tr(`Level ${week.cefrLevel || 'B1'} track`, `مسار مستوى ${week.cefrLevel || 'B1'}`)}
           </span>
         </div>
       </div>
@@ -265,12 +293,21 @@ export const CurriculumView: React.FC = () => {
                   setQuickSummaryOpen(false);
                 }}
               >
-                Week {wk.weekNumber}: {wk.title}
+                {isArabic ? (
+                  <>
+                    الأسبوع {wk.weekNumber}: <bdi dir="auto">{wk.title}</bdi>
+                  </>
+                ) : (
+                  `Week ${wk.weekNumber}: ${wk.title}`
+                )}
               </button>
             ))}
           </div>
-          <span className="badge-pill card-soft-mint mono">
-            {weekMasteredCount}/{week.words.length} Mastered ({weekPct}%)
+          <span className="badge-pill card-soft-mint mono tabular-nums">
+            {tr(
+              `${weekMasteredCount}/${week.words.length} Mastered (${weekPct}%)`,
+              `${weekMasteredCount}/${week.words.length} متقَنة (${weekPct}%)`
+            )}
           </span>
         </div>
         <div className="progress-track">
@@ -279,7 +316,7 @@ export const CurriculumView: React.FC = () => {
       </section>
 
       {/* Session Tabs */}
-      <div className="scroll-x" role="tablist" aria-label="Lesson sessions">
+      <div className="scroll-x" role="tablist" aria-label={tr('Lesson sessions', 'جلسات الدرس')}>
         {week.sessions.map((sess) => {
           const done = progress.completedSessions.includes(sess.sessionNumber);
           return (
@@ -301,7 +338,14 @@ export const CurriculumView: React.FC = () => {
                 setQuickSummaryOpen(false);
               }}
             >
-              {done ? '✅ ' : ''}Session {sess.sessionNumber}: {sess.title}
+              {done ? '✅ ' : ''}
+              {isArabic ? (
+                <>
+                  الجلسة {sess.sessionNumber}: <bdi dir="auto">{sess.title}</bdi>
+                </>
+              ) : (
+                `Session ${sess.sessionNumber}: ${sess.title}`
+              )}
             </button>
           );
         })}
@@ -312,46 +356,53 @@ export const CurriculumView: React.FC = () => {
         <section className="card card-soft-primary stack-sm">
           <div className="row-between row-wrap">
             <div>
-              <span className="xs muted">{activeSessionInfo.dayLabel || `Session ${sessionNum}`}</span>
-              <h2 className="card-title" style={{ margin: 0 }}>
+              <span className="xs muted">
+                {activeSessionInfo.dayLabel || tr(`Session ${sessionNum}`, `الجلسة ${sessionNum}`)}
+              </span>
+              <h2 className="card-title" style={{ margin: 0 }} dir={resolveTextDirection(activeSessionInfo.storyTitle || activeSessionInfo.title)}>
                 {activeSessionInfo.storyTitle || activeSessionInfo.title}
               </h2>
             </div>
             <div className="row-wrap" style={{ gap: 8 }}>
               <button
                 type="button"
-                className={`btn btn-sm ${readingStory ? 'btn-amber' : 'btn-outline'}`}
+                className={`btn btn-sm ${readingStory ? 'btn-amber' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
                 data-testid="curriculum-read-story-btn"
                 onClick={handleReadStory}
               >
-                {readingStory ? '⏹ Stop Audio' : '🔊 Read Story'}
+                {readingStory
+                  ? tr('⏹ Stop Audio', '⏹ إيقاف الصوت')
+                  : tr('🔊 Read Story', '🔊 قراءة القصة')}
               </button>
               <button
                 type="button"
-                className="btn btn-outline btn-sm"
+                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                 data-testid="curriculum-quick-check-btn"
                 onClick={() => {
                   sfx.playClick();
                   setQuickQuizIdx(0);
                   setQuickScore(0);
+                  setQuickXpEarned(0);
                   setQuickMissed([]);
                   setQuickSummaryOpen(false);
                 }}
               >
-                ⚡ Quick 5-Word Check
+                {tr('⚡ Quick 5-Word Check', '⚡ اختبار سريع (5 كلمات)')}
               </button>
               <button
                 type="button"
-                className="btn btn-mint btn-sm"
+                className={`btn btn-mint btn-sm ${isArabic ? 'arabic-text' : ''}`}
                 data-testid="curriculum-export-quiz-btn"
                 disabled={savingQuiz || sessionWords.length < 2}
                 onClick={() => void handleExportSessionToQuiz()}
               >
-                {savingQuiz ? 'Creating…' : '🎯 Turn into Live Quiz'}
+                {savingQuiz
+                  ? tr('Creating…', 'جارٍ الإنشاء…')
+                  : tr('🎯 Turn into Live Quiz', '🎯 تحويل إلى اختبار مباشر')}
               </button>
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
+                className={`btn ${sessionAlreadyCompleted ? 'btn-soft' : 'btn-primary'} btn-sm ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() =>
                   void completeWeeklySession(
                     week.weekNumber,
@@ -360,25 +411,31 @@ export const CurriculumView: React.FC = () => {
                   )
                 }
               >
-                {progress.completedSessions.includes(sessionNum)
-                  ? '✅ Session Completed'
-                  : 'Complete Session (+80 XP)'}
+                {sessionAlreadyCompleted
+                  ? tr('✅ Completed (Review +15 XP)', '✅ مكتملة (مراجعة +15 XP)')
+                  : tr('Complete Session (+80 XP)', 'إتمام الجلسة (+80 XP)')}
               </button>
             </div>
           </div>
 
           {activeSessionInfo.storyOpening ? (
-            <TranslatableText text={activeSessionInfo.storyOpening} />
+            <div dir="ltr" className="ltr-text">
+              <TranslatableText text={activeSessionInfo.storyOpening} />
+            </div>
           ) : null}
           {activeSessionInfo.storyParagraphs?.map((para, i) => (
-            <TranslatableText key={i} text={para} />
+            <div key={i} dir="ltr" className="ltr-text">
+              <TranslatableText text={para} />
+            </div>
           ))}
           {activeSessionInfo.teachingTip ? (
             <div className="card curriculum-tip-card" style={{ padding: 12 }}>
               <span className="xs muted" style={{ fontWeight: 800 }}>
-                💡 TEACHING &amp; USAGE FOCUS ·{' '}
+                {tr('💡 TEACHING & USAGE FOCUS · ', '💡 ملاحظة تعليمية واستخدام · ')}
               </span>
-              <span className="small">{activeSessionInfo.teachingTip}</span>
+              <span className="small" dir={resolveTextDirection(activeSessionInfo.teachingTip)}>
+                {activeSessionInfo.teachingTip}
+              </span>
             </div>
           ) : null}
         </section>
@@ -388,15 +445,30 @@ export const CurriculumView: React.FC = () => {
       {quickQuizIdx !== null && practiceQuestions[quickQuizIdx] ? (
         <section className="card card-soft-amber stack-sm" data-testid="curriculum-quick-check">
           <div className="row-between">
-            <span className="badge-pill card-soft-primary">
-              Quick Check {quickQuizIdx + 1}/{practiceQuestions.length}
+            <span className="badge-pill card-soft-primary tabular-nums">
+              {tr(
+                `Quick Check ${quickQuizIdx + 1}/${practiceQuestions.length}`,
+                `اختبار سريع ${quickQuizIdx + 1}/${practiceQuestions.length}`
+              )}
             </span>
-            <button type="button" className="chip" onClick={() => setQuickQuizIdx(null)}>
-              Close
+            <button
+              type="button"
+              className={`chip ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => setQuickQuizIdx(null)}
+            >
+              {tr('Close', 'إغلاق')}
             </button>
           </div>
-          <div className="display-title ltr-text" dir="ltr" style={{ fontSize: '1.35rem' }}>
-            What does &ldquo;{practiceQuestions[quickQuizIdx].word}&rdquo; mean in Arabic?
+          <div className="display-title" style={{ fontSize: '1.35rem' }}>
+            {isArabic ? (
+              <>
+                ما معنى كلمة <bdi dir="ltr" className="ltr-text">&ldquo;{practiceQuestions[quickQuizIdx].word}&rdquo;</bdi> بالعربية؟
+              </>
+            ) : (
+              <span dir="ltr" className="ltr-text">
+                What does &ldquo;{practiceQuestions[quickQuizIdx].word}&rdquo; mean in Arabic?
+              </span>
+            )}
           </div>
           <div className="grid-2" dir="rtl" key={`quick-grid-${quickQuizIdx}`}>
             {practiceQuestions[quickQuizIdx].opts.map((opt, idx) => (
@@ -409,19 +481,23 @@ export const CurriculumView: React.FC = () => {
                   e.currentTarget.blur();
                   const curQ = practiceQuestions[quickQuizIdx];
                   const isRight = opt === curQ.answer;
-                  const nextScore = quickScore + (isRight ? 25 : 0);
+                  const nextCorrect =
+                    quickQuizIdx - quickMissed.length + (isRight ? 1 : 0);
                   const nextMissed = isRight
                     ? quickMissed
                     : [...quickMissed, { word: curQ.word, answer: curQ.answer }];
                   if (isRight) {
                     sfx.playSuccess();
-                    setQuickScore(nextScore);
+                    setQuickScore(nextCorrect * 20);
                   } else {
                     sfx.playError();
                     setQuickMissed(nextMissed);
-                    toast(`Answer: ${curQ.answer}`, 'error');
+                    toast(tr(`Answer: ${curQ.answer}`, `الإجابة الصحيحة: ${curQ.answer}`), 'error');
                   }
                   if (quickQuizIdx + 1 >= practiceQuestions.length) {
+                    const reward = computeQuickCheckReward(nextCorrect, practiceQuestions.length);
+                    setQuickScore(reward.score);
+                    setQuickXpEarned(reward.xpDelta);
                     setQuickQuizIdx(null);
                     setQuickSummaryOpen(true);
                     void recordWeeklyGamePlayed(week.weekNumber);
@@ -429,8 +505,9 @@ export const CurriculumView: React.FC = () => {
                       activityType: 'WEEKLY_SESSION',
                       title: `Week ${week.weekNumber} Quick Check`,
                       cefrLevel: week.cefrLevel || 'B1',
-                      score: nextScore,
-                      xpDelta: 35,
+                      score: reward.score,
+                      xpDelta: reward.xpDelta,
+                      accuracyPct: reward.accuracyPct,
                       wordsPracticed: practiceQuestions.length,
                     });
                     sfx.playFanfare();
@@ -452,31 +529,38 @@ export const CurriculumView: React.FC = () => {
           <div className="row-between row-wrap">
             <div>
               <h3 className="card-title" style={{ margin: 0 }}>
-                🎉 Quick Check Complete — {quickScore} pts!
+                {tr(
+                  `🎉 Quick Check Complete — ${quickScore}/100 pts!`,
+                  `🎉 اكتمل الاختبار السريع — ${quickScore}/100 نقطة!`
+                )}
               </h3>
-              <span className="xs muted">
-                {practiceQuestions.length - quickMissed.length}/{practiceQuestions.length} correct (+35 XP earned)
+              <span className="xs muted tabular-nums">
+                {tr(
+                  `${practiceQuestions.length - quickMissed.length}/${practiceQuestions.length} correct (+${quickXpEarned} XP earned)`,
+                  `${practiceQuestions.length - quickMissed.length}/${practiceQuestions.length} إجابات صحيحة (+${quickXpEarned} XP)`
+                )}
               </span>
             </div>
             <div className="row-wrap" style={{ gap: 8 }}>
               <button
                 type="button"
-                className="btn btn-outline btn-sm"
+                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => {
                   setQuickSummaryOpen(false);
                   setQuickQuizIdx(0);
                   setQuickScore(0);
+                  setQuickXpEarned(0);
                   setQuickMissed([]);
                 }}
               >
-                ↻ Practice Again
+                {tr('↻ Practice Again', '↻ إعادة التمرين')}
               </button>
               <button
                 type="button"
-                className="btn btn-ghost btn-sm"
+                className={`btn btn-ghost btn-sm ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => setQuickSummaryOpen(false)}
               >
-                Dismiss
+                {tr('Dismiss', 'إغلاق')}
               </button>
             </div>
           </div>
@@ -495,30 +579,30 @@ export const CurriculumView: React.FC = () => {
       {/* Mode Switcher + Domain Filter & Word Search */}
       <div className="card stack-sm" style={{ padding: 14 }}>
         <div className="row-between row-wrap" style={{ gap: 10 }}>
-          <div className="row" style={{ gap: 6 }} role="tablist" aria-label="Teaching display mode">
+          <div className="row" style={{ gap: 6 }} role="tablist" aria-label={tr('Teaching display mode', 'طريقة عرض الدرس')}>
             <button
               type="button"
               role="tab"
               aria-selected={lessonMode === 'LESSON'}
               data-testid="curriculum-mode-lesson"
-              className={`chip ${lessonMode === 'LESSON' ? 'selected' : ''}`}
+              className={`chip ${lessonMode === 'LESSON' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => setLessonMode('LESSON')}
             >
-              📚 Lesson Grid
+              {tr('📚 Lesson Grid', '📚 شبكة المفردات')}
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={lessonMode === 'DRILL'}
               data-testid="curriculum-mode-drill"
-              className={`chip ${lessonMode === 'DRILL' ? 'selected' : ''}`}
+              className={`chip ${lessonMode === 'DRILL' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => {
                 setLessonMode('DRILL');
                 setDrillIdx(0);
                 setDrillRevealed(false);
               }}
             >
-              🎓 Classroom Drill
+              {tr('🎓 Classroom Drill', '🎓 تمرين البطاقات')}
             </button>
           </div>
           <input
@@ -532,8 +616,8 @@ export const CurriculumView: React.FC = () => {
               setDrillIdx(0);
               setDrillRevealed(false);
             }}
-            placeholder="Filter session words..."
-            aria-label="Filter session words"
+            placeholder={tr('Filter session words...', 'ابحث ضمن كلمات الجلسة...')}
+            aria-label={tr('Filter session words', 'تصفية كلمات الجلسة')}
           />
         </div>
         <div className="scroll-x">
@@ -541,14 +625,16 @@ export const CurriculumView: React.FC = () => {
             <button
               key={dom}
               type="button"
-              className={`chip ${domainFilter === dom ? 'selected' : ''}`}
+              className={`chip ${domainFilter === dom ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => {
                 setDomainFilter(dom);
                 setDrillIdx(0);
                 setDrillRevealed(false);
               }}
             >
-              {dom === 'ALL' ? `All (${sessionWords.length})` : VOCAB_DOMAIN_LABELS[dom] || dom}
+              {dom === 'ALL'
+                ? tr(`All (${sessionWords.length})`, `الكل (${sessionWords.length})`)
+                : domainLabel(dom)}
             </button>
           ))}
         </div>
@@ -558,7 +644,10 @@ export const CurriculumView: React.FC = () => {
       {filteredWords.length === 0 ? (
         <div className="card">
           <p className="small muted" style={{ margin: 0 }}>
-            No vocabulary words match your current filter. Try clearing the search box.
+            {tr(
+              'No vocabulary words match your current filter. Try clearing the search box.',
+              'لا توجد كلمات مطابقة للبحث الحالي. جرّب مسح حقل البحث.'
+            )}
           </p>
         </div>
       ) : lessonMode === 'DRILL' && activeDrillWord ? (
@@ -570,25 +659,30 @@ export const CurriculumView: React.FC = () => {
               <>
                 <div className="row-between row-wrap">
                   <div className="row" style={{ gap: 8 }}>
-                    <span className="badge-pill card-soft-primary mono">
-                      Word {safeDrillIdx + 1} / {filteredWords.length}
+                    <span className="badge-pill card-soft-primary mono tabular-nums">
+                      {tr(
+                        `Word ${safeDrillIdx + 1} / ${filteredWords.length}`,
+                        `كلمة ${safeDrillIdx + 1} / ${filteredWords.length}`
+                      )}
                     </span>
                     <CefrBadge level={activeDrillWord.cefrLevel || 'B1'} />
                   </div>
                   <div className="row" style={{ gap: 8 }}>
                     <button
                       type="button"
-                      className="btn btn-outline btn-sm"
+                      className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                       onClick={() => ttsSpeaker.speak(term)}
                     >
-                      🔊 Pronounce
+                      {tr('🔊 Pronounce', '🔊 نطق الكلمة')}
                     </button>
                     <button
                       type="button"
-                      className={`btn btn-sm ${isMastered ? 'btn-mint' : 'btn-outline'}`}
+                      className={`btn btn-sm ${isMastered ? 'btn-mint' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
                       onClick={() => void toggleWeeklyWordMastered(week.weekNumber, activeDrillWord.id)}
                     >
-                      {isMastered ? '✓ Mastered' : 'Mark Mastered'}
+                      {isMastered
+                        ? tr('✓ Mastered', '✓ متقَنة')
+                        : tr('Mark Mastered', 'تحديد كمتقَنة')}
                     </button>
                   </div>
                 </div>
@@ -598,7 +692,7 @@ export const CurriculumView: React.FC = () => {
                     {term}
                   </div>
                   {activeDrillWord.phonetic ? (
-                    <div className="small muted mono">{activeDrillWord.phonetic}</div>
+                    <div className="small muted mono" dir="ltr">{activeDrillWord.phonetic}</div>
                   ) : null}
                 </div>
 
@@ -621,39 +715,39 @@ export const CurriculumView: React.FC = () => {
                 ) : (
                   <button
                     type="button"
-                    className="btn btn-primary btn-full"
+                    className={`btn btn-primary btn-full ${isArabic ? 'arabic-text' : ''}`}
                     data-testid="curriculum-drill-reveal-btn"
                     onClick={() => {
                       sfx.playClick();
                       setDrillRevealed(true);
                     }}
                   >
-                    👀 Reveal Arabic Meaning &amp; Example
+                    {tr('👀 Reveal Arabic Meaning & Example', '👀 إظهار المعنى العربي والمثال')}
                   </button>
                 )}
 
                 <div className="row-between">
                   <button
                     type="button"
-                    className="btn btn-outline btn-sm"
+                    className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                     disabled={safeDrillIdx <= 0}
                     onClick={() => {
                       setDrillIdx((i) => Math.max(0, i - 1));
                       setDrillRevealed(false);
                     }}
                   >
-                    ← Previous
+                    {tr('← Previous', '→ السابقة')}
                   </button>
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm"
+                    className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
                     disabled={safeDrillIdx >= filteredWords.length - 1}
                     onClick={() => {
                       setDrillIdx((i) => Math.min(filteredWords.length - 1, i + 1));
                       setDrillRevealed(false);
                     }}
                   >
-                    Next Word →
+                    {tr('Next Word →', 'الكلمة التالية ←')}
                   </button>
                 </div>
               </>
@@ -690,18 +784,18 @@ export const CurriculumView: React.FC = () => {
                 <div className="row-between row-wrap" style={{ paddingTop: 6, marginTop: 'auto' }}>
                   <button
                     type="button"
-                    className="btn btn-outline btn-sm"
-                    aria-label={`Pronounce ${term}`}
+                    className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                    aria-label={isArabic ? `نطق كلمة ${term}` : `Pronounce ${term}`}
                     onClick={() => ttsSpeaker.speak(term)}
                   >
-                    🔊 Listen
+                    {tr('🔊 Listen', '🔊 استماع')}
                   </button>
                   <button
                     type="button"
-                    className={`chip ${mastered ? 'selected' : ''}`}
+                    className={`chip ${mastered ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                     onClick={() => void toggleWeeklyWordMastered(week.weekNumber, w.id)}
                   >
-                    {mastered ? '✓ Mastered' : 'Master'}
+                    {mastered ? tr('✓ Mastered', '✓ متقَنة') : tr('Master', 'إتقان')}
                   </button>
                 </div>
               </div>

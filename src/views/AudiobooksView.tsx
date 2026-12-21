@@ -8,6 +8,7 @@ import { CefrBadge } from '../components/CefrBadge';
 import { TranslatableText } from '../components/TranslatableText';
 import { CEFR_LEVELS } from '../utils/constants';
 import { buildChapterComprehensionQuestions } from '../utils/studyChallenges';
+import { computeChallengeXp } from '../utils/activityRewards';
 import { getStudioCopy } from '../utils/studioStrings';
 
 export const AudiobooksView: React.FC = () => {
@@ -199,13 +200,14 @@ export const AudiobooksView: React.FC = () => {
         triggerConfetti('QUIZ_WIN');
         sfx.playFanfare();
       }
+      const accuracyPct = Math.round((challengeScore / Math.max(1, total)) * 100);
       void awardActivity({
         activityType: ActivityType.AUDIOBOOK,
         title: `${book.title} · ${copy.challengeTitle}`,
         cefrLevel: book.cefrLevel,
-        score: challengeScore * 40,
-        xpDelta: 35,
-        accuracyPct: Math.round((challengeScore / Math.max(1, total)) * 100),
+        score: accuracyPct,
+        xpDelta: computeChallengeXp(challengeScore, total, 40),
+        accuracyPct,
       });
     }
     toast(copy.challengePassedToast(challengeScore, total), 'info');

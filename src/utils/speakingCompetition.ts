@@ -401,6 +401,15 @@ export const CATEGORY_LABELS: Record<SpeakingChallengeCategory | 'ALL', string> 
   DILEMMA: 'Hard Dilemma',
 };
 
+export const CATEGORY_LABELS_AR: Record<SpeakingChallengeCategory | 'ALL', string> = {
+  ALL: 'جميع المواضيع',
+  DEBATE: 'مناظرة ثنائية',
+  CRISIS: 'إنقاذ أزمة',
+  PITCH: 'عرض 60 ثانية',
+  STORY: 'منعطف قصة',
+  DILEMMA: 'معضلة صعبة',
+};
+
 export function pickRandomSpeakingChallenge({
   cefrFilter = 'ALL',
   categoryFilter = 'ALL',

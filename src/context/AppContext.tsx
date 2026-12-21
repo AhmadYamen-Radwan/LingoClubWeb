@@ -52,7 +52,6 @@ import {
   BadgeEngine,
   DEFAULT_BATTLE_TEAMS,
   REMOVED_DEFAULT_CLUB_IDS,
-  avatarColorForTag,
   computeSrsCardUpdate,
   epochDayNow,
   sanitizeId,
@@ -64,6 +63,7 @@ import {
   isSlideQuestion,
   resolveQuestionLimitSec,
 } from '../utils/quizLogic';
+import { computeCurriculumSessionXp } from '../utils/activityRewards';
 import {
   formatQuizKickControlMessage,
   formatQuizLockControlMessage,
@@ -2487,12 +2487,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
       }
+      const sessionXp = computeCurriculumSessionXp(newlyCompleted);
       await awardActivity({
         activityType: ActivityType.WEEKLY_SESSION,
         title: `Week ${weekNumber} · Session ${sessionNumber}`,
         cefrLevel: profile.learningLevel,
-        score: 120,
-        xpDelta: 80,
+        score: newlyCompleted ? 100 : 40,
+        xpDelta: sessionXp,
         wordsPracticed: wordIds.length,
         sessionsCompletedDelta: newlyCompleted ? 1 : 0,
       });

@@ -13,7 +13,6 @@ import { useSoundEffects } from '../hooks/useSoundEffects';
 import { ARABIC_QUIZ_PACKS, QUIZ_PACKS } from '../data/curatedContent';
 import {
   DIFFICULTY_CONFIG,
-  DIFFICULTY_LEVELS,
   avatarColorForTag,
 } from '../utils/constants';
 import {
@@ -23,6 +22,7 @@ import {
   computeAdaptiveDifficulty,
   computeAnswerDistribution,
   computeLiveQuestionRemainingSec,
+  computeLiveQuestionRemainingSecPrecise,
   computeQuizPointsForQuestion,
   computeQuizStreakBonus,
   convertQuizToFlashcardDeck,
@@ -36,14 +36,13 @@ import {
   prepareDynamicQuizQuestions,
   resolveQuestionLimitSec,
   sanitizeMediaUrl,
-  summarizeQuizComposition,
   summarizeTypeAnswerResponses,
 } from '../utils/quizLogic';
 import { formatRoomErrorMessage } from '../utils/roomAccess';
 import { extractRoomCodeFromError, isPermissionDeniedError } from '../utils/studyChallenges';
 import { RequestAccessModal } from '../components/RequestAccessModal';
-import { QuizJoinPanel } from '../components/quiz/QuizJoinPanel';
-import { QuizPackCard } from '../components/quiz/QuizPackCard';
+import { QuizHubControls } from '../components/quiz/QuizHubControls';
+import { SoloBlitzStage, type SoloBlitzRunState } from '../components/quiz/SoloBlitzStage';
 import { isGenericVisitorName } from '../utils/visitorTracking';
 import {
   encodeStickerMessage,
@@ -57,7 +56,7 @@ import {
 } from '../utils/confetti';
 import { downloadQuizCsv, parseKahootCsv } from '../services/csvQuiz';
 import { ttsSpeaker } from '../services/speechMedia';
-import { CefrBadge, AppHeroBanner } from '../components/CefrBadge';
+import { AppHeroBanner } from '../components/CefrBadge';
 import { QuizGeneratorCard } from '../components/QuizGeneratorCard';
 import { QuizEditorStudio } from '../components/QuizEditorStudio';
 import { FormattedText } from '../components/FormattedText';
@@ -69,10 +68,8 @@ import {
   slugifyRecapFilename,
 } from '../utils/sessionRecap';
 import { stripRichTextFormatting } from '../utils/richText';
-import { SyriaLiberationFlag } from '../components/SyriaLiberationFlag';
 import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
-import { TrophyCanvas } from '../components/Canvas3D';
-import { PostQuestionLeaderboardPanel } from '../components/PostQuestionLeaderboardPanel';
+import { QuizPodiumPhase, QuizRevealPhase } from '../components/quiz/QuizRevealAndPodium';
 
 const KAHOOT_SHAPES = ['▲', '◆', '●', '■'];
 
@@ -97,21 +94,9 @@ function slideAccentClass(accent?: QuizQuestion['slideAccent']): string {
   }
 }
 
-interface SoloRunState {
-  quiz: QuizPack;
-  index: number;
-  score: number;
-  streak: number;
-  correctCount: number;
-  selectedOption: number | null;
-  revealed: boolean;
-  lastPointsEarned: number;
-  lastCorrect: boolean;
-  timeRemaining: number;
-  activeLimitSec: number;
-  paused?: boolean;
-  finished: boolean;
-}
+type SoloRunState = SoloBlitzRunState;
+
+
 
 export const QuizArenaView: React.FC = () => {
   const {
@@ -156,6 +141,9 @@ export const QuizArenaView: React.FC = () => {
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'STORYLINE' | 'SLIDES' | 'TYPE' | 'POLL' | 'ILLUSTRATED'>('ALL');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>(DifficultyLevel.MEDIUM);
   const [soloRun, setSoloRun] = useState<SoloRunState | null>(null);
+  const soloQuestionStartedAtRef = useRef<number>(0);
+  const soloPausedAtRef = useRef<number>(0);
+  const soloPausedAccumulatedMsRef = useRef<number>(0);
   const [soloTypedAnswer, setSoloTypedAnswer] = useState('');
   const [roomTypedAnswer, setRoomTypedAnswer] = useState('');
 
@@ -202,7 +190,6 @@ export const QuizArenaView: React.FC = () => {
   const [confirmKickUid, setConfirmKickUid] = useState<string | null>(null);
   const [hostManageOpen, setHostManageOpen] = useState(false);
   const [syncingRoom, setSyncingRoom] = useState(false);
-  const [projectorMode, setProjectorMode] = useState(false);
   const [roomTimeLeft, setRoomTimeLeft] = useState<number>(20);
   const csvInputRef = useRef<HTMLInputElement | null>(null);
   const roomChatFeedRef = useRef<HTMLDivElement | null>(null);
@@ -217,44 +204,6 @@ export const QuizArenaView: React.FC = () => {
     const timer = window.setTimeout(() => setConfirmKickUid(null), 3500);
     return () => window.clearTimeout(timer);
   }, [confirmKickUid]);
-
-  useEffect(() => {
-    const onFsChange = () => {
-      if (!document.fullscreenElement) {
-        setProjectorMode(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setProjectorMode(false);
-      }
-    };
-    document.addEventListener('fullscreenchange', onFsChange);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('fullscreenchange', onFsChange);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, []);
-
-  const toggleProjectorMode = () => {
-    sfx.playClick();
-    setProjectorMode((prev) => {
-      const next = !prev;
-      try {
-        if (next && document.documentElement?.requestFullscreen && !document.fullscreenElement) {
-          void document.documentElement.requestFullscreen().catch(() => {
-            // iPhone Safari fallback relies on .is-projector-mode CSS overlay
-          });
-        } else if (!next && document.fullscreenElement && document.exitFullscreen) {
-          void document.exitFullscreen().catch(() => {});
-        }
-      } catch {
-        // Safe fallback on browsers without Fullscreen API
-      }
-      return next;
-    });
-  };
 
   const mapStandingsToRecapRows = (
     list: Array<{
@@ -710,6 +659,9 @@ export const QuizArenaView: React.FC = () => {
     };
     const firstLimit = resolveQuestionLimitSec(prepared.questions[0], difficulty);
     sfx.playClick();
+    soloQuestionStartedAtRef.current = Date.now();
+    soloPausedAtRef.current = 0;
+    soloPausedAccumulatedMsRef.current = 0;
     setSoloTypedAnswer('');
     setSoloRun({
       quiz: prepared,
@@ -735,15 +687,18 @@ export const QuizArenaView: React.FC = () => {
     const isPoll = isPollQuestion(q);
     const isCorrect = isPoll ? true : optIdx === Number(q.correctIndex);
     const limit = Math.max(5, soloRun.activeLimitSec);
-    const { points: rawEarned, nextStreak } = computeQuizPointsForQuestion(
+    const elapsedMs =
+      soloQuestionStartedAtRef.current > 0
+        ? Math.max(0, Date.now() - soloQuestionStartedAtRef.current - soloPausedAccumulatedMsRef.current)
+        : Math.max(0, (limit - soloRun.timeRemaining) * 1000);
+    const preciseRemainingSec = Math.max(0, Math.min(limit, limit - elapsedMs / 1000));
+    const { points: finalEarned, nextStreak } = computeQuizPointsForQuestion(
       q,
       isCorrect,
-      soloRun.timeRemaining,
+      preciseRemainingSec,
       limit,
       soloRun.streak
     );
-    const diffMult = DIFFICULTY_CONFIG[difficulty].xpMultiplier;
-    const finalEarned = isPoll ? rawEarned : Math.round(rawEarned * diffMult);
 
     if (isCorrect) {
       play(isPoll ? 'button-click' : 'answer-correct');
@@ -787,14 +742,18 @@ export const QuizArenaView: React.FC = () => {
     }
     const isCorrect = evaluateTypeAnswer(q, typed);
     const limit = Math.max(5, soloRun.activeLimitSec);
-    const { points: rawEarned, nextStreak } = computeQuizPointsForQuestion(
+    const elapsedMs =
+      soloQuestionStartedAtRef.current > 0
+        ? Math.max(0, Date.now() - soloQuestionStartedAtRef.current - soloPausedAccumulatedMsRef.current)
+        : Math.max(0, (limit - soloRun.timeRemaining) * 1000);
+    const preciseRemainingSec = Math.max(0, Math.min(limit, limit - elapsedMs / 1000));
+    const { points: finalEarned, nextStreak } = computeQuizPointsForQuestion(
       q,
       isCorrect,
-      soloRun.timeRemaining,
+      preciseRemainingSec,
       limit,
       soloRun.streak
     );
-    const finalEarned = Math.round(rawEarned * DIFFICULTY_CONFIG[difficulty].xpMultiplier);
 
     if (isCorrect) {
       play('answer-correct');
@@ -841,7 +800,10 @@ export const QuizArenaView: React.FC = () => {
         title: soloRun.quiz.title,
         cefrLevel: soloRun.quiz.cefrLevel,
         score: soloRun.score,
-        xpDelta: Math.max(40, Math.round(soloRun.score / 25) + 10),
+        xpDelta: Math.max(
+          40,
+          Math.round((soloRun.score / 25) * DIFFICULTY_CONFIG[difficulty].xpMultiplier) + 10
+        ),
         accuracyPct,
         wordsPracticed: Math.max(1, soloRun.quiz.questions.length),
         quizzesPlayedDelta: 1,
@@ -861,6 +823,9 @@ export const QuizArenaView: React.FC = () => {
     const adapted = computeAdaptiveDifficulty(soloRun.streak, accuracyNow);
     const nextLimit = resolveQuestionLimitSec(soloRun.quiz.questions[nextIdx], adapted);
     playEffect('answer-reveal');
+    soloQuestionStartedAtRef.current = Date.now();
+    soloPausedAtRef.current = 0;
+    soloPausedAccumulatedMsRef.current = 0;
     setSoloRun({
       ...soloRun,
       index: nextIdx,
@@ -1034,7 +999,14 @@ export const QuizArenaView: React.FC = () => {
       const curStreak = Number(me?.streak || 0);
       const isCorrect = isPoll ? true : optIdx === Number(q.correctIndex);
       const limit = Math.max(5, resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM));
-      const { points, nextStreak } = computeQuizPointsForQuestion(q, isCorrect, roomTimeLeft, limit, curStreak);
+      const preciseRemainingSec = computeLiveQuestionRemainingSecPrecise({
+        limitSec: limit,
+        questionStartedAtMs: room.questionStartedAtMs,
+        paused: Boolean(room.paused),
+        pausedRemainingSec: room.pausedRemainingSec,
+        nowMs: Date.now(),
+      });
+      const { points, nextStreak } = computeQuizPointsForQuestion(q, isCorrect, preciseRemainingSec, limit, curStreak);
       play(isPoll ? 'button-click' : isCorrect ? 'answer-correct' : 'answer-wrong');
       if (!isCorrect && !isPoll) {
         recordMistake({
@@ -1065,7 +1037,14 @@ export const QuizArenaView: React.FC = () => {
       const curStreak = Number(me?.streak || 0);
       const isCorrect = evaluateTypeAnswer(q, typed);
       const limit = Math.max(5, resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM));
-      const { points, nextStreak } = computeQuizPointsForQuestion(q, isCorrect, roomTimeLeft, limit, curStreak);
+      const preciseRemainingSec = computeLiveQuestionRemainingSecPrecise({
+        limitSec: limit,
+        questionStartedAtMs: room.questionStartedAtMs,
+        paused: Boolean(room.paused),
+        pausedRemainingSec: room.pausedRemainingSec,
+        nowMs: Date.now(),
+      });
+      const { points, nextStreak } = computeQuizPointsForQuestion(q, isCorrect, preciseRemainingSec, limit, curStreak);
       play(isCorrect ? 'answer-correct' : 'answer-wrong');
       if (!isCorrect) {
         recordMistake({
@@ -1115,7 +1094,7 @@ export const QuizArenaView: React.FC = () => {
 
     return (
       <div
-        className={`stack-lg ${projectorMode ? 'is-projector-mode' : ''}`}
+        className="stack-lg"
         data-testid="live-quiz-room"
       >
         {/* Prominent Host/Player PIN Control Header */}
@@ -1191,20 +1170,6 @@ export const QuizArenaView: React.FC = () => {
                       : isArabic
                       ? '↻ مزامنة'
                       : '↻ Sync'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${projectorMode ? 'btn-amber' : 'host-banner-ghost-btn'}`}
-                    data-testid="host-banner-projector-btn"
-                    onClick={toggleProjectorMode}
-                  >
-                    {projectorMode
-                      ? isArabic
-                        ? '✕ خروج العرض'
-                        : '✕ Exit Projector'
-                      : isArabic
-                      ? '🖥️ وضع العرض'
-                      : '🖥️ Projector'}
                   </button>
                   {isHost ? (
                     <>
@@ -1941,261 +1906,49 @@ export const QuizArenaView: React.FC = () => {
 
             {/* REVEAL PHASE + ANSWER DISTRIBUTION VISUALIZATION + POST-QUESTION LEADERBOARD */}
             {room.status === RoomStatus.REVEAL && q ? (
-              <div className="stack-md">
-                <div className="card stack-md">
-                  <div className="row-between row-wrap">
-                    <div className="row-wrap">
-                      <span className="mono small" style={{ fontWeight: 800 }}>
-                        {isPoll ? `Poll Results · #${room.currentQuestionIndex + 1}` : `Answer Revealed · #${room.currentQuestionIndex + 1}`}
-                      </span>
-                      <span className={`quiz-type-badge ${typeMeta.badgeClass}`}>
-                        {typeMeta.icon} {typeMeta.label}
-                      </span>
-                    </div>
-                    {isPoll ? (
-                      <span className="badge-pill card-soft-mint">Open Community Vote</span>
-                    ) : isTypeQ ? (
-                      <span
-                        dir={resolveTextDirection(q.acceptedAnswers?.[0] || q.options?.[0])}
-                        className={`badge-pill ${hasArabicChars(q.acceptedAnswers?.[0] || q.options?.[0]) ? 'arabic-text' : ''}`}
-                        style={{ background: 'var(--tertiary-soft)', color: 'var(--on-tertiary-soft)' }}
-                      >
-                        ✓ {q.acceptedAnswers?.[0] || q.options?.[0]}
-                      </span>
-                    ) : (() => {
-                      const correctOpt = q.options[Number(q.correctIndex)] ?? q.options[0] ?? '';
-                      return (
-                        <span
-                          dir={resolveTextDirection(correctOpt)}
-                          className={`badge-pill ${hasArabicChars(correctOpt) ? 'arabic-text' : ''}`}
-                          style={{ background: 'var(--tertiary-soft)', color: 'var(--on-tertiary-soft)' }}
-                        >
-                          ✓ <bdi dir={resolveTextDirection(correctOpt)}>{correctOpt}</bdi>
-                        </span>
-                      );
-                    })()}
-                  </div>
-
-                  <h2
-                    dir={resolveTextDirection(q.prompt)}
-                    className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
-                    style={{ margin: 0 }}
-                  >
-                    <FormattedText text={q.prompt} />
-                  </h2>
-
-                  {renderQuestionMedia(q)}
-
-                  {isTypeQ ? (
-                    <div className="stack-xs">
-                      <span className="xs muted" style={{ fontWeight: 800 }}>
-                        ACCEPTED ANSWERS &amp; CONTENDER RESPONSES
-                      </span>
-                      <div className="row-wrap">
-                        {(q.acceptedAnswers || q.options || []).map((ans, ai) => (
-                          <span
-                            key={ai}
-                            dir={resolveTextDirection(ans)}
-                            className={`type-answer-chip is-hit ${hasArabicChars(ans) ? 'arabic-text' : ''}`}
-                          >
-                            ✓ <bdi dir={resolveTextDirection(ans)}>{ans}</bdi>
-                          </span>
-                        ))}
-                      </div>
-                      {typedResponses.length > 0 ? (
-                        <div className="row-wrap">
-                          {typedResponses.map((resp, ri) => (
-                            <span
-                              key={ri}
-                              dir={resolveTextDirection(resp.text)}
-                              className={`type-answer-chip ${resp.correct ? 'is-hit' : ''} ${hasArabicChars(resp.text) ? 'arabic-text' : ''}`}
-                            >
-                              {resp.correct ? '✓' : '·'} <bdi dir={resolveTextDirection(resp.text)}>{resp.text}</bdi> ({resp.count})
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="xs muted">No typed responses submitted this round.</span>
-                      )}
-                    </div>
-                  ) : isPoll ? (() => {
-                    const pollTotalVotes = optionVotes.reduce((sum, n) => sum + n, 0);
-                    return (
-                      <div className="stack-xs" data-testid="poll-distribution-bars">
-                        <span className="xs muted" style={{ fontWeight: 800 }}>
-                          LIVE POLL RESULTS ({pollTotalVotes} {pollTotalVotes === 1 ? 'vote' : 'votes'})
-                        </span>
-                        {q.options.map((opt, idx) => {
-                          const votes = optionVotes[idx] || 0;
-                          const pct = pollTotalVotes > 0 ? Math.round((votes / pollTotalVotes) * 100) : 0;
-                          const colors = ['#E21B3C', '#1368CE', '#D89E00', '#26890C'];
-                          return (
-                            <div key={idx} className="poll-bar-row">
-                              <div className="row-between">
-                                <span dir={resolveTextDirection(opt)} className={`small ${hasArabicChars(opt) ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
-                                  {KAHOOT_SHAPES[idx % 4]} {opt}
-                                </span>
-                                <span className="mono xs tabular-nums" style={{ fontWeight: 800 }}>
-                                  {votes} ({pct}%)
-                                </span>
-                              </div>
-                              <div className="poll-bar-track">
-                                <div className="poll-bar-fill" style={{ width: `${Math.max(4, pct)}%`, background: colors[idx % 4] }} />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })() : (
-                    <div className="stack-xs">
-                      <span className="xs muted" style={{ fontWeight: 800 }}>
-                        LIVE ANSWER DISTRIBUTION
-                      </span>
-                      <div
-                        className="dist-chart"
-                        style={isTfQ ? { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } : undefined}
-                        data-testid="answer-distribution-chart"
-                      >
-                        {q.options.slice(0, isTfQ ? 2 : 4).map((opt, idx) => {
-                          const votes = optionVotes[idx] || 0;
-                          const pct = Math.round((votes / totalVotes) * 100);
-                          const isRight = idx === Number(q.correctIndex);
-                          return (
-                            <div key={idx} className="dist-col">
-                              <span className="xs mono tabular-nums" style={{ fontWeight: 800 }}>
-                                {votes} {isRight ? '✓' : ''}
-                              </span>
-                              <div className="dist-bar-wrap">
-                                <div
-                                  className={`dist-bar-fill c-${idx % 4} ${isRight ? 'is-correct' : ''}`}
-                                  style={{ height: `${Math.max(8, votes > 0 ? pct : 8)}%` }}
-                                />
-                              </div>
-                              <span
-                                dir={resolveTextDirection(opt)}
-                                className={`xs ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'}`}
-                                style={{
-                                  fontWeight: isRight ? 800 : 600,
-                                  textAlign: 'center',
-                                  maxWidth: '100%',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                }}
-                              >
-                                {KAHOOT_SHAPES[idx % 4]} {opt}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {q.tip ? (
-                    <div className="card card-soft-mint" style={{ padding: 12 }}>
-                      <span
-                        dir={resolveTextDirection(q.tip)}
-                        className={`small bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
-                        style={{ display: 'block' }}
-                      >
-                        💡 <bdi dir={resolveTextDirection(q.tip)}><FormattedText text={q.tip} /></bdi>
-                      </span>
-                    </div>
-                  ) : null}
-
-                  {isHost ? (
-                    <div className="row-wrap">
-                      {room.currentQuestionIndex + 1 < room.questions.length ? (
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          onClick={() => {
-                            playEffect('answer-reveal');
-                            void advanceRoomPhase(RoomStatus.QUESTION, room.currentQuestionIndex + 1);
-                          }}
-                        >
-                          Next Item ({room.currentQuestionIndex + 2}/{room.questions.length}) →
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-mint"
-                          onClick={() => {
-                            playEffect('game-win');
-                            void advanceRoomPhase(RoomStatus.PODIUM, room.currentQuestionIndex);
-                          }}
-                        >
-                          🏆 Show Final Podium
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <span className="small muted">Waiting for host to advance to the next item...</span>
-                  )}
-                </div>
-
-                <PostQuestionLeaderboardPanel
-                  title={`Leaderboard After Item ${room.currentQuestionIndex + 1}`}
-                  standings={revealStandings}
-                  hostUid={room.hostUid}
-                  onKickPlayer={isHost ? (uid, nick) => void kickRoomPlayer(uid, nick) : undefined}
-                />
-              </div>
+              <QuizRevealPhase
+                room={room}
+                question={q}
+                isHost={isHost}
+                isArabic={isArabic}
+                isPoll={isPoll}
+                isTypeQ={isTypeQ}
+                isTfQ={isTfQ}
+                typeMeta={typeMeta}
+                kahootShapes={KAHOOT_SHAPES}
+                optionVotes={optionVotes}
+                totalVotes={totalVotes}
+                typedResponses={typedResponses}
+                revealStandings={revealStandings}
+                renderQuestionMedia={renderQuestionMedia}
+                onNextQuestion={() => {
+                  playEffect('answer-reveal');
+                  void advanceRoomPhase(RoomStatus.QUESTION, room.currentQuestionIndex + 1);
+                }}
+                onShowPodium={() => {
+                  playEffect('game-win');
+                  void advanceRoomPhase(RoomStatus.PODIUM, room.currentQuestionIndex);
+                }}
+                onKickPlayer={isHost ? (uid, nick) => void kickRoomPlayer(uid, nick) : undefined}
+              />
             ) : null}
 
             {/* PODIUM PHASE */}
-            {room.status === RoomStatus.PODIUM ? (
-              <div className="card stack-md" style={{ alignItems: 'center', textAlign: 'center' }}>
-                <TrophyCanvas size={112} />
-                <h2 className="display-title" style={{ margin: 0 }}>
-                  {isArabic ? 'منصة التتويج النهائية!' : 'Final Club Podium!'}
-                </h2>
-                <div style={{ width: '100%' }}>
-                  <PostQuestionLeaderboardPanel
-                    title={isArabic ? 'الترتيب النهائي' : 'Final Rankings'}
-                    standings={revealStandings}
-                    hostUid={room.hostUid}
-                  />
-                </div>
-                <div className="recap-action-bar row-wrap" style={{ justifyContent: 'center', gap: 8 }} data-testid="live-podium-recap-bar">
-                  <button
-                    type="button"
-                    className="btn btn-mint btn-sm"
-                    data-testid="live-recap-share-btn"
-                    onClick={() =>
-                      void handleShareRecap(room.quizTitle, room.roomCode, mapStandingsToRecapRows(revealStandings))
-                    }
-                  >
-                    {isArabic ? '📤 مشاركة النتائج' : '📤 Share Recap'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    data-testid="live-recap-copy-btn"
-                    onClick={() =>
-                      void handleCopyRecapText(room.quizTitle, room.roomCode, mapStandingsToRecapRows(revealStandings))
-                    }
-                  >
-                    {isArabic ? '📋 نسخ الملخص' : '📋 Copy Summary'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    data-testid="live-recap-csv-btn"
-                    onClick={() =>
-                      handleExportRecapCsv(room.quizTitle, room.roomCode, mapStandingsToRecapRows(revealStandings))
-                    }
-                  >
-                    {isArabic ? '⬇️ تصدير CSV' : '⬇️ Download CSV'}
-                  </button>
-                </div>
-                <button type="button" className="btn btn-primary" onClick={() => void leaveRoom()}>
-                  {isArabic ? 'الخروج من المنصة' : 'Exit Podium'}
-                </button>
-              </div>
-            ) : null}
+            <QuizPodiumPhase
+              room={room}
+              isArabic={isArabic}
+              revealStandings={revealStandings}
+              onShareRecap={() =>
+                void handleShareRecap(room.quizTitle, room.roomCode, mapStandingsToRecapRows(revealStandings))
+              }
+              onCopyRecap={() =>
+                void handleCopyRecapText(room.quizTitle, room.roomCode, mapStandingsToRecapRows(revealStandings))
+              }
+              onExportCsv={() =>
+                handleExportRecapCsv(room.quizTitle, room.roomCode, mapStandingsToRecapRows(revealStandings))
+              }
+              onExitPodium={() => void leaveRoom()}
+            />
           </div>
 
           {/* Side Column: Live Player Roster Status + Room Chat & WhatsApp Stickers */}
@@ -2384,445 +2137,56 @@ export const QuizArenaView: React.FC = () => {
 
   // --- SOLO BLITZ ACTIVE VIEW ---
   if (soloRun) {
-    const q = soloRun.quiz.questions[soloRun.index];
-    const qType = getQuestionType(q);
-    const isSlide = qType === 'SLIDE';
-    const isPoll = qType === 'POLL';
-    const isTypeQ = qType === 'TYPE_ANSWER';
-    const isTfQ = qType === 'TRUE_FALSE';
-    const typeMeta = TYPE_META[qType];
-    const limit = soloRun.activeLimitSec;
-    const compSummary = summarizeQuizComposition(soloRun.quiz.questions);
-    const nonSlideTotal = Math.max(1, soloRun.quiz.questions.filter((item) => !isSlideQuestion(item)).length);
-
-    if (soloRun.finished) {
-      const accuracy =
-        compSummary.total === compSummary.slides
-          ? 100
-          : Math.min(100, Math.round((soloRun.correctCount / nonSlideTotal) * 100));
-      return (
-        <div className="stack-lg">
-          <div className="card stack-md" style={{ alignItems: 'center', textAlign: 'center' }}>
-            <TrophyCanvas size={110} />
-            <h1 className="display-title" style={{ margin: 0 }}>
-              Blitz Complete!
-            </h1>
-            <p className="small muted" style={{ margin: 0 }}>
-              <bdi dir={resolveTextDirection(soloRun.quiz.title)} className={hasArabicChars(soloRun.quiz.title) ? 'arabic-text' : ''}>
-                {soloRun.quiz.title}
-              </bdi>{' '}
-              · {soloRun.correctCount}/{nonSlideTotal} scored ({accuracy}%)
-              {compSummary.slides > 0 ? ` · ${compSummary.slides} teaching slide(s) reviewed` : ''}
-            </p>
-            <div className="badge-pill" style={{ fontSize: '1.1rem', padding: '10px 18px' }}>
-              Final Score: <span className="mono tabular-nums">{soloRun.score.toLocaleString()}</span> pts
-            </div>
-            <div style={{ width: '100%', textAlign: 'left' }}>
-              <PostQuestionLeaderboardPanel
-                title={isArabic ? 'مقارنة ترتيب النادي' : 'Club Standings Comparison'}
-                standings={soloRevealStandings}
-              />
-            </div>
-            <div className="recap-action-bar row-wrap" style={{ justifyContent: 'center', gap: 8 }} data-testid="solo-podium-recap-bar">
-              <button
-                type="button"
-                className="btn btn-mint btn-sm"
-                data-testid="solo-recap-share-btn"
-                onClick={() =>
-                  void handleShareRecap(soloRun.quiz.title, null, mapStandingsToRecapRows(soloRevealStandings))
-                }
-              >
-                {isArabic ? '📤 مشاركة النتائج' : '📤 Share Recap'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                data-testid="solo-recap-copy-btn"
-                onClick={() =>
-                  void handleCopyRecapText(soloRun.quiz.title, null, mapStandingsToRecapRows(soloRevealStandings))
-                }
-              >
-                {isArabic ? '📋 نسخ الملخص' : '📋 Copy Summary'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                data-testid="solo-recap-csv-btn"
-                onClick={() =>
-                  handleExportRecapCsv(soloRun.quiz.title, null, mapStandingsToRecapRows(soloRevealStandings))
-                }
-              >
-                {isArabic ? '⬇️ تصدير CSV' : '⬇️ Download CSV'}
-              </button>
-            </div>
-            <div className="row-wrap">
-              <button type="button" className="btn btn-primary" onClick={() => startSoloBlitz(soloRun.quiz)}>
-                {isArabic ? 'العب مجدداً' : 'Play Again'}
-              </button>
-              <button type="button" className="btn btn-outline" onClick={() => setSoloRun(null)}>
-                {isArabic ? 'العودة لساحة الاختبارات' : 'Back to Quiz Clash'}
-              </button>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
     return (
-      <div className="stack-lg">
-        <div className="card row-between row-wrap">
-          <div className="row-wrap">
-            <span className="mono small" style={{ fontWeight: 800 }}>
-              {isSlide ? 'Slide' : 'Item'} {soloRun.index + 1} / {soloRun.quiz.questions.length}
-            </span>
-            <span className={`quiz-type-badge ${typeMeta.badgeClass}`}>
-              {typeMeta.icon} {typeMeta.label}
-            </span>
-            <CefrBadge level={soloRun.quiz.cefrLevel} />
-            {soloRun.quiz.isOfflineFallback ? (
-              <span className="badge-pill card-soft-amber">Offline Draft Mode</span>
-            ) : null}
-            <span className="badge-pill tabular-nums">Score: {soloRun.score.toLocaleString()}</span>
-            {soloRun.streak >= 2 ? (
-              <span className="badge-pill" style={{ background: 'var(--accent-soft)', color: 'var(--on-accent-soft)' }}>
-                🔥 {soloRun.streak}x streak
-              </span>
-            ) : null}
-          </div>
-          <div className="row-wrap" style={{ gap: 8 }}>
-            {!isSlide && soloRun.paused ? (
-              <span className="quiz-pause-pill" data-testid="solo-paused-badge">
-                ⏸ PAUSED
-              </span>
-            ) : null}
-            <span className="mono badge-pill tabular-nums">
-              {isSlide ? '📖 Untimed' : `⏱ ${soloRun.timeRemaining}s`}
-            </span>
-            {!isSlide && !soloRun.revealed && !soloRun.finished ? (
-              <button
-                type="button"
-                className={`btn btn-sm ${soloRun.paused ? 'btn-mint' : 'btn-outline'}`}
-                data-testid="solo-pause-toggle-btn"
-                onClick={() => {
-                  sfx.playClick();
-                  setSoloRun((prev) =>
-                    prev && !prev.revealed && !prev.finished ? { ...prev, paused: !prev.paused } : prev
-                  );
-                }}
-              >
-                {soloRun.paused ? '▶ Resume' : '⏸ Pause'}
-              </button>
-            ) : null}
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => setSoloRun(null)}>
-              Quit
-            </button>
-          </div>
-        </div>
-
-        {!isSlide ? (() => {
-          const limitSec = Math.max(1, limit);
-          const pct = Math.max(0, Math.min(100, Math.round((soloRun.timeRemaining / limitSec) * 100)));
-          const urgencyClass = soloRun.timeRemaining <= 5 || pct <= 25 ? 'is-urgent' : pct <= 50 ? 'is-warning' : '';
-          return (
-            <div
-              className="quiz-countdown-track"
-              role="progressbar"
-              aria-label="Question countdown timer"
-              aria-valuemin={0}
-              aria-valuemax={limitSec}
-              aria-valuenow={Math.max(0, Math.min(limitSec, soloRun.timeRemaining))}
-              data-testid="solo-countdown-progress"
-            >
-              <div
-                className={`quiz-countdown-fill ${urgencyClass} ${soloRun.paused || soloRun.revealed ? 'is-paused' : ''}`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          );
-        })() : null}
-
-        {!isSlide && soloRun.paused ? (
-          <div
-            className="card card-soft-amber row-between row-wrap"
-            style={{ padding: 12 }}
-            data-testid="solo-paused-banner"
-          >
-            <span className="small" style={{ fontWeight: 700 }}>
-              ⏸ Quiz paused — tap Resume to continue countdown.
-            </span>
-            <button
-              type="button"
-              className="btn btn-mint btn-sm"
-              onClick={() => {
-                sfx.playClick();
-                setSoloRun((prev) => (prev ? { ...prev, paused: false } : prev));
-              }}
-            >
-              ▶ Resume Quiz
-            </button>
-          </div>
-        ) : null}
-
-        {isSlide ? (
-          <div className={`quiz-slide-stage ${slideAccentClass(q.slideAccent)}`} data-testid="solo-slide-stage">
-            <div className="row-between row-wrap">
-              <div className="row-wrap" style={{ gap: 6 }}>
-                <span className="quiz-type-badge quiz-type-badge-slide">
-                  {q.slideEmoji || '📖'}{' '}
-                  {soloRun.quiz.isStoryline ? 'Storyline Slide · No Penalty' : 'Teaching Slide · No Penalty'}
-                </span>
-                {soloRun.quiz.isStoryline ? (
-                  <span className="badge-pill card-soft-amber">📖 Storyline</span>
-                ) : null}
-              </div>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() =>
-                  ttsSpeaker.speak(stripRichTextFormatting(q.prompt), {
-                    lang: hasArabicChars(q.prompt) ? 'ar-SA' : 'en-US',
-                  })
-                }
-              >
-                🔊 Listen
-              </button>
-            </div>
-            <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
-              <div className="quiz-slide-emoji" aria-hidden="true">
-                {q.slideEmoji || '📖'}
-              </div>
-              <div className="stack-xs" style={{ flex: 1 }}>
-                <h2
-                  dir={resolveTextDirection(q.prompt)}
-                  className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
-                  style={{ margin: 0 }}
-                >
-                  <FormattedText text={q.prompt} />
-                </h2>
-                {q.slideSubtitle ? (
-                  <p
-                    dir={resolveTextDirection(q.slideSubtitle)}
-                    className={`small muted bidi-auto ${hasArabicChars(q.slideSubtitle) ? 'arabic-text' : ''}`}
-                    style={{ margin: 0 }}
-                  >
-                    <FormattedText text={q.slideSubtitle} />
-                  </p>
-                ) : null}
-              </div>
-            </div>
-            {renderQuestionMedia(q)}
-            {q.bullets && q.bullets.length > 0 ? (
-              <ul className="quiz-slide-bullets">
-                {q.bullets.map((b, bi) => (
-                  <li key={bi} dir={resolveTextDirection(b)} className={hasArabicChars(b) ? 'arabic-text' : 'bidi-auto'}>
-                    <FormattedText text={b} />
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {q.slideArabicNote ? (
-              <div className="quiz-slide-arabic-note arabic-text" dir="rtl">
-                <FormattedText text={q.slideArabicNote} />
-              </div>
-            ) : null}
-            {q.tip ? (
-              <span
-                dir={resolveTextDirection(q.tip)}
-                className={`xs muted bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
-              >
-                💡 <bdi dir={resolveTextDirection(q.tip)}><FormattedText text={q.tip} /></bdi>
-              </span>
-            ) : null}
-            <button
-              type="button"
-              className="btn btn-primary btn-full"
-              style={{ minHeight: 48 }}
-              onClick={handleSoloNext}
-            >
-              {soloRun.index + 1 >= soloRun.quiz.questions.length
-                ? soloRun.quiz.isStoryline
-                  ? '✓ Finished Reading — View Podium →'
-                  : 'View Final Podium →'
-                : soloRun.quiz.isStoryline
-                  ? '✓ Finished Reading — Continue Story →'
-                  : 'Continue →'}
-            </button>
-          </div>
-        ) : (
-          <div className="card stack-md">
-            <h2
-              dir={resolveTextDirection(q.prompt)}
-              className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
-              style={{ margin: 0 }}
-            >
-              <FormattedText text={q.prompt} />
-            </h2>
-
-            {renderQuestionMedia(q)}
-
-            {isTypeQ ? (
-              <form onSubmit={handleSoloTypeSubmit} className="type-answer-stage" key={`solo-type-${soloRun.index}`}>
-                <label htmlFor="solo-type-answer-input" className="field-label" style={{ margin: 0 }}>
-                  Type your answer (flexible punctuation &amp; Arabic spelling):
-                </label>
-                <div className="row-wrap">
-                  <input
-                    id="solo-type-answer-input"
-                    type="text"
-                    dir="auto"
-                    disabled={soloRun.revealed || soloRun.paused}
-                    className="field flex-1"
-                    style={{ minWidth: 180 }}
-                    value={soloTypedAnswer}
-                    onChange={(e) => setSoloTypedAnswer(e.target.value)}
-                    placeholder={soloRun.paused ? 'Quiz paused...' : 'Type answer here...'}
-                  />
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    disabled={soloRun.revealed || soloRun.paused || !soloTypedAnswer.trim()}
-                  >
-                    Check Answer →
-                  </button>
-                </div>
-                {soloRun.revealed ? (
-                  <div className="row-wrap">
-                    {(q.acceptedAnswers || q.options || []).map((ans, ai) => (
-                      <span
-                        key={ai}
-                        dir={resolveTextDirection(ans)}
-                        className={`type-answer-chip is-hit ${hasArabicChars(ans) ? 'arabic-text' : ''}`}
-                      >
-                        ✓ Accepted: <bdi dir={resolveTextDirection(ans)}>{ans}</bdi>
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-              </form>
-            ) : isTfQ ? (
-              <div className="tf-duel-grid" key={`solo-tf-${soloRun.index}`}>
-                {q.options.slice(0, 2).map((opt, idx) => {
-                  const isCorrectOption = idx === Number(q.correctIndex);
-                  const isSelected = idx === soloRun.selectedOption;
-                  return (
-                    <button
-                      key={`solo-tf-${soloRun.index}-${idx}`}
-                      type="button"
-                      dir={resolveTextDirection(opt)}
-                      disabled={soloRun.revealed || soloRun.paused}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        handleSoloSelect(idx);
-                      }}
-                      className={`tf-tile ${idx === 0 ? 'tf-tile-true' : 'tf-tile-false'} ${
-                        hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'
-                      } ${(soloRun.revealed && !isCorrectOption) || soloRun.paused ? 'dimmed' : ''} ${
-                        isSelected ? 'selected-ring' : ''
-                      }`}
-                    >
-                      <span className="tf-tile-badge" aria-hidden="true">
-                        {idx === 0 ? '✓' : '✕'}
-                      </span>
-                      <span>{opt}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="kahoot-grid" key={`solo-q-${soloRun.index}`}>
-                {q.options.map((opt, idx) => {
-                  const isCorrectOption = isPoll || idx === Number(q.correctIndex);
-                  const isSelected = idx === soloRun.selectedOption;
-                  return (
-                    <button
-                      key={`solo-${soloRun.index}-${idx}`}
-                      type="button"
-                      dir={resolveTextDirection(opt)}
-                      disabled={soloRun.revealed || soloRun.paused}
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        handleSoloSelect(idx);
-                      }}
-                      className={`kahoot-tile c-${idx % 4} ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'} ${
-                        (soloRun.revealed && !isCorrectOption) || soloRun.paused ? 'dimmed' : ''
-                      } ${isSelected ? 'selected-ring' : ''}`}
-                    >
-                      <span className="kahoot-shape-badge" aria-hidden="true">
-                        {KAHOOT_SHAPES[idx % 4]}
-                      </span>
-                      <span>{opt}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {soloRun.revealed ? (
-              <div className="stack-md">
-                {isPoll ? (
-                  <div className="card card-soft-mint stack-xs" style={{ padding: 14 }}>
-                    <strong>📊 Vote recorded! +{soloRun.lastPointsEarned} pts participation bonus</strong>
-                    {q.tip ? (
-                      <p
-                        dir={resolveTextDirection(q.tip)}
-                        className={`small bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
-                        style={{ margin: 0 }}
-                      >
-                        💡 <bdi dir={resolveTextDirection(q.tip)}><FormattedText text={q.tip} /></bdi>
-                      </p>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div
-                    className={`card ${soloRun.lastCorrect ? 'card-soft-mint' : 'card-soft-secondary'}`}
-                    style={{ padding: 14 }}
-                  >
-                    <div className="row-between row-wrap" style={{ gap: 8 }}>
-                      <strong dir={soloRun.lastCorrect ? 'ltr' : resolveTextDirection(q.acceptedAnswers?.[0] || q.options[q.correctIndex])}>
-                        {soloRun.lastCorrect ? (
-                          `✓ Spot on! +${soloRun.lastPointsEarned} pts`
-                        ) : (
-                          <>
-                            <bdi dir="ltr">✕ Correct answer:</bdi>{' '}
-                            <bdi dir={resolveTextDirection(q.acceptedAnswers?.[0] || q.options[q.correctIndex])}>
-                              {q.acceptedAnswers?.[0] || q.options[q.correctIndex]}
-                            </bdi>
-                          </>
-                        )}
-                      </strong>
-                      {soloRun.lastCorrect && computeQuizStreakBonus(soloRun.streak, true) > 0 ? (
-                        <span className="lb-streak-bonus-badge" data-testid="solo-streak-bonus-badge">
-                          🔥 +{computeQuizStreakBonus(soloRun.streak, true)} streak bonus!
-                        </span>
-                      ) : null}
-                    </div>
-                    {q.tip ? (
-                      <p
-                        dir={resolveTextDirection(q.tip)}
-                        className={`small bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
-                        style={{ margin: '6px 0 0' }}
-                      >
-                        💡 <bdi dir={resolveTextDirection(q.tip)}><FormattedText text={q.tip} /></bdi>
-                      </p>
-                    ) : null}
-                  </div>
-                )}
-
-                <PostQuestionLeaderboardPanel
-                  title={`Standings After Item ${soloRun.index + 1}`}
-                  standings={soloRevealStandings}
-                />
-
-                <button type="button" className="btn btn-primary btn-full" onClick={handleSoloNext}>
-                  {soloRun.index + 1 >= soloRun.quiz.questions.length
-                    ? 'View Final Podium →'
-                    : 'Next Item →'}
-                </button>
-              </div>
-            ) : null}
-          </div>
-        )}
-      </div>
+      <SoloBlitzStage
+        soloRun={soloRun}
+        soloTypedAnswer={soloTypedAnswer}
+        soloRevealStandings={soloRevealStandings}
+        isArabic={isArabic}
+        typeMeta={TYPE_META}
+        renderQuestionMedia={renderQuestionMedia}
+        onSetSoloTypedAnswer={setSoloTypedAnswer}
+        onTogglePause={() => {
+          setSoloRun((prev) => {
+            if (!prev || prev.revealed || prev.finished) return prev;
+            const nextPaused = !prev.paused;
+            if (nextPaused) {
+              if (soloPausedAtRef.current === 0) {
+                soloPausedAtRef.current = Date.now();
+              }
+            } else if (soloPausedAtRef.current > 0) {
+              soloPausedAccumulatedMsRef.current += Math.max(0, Date.now() - soloPausedAtRef.current);
+              soloPausedAtRef.current = 0;
+            }
+            return { ...prev, paused: nextPaused };
+          });
+        }}
+        onResume={() => {
+          setSoloRun((prev) => {
+            if (!prev) return prev;
+            if (soloPausedAtRef.current > 0) {
+              soloPausedAccumulatedMsRef.current += Math.max(0, Date.now() - soloPausedAtRef.current);
+              soloPausedAtRef.current = 0;
+            }
+            return { ...prev, paused: false };
+          });
+        }}
+        onQuit={() => setSoloRun(null)}
+        onPlayAgain={startSoloBlitz}
+        onSelectOption={handleSoloSelect}
+        onTypeSubmit={handleSoloTypeSubmit}
+        onNext={handleSoloNext}
+        onShareRecap={() =>
+          void handleShareRecap(soloRun.quiz.title, null, mapStandingsToRecapRows(soloRevealStandings))
+        }
+        onCopyRecap={() =>
+          void handleCopyRecapText(soloRun.quiz.title, null, mapStandingsToRecapRows(soloRevealStandings))
+        }
+        onExportCsv={() =>
+          handleExportRecapCsv(soloRun.quiz.title, null, mapStandingsToRecapRows(soloRevealStandings))
+        }
+        onClickSound={() => sfx.playClick()}
+      />
     );
   }
 
@@ -2878,283 +2242,56 @@ export const QuizArenaView: React.FC = () => {
         subtitle={uiStrings.views.quizHeroSubtitle}
       />
 
-      {/* Quick Create / Edit / Import Quiz Bar */}
-      <div className="quiz-quick-studio-bar card row-between row-wrap" data-testid="quiz-quick-studio-bar">
-        <div className="row-wrap" style={{ gap: 8 }}>
-          <button
-            type="button"
-            className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-            data-testid="quiz-quick-new-btn"
-            onClick={() => {
-              sfx.playClick();
-              openQuizStudio(null);
-            }}
-          >
-            ✨ {isArabic ? 'إنشاء اختبار جديد' : '+ New Quiz'}
-          </button>
-          <button
-            type="button"
-            className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-            data-testid="quiz-quick-custom-tab-btn"
-            onClick={() => {
-              sfx.playClick();
-              setTab('CUSTOM');
-              document.getElementById('quiz-library-search')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }}
-          >
-            📚 {isArabic ? `اختباراتي المحفوظة (${customQuizzes.length})` : `My Quizzes (${customQuizzes.length})`}
-          </button>
-          {customQuizzes.length > 0 ? (
-            <button
-              type="button"
-              className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              data-testid="quiz-quick-edit-latest-btn"
-              onClick={() => {
-                sfx.playClick();
-                openQuizStudio(customQuizzes[0]);
-              }}
-            >
-              ✏️ {isArabic ? 'تعديل آخر اختبار' : `Edit “${customQuizzes[0].title.slice(0, 22)}${customQuizzes[0].title.length > 22 ? '…' : ''}”`}
-            </button>
-          ) : null}
-        </div>
-        <button
-          type="button"
-          className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-          data-testid="quiz-quick-import-csv-btn"
-          onClick={() => csvInputRef.current?.click()}
-        >
-          {uiStrings.views.quizImportCsvBtn}
-        </button>
-      </div>
-
-      {cloudPromptAction ? (
-        <div className="cloud-bridge-banner" data-testid="quiz-hub-cloud-signin-banner">
-          <span className="small" style={{ fontWeight: 700 }}>
-            ☁️ Sign in with Google to host or connect Cloud Cross-Device Quiz Rooms.
-          </span>
-          <div className="row-wrap">
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={signingInCloud}
-              onClick={async () => {
-                setSigningInCloud(true);
-                try {
-                  await signInWithGoogle(true);
-                  if (cloudPromptAction.kind === 'HOST' && cloudPromptAction.pack) {
-                    await handleHostQuiz(cloudPromptAction.pack, 'CLOUD');
-                  } else if (cloudPromptAction.kind === 'JOIN' && joinPin.trim().length === 6) {
-                    await joinRoomByPin({
-                      roomCode: joinPin,
-                      nickname: joinNick,
-                      avatarColor: joinColor,
-                      preferredMode: 'CLOUD',
-                    });
-                  }
-                  setCloudPromptAction(null);
-                } catch (err) {
-                  toast(formatRoomErrorMessage(err, 'Google Sign-In did not complete.'), 'error');
-                } finally {
-                  setSigningInCloud(false);
-                }
-              }}
-            >
-              {signingInCloud ? 'Signing in...' : 'Sign in with Google & Continue'}
-            </button>
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => setCloudPromptAction(null)}>
-              Dismiss
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Join PIN + CSV + Studio Builder Bar */}
-      <div className="grid-2">
-        <QuizJoinPanel
-          joinPin={joinPin}
-          setJoinPin={setJoinPin}
-          joinNick={joinNick}
-          setJoinNick={setJoinNick}
-          joinColor={joinColor}
-          setJoinColor={setJoinColor}
-          joining={joining}
-          setJoining={setJoining}
-          isArabic={isArabic}
-          uiStrings={uiStrings}
-          cloudQuizRooms={cloudQuizRooms}
-          permissionError={permissionError}
-          setPermissionError={setPermissionError}
-          onSubmit={handleJoinForm}
-          onOpenRequestAccess={() => setRequestAccessOpen(true)}
-          onJoinOpenRoom={joinRoomByPin}
-          onClearCloudPrompt={() => setCloudPromptAction(null)}
-          onPlaySuccess={() => sfx.playSuccess()}
-          onToast={toast}
-        />
-
-        <div className="card stack-sm">
-          <h2 className="card-title" style={{ margin: 0 }}>
-            Difficulty, Studio &amp; Kahoot CSV
-          </h2>
-          <div className="row-wrap">
-            {DIFFICULTY_LEVELS.map((d) => (
-              <button
-                key={d}
-                type="button"
-                className={`chip ${difficulty === d ? 'selected' : ''}`}
-                onClick={() => {
-                  sfx.playClick();
-                  setDifficulty(d);
-                }}
-              >
-                {DIFFICULTY_CONFIG[d].label} ({DIFFICULTY_CONFIG[d].timeLimitSec}s)
-              </button>
-            ))}
-          </div>
-          <div className="row-wrap">
-            <button
-              type="button"
-              className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              data-testid="open-quiz-builder-btn"
-              onClick={() => {
-                sfx.playClick();
-                openQuizStudio(null);
-              }}
-            >
-              {uiStrings.views.quizCreateSlidesBtn}
-            </button>
-            <input
-              ref={csvInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              onChange={handleCsvUpload}
-              style={{ display: 'none' }}
-            />
-            <button
-              type="button"
-              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => csvInputRef.current?.click()}
-            >
-              {uiStrings.views.quizImportCsvBtn}
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Category Tabs */}
-      <div className="row-wrap" role="tablist" aria-label="Quiz library category">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'EN'}
-          className={`chip ${tab === 'EN' ? 'selected' : ''}`}
-          onClick={() => setTab('EN')}
-        >
-          🇬🇧 English Quizzes ({QUIZ_PACKS.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'AR'}
-          className={`chip ${tab === 'AR' ? 'selected' : ''}`}
-          onClick={() => setTab('AR')}
-        >
-          <SyriaLiberationFlag size="xs" /> Arabic Mysteries &amp; Facts ({ARABIC_QUIZ_PACKS.length})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'CUSTOM'}
-          className={`chip ${tab === 'CUSTOM' ? 'selected' : ''}`}
-          onClick={() => setTab('CUSTOM')}
-        >
-          ✨ My Saved &amp; CSV ({customQuizzes.length})
-        </button>
-      </div>
-
-      {/* Search & Format Filters */}
-      <div className="row-between row-wrap" style={{ gap: 10 }}>
-        <input
-          id="quiz-library-search"
-          type="search"
-          dir="auto"
-          className="field"
-          style={{ flex: '1 1 240px', maxWidth: 360 }}
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search quizzes, topics, slides..."
-          aria-label="Search quiz library"
-        />
-        <div className="row-wrap" style={{ gap: 6 }}>
-          {([
-            { id: 'ALL', label: 'All Decks' },
-            { id: 'STORYLINE', label: '📖 Storylines' },
-            { id: 'SLIDES', label: '🖼️ Slides' },
-            { id: 'TYPE', label: '⌨️ Type-Answer' },
-            { id: 'POLL', label: '📊 Polls' },
-            { id: 'ILLUSTRATED', label: '📷 Illustrated' },
-          ] as const).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              data-testid={`quiz-filter-${f.id.toLowerCase()}`}
-              className={`chip ${typeFilter === f.id ? 'chip-active' : ''}`}
-              onClick={() => setTypeFilter(f.id)}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Quiz Pack Grid */}
-      {rawPacks.length === 0 ? (
-        <div className="card">
-          <p className="small muted" style={{ margin: 0 }}>
-            No custom quizzes saved yet. Click &ldquo;Create Quiz &amp; Slides&rdquo;, generate one below, or import a CSV!
-          </p>
-        </div>
-      ) : activePacks.length === 0 ? (
-        <div className="card row-between row-wrap">
-          <p className="small muted" style={{ margin: 0 }}>
-            No quizzes match your current search or filter.
-          </p>
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            onClick={() => {
-              setSearchQuery('');
-              setTypeFilter('ALL');
-            }}
-          >
-            Reset Filters
-          </button>
-        </div>
-      ) : (
-        <div className="grid-2">
-          {activePacks.map((pack) => (
-            <QuizPackCard
-              key={pack.id}
-              pack={pack}
-              isCustomTab={tab === 'CUSTOM'}
-              onStartSolo={startSoloBlitz}
-              onHostLocal={(p) => void handleHostQuiz(p, 'LOCAL')}
-              onHostCloud={(p) => void handleHostQuiz(p, 'CLOUD')}
-              onEdit={(p) => {
-                sfx.playClick();
-                openQuizStudio(p);
-              }}
-              onConvertToFlashcards={(p) => void handleConvertToFlashcards(p)}
-              onExportCsv={(p) => {
-                downloadQuizCsv(p);
-                toast('Exported Kahoot CSV!', 'info');
-              }}
-              onDelete={tab === 'CUSTOM' ? (id) => void deleteCustomQuiz(id) : undefined}
-            />
-          ))}
-        </div>
-      )}
+      <QuizHubControls
+        isArabic={isArabic}
+        uiStrings={uiStrings}
+        tab={tab}
+        searchQuery={searchQuery}
+        typeFilter={typeFilter}
+        difficulty={difficulty}
+        englishCount={QUIZ_PACKS.length}
+        arabicCount={ARABIC_QUIZ_PACKS.length}
+        customQuizzes={customQuizzes}
+        rawPacks={rawPacks}
+        activePacks={activePacks}
+        joinPin={joinPin}
+        joinNick={joinNick}
+        joinColor={joinColor}
+        joining={joining}
+        cloudQuizRooms={cloudQuizRooms}
+        permissionError={permissionError}
+        cloudPromptAction={cloudPromptAction}
+        signingInCloud={signingInCloud}
+        csvInputRef={csvInputRef}
+        onOpenStudio={openQuizStudio}
+        onSetTab={setTab}
+        onSetSearchQuery={setSearchQuery}
+        onSetTypeFilter={setTypeFilter}
+        onSetDifficulty={setDifficulty}
+        onSetJoinPin={setJoinPin}
+        onSetJoinNick={setJoinNick}
+        onSetJoinColor={setJoinColor}
+        onSetJoining={setJoining}
+        onSetPermissionError={setPermissionError}
+        onSetCloudPromptAction={setCloudPromptAction}
+        onSetSigningInCloud={setSigningInCloud}
+        onHandleJoinForm={handleJoinForm}
+        onOpenRequestAccess={() => setRequestAccessOpen(true)}
+        onJoinOpenRoom={joinRoomByPin}
+        onSignInWithGoogle={signInWithGoogle}
+        onHostQuiz={handleHostQuiz}
+        onHandleCsvUpload={handleCsvUpload}
+        onStartSolo={startSoloBlitz}
+        onConvertToFlashcards={(p) => void handleConvertToFlashcards(p)}
+        onExportCsv={(p) => {
+          downloadQuizCsv(p);
+          toast(isArabic ? 'تم تصدير ملف Kahoot CSV!' : 'Exported Kahoot CSV!', 'info');
+        }}
+        onDeleteCustomQuiz={(id) => void deleteCustomQuiz(id)}
+        onPlayClick={() => sfx.playClick()}
+        onPlaySuccess={() => sfx.playSuccess()}
+        onToast={toast}
+      />
 
       {/* Prompt Quiz Generator Studio */}
       <QuizGeneratorCard

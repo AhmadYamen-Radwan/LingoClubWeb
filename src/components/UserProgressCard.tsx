@@ -306,39 +306,75 @@ export const UserProgressCard: React.FC = () => {
         </div>
       ) : (
         <div className="stack-md">
-          <div className="chart-frame" dir="ltr" data-testid="proficiency-milestones-chart">
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart
-                data={localizedSkills}
-                margin={{ top: 10, right: 14, left: 2, bottom: 0 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--outline-soft)" vertical={false} />
-                <XAxis
-                  dataKey="shortLabel"
-                  tick={{ fill: 'var(--muted)', fontSize: 12, fontWeight: 700 }}
-                  axisLine={{ stroke: 'var(--outline)' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  domain={[0, 100]}
-                  tickFormatter={(v) => `${v}%`}
-                  tick={{ fill: 'var(--muted)', fontSize: 11 }}
-                  axisLine={false}
-                  tickLine={false}
-                  width={48}
-                />
-                <Tooltip
-                  content={<SkillTooltip labels={pr} isArabic={isArabic} />}
-                  cursor={{ fill: 'var(--surface-variant)', opacity: 0.45 }}
-                />
-                <Bar dataKey="masteryPct" radius={[8, 8, 2, 2]} maxBarSize={46}>
-                  {localizedSkills.map((entry, idx) => (
-                    <Cell key={entry.skill} fill={SKILL_COLORS[idx % SKILL_COLORS.length]} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {localizedSkills.every((sk) => sk.masteryPct === 0) ? (
+            <div
+              className="card-soft-primary stack-sm"
+              style={{
+                padding: 18,
+                borderRadius: 'var(--r-md)',
+                border: '1px dashed var(--outline)',
+              }}
+            >
+              <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+                {isArabic ? 'ابدأ ببناء مهاراتك الأولى' : 'Start building your skill milestones'}
+              </strong>
+              <p className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                {isArabic
+                  ? 'ستمتلئ الأعمدة تلقائياً مع كل مسابقة أو درس أو جلسة محادثة تنهيها.'
+                  : 'These skill bars fill up automatically as you finish quizzes, lessons, and speaking drills.'}
+              </p>
+              <div className="row-wrap">
+                <button
+                  type="button"
+                  className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                  onClick={() => navigate('quiz')}
+                >
+                  {pr.playQuizBtn}
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                  onClick={() => navigate('speaking')}
+                >
+                  {isArabic ? 'جرّب المحادثة' : 'Try Speaking'}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="chart-frame" dir="ltr" data-testid="proficiency-milestones-chart">
+              <ResponsiveContainer width="100%" height={220}>
+                <BarChart
+                  data={localizedSkills}
+                  margin={{ top: 10, right: 14, left: 2, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--outline-soft)" vertical={false} />
+                  <XAxis
+                    dataKey="shortLabel"
+                    tick={{ fill: 'var(--muted)', fontSize: 12, fontWeight: 700 }}
+                    axisLine={{ stroke: 'var(--outline)' }}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    domain={[0, 100]}
+                    tickFormatter={(v) => `${v}%`}
+                    tick={{ fill: 'var(--muted)', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={48}
+                  />
+                  <Tooltip
+                    content={<SkillTooltip labels={pr} isArabic={isArabic} />}
+                    cursor={{ fill: 'var(--surface-variant)', opacity: 0.45 }}
+                  />
+                  <Bar dataKey="masteryPct" radius={[8, 8, 2, 2]} maxBarSize={46}>
+                    {localizedSkills.map((entry, idx) => (
+                      <Cell key={entry.skill} fill={SKILL_COLORS[idx % SKILL_COLORS.length]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
       )}
 
@@ -351,7 +387,7 @@ export const UserProgressCard: React.FC = () => {
           >
             {pr.cefrLadderTitle}
           </span>
-          <span className="xs muted" dir="ltr">
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} dir={isArabic ? 'rtl' : 'ltr'}>
             {pr.cefrLadderLegend}
           </span>
         </div>

@@ -111,6 +111,20 @@ export const VOCAB_DOMAIN_LABELS: Record<string, string> = {
   LEGAL: 'Legal',
 };
 
+export const VOCAB_DOMAIN_LABELS_AR: Record<string, string> = {
+  EVERYDAY: 'الحياة اليومية والمنزل',
+  WORK_TECH: 'العمل والتقنية',
+  TRAVEL_FOOD: 'السفر والمقهى',
+  STORY_EMOTION: 'القصص والمشاعر',
+  IDIOMS_ACTION: 'التعابير والأفعال',
+  MEDICAL: 'الطب والصحة',
+  ENGINEERING: 'الهندسة',
+  SOFTWARE: 'البرمجيات',
+  BUSINESS: 'الأعمال',
+  ACADEMIC: 'أكاديمي',
+  LEGAL: 'قانوني',
+};
+
 export interface LingoBadge {
   id: string;
   title: string;

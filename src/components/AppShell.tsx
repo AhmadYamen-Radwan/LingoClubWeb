@@ -185,23 +185,27 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       </div>
 
       {showNav ? (
-        <nav className="bottom-nav" aria-label={navStrings.mobileAria}>
-          {MOBILE_TABS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`bnav-btn ${route === item.id ? 'active' : ''}`}
-              aria-current={route === item.id ? 'page' : undefined}
-              onClick={() => navigate(item.id as AppRoute)}
-            >
-              <span className="nav-pill" aria-hidden="true">
-                {item.icon}
-              </span>
-              <span className={isArabic ? 'arabic-text' : ''}>
-                {navStrings.mobileLabels[item.id]}
-              </span>
-            </button>
-          ))}
+        <nav className="bottom-nav" aria-label={navStrings.mobileAria} dir={isArabic ? 'rtl' : 'ltr'}>
+          {MOBILE_TABS.map((item) => {
+            const isActive = route === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                data-testid={`mobile-nav-${item.id}`}
+                className={`bnav-btn ${isActive ? 'active' : ''}`}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={() => navigate(item.id as AppRoute)}
+              >
+                <span className="nav-pill" aria-hidden="true">
+                  {item.icon}
+                </span>
+                <span className={`bnav-label ${isArabic ? 'arabic-text' : ''}`}>
+                  {navStrings.mobileLabels[item.id]}
+                </span>
+              </button>
+            );
+          })}
         </nav>
       ) : null}
 
@@ -226,7 +230,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <button
                 type="button"
                 className="btn-icon"
-                style={{ width: 34, height: 34, color: '#FFFFFF', background: 'rgba(255,255,255,0.12)' }}
+                style={{
+                  minWidth: 44,
+                  minHeight: 44,
+                  color: '#FFFFFF',
+                  background: 'rgba(255,255,255,0.14)',
+                }}
                 aria-label={navStrings.hostAlertDismissAria(alert.message)}
                 onClick={() => dismissHostAlert(alert.id)}
               >

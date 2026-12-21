@@ -2,9 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityType,
   DifficultyLevel,
-  StickerItem,
 } from '../types';
-import { HostRoomControlDrawer } from '../components/HostRoomControlDrawer';
 import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
 import { useSoundEffects } from '../hooks/useSoundEffects';
@@ -23,16 +21,10 @@ import { WEEKLY_CURRICULUM } from '../data/weeklyCurriculum';
 import {
   avatarColorForTag,
   DIFFICULTY_CONFIG,
-  formatRelTime,
 } from '../utils/constants';
 import {
-  encodeStickerMessage,
-  evaluateVaultGuess,
   hasArabicChars,
-  hasLatinChars,
-  parseStickerMessage,
   resolveTextDirection,
-  VaultCellState,
 } from '../utils/gameLogic';
 import {
   generateSolvableMazeTraps,
@@ -41,17 +33,23 @@ import {
 } from '../utils/randomization';
 import { ttsSpeaker } from '../services/speechMedia';
 import { isGenericVisitorName } from '../utils/visitorTracking';
-import { CefrBadge } from '../components/CefrBadge';
 import { SpinWheelCanvas, WordStageCanvas } from '../components/Canvas3D';
 import { InGameChatModal } from '../components/InGameChatModal';
-import { TranslatableText } from '../components/TranslatableText';
 import { ArcadeTeamProgress } from '../components/ArcadeTeamProgress';
+import { AnimatedArcadeCanvas, type CanvasWave } from '../components/arcade/AnimatedArcadeCanvas';
 import { ArcadeCatalogSection } from '../components/arcade/ArcadeCatalogSection';
+import { ArcadeHostLobbySection } from '../components/arcade/ArcadeHostLobbySection';
 import { RoundRecapCard } from '../components/RoundRecapCard';
 import { computeRoundRecapStats } from '../utils/gameRecap';
 import { RobloxArcadeStage, RobloxModeId } from '../components/RobloxArcadeStages';
-import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
+import { ArcadeHostChatCard } from '../components/arcade/ArcadeHostChatCard';
+import { ArcadeCrimeStage } from '../components/arcade/ArcadeCrimeStage';
+import { ArcadeEvidenceStage } from '../components/arcade/ArcadeEvidenceStage';
+import { ArcadeVaultStage } from '../components/arcade/ArcadeVaultStage';
+import { ArcadeMemoryStage } from '../components/arcade/ArcadeMemoryStage';
+import { ArcadeMazeStage } from '../components/arcade/ArcadeMazeStage';
 import { formatRoomErrorMessage } from '../utils/roomAccess';
+import { computeArcadeMiniGamePoints } from '../utils/activityRewards';
 
 type ArcadeModeId =
   | 'BALLOON'
@@ -116,329 +114,6 @@ function buildWordsPool(): PoolWord[] {
     }))
   ).filter((w) => w.english && w.arabic);
 }
-
-interface CanvasWave {
-  targetLabel: string;
-  hintLabel?: string;
-  scenarioTitle?: string;
-  caseLocation?: string;
-  caseTime?: string;
-  missionObjective?: string;
-  opts: string[];
-  answer: string;
-  speakText?: string;
-}
-
-// Reusable 60FPS Animated Canvas Stage for Balloon Pop, Meteor Defense (EN/AR), Rocket Race, and Galaxy Runner
-const AnimatedArcadeCanvas: React.FC<{
-  kind: 'BALLOON' | 'METEOR' | 'ROCKET' | 'AR_RUNNER';
-  wave: CanvasWave | null;
-  progressNorm: number;
-  hearts: number;
-  maxHearts: number;
-  lanes?: Array<{ id: string; name: string; color: string; dist: number; goal: number }>;
-  runnerLane?: number;
-  runnerOpts?: string[];
-  onCanvasOptionHit?: (opt: string) => void;
-  onRunnerLanePick?: (laneIdx: number) => void;
-}> = ({
-  kind,
-  wave,
-  progressNorm,
-  hearts,
-  maxHearts,
-  lanes = [],
-  runnerLane = 1,
-  runnerOpts = [],
-  onCanvasOptionHit,
-  onRunnerLanePick,
-}) => {
-  const boxRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const hitboxesRef = useRef<Array<{ cx: number; cy: number; rx: number; ry: number; opt: string; laneIdx?: number }>>([]);
-  const propsRef = useRef({ kind, wave, progressNorm, hearts, maxHearts, lanes, runnerLane, runnerOpts });
-  propsRef.current = { kind, wave, progressNorm, hearts, maxHearts, lanes, runnerLane, runnerOpts };
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const box = boxRef.current;
-    if (!canvas || !box) return;
-    let raf = 0;
-    let inView = true;
-
-    const isReduced = () =>
-      document.documentElement.classList.contains('reduce-effects') ||
-      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-
-    const draw = (now: number) => {
-      const { kind: k, wave: wv, progressNorm: pn, lanes: ln, runnerLane: rl, runnerOpts: ro } = propsRef.current;
-      const rect = box.getBoundingClientRect();
-      const w = Math.max(260, Math.round(rect.width || 420));
-      const h = 232;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-        canvas.width = w * dpr;
-        canvas.height = h * dpr;
-        canvas.style.width = `${w}px`;
-        canvas.style.height = `${h}px`;
-      }
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      ctx.save();
-      ctx.scale(dpr, dpr);
-
-      if (k === 'BALLOON') {
-        const sky = ctx.createLinearGradient(0, 0, 0, h);
-        sky.addColorStop(0, '#0284C7');
-        sky.addColorStop(1, '#BAE6FD');
-        ctx.fillStyle = sky;
-        ctx.fillRect(0, 0, w, h);
-
-        ctx.fillStyle = 'rgba(255,255,255,0.42)';
-        for (let i = 0; i < 4; i++) {
-          const cx = ((now * 0.018 * (i % 2 === 0 ? 1 : 0.7) + i * 140) % (w + 100)) - 50;
-          const cy = 38 + (i % 3) * 48;
-          ctx.beginPath();
-          ctx.arc(cx, cy, 20, 0, Math.PI * 2);
-          ctx.arc(cx + 16, cy - 6, 24, 0, Math.PI * 2);
-          ctx.arc(cx + 34, cy + 2, 18, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        const palette = ['#E21B3C', '#1368CE', '#D89E00', '#26890C'];
-        const boxes: typeof hitboxesRef.current = [];
-        const opts = wv?.opts || [];
-        const colW = w / Math.max(1, opts.length);
-        opts.forEach((opt, idx) => {
-          const bx = colW * idx + colW / 2;
-          const bob = Math.sin(now * 0.004 + idx * 1.4) * 7;
-          const by = Math.max(46, Math.min(h - 46, pn * h + bob));
-          const rx = Math.min(44, colW * 0.42);
-          const ry = 35;
-          boxes.push({ cx: bx, cy: by, rx, ry, opt });
-
-          ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(bx, by + ry);
-          ctx.quadraticCurveTo(bx + Math.sin(now * 0.006 + idx) * 6, by + ry + 16, bx, by + ry + 30);
-          ctx.stroke();
-
-          ctx.fillStyle = palette[idx % 4];
-          ctx.beginPath();
-          ctx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-          ctx.lineWidth = 2;
-          ctx.stroke();
-
-          ctx.fillStyle = '#FFFFFF';
-          ctx.font = '800 12px "Noto Sans Arabic", Tahoma, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(opt, bx, by - 4, rx * 1.75);
-          ctx.font = '800 10px "JetBrains Mono", monospace';
-          ctx.fillText(`[${idx + 1}]`, bx, by + 16);
-        });
-        hitboxesRef.current = boxes;
-      } else if (k === 'METEOR') {
-        const space = ctx.createLinearGradient(0, 0, 0, h);
-        space.addColorStop(0, '#0F172A');
-        space.addColorStop(1, '#1E1B4B');
-        ctx.fillStyle = space;
-        ctx.fillRect(0, 0, w, h);
-
-        ctx.fillStyle = 'rgba(255,255,255,0.55)';
-        for (let i = 0; i < 24; i++) {
-          const sx = (i * 73 + now * 0.01) % w;
-          const sy = (i * 41) % (h - 32);
-          ctx.fillRect(sx, sy, 2, 2);
-        }
-
-        ctx.fillStyle = 'rgba(14, 159, 110, 0.35)';
-        ctx.fillRect(0, h - 18, w, 18);
-        ctx.fillStyle = '#34D399';
-        ctx.fillRect(w / 2 - 22, h - 28, 44, 14);
-
-        const my = Math.max(42, Math.min(h - 48, pn * (h - 40)));
-        const mx = w / 2 + Math.sin(now * 0.003) * Math.min(54, w * 0.16);
-        const glow = ctx.createRadialGradient(mx, my, 8, mx, my, 52);
-        glow.addColorStop(0, 'rgba(255, 90, 95, 0.85)');
-        glow.addColorStop(1, 'rgba(255, 90, 95, 0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(mx, my, 52, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#FF5A5F';
-        ctx.beginPath();
-        ctx.arc(mx, my, 28, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#FCD34D';
-        ctx.lineWidth = 3;
-        ctx.stroke();
-
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = '800 15px "Outfit", "Noto Sans Arabic", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(wv?.targetLabel || 'METEOR', mx, my, w * 0.72);
-        hitboxesRef.current = [];
-      } else if (k === 'ROCKET') {
-        const bg = ctx.createLinearGradient(0, 0, w, 0);
-        bg.addColorStop(0, '#111827');
-        bg.addColorStop(1, '#312E81');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
-
-        ctx.fillStyle = 'rgba(255,255,255,0.45)';
-        for (let i = 0; i < 20; i++) {
-          const sx = w - ((now * 0.08 + i * 65) % w);
-          const sy = (i * 37) % h;
-          ctx.fillRect(sx, sy, 4, 2);
-        }
-
-        ctx.strokeStyle = '#FCD34D';
-        ctx.setLineDash([6, 6]);
-        ctx.beginPath();
-        ctx.moveTo(w - 30, 12);
-        ctx.lineTo(w - 30, h - 12);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        const laneH = (h - 24) / Math.max(1, ln.length);
-        ln.forEach((lane, idx) => {
-          const cy = 12 + idx * laneH + laneH / 2;
-          ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-          ctx.beginPath();
-          ctx.moveTo(20, cy + laneH * 0.42);
-          ctx.lineTo(w - 20, cy + laneH * 0.42);
-          ctx.stroke();
-
-          const pct = Math.min(1, Math.max(0, lane.dist / Math.max(1, lane.goal)));
-          const rx = 34 + pct * (w - 86);
-          ctx.fillStyle = lane.color;
-          ctx.beginPath();
-          ctx.roundRect(rx - 18, cy - 12, 36, 24, 10);
-          ctx.fill();
-          ctx.font = '16px serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('🚀', rx, cy);
-
-          ctx.fillStyle = '#FFFFFF';
-          ctx.font = '700 12px "Plus Jakarta Sans", sans-serif';
-          ctx.textAlign = 'left';
-          ctx.fillText(`${lane.name} (${lane.dist}m)`, 16, cy - laneH * 0.25);
-        });
-        hitboxesRef.current = [];
-      } else if (k === 'AR_RUNNER') {
-        const bg = ctx.createLinearGradient(0, 0, w, h);
-        bg.addColorStop(0, '#0F172A');
-        bg.addColorStop(1, '#2E1065');
-        ctx.fillStyle = bg;
-        ctx.fillRect(0, 0, w, h);
-
-        const laneH = h / 3;
-        const boxes: typeof hitboxesRef.current = [];
-        for (let i = 0; i < 3; i++) {
-          const yTop = i * laneH;
-          ctx.fillStyle = rl === i ? 'rgba(86, 58, 228, 0.28)' : 'rgba(255,255,255,0.04)';
-          ctx.fillRect(0, yTop + 4, w, laneH - 8);
-
-          const gx = Math.max(96, pn * (w - 90));
-          const optText = ro[i] || `مسار ${i + 1}`;
-          ctx.fillStyle = rl === i ? '#7C3AED' : '#1E293B';
-          ctx.strokeStyle = rl === i ? '#FCD34D' : 'rgba(255,255,255,0.28)';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.roundRect(gx - 58, yTop + 14, 116, laneH - 28, 12);
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.fillStyle = '#FFFFFF';
-          ctx.font = '800 12px "Noto Sans Arabic", Tahoma, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(optText, gx, yTop + laneH / 2, 108);
-
-          boxes.push({ cx: w / 2, cy: yTop + laneH / 2, rx: w / 2, ry: laneH / 2, opt: optText, laneIdx: i });
-        }
-
-        const shipY = rl * laneH + laneH / 2;
-        ctx.font = '26px serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('🛸', 44, shipY);
-        hitboxesRef.current = boxes;
-      }
-
-      ctx.restore();
-      if (!document.hidden && inView && !isReduced()) {
-        raf = requestAnimationFrame(draw);
-      }
-    };
-
-    const startOrSingleFrame = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(draw);
-    };
-
-    const onVisibility = () => {
-      if (!document.hidden && inView) {
-        startOrSingleFrame();
-      } else {
-        cancelAnimationFrame(raf);
-      }
-    };
-
-    let io: IntersectionObserver | null = null;
-    if (typeof IntersectionObserver !== 'undefined') {
-      io = new IntersectionObserver(
-        (entries) => {
-          inView = Boolean(entries[0]?.isIntersecting ?? true);
-          if (inView && !document.hidden) startOrSingleFrame();
-          else cancelAnimationFrame(raf);
-        },
-        { threshold: 0.05 }
-      );
-      io.observe(box);
-    }
-
-    document.addEventListener('visibilitychange', onVisibility);
-    startOrSingleFrame();
-
-    return () => {
-      cancelAnimationFrame(raf);
-      document.removeEventListener('visibilitychange', onVisibility);
-      io?.disconnect();
-    };
-  }, []);
-
-  const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    if (kind === 'BALLOON' && onCanvasOptionHit) {
-      const hit = hitboxesRef.current.find(
-        (hb) => Math.abs(x - hb.cx) <= hb.rx + 10 && Math.abs(y - hb.cy) <= hb.ry + 10
-      );
-      if (hit) onCanvasOptionHit(hit.opt);
-    } else if (kind === 'AR_RUNNER' && onRunnerLanePick) {
-      const laneIdx = Math.min(2, Math.max(0, Math.floor((y / Math.max(1, rect.height)) * 3)));
-      onRunnerLanePick(laneIdx);
-    }
-  };
-
-  return (
-    <div ref={boxRef} className="arcade-canvas-box" style={{ height: 232, cursor: kind === 'BALLOON' || kind === 'AR_RUNNER' ? 'pointer' : 'default' }}>
-      <canvas ref={canvasRef} onClick={handleClick} data-testid={`arcade-canvas-${kind.toLowerCase()}`} />
-    </div>
-  );
-};
 
 interface ArcadeCardDef {
   id: ArcadeModeId;
@@ -1114,7 +789,7 @@ export const ArcadeView: React.FC = () => {
         setCombo(nextCombo);
         setBestCombo(nextBest);
         setCorrectCount((c) => c + 1);
-        const pts = 60 + Math.min(nextCombo, 5) * 20;
+        const pts = computeArcadeMiniGamePoints('STANDARD', diffCfg.xpMultiplier, { streak: nextCombo });
         nextScore = score + pts;
         setScore(nextScore);
         recordArcadeOutcome(true, pts, nextCombo, `Hit: ${cur.targetLabel}`);
@@ -1188,111 +863,24 @@ export const ArcadeView: React.FC = () => {
 
   const renderHostRoomChatCard = () => {
     if (!hostArcadeRoom) return null;
-    const messages = hostArcadeRoom.messages || [];
     return (
-      <div className="card stack-sm" data-testid="host-arcade-player-chat">
-        <div className="row-between row-wrap">
-          <strong className="small">💬 Player &amp; Team Chat ({messages.length})</strong>
-          <span className="xs muted">Live across players in {hostArcadeRoom.roomCode}</span>
-        </div>
-        <div ref={hostChatFeedRef} className="chat-feed" style={{ maxHeight: 240, minHeight: 140 }}>
-          {messages.length === 0 ? (
-            <p className="xs muted" style={{ margin: '12px auto', textAlign: 'center' }}>
-              Say hi, coordinate answers, or drop a sticker for your squad!
-            </p>
-          ) : (
-            messages.map((m) => {
-              const mine = m.senderUid === currentUid;
-              const sticker = parseStickerMessage(m.text);
-              const textDir = resolveTextDirection(m.text);
-              return (
-                <div key={m.id} className={`chat-row ${mine ? 'mine' : ''}`}>
-                  <div className="row" style={{ gap: 6, marginBottom: 2 }}>
-                    <bdi dir={resolveTextDirection(m.senderName)} className="xs" style={{ fontWeight: 800 }}>
-                      {m.senderName}
-                    </bdi>
-                    <span className="xs muted">{formatRelTime(m.createdAtMs)}</span>
-                    {(mine || isHostOfRoom) && !(hostArcadeMode === 'CLOUD' && isOfflineMode) ? (
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        style={{ padding: '0 4px', fontSize: '0.72rem', minHeight: 22 }}
-                        aria-label={`Delete message from ${m.senderName}`}
-                        onClick={() => deleteHostArcadeChatMessage(m.id)}
-                      >
-                        ✕
-                      </button>
-                    ) : null}
-                  </div>
-                  {sticker ? (
-                    <StickerBubble stickerId={sticker.id} label={sticker.label} emoji={sticker.emoji} />
-                  ) : (
-                    <div className={`chat-bubble ${mine ? 'mine' : 'other'}`}>
-                      <span
-                        dir={textDir}
-                        className={`bidi-auto ${hasArabicChars(m.text) && !hasLatinChars(m.text) ? 'arabic-text' : ''}`}
-                        style={{ unicodeBidi: 'plaintext', display: 'block' }}
-                      >
-                        {m.text}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        {hostStickerOpen ? (
-          <StickerPickerDrawer
-            onSelect={(st: StickerItem) => {
-              setHostStickerOpen(false);
-              handleSendHostChat(undefined, encodeStickerMessage(st));
-            }}
-            onClose={() => setHostStickerOpen(false)}
-          />
-        ) : null}
-
-        <form onSubmit={(e) => handleSendHostChat(e)} className="row">
-          <button
-            type="button"
-            className={`btn-icon ${hostStickerOpen ? 'btn-primary' : ''}`}
-            aria-label="Toggle host arcade sticker drawer"
-            aria-expanded={hostStickerOpen}
-            onClick={() => {
-              playGameSound('button-click');
-              setHostStickerOpen((v) => !v);
-            }}
-          >
-            🎭
-          </button>
-          <input
-            ref={hostChatInputRef}
-            type="text"
-            dir="auto"
-            className="field flex-1"
-            value={hostChatInput}
-            onChange={(e) => setHostChatInput(e.target.value)}
-            onKeyDown={(e) => {
-              if ((e.nativeEvent as KeyboardEvent).isComposing) {
-                if (e.key === 'Enter') e.preventDefault();
-                return;
-              }
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                handleSendHostChat();
-              }
-            }}
-            placeholder="Chat with room players (EN / العربية)..."
-            aria-label="Message host arcade players"
-            maxLength={320}
-            data-testid="host-arcade-chat-input"
-          />
-          <button type="submit" className="btn btn-primary btn-sm" data-testid="host-arcade-chat-send">
-            Send
-          </button>
-        </form>
-      </div>
+      <ArcadeHostChatCard
+        room={hostArcadeRoom}
+        currentUid={currentUid}
+        isHostOfRoom={isHostOfRoom}
+        isOfflineCloud={hostArcadeMode === 'CLOUD' && isOfflineMode}
+        isArabic={isArabic}
+        chatInput={hostChatInput}
+        stickerOpen={hostStickerOpen}
+        feedRef={hostChatFeedRef}
+        inputRef={hostChatInputRef}
+        onChatInputChange={setHostChatInput}
+        onToggleSticker={() => setHostStickerOpen((v) => !v)}
+        onCloseSticker={() => setHostStickerOpen(false)}
+        onSendChat={handleSendHostChat}
+        onDeleteMessage={deleteHostArcadeChatMessage}
+        onPlayClick={() => playGameSound('button-click')}
+      />
     );
   };
 
@@ -1410,13 +998,18 @@ export const ArcadeView: React.FC = () => {
 
         {showLiveDashInGame ? (
           <ArcadeTeamProgress
-            title={`${hostArcadeRoom.gameTitle} · Live Room Standings`}
+            title={
+              isArabic
+                ? `${hostArcadeRoom.gameTitle} · ترتيب الغرفة المباشر`
+                : `${hostArcadeRoom.gameTitle} · Live Room Standings`
+            }
             roomCode={hostArcadeRoom.roomCode}
             hostName={hostArcadeRoom.hostName}
             status={hostArcadeRoom.status}
             teams={hostArcadeRoom.teams}
             teamMetrics={hostArcadeRoom.teamMetrics}
             myTeamId={myRoomTeamId}
+            isArabic={isArabic}
           />
         ) : null}
       </div>
@@ -1470,6 +1063,7 @@ export const ArcadeView: React.FC = () => {
               teams={hostArcadeRoom.teams}
               teamMetrics={hostArcadeRoom.teamMetrics}
               myTeamId={myRoomTeamId}
+              isArabic={isArabic}
             />
           </div>
         ) : null}
@@ -1498,6 +1092,7 @@ export const ArcadeView: React.FC = () => {
             mode={activeMode}
             difficulty={difficulty}
             playerName={profile.displayName || 'Player'}
+            isArabic={isArabic}
             onTaskRecord={(correct, pts, st, label) => recordArcadeOutcome(correct, pts, st, label)}
             onRecordMistake={(m) =>
               recordMistake({
@@ -1761,13 +1356,13 @@ export const ArcadeView: React.FC = () => {
                     }
                   }}
                 >
-                  💡 Hint
+                  {isArabic ? '💡 تلميح' : '💡 Hint'}
                 </button>
               </div>
             </div>
 
             <div className="card card-soft-primary bilingual-pair">
-              <span className="xs muted ltr-text">CLUE</span>
+              <span className="xs muted">{isArabic ? 'التلميح' : 'CLUE'}</span>
               <div className="bilingual-split">
                 <span
                   dir={resolveTextDirection(detectiveMeaning)}
@@ -1818,14 +1413,16 @@ export const ArcadeView: React.FC = () => {
                       setDetectiveGuessed(nextGuessed);
                       if (detectiveTarget.includes(ch)) {
                         sfx.playSuccess();
-                        setScore((s) => s + 30);
-                        recordArcadeOutcome(true, 30, 1, `Letter match: ${ch}`);
+                        const letterPts = computeArcadeMiniGamePoints('BONUS', diffCfg.xpMultiplier);
+                        setScore((s) => s + letterPts);
+                        recordArcadeOutcome(true, letterPts, 1, `Letter match: ${ch}`);
                         if (chars.every((c) => nextGuessed.includes(c))) {
-                          const finalS = score + 140;
+                          const decodePts = computeArcadeMiniGamePoints('CHALLENGE', diffCfg.xpMultiplier);
+                          const finalS = score + letterPts + decodePts;
                           setScore(finalS);
                           setCorrectCount(1);
                           setTotalAnswered(1);
-                          recordArcadeOutcome(true, 110, 2, `Decoded ${detectiveTarget}`);
+                          recordArcadeOutcome(true, decodePts, 2, `Decoded ${detectiveTarget}`);
                           void completeArcadeRun(
                             isArabicMode ? 'كاشف الكلمة العربية' : 'Word Detective',
                             finalS,
@@ -1848,7 +1445,10 @@ export const ArcadeView: React.FC = () => {
                             explanation: detectiveMeaning,
                             cefrLevel: String(profile.learningLevel),
                           });
-                          toast(`Word was: ${detectiveTarget}`, 'error');
+                          toast(
+                            isArabic ? `الكلمة كانت: ${detectiveTarget}` : `Word was: ${detectiveTarget}`,
+                            'error'
+                          );
                           void completeArcadeRun(
                             isArabicMode ? 'كاشف الكلمة العربية' : 'Word Detective',
                             score,
@@ -1871,368 +1471,164 @@ export const ArcadeView: React.FC = () => {
 
       // 4) Crime Mystery (with Structured Case Scenario Briefing)
       if (activeMode === 'CRIME') {
-        const curCase = casesPool[caseIdx % casesPool.length];
-        if (!curCase) return null;
         return (
-          <div className="stack-md">
-            <div className="row-between">
-              <span className="badge-pill card-soft-secondary">
-                Case {caseIdx + 1}/{casesPool.length} · {curCase.crimeType || 'Investigation'}
-              </span>
-              <CefrBadge level={curCase.cefrLevel} />
-            </div>
-
-            {/* Structured Case Scenario Briefing */}
-            <div className="scenario-briefing-card stack-xs" data-testid="crime-scenario-briefing">
-              <div className="row-between row-wrap">
-                <strong className="small">📁 CASE SCENARIO BRIEFING</strong>
-                {curCase.caseTime ? (
-                  <span className="badge-pill card-soft-amber">{curCase.caseTime}</span>
-                ) : null}
-              </div>
-              {curCase.caseLocation ? (
-                <div className="xs muted">📍 Crime Scene: {curCase.caseLocation}</div>
-              ) : null}
-              {curCase.incidentBrief ? <div className="small">{curCase.incidentBrief}</div> : null}
-              {curCase.missionObjective ? (
-                <div className="xs" style={{ fontWeight: 800, color: 'var(--primary)' }}>
-                  🎯 Mission Objective: {curCase.missionObjective}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="card stack-xs">
-              <div className="row-between">
-                <h2 className="card-title" style={{ margin: 0 }}>
-                  {curCase.title}
-                </h2>
-                <button
-                  type="button"
-                  className="btn-icon"
-                  aria-label="Read case summary aloud"
-                  onClick={() => ttsSpeaker.speak(`${curCase.title}. ${curCase.crimeSceneSummary || ''}`)}
-                >
-                  🔊
-                </button>
-              </div>
-              <TranslatableText text={curCase.crimeSceneSummary || curCase.summary || ''} />
-              <div className="row row-wrap">
-                <button type="button" className="chip" onClick={() => setShowCaseTip((v) => !v)}>
-                  {showCaseTip ? 'Hide Clue Tip' : '💡 Detective Tip'}
-                </button>
-              </div>
-              {showCaseTip ? (
-                <div className="card card-soft-amber bilingual-pair">
-                  <div className="xs ltr-text" dir="ltr">
-                    {curCase.detectiveClue}
-                  </div>
-                  <div
-                    dir={resolveTextDirection(curCase.vocabularyTip)}
-                    className={`xs muted ${hasArabicChars(curCase.vocabularyTip) ? 'arabic-text' : 'bidi-auto'}`}
-                  >
-                    {curCase.vocabularyTip}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-
-            <div className="stack-sm">
-              {curCase.suspects.map((sus) => {
-                const interrogated = interrogatedIds.includes(sus.id);
-                const chosen = pickedSuspectId === sus.id;
-                return (
-                  <div
-                    key={sus.id}
-                    className={`card stack-xs ${
-                      pickedSuspectId
-                        ? sus.isGuilty
-                          ? 'card-soft-mint'
-                          : chosen
-                          ? 'card-soft-secondary'
-                          : ''
-                        : ''
-                    }`}
-                  >
-                    <div className="row-between row-wrap">
-                      <div>
-                        <div className="card-title" style={{ margin: 0 }}>
-                          {sus.name}
-                        </div>
-                        <span className="xs muted">{sus.role}</span>
-                      </div>
-                      <div className="row">
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          onClick={() => {
-                            sfx.playClick();
-                            if (!interrogated) setInterrogatedIds((p) => [...p, sus.id]);
-                          }}
-                        >
-                          {interrogated ? 'Questioned' : '🔍 Interrogate'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={Boolean(pickedSuspectId)}
-                          onClick={() => {
-                            setPickedSuspectId(sus.id);
-                            setTotalAnswered((n) => n + 1);
-                            if (sus.isGuilty) {
-                              sfx.playSuccess();
-                              const nextC = combo + 1;
-                              setCombo(nextC);
-                              setBestCombo((b) => Math.max(b, nextC));
-                              setScore((s) => s + 250);
-                              setCorrectCount((c) => c + 1);
-                              recordArcadeOutcome(true, 250, nextC, `Solved ${curCase.title}`);
-                              toast(`Case solved! ${sus.name} was guilty!`, 'info');
-                            } else {
-                              sfx.playError();
-                              setCombo(0);
-                              recordArcadeOutcome(false, 0, 0, `Wrong suspect on ${curCase.title}`);
-                              const guiltySuspect = curCase.suspects.find((s) => s.isGuilty);
-                              recordMistake({
-                                source: 'ARCADE',
-                                prompt: `Crime Mystery: ${curCase.title}`,
-                                correctAnswer: guiltySuspect?.name || 'Guilty Suspect',
-                                userAnswer: sus.name,
-                                explanation: curCase.detectiveClue,
-                                cefrLevel: String(curCase.cefrLevel),
-                              });
-                              toast('Wrong suspect! Check the forensic tip.', 'error');
-                            }
-                          }}
-                        >
-                          Accuse
-                        </button>
-                      </div>
-                    </div>
-                    <div className="small muted">Alibi: {sus.alibi}</div>
-                    {interrogated ? (
-                      <div className="small" style={{ color: 'var(--secondary)', fontWeight: 700 }}>
-                        Detail: {sus.suspiciousDetail}
-                      </div>
-                    ) : null}
-                  </div>
+          <ArcadeCrimeStage
+            casesPool={casesPool}
+            caseIdx={caseIdx}
+            isArabic={isArabic}
+            showCaseTip={showCaseTip}
+            interrogatedIds={interrogatedIds}
+            pickedSuspectId={pickedSuspectId}
+            onToggleTip={() => setShowCaseTip((v) => !v)}
+            onInterrogate={(suspectId) => {
+              sfx.playClick();
+              if (!interrogatedIds.includes(suspectId)) {
+                setInterrogatedIds((p) => [...p, suspectId]);
+              }
+            }}
+            onAccuse={(curCase, suspectId) => {
+              const sus = curCase.suspects.find((s) => s.id === suspectId);
+              if (!sus) return;
+              setPickedSuspectId(sus.id);
+              setTotalAnswered((n) => n + 1);
+              if (sus.isGuilty) {
+                sfx.playSuccess();
+                const nextC = combo + 1;
+                setCombo(nextC);
+                setBestCombo((b) => Math.max(b, nextC));
+                const solvePts = computeArcadeMiniGamePoints('CASE_SOLVE', diffCfg.xpMultiplier, { streak: nextC });
+                setScore((s) => s + solvePts);
+                setCorrectCount((c) => c + 1);
+                recordArcadeOutcome(true, solvePts, nextC, `Solved ${curCase.title}`);
+                toast(
+                  isArabic
+                    ? `تم حل القضية! ${sus.name} هو المذنب!`
+                    : `Case solved! ${sus.name} was guilty!`,
+                  'info'
                 );
-              })}
-            </div>
-
-            {pickedSuspectId ? (
-              <div className="row-between">
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() =>
-                    void completeArcadeRun(
-                      'Crime Mystery',
-                      score,
-                      Math.round((correctCount / Math.max(1, totalAnswered)) * 100),
-                      totalAnswered,
-                      correctCount
-                    )
-                  }
-                >
-                  Finish Investigation
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    if (caseIdx + 1 >= casesPool.length) {
-                      void completeArcadeRun(
-                        'Crime Mystery',
-                        score,
-                        Math.round((correctCount / Math.max(1, totalAnswered)) * 100),
-                        casesPool.length,
-                        correctCount
-                      );
-                    } else {
-                      setCaseIdx((i) => i + 1);
-                      setInterrogatedIds([]);
-                      setPickedSuspectId(null);
-                      setShowCaseTip(false);
-                    }
-                  }}
-                >
-                  Next Case →
-                </button>
-              </div>
-            ) : null}
-          </div>
+              } else {
+                sfx.playError();
+                setCombo(0);
+                recordArcadeOutcome(false, 0, 0, `Wrong suspect on ${curCase.title}`);
+                const guiltySuspect = curCase.suspects.find((s) => s.isGuilty);
+                recordMistake({
+                  source: 'ARCADE',
+                  prompt: `Crime Mystery: ${curCase.title}`,
+                  correctAnswer: guiltySuspect?.name || 'Guilty Suspect',
+                  userAnswer: sus.name,
+                  explanation: curCase.detectiveClue,
+                  cefrLevel: String(curCase.cefrLevel),
+                });
+                toast(
+                  isArabic
+                    ? 'مشتبه به خاطئ! تحقق من تلميح المحقق.'
+                    : 'Wrong suspect! Check the forensic tip.',
+                  'error'
+                );
+              }
+            }}
+            onFinishInvestigation={() =>
+              void completeArcadeRun(
+                isArabic ? 'لغز الجريمة' : 'Crime Mystery',
+                score,
+                Math.round((correctCount / Math.max(1, totalAnswered)) * 100),
+                totalAnswered,
+                correctCount
+              )
+            }
+            onNextCase={() => {
+              if (caseIdx + 1 >= casesPool.length) {
+                void completeArcadeRun(
+                  isArabic ? 'لغز الجريمة' : 'Crime Mystery',
+                  score,
+                  Math.round((correctCount / Math.max(1, totalAnswered)) * 100),
+                  casesPool.length,
+                  correctCount
+                );
+              } else {
+                setCaseIdx((i) => i + 1);
+                setInterrogatedIds([]);
+                setPickedSuspectId(null);
+                setShowCaseTip(false);
+              }
+            }}
+          />
         );
       }
 
       // 5) Evidence Board (with Structured Forensic Scenario Briefing)
       if (activeMode === 'EVIDENCE') {
-        const selected = evidenceOrder.find((c) => c.id === selectedEvidenceId) || evidenceOrder[0];
-        const linkedIdx = CURATED_EVIDENCE_CARDS.findIndex((c) => c.id === selected.id);
-        const linkedCase = CRIME_MYSTERY_CASES[Math.max(0, linkedIdx) % CRIME_MYSTERY_CASES.length];
-        const culprit = linkedCase.suspects.find((s) => s.isGuilty)?.name || linkedCase.suspects[0].name;
-        const isPinned = profile.pinnedEvidenceIds.includes(selected.id);
-        const isSolved = evidenceSolvedIds.includes(selected.id);
-
         return (
-          <div className="stack-md">
-            <div className="scroll-x">
-              {evidenceOrder.map((card) => (
-                <button
-                  key={card.id}
-                  type="button"
-                  className={`chip ${selected.id === card.id ? 'selected' : ''}`}
-                  onClick={() => {
-                    setSelectedEvidenceId(card.id);
-                    setEvidenceScanned(false);
-                    setPickedEvidenceCulprit(null);
-                    sfx.playClick();
-                  }}
-                >
-                  {evidenceSolvedIds.includes(card.id) ? '✅ ' : ''}
-                  {card.title}
-                </button>
-              ))}
-            </div>
-
-            <div className="scenario-briefing-card stack-xs" data-testid="evidence-scenario-briefing">
-              <div className="row-between row-wrap">
-                <strong className="small">🔬 EVIDENCE FILE SCENARIO</strong>
-                {selected.caseTime ? <span className="badge-pill card-soft-amber">{selected.caseTime}</span> : null}
-              </div>
-              {selected.caseLocation ? <div className="xs muted">📍 Recovered At: {selected.caseLocation}</div> : null}
-              {selected.incidentBrief ? <div className="small">{selected.incidentBrief}</div> : null}
-              {selected.missionObjective ? (
-                <div className="xs" style={{ fontWeight: 800, color: 'var(--primary)' }}>
-                  🎯 Objective: {selected.missionObjective}
-                </div>
-              ) : null}
-            </div>
-
-            <div className="card stack-sm">
-              <div className="row-between row-wrap">
-                <div>
-                  <span className="xs muted">{selected.category}</span>
-                  <h2 className="card-title" style={{ margin: 0 }}>
-                    {selected.title}
-                  </h2>
-                </div>
-                <div className="row">
-                  <CefrBadge level={selected.cefrLevel} />
-                  <button
-                    type="button"
-                    className={`chip ${isPinned ? 'selected' : ''}`}
-                    onClick={() => void togglePinEvidence(selected.id)}
-                  >
-                    {isPinned ? '📌 Pinned' : '📍 Pin Card'}
-                  </button>
-                </div>
-              </div>
-              <p className="small">{selected.description}</p>
-              <div className="card card-soft-primary bilingual-pair">
-                <span className="xs muted ltr-text">FORENSIC ENGLISH CLUE</span>
-                <TranslatableText text={selected.englishClue || ''} className="ltr-text" />
-                {selected.arabicMeaning ? (
-                  <span
-                    dir="rtl"
-                    className="small arabic-text"
-                    style={{
-                      fontWeight: 700,
-                      paddingTop: 6,
-                      borderTop: '1px solid rgba(86, 58, 228, 0.16)',
-                    }}
-                  >
-                    {selected.arabicMeaning}
-                  </span>
-                ) : null}
-              </div>
-
-              {!evidenceScanned ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    setEvidenceScanned(true);
-                    playSoundEffect('answer-reveal');
-                  }}
-                >
-                  🔬 Run Forensic Lab Scan
-                </button>
-              ) : (
-                <div className="stack-xs">
-                  <div className="xs muted" style={{ fontWeight: 800 }}>
-                    LINKED CASE: {linkedCase.title} — WHO IS THE CULPRIT?
-                  </div>
-                  <div className="grid-2">
-                    {linkedCase.suspects.map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        disabled={Boolean(pickedEvidenceCulprit) || isSolved}
-                        className={`btn btn-outline ${
-                          pickedEvidenceCulprit === s.name
-                            ? s.name === culprit
-                              ? 'card-soft-mint'
-                              : 'card-soft-secondary'
-                            : ''
-                        }`}
-                        onClick={() => {
-                          setPickedEvidenceCulprit(s.name);
-                          setTotalAnswered((n) => n + 1);
-                          if (s.name === culprit) {
-                            sfx.playSuccess();
-                            const nextC = combo + 1;
-                            setCombo(nextC);
-                            setBestCombo((b) => Math.max(b, nextC));
-                            setEvidenceSolvedIds((p) => [...new Set([...p, selected.id])]);
-                            setCorrectCount((c) => c + 1);
-                            setScore((sc) => sc + 160);
-                            recordArcadeOutcome(true, 160, nextC, `Matched ${selected.title}`);
-                            toast(`Matched evidence to ${culprit}!`, 'info');
-                          } else {
-                            sfx.playError();
-                            setCombo(0);
-                            recordArcadeOutcome(false, 0, 0, `Misidentified ${selected.title}`);
-                            recordMistake({
-                              source: 'ARCADE',
-                              prompt: `Evidence Board: ${selected.title}`,
-                              correctAnswer: culprit,
-                              userAnswer: s.name,
-                              explanation: selected.englishClue || selected.arabicMeaning,
-                              cefrLevel: String(selected.cefrLevel),
-                            });
-                            toast(`Check the clue again — culprit was ${culprit}.`, 'error');
-                          }
-                        }}
-                      >
-                        {s.name}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="row-between">
-              <span className="small muted">
-                Solved {evidenceSolvedIds.length}/{CURATED_EVIDENCE_CARDS.length} evidence items
-              </span>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() =>
-                  void completeArcadeRun(
-                    'Evidence Board',
-                    score || evidenceSolvedIds.length * 160,
-                    Math.round((correctCount / Math.max(1, totalAnswered)) * 100),
-                    Math.max(1, totalAnswered),
-                    evidenceSolvedIds.length
-                  )
-                }
-              >
-                Save Lab Report
-              </button>
-            </div>
-          </div>
+          <ArcadeEvidenceStage
+            evidenceOrder={evidenceOrder}
+            selectedEvidenceId={selectedEvidenceId}
+            evidenceSolvedIds={evidenceSolvedIds}
+            pinnedEvidenceIds={profile.pinnedEvidenceIds}
+            evidenceScanned={evidenceScanned}
+            pickedEvidenceCulprit={pickedEvidenceCulprit}
+            isArabic={isArabic}
+            onSelectCard={(cardId) => {
+              setSelectedEvidenceId(cardId);
+              setEvidenceScanned(false);
+              setPickedEvidenceCulprit(null);
+              sfx.playClick();
+            }}
+            onTogglePin={(cardId) => void togglePinEvidence(cardId)}
+            onRunScan={() => {
+              setEvidenceScanned(true);
+              playSoundEffect('answer-reveal');
+            }}
+            onPickCulprit={(suspectName, culprit, selected) => {
+              setPickedEvidenceCulprit(suspectName);
+              setTotalAnswered((n) => n + 1);
+              if (suspectName === culprit) {
+                sfx.playSuccess();
+                const nextC = combo + 1;
+                setCombo(nextC);
+                setBestCombo((b) => Math.max(b, nextC));
+                setEvidenceSolvedIds((p) => [...new Set([...p, selected.id])]);
+                setCorrectCount((c) => c + 1);
+                const matchPts = computeArcadeMiniGamePoints('CHALLENGE', diffCfg.xpMultiplier, { streak: nextC });
+                setScore((sc) => sc + matchPts);
+                recordArcadeOutcome(true, matchPts, nextC, `Matched ${selected.title}`);
+                toast(
+                  isArabic
+                    ? `تمت مطابقة الدليل مع ${culprit}!`
+                    : `Matched evidence to ${culprit}!`,
+                  'info'
+                );
+              } else {
+                sfx.playError();
+                setCombo(0);
+                recordArcadeOutcome(false, 0, 0, `Misidentified ${selected.title}`);
+                recordMistake({
+                  source: 'ARCADE',
+                  prompt: `Evidence Board: ${selected.title}`,
+                  correctAnswer: culprit,
+                  userAnswer: suspectName,
+                  explanation: selected.englishClue || selected.arabicMeaning,
+                  cefrLevel: String(selected.cefrLevel),
+                });
+                toast(
+                  isArabic
+                    ? `تحقق من الدليل مجددًا — الجاني هو ${culprit}.`
+                    : `Check the clue again — culprit was ${culprit}.`,
+                  'error'
+                );
+              }
+            }}
+            onSaveReport={() =>
+              void completeArcadeRun(
+                isArabic ? 'لوحة الأدلة' : 'Evidence Board',
+                score ||
+                  evidenceSolvedIds.length *
+                    computeArcadeMiniGamePoints('CHALLENGE', diffCfg.xpMultiplier),
+                Math.round((correctCount / Math.max(1, totalAnswered)) * 100),
+                Math.max(1, totalAnswered),
+                evidenceSolvedIds.length
+              )
+            }
+          />
         );
       }
 
@@ -2241,22 +1637,16 @@ export const ArcadeView: React.FC = () => {
         const targetChars = Array.from(vaultWord);
         const rowsCount = diffCfg.vaultRows;
         const padLetters = isArabicMode ? ARABIC_ALPHABET : EN_ALPHABET;
-        const charStatusMap = new Map<string, VaultCellState>();
-        vaultGuesses.forEach((guess) => {
-          const states = evaluateVaultGuess(vaultWord, guess, isArabicMode);
-          Array.from(guess).forEach((ch, idx) => {
-            const st = states[idx];
-            const prev = charStatusMap.get(ch);
-            if (st === 'exact' || !prev || (st === 'present' && prev === 'absent')) {
-              charStatusMap.set(ch, st);
-            }
-          });
-        });
 
         const submitVault = () => {
           const clean = isArabicMode ? vaultInput.trim() : vaultInput.trim().toUpperCase();
           if (Array.from(clean).length !== targetChars.length) {
-            toast(`Enter ${targetChars.length} letters first.`, 'error');
+            toast(
+              isArabic
+                ? `أدخل ${targetChars.length} أحرف أولًا.`
+                : `Enter ${targetChars.length} letters first.`,
+              'error'
+            );
             return;
           }
           const nextGuesses = [...vaultGuesses, clean];
@@ -2265,7 +1655,9 @@ export const ArcadeView: React.FC = () => {
           setTotalAnswered(nextGuesses.length);
           const won = clean === vaultWord;
           if (won) {
-            const finalS = Math.max(120, 420 - (nextGuesses.length - 1) * 60);
+            const finalS = computeArcadeMiniGamePoints('CHALLENGE', diffCfg.xpMultiplier, {
+              bonusFlat: Math.max(0, (rowsCount - nextGuesses.length) * 20),
+            });
             setScore(finalS);
             setCorrectCount(1);
             recordArcadeOutcome(true, finalS, 1, `Cracked Vault: ${vaultWord}`);
@@ -2287,10 +1679,13 @@ export const ArcadeView: React.FC = () => {
               explanation: vaultArabicHint || undefined,
               cefrLevel: String(profile.learningLevel),
             });
-            toast(`Vault code was: ${vaultWord}`, 'error');
+            toast(
+              isArabic ? `رمز الخزنة كان: ${vaultWord}` : `Vault code was: ${vaultWord}`,
+              'error'
+            );
             void completeArcadeRun(
               isArabicMode ? 'خزنة الحروف العربية' : 'Vault Codebreaker',
-              60,
+              computeArcadeMiniGamePoints('BONUS', diffCfg.xpMultiplier),
               30,
               nextGuesses.length,
               0
@@ -2302,123 +1697,38 @@ export const ArcadeView: React.FC = () => {
         };
 
         return (
-          <div className="stack-md">
-            <div className="row-between">
-              <span className="badge-pill card-soft-primary">
-                Attempts: {vaultGuesses.length}/{rowsCount}
-              </span>
-              <button
-                type="button"
-                className="chip"
-                disabled={vaultHintUsed}
-                onClick={() => {
-                  const idx = Array.from(vaultInput).length;
-                  if (idx < targetChars.length) {
-                    setVaultInput((v) => v + targetChars[idx]);
-                    setVaultHintUsed(true);
-                    playSoundEffect('answer-reveal');
-                  }
-                }}
-              >
-                💡 Reveal Next Letter
-              </button>
-            </div>
-            <div className="card card-soft-amber bilingual-pair">
-              <span className="xs muted ltr-text">CIPHER CLUE</span>
-              <div className="bilingual-split">
-                <strong
-                  dir={resolveTextDirection(vaultClue)}
-                  className={hasArabicChars(vaultClue) ? 'arabic-text' : 'ltr-text'}
-                >
-                  {vaultClue}
-                </strong>
-                {vaultArabicHint ? (
-                  <strong dir="rtl" className="arabic-text">
-                    {vaultArabicHint}
-                  </strong>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="stack-xs" style={{ alignItems: 'center' }} dir={isArabicMode ? 'rtl' : 'ltr'}>
-              {Array.from({ length: rowsCount }, (_, rIdx) => {
-                const gStr = vaultGuesses[rIdx];
-                const isCurrent = rIdx === vaultGuesses.length;
-                const evalStates = gStr ? evaluateVaultGuess(vaultWord, gStr, isArabicMode) : [];
-                const displayChars = gStr
-                  ? Array.from(gStr)
-                  : isCurrent
-                  ? Array.from(vaultInput)
-                  : [];
-
-                return (
-                  <div
-                    key={rIdx}
-                    className="vault-row"
-                    style={{ gridTemplateColumns: `repeat(${targetChars.length}, minmax(0, 1fr))` }}
-                  >
-                    {targetChars.map((_, cIdx) => {
-                      const st = evalStates[cIdx];
-                      const cls =
-                        st === 'exact'
-                          ? 'hit'
-                          : st === 'present'
-                          ? 'present'
-                          : st === 'absent'
-                          ? 'miss'
-                          : displayChars[cIdx]
-                          ? 'filled'
-                          : '';
-                      return (
-                        <div key={cIdx} className={`vault-cell ${cls}`}>
-                          {displayChars[cIdx] || ''}
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="alpha-pad" dir={isArabicMode ? 'rtl' : 'ltr'}>
-              {padLetters.map((ch) => {
-                const st = charStatusMap.get(ch);
-                const cls = st === 'exact' ? 'hit' : st === 'present' ? 'present' : st === 'absent' ? 'miss' : '';
-                return (
-                  <button
-                    key={ch}
-                    type="button"
-                    className={`alpha-key ${cls}`}
-                    onClick={() => {
-                      if (Array.from(vaultInput).length < targetChars.length) {
-                        sfx.playClick();
-                        setVaultInput((v) => v + ch);
-                      }
-                    }}
-                  >
-                    {ch}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="row-between">
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={() => {
-                  const arr = Array.from(vaultInput);
-                  arr.pop();
-                  setVaultInput(arr.join(''));
-                }}
-              >
-                ⌫ Delete
-              </button>
-              <button type="button" className="btn btn-primary" onClick={submitVault}>
-                Unlock Vault →
-              </button>
-            </div>
-          </div>
+          <ArcadeVaultStage
+            vaultWord={vaultWord}
+            vaultClue={vaultClue}
+            vaultArabicHint={vaultArabicHint}
+            vaultGuesses={vaultGuesses}
+            vaultInput={vaultInput}
+            vaultHintUsed={vaultHintUsed}
+            rowsCount={rowsCount}
+            padLetters={padLetters}
+            isArabicMode={isArabicMode}
+            isArabic={isArabic}
+            onRevealNextLetter={() => {
+              const idx = Array.from(vaultInput).length;
+              if (idx < targetChars.length) {
+                setVaultInput((v) => v + targetChars[idx]);
+                setVaultHintUsed(true);
+                playSoundEffect('answer-reveal');
+              }
+            }}
+            onAppendLetter={(ch, maxLen) => {
+              if (Array.from(vaultInput).length < maxLen) {
+                sfx.playClick();
+                setVaultInput((v) => v + ch);
+              }
+            }}
+            onDeleteLetter={() => {
+              const arr = Array.from(vaultInput);
+              arr.pop();
+              setVaultInput(arr.join(''));
+            }}
+            onSubmit={submitVault}
+          />
         );
       }
 
@@ -2431,7 +1741,7 @@ export const ArcadeView: React.FC = () => {
             <div className="row-between">
               <span className="badge-pill card-soft-secondary mono">⏱ {timeLeft}s</span>
               <span className="mono" style={{ fontWeight: 800 }}>
-                Score: {score} · 🔥{combo}x
+                {isArabic ? `النقاط: ${score} · 🔥${combo}x` : `Score: ${score} · 🔥${combo}x`}
               </span>
             </div>
 
@@ -2477,7 +1787,7 @@ export const ArcadeView: React.FC = () => {
                       setCombo(nextC);
                       setBestCombo((b) => Math.max(b, nextC));
                       setCorrectCount((c) => c + 1);
-                      const pts = 90 + Math.min(nextC, 4) * 20;
+                      const pts = computeArcadeMiniGamePoints('STANDARD', diffCfg.xpMultiplier, { streak: nextC });
                       setScore((s) => s + pts);
                       recordArcadeOutcome(true, pts, nextC, round.scenarioTitle || 'Duel hit');
                     } else {
@@ -2508,94 +1818,84 @@ export const ArcadeView: React.FC = () => {
       // 8) 3D Memory Flip
       if (activeMode === 'MEMORY') {
         return (
-          <div className="stack-md">
-            <div className="row-between">
-              <span className="badge-pill card-soft-primary">
-                Pairs: {memMatched.length}/6
-              </span>
-              <span className="mono small" style={{ fontWeight: 800 }}>
-                Moves: {memMoves} · Score: {score}
-              </span>
-            </div>
-            <div className="memory-grid">
-              {memTiles.map((tile, idx) => {
-                const isMatched = memMatched.includes(tile.pairId);
-                const isOpen = isMatched || memFlipped.includes(idx);
-                return (
-                  <button
-                    key={tile.uid}
-                    type="button"
-                    className="memory-tile-scene"
-                    style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer' }}
-                    onClick={() => {
-                      if (memLocked || isOpen || memFlipped.includes(idx)) return;
-                      sfx.playFlip();
-                      const nextFlipped = [...memFlipped, idx];
-                      setMemFlipped(nextFlipped);
-                      if (nextFlipped.length === 2) {
-                        setMemMoves((m) => m + 1);
-                        setMemLocked(true);
-                        const [aIdx, bIdx] = nextFlipped;
-                        const a = memTiles[aIdx];
-                        const b = memTiles[bIdx];
-                        if (a && b && a.pairId === b.pairId) {
-                          const nextMatched = [...memMatched, a.pairId];
-                          const movesSnapshot = memMoves + 1;
-                          arcadeTimerRef.current = window.setTimeout(() => {
-                            sfx.playSuccess();
-                            setMemMatched(nextMatched);
-                            setMemFlipped([]);
-                            setMemLocked(false);
-                            const pts = 110;
-                            const nextS = latestRunStatsRef.current.score + pts;
-                            setScore((s) => s + pts);
-                            setCorrectCount(nextMatched.length);
-                            setTotalAnswered(movesSnapshot);
-                            recordArcadeOutcome(true, pts, nextMatched.length, `Matched: ${a.text}`);
-                            if (nextMatched.length === 6) {
-                              void completeArcadeRun('3D Memory Flip', nextS, 100, 6, 6);
-                            }
-                          }, 420);
-                        } else {
-                          arcadeTimerRef.current = window.setTimeout(() => {
-                            sfx.playError();
-                            setMemFlipped([]);
-                            setMemLocked(false);
-                            recordArcadeOutcome(false, 0, 0, 'Memory mismatch');
-                          }, 720);
-                        }
-                      }
-                    }}
-                  >
-                    <div className={`memory-tile ${isOpen ? 'flipped' : ''}`}>
-                      <div className="memory-face memory-back">?</div>
-                      <div
-                        dir={tile.kind === 'ar' ? 'rtl' : 'ltr'}
-                        className={`memory-face memory-front ${tile.kind === 'ar' ? 'ar arabic-text' : 'ltr-text'} ${
-                          isMatched ? 'matched' : ''
-                        }`}
-                      >
-                        {tile.text}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <ArcadeMemoryStage
+            memTiles={memTiles}
+            memMatched={memMatched}
+            memFlipped={memFlipped}
+            memMoves={memMoves}
+            score={score}
+            isArabic={isArabic}
+            onTileClick={(idx) => {
+              const tile = memTiles[idx];
+              if (!tile) return;
+              const isOpen = memMatched.includes(tile.pairId) || memFlipped.includes(idx);
+              if (memLocked || isOpen || memFlipped.includes(idx)) return;
+              sfx.playFlip();
+              const nextFlipped = [...memFlipped, idx];
+              setMemFlipped(nextFlipped);
+              if (nextFlipped.length === 2) {
+                setMemMoves((m) => m + 1);
+                setMemLocked(true);
+                const [aIdx, bIdx] = nextFlipped;
+                const a = memTiles[aIdx];
+                const b = memTiles[bIdx];
+                if (a && b && a.pairId === b.pairId) {
+                  const nextMatched = [...memMatched, a.pairId];
+                  const movesSnapshot = memMoves + 1;
+                  arcadeTimerRef.current = window.setTimeout(() => {
+                    sfx.playSuccess();
+                    setMemMatched(nextMatched);
+                    setMemFlipped([]);
+                    setMemLocked(false);
+                    const pts = computeArcadeMiniGamePoints('MICRO', diffCfg.xpMultiplier, {
+                      streak: nextMatched.length,
+                    });
+                    const nextS = latestRunStatsRef.current.score + pts;
+                    setScore((s) => s + pts);
+                    setCorrectCount(nextMatched.length);
+                    setTotalAnswered(movesSnapshot);
+                    recordArcadeOutcome(true, pts, nextMatched.length, `Matched: ${a.text}`);
+                    if (nextMatched.length === 6) {
+                      void completeArcadeRun(
+                        isArabic ? 'تحدي الذاكرة ثلاثي الأبعاد' : '3D Memory Flip',
+                        nextS,
+                        100,
+                        6,
+                        6
+                      );
+                    }
+                  }, 420);
+                } else {
+                  arcadeTimerRef.current = window.setTimeout(() => {
+                    sfx.playError();
+                    setMemFlipped([]);
+                    setMemLocked(false);
+                    recordArcadeOutcome(false, 0, 0, 'Memory mismatch');
+                  }, 720);
+                }
+              }
+            }}
+          />
         );
       }
 
       // 9) Spin Wheel
       if (activeMode === 'WHEEL') {
-        const wheelTwists = [
-          'Bonus Twist: Answer using a full English sentence in under 10 seconds!',
-          'Bonus Twist: Challenge the teammate sitting next to you to beat your streak!',
-          'Bonus Twist: Add one Arabic translation after completing the prompt!',
-          'Bonus Twist: Speak with dramatic detective energy for extra club cheers!',
-        ];
+        const wheelTwists = isArabic
+          ? [
+              'تحدٍ إضافي: أجب بجملة إنجليزية كاملة في أقل من 10 ثوانٍ!',
+              'تحدٍ إضافي: تحدَّ زميلك بجانبك لكسر سلسلتك!',
+              'تحدٍ إضافي: أضف ترجمة عربية واحدة بعد إنهاء التحدي!',
+              'تحدٍ إضافي: تحدّث بحماس المحققين لنيل تصفيق النادي!',
+            ]
+          : [
+              'Bonus Twist: Answer using a full English sentence in under 10 seconds!',
+              'Bonus Twist: Challenge the teammate sitting next to you to beat your streak!',
+              'Bonus Twist: Add one Arabic translation after completing the prompt!',
+              'Bonus Twist: Speak with dramatic detective energy for extra club cheers!',
+            ];
         return (
-          <div className="stack-md" style={{ alignItems: 'center' }}>
+          <div className="stack-md" style={{ alignItems: 'center' }} dir={isArabic ? 'rtl' : 'ltr'}>
             <SpinWheelCanvas slices={wheelSlices} rotationDeg={wheelRot} size={280} />
             <button
               type="button"
@@ -2619,20 +1919,25 @@ export const ArcadeView: React.FC = () => {
                   setWheelTwistNote(wheelTwists[Math.floor(Math.random() * wheelTwists.length)]);
                   playSoundEffect('game-win');
                   triggerConfetti();
-                  setScore((s) => s + chosen.bonusXp * 5);
-                  recordArcadeOutcome(true, chosen.bonusXp * 5, 1, `Wheel: ${chosen.title}`);
+                  const wheelPts = computeArcadeMiniGamePoints('BONUS', diffCfg.xpMultiplier, {
+                    bonusFlat: chosen.bonusXp * 4,
+                  });
+                  setScore((s) => s + wheelPts);
+                  recordArcadeOutcome(true, wheelPts, 1, `Wheel: ${chosen.title}`);
                   void awardActivity({
                     activityType: ActivityType.GAME,
-                    title: `Spin Wheel · ${chosen.title}`,
+                    title: isArabic ? `عجلة الحظ · ${chosen.title}` : `Spin Wheel · ${chosen.title}`,
                     cefrLevel: profile.learningLevel,
-                    score: chosen.bonusXp * 5,
+                    score: wheelPts,
                     xpDelta: chosen.bonusXp,
                     arcadePlayed: true,
                   });
                 }, 850);
               }}
             >
-              {wheelSpinning ? 'Spinning...' : '🎡 Spin the Wheel!'}
+              {wheelSpinning
+                ? isArabic ? 'جاري التدوير...' : 'Spinning...'
+                : isArabic ? '🎡 أدر العجلة!' : '🎡 Spin the Wheel!'}
             </button>
             {wheelSlice ? (
               <div className="card card-soft-mint stack-xs" style={{ width: '100%' }}>
@@ -2674,9 +1979,12 @@ export const ArcadeView: React.FC = () => {
             setHearts((h) => Math.max(0, h - 1));
             toast('⚠️ فخ فضائي! خسرت قلباً!', 'error');
           } else if (nr === 4 && nc === 4) {
-            const winScore = score + 300;
+            const winBonus = computeArcadeMiniGamePoints('CASE_SOLVE', diffCfg.xpMultiplier, {
+              streak: bestCombo + 1,
+            });
+            const winScore = score + winBonus;
             setScore(winScore);
-            recordArcadeOutcome(true, 300, bestCombo + 1, 'Captured Maze Treasure 💎');
+            recordArcadeOutcome(true, winBonus, bestCombo + 1, 'Captured Maze Treasure 💎');
             void completeArcadeRun('متاهة الكنز والفضاء', winScore, 100, waveIdx + 1, bestCombo);
           } else {
             sfx.playPop();
@@ -2684,108 +1992,48 @@ export const ArcadeView: React.FC = () => {
         };
 
         return (
-          <div className="stack-md">
-            <div className="row-between">
-              <span className="badge-pill card-soft-secondary">{'❤️'.repeat(Math.max(0, hearts))}</span>
-              <span className="mono small" style={{ fontWeight: 800 }}>
-                Score: {score} · Goal: 💎(5,5)
-              </span>
-            </div>
-            <div className="maze-grid">
-              {Array.from({ length: 25 }, (_, idx) => {
-                const r = Math.floor(idx / 5);
-                const c = idx % 5;
-                const key = `${r},${c}`;
-                const isPlayer = mazePos.r === r && mazePos.c === c;
-                const isGoal = r === 4 && c === 4;
-                const isTrap = traps.has(key) && mazeVisited.includes(key);
-                const isVisited = mazeVisited.includes(key);
-                return (
-                  <div
-                    key={key}
-                    className={`maze-tile ${isPlayer ? 'player' : isGoal ? 'goal' : isTrap ? 'trap' : isVisited ? 'visited' : ''}`}
-                  >
-                    {isPlayer ? '🧭' : isGoal ? '💎' : isTrap ? '⚠️' : isVisited ? '✓' : '·'}
-                  </div>
-                );
-              })}
-            </div>
-
-            {mazeAwaitingMove ? (
-              <div className="card card-soft-mint stack-sm" style={{ alignItems: 'center' }}>
-                <span className="small" style={{ fontWeight: 800 }}>
-                  ✅ طريق مفتوح! اختر اتجاه التحرك في المتاهة:
-                </span>
-                <div className="row row-wrap" dir="ltr" style={{ justifyContent: 'center' }}>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => tryMove(0, -1)}>
-                    ⬅️ غرب
-                  </button>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => tryMove(-1, 0)}>
-                    ⬆️ شمال
-                  </button>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => tryMove(1, 0)}>
-                    ⬇️ جنوب
-                  </button>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => tryMove(0, 1)}>
-                    ➡️ شرق
-                  </button>
-                </div>
-              </div>
-            ) : curQ ? (
-              <div className="stack-sm" dir="rtl">
-                {curQ.scenarioTitle ? (
-                  <div className="scenario-briefing-card stack-xs">
-                    <div className="row-between row-wrap">
-                      <strong className="small">{curQ.scenarioTitle}</strong>
-                      {curQ.caseLocation ? <span className="xs muted">📍 {curQ.caseLocation}</span> : null}
-                    </div>
-                  </div>
-                ) : null}
-                <div className="card card-soft-primary arabic-text">
-                  <strong>{curQ.targetLabel}</strong>
-                </div>
-                <div className="grid-2" key={`maze-grid-${waveIdx}`}>
-                  {curQ.opts.map((opt, idx) => (
-                    <button
-                      key={`maze-${waveIdx}-${idx}`}
-                      type="button"
-                      className="btn btn-outline arabic-text"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        setTotalAnswered((n) => n + 1);
-                        if (opt === curQ.answer) {
-                          sfx.playSuccess();
-                          const nextC = combo + 1;
-                          setCombo(nextC);
-                          setBestCombo((b) => Math.max(b, nextC));
-                          setScore((s) => s + 95);
-                          setCorrectCount((c) => c + 1);
-                          recordArcadeOutcome(true, 95, nextC, curQ.scenarioTitle || 'Maze clue unlocked');
-                          setMazeAwaitingMove(true);
-                        } else {
-                          sfx.playError();
-                          setCombo(0);
-                          recordArcadeOutcome(false, 0, 0, curQ.scenarioTitle || 'Maze clue missed');
-                          recordMistake({
-                            source: 'ARCADE',
-                            prompt: curQ.targetLabel,
-                            correctAnswer: curQ.answer,
-                            userAnswer: opt,
-                            explanation: curQ.hintLabel,
-                            cefrLevel: String(profile.learningLevel),
-                          });
-                          setHearts((h) => Math.max(0, h - 1));
-                          setWaveIdx((w) => w + 1);
-                        }
-                      }}
-                    >
-                      {opt}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-          </div>
+          <ArcadeMazeStage
+            hearts={hearts}
+            score={score}
+            mazePos={mazePos}
+            mazeTraps={mazeTraps}
+            mazeVisited={mazeVisited}
+            mazeAwaitingMove={mazeAwaitingMove}
+            curQ={curQ}
+            waveIdx={waveIdx}
+            isArabic={isArabic}
+            onMove={tryMove}
+            onAnswer={(opt, q) => {
+              setTotalAnswered((n) => n + 1);
+              if (opt === q.answer) {
+                sfx.playSuccess();
+                const nextC = combo + 1;
+                setCombo(nextC);
+                setBestCombo((b) => Math.max(b, nextC));
+                const cluePts = computeArcadeMiniGamePoints('STANDARD', diffCfg.xpMultiplier, {
+                  streak: nextC,
+                });
+                setScore((s) => s + cluePts);
+                setCorrectCount((c) => c + 1);
+                recordArcadeOutcome(true, cluePts, nextC, q.scenarioTitle || 'Maze clue unlocked');
+                setMazeAwaitingMove(true);
+              } else {
+                sfx.playError();
+                setCombo(0);
+                recordArcadeOutcome(false, 0, 0, q.scenarioTitle || 'Maze clue missed');
+                recordMistake({
+                  source: 'ARCADE',
+                  prompt: q.targetLabel,
+                  correctAnswer: q.answer,
+                  userAnswer: opt,
+                  explanation: q.hintLabel,
+                  cefrLevel: String(profile.learningLevel),
+                });
+                setHearts((h) => Math.max(0, h - 1));
+                setWaveIdx((w) => w + 1);
+              }
+            }}
+          />
         );
       }
 
@@ -2880,493 +2128,59 @@ export const ArcadeView: React.FC = () => {
         </div>
       </div>
 
-      {/* Host Multiplayer Lobby (Shown whenever a Host or Joined Player has an active Multiplayer Room) */}
-      {hostArcadeRoom ? (
-        <section className="card stack-md" style={{ border: '2px solid var(--primary)' }} data-testid="host-arcade-lobby">
-          <div className="host-pin-hero">
-            <div className="row-between row-wrap">
-              <div className="stack-xs" style={{ gap: 4 }}>
-                <span className="xs muted" style={{ fontWeight: 800, textTransform: 'uppercase' }}>
-                  {isHostOfRoom ? '👑 Host Multiplayer Lobby' : `📡 Joined ${hostArcadeRoom.hostName}'s Lobby`}
-                </span>
-                <div className="row-wrap" style={{ alignItems: 'center' }}>
-                  <span className="host-pin-code mono">{hostArcadeRoom.roomCode}</span>
-                  <span className="badge-pill card-soft-primary">
-                    {hostArcadeMode === 'CLOUD' ? '☁️ Cloud Cross-Device' : '📡 Local Cross-Tab'}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-soft btn-sm"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(hostArcadeRoom.roomCode).catch(() => undefined);
-                      setPinCopied(true);
-                      playGameSound('button-click');
-                      window.setTimeout(() => setPinCopied(false), 1800);
-                    }}
-                  >
-                    {pinCopied ? '✓ Copied PIN' : '📋 Copy PIN'}
-                  </button>
-                  <span className="badge-pill card-soft-mint">
-                    {isArabic
-                      ? `${Object.keys(hostArcadeRoom.players).length} لاعب منضم`
-                      : `${Object.keys(hostArcadeRoom.players).length} player(s) joined`}
-                  </span>
-                  {hostArcadeRoom.locked ? (
-                    <span
-                      className="badge-pill"
-                      data-testid="arcade-room-locked-badge"
-                      style={{
-                        background: 'rgba(255, 214, 102, 0.94)',
-                        color: '#3A2500',
-                        fontWeight: 800,
-                      }}
-                    >
-                      {isArabic ? '🔒 مغلقة' : '🔒 Locked'}
-                    </span>
-                  ) : null}
-                </div>
-                <span className="xs muted">
-                  {isArabic ? 'اللعبة النشطة:' : 'Active Game:'} <strong>{hostArcadeRoom.gameTitle}</strong> ·{' '}
-                  {isArabic ? 'الهدف:' : 'Target:'} {hostArcadeRoom.targetTasks} {isArabic ? 'مهمة/فريق' : 'tasks/team'}
-                </span>
-              </div>
+      {/* Host Multiplayer Lobby + Solo/Host/Join Controls (extracted module) */}
+      <ArcadeHostLobbySection
+        hostArcadeRoom={hostArcadeRoom}
+        hostArcadeMode={hostArcadeMode}
+        isHostOfRoom={isHostOfRoom}
+        currentUid={currentUid}
+        isOfflineMode={isOfflineMode}
+        isArabic={isArabic}
+        pinCopied={pinCopied}
+        bridgingCloud={bridgingCloud}
+        signingInCloud={signingInCloud}
+        hostActionBusy={hostActionBusy}
+        multiplayerPanel={multiplayerPanel}
+        hostSetupRoomMode={hostSetupRoomMode}
+        hostSetupMode={hostSetupMode}
+        hostSetupTeams={hostSetupTeams}
+        hostSetupTasks={hostSetupTasks}
+        joinPinInput={joinPinInput}
+        joinNickInput={joinNickInput}
+        defaultDisplayName={profile.displayName || 'Challenger'}
+        cloudPromptAction={cloudPromptAction}
+        myRoomTeamId={myRoomTeamId || ''}
+        cards={cards}
+        renderHostRoomChatCard={renderHostRoomChatCard}
+        onSetPinCopied={setPinCopied}
+        onSetBridgingCloud={setBridgingCloud}
+        onSetSigningInCloud={setSigningInCloud}
+        onSetHostActionBusy={setHostActionBusy}
+        onSetMultiplayerPanel={setMultiplayerPanel}
+        onSetHostSetupRoomMode={setHostSetupRoomMode}
+        onSetHostSetupMode={(mode) => setHostSetupMode(mode as ArcadeModeId)}
+        onSetHostSetupTeams={setHostSetupTeams}
+        onSetHostSetupTasks={setHostSetupTasks}
+        onSetJoinPinInput={setJoinPinInput}
+        onSetJoinNickInput={setJoinNickInput}
+        onSetCloudPromptAction={setCloudPromptAction}
+        onPlayClick={() => sfx.playClick()}
+        onPlayTransition={() => playGameSound('quiz-transition')}
+        onToastError={(msg) => toast(msg, 'error')}
+        onConnectLocalToCloud={connectLocalArcadeToCloud}
+        onStartHostArcadeRoom={startHostArcadeRoom}
+        onCreateHostArcadeRoom={createHostArcadeRoom}
+        onJoinHostArcadeRoom={joinHostArcadeRoom}
+        onLeaveHostArcadeRoom={leaveHostArcadeRoom}
+        onStartMode={(id) => startMode(id as ArcadeModeId)}
+        onSwitchTeam={switchHostArcadeTeam}
+        onSyncNow={() => syncArcadeRoomNow(false)}
+        onToggleLock={toggleArcadeRoomLock}
+        onKickPlayer={kickArcadeRoomPlayer}
+        onSignInWithGoogle={signInWithGoogle}
+      />
 
-              <div className="row-wrap">
-                {isHostOfRoom ? (
-                  <>
-                    {hostArcadeMode === 'LOCAL' ? (
-                      <button
-                        type="button"
-                        className="btn btn-mint btn-sm"
-                        disabled={bridgingCloud}
-                        onClick={async () => {
-                          if (isOfflineMode) {
-                            setCloudPromptAction('BRIDGE');
-                            return;
-                          }
-                          setBridgingCloud(true);
-                          try {
-                            await connectLocalArcadeToCloud();
-                          } catch (err) {
-                            if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
-                              setCloudPromptAction('BRIDGE');
-                            } else {
-                              toast(formatRoomErrorMessage(err, 'Unable to connect to Cloud.'), 'error');
-                            }
-                          } finally {
-                            setBridgingCloud(false);
-                          }
-                        }}
-                        data-testid="arcade-connect-cloud-btn"
-                      >
-                        {bridgingCloud ? 'Connecting...' : '☁️ Connect to Cloud'}
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => {
-                        playGameSound('quiz-transition');
-                        startHostArcadeRoom({
-                          gameMode: hostArcadeRoom.gameMode,
-                          gameTitle: hostArcadeRoom.gameTitle,
-                        });
-                        startMode(hostArcadeRoom.gameMode as ArcadeModeId);
-                      }}
-                    >
-                      ▶ {hostArcadeRoom.status === 'PLAYING' ? 'Re-enter Match' : 'Start Match for Room'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger-soft btn-sm"
-                      onClick={() => leaveHostArcadeRoom()}
-                    >
-                      Close Room
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    {hostArcadeRoom.status === 'PLAYING' ? (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => startMode(hostArcadeRoom.gameMode as ArcadeModeId)}
-                      >
-                        ▶ Enter Live Game
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="btn btn-danger-soft btn-sm"
-                      onClick={() => leaveHostArcadeRoom()}
-                    >
-                      Leave Room
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-            {isHostOfRoom ? (
-              <HostRoomControlDrawer
-                locked={Boolean(hostArcadeRoom.locked)}
-                isArabic={isArabic}
-                players={Object.values(hostArcadeRoom.players || {})
-                  .filter((p) => p.playerUid !== hostArcadeRoom.hostUid && p.playerUid !== currentUid)
-                  .map((p) => ({
-                    uid: p.playerUid,
-                    nickname: p.nickname,
-                    subtitle: `${p.points} pts`,
-                  }))}
-                onSyncNow={() => void syncArcadeRoomNow(false)}
-                onToggleLock={() => void toggleArcadeRoomLock()}
-                onKickPlayer={(uid) => {
-                  const target = hostArcadeRoom.players?.[uid];
-                  void kickArcadeRoomPlayer(uid, target?.nickname || 'Player');
-                }}
-                testIdPrefix="arcade-host-banner"
-              />
-            ) : (
-              <div className="host-pin-hero-controls">
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  data-testid="arcade-player-sync-btn"
-                  onClick={() => void syncArcadeRoomNow(false)}
-                >
-                  {isArabic ? '↻ مزامنة' : '↻ Sync'}
-                </button>
-              </div>
-            )}
-          </div>
-
-          {hostArcadeMode === 'LOCAL' && !isHostOfRoom && hostArcadeRoom.bridgedCloudPin ? (
-            <div className="cloud-bridge-banner">
-              <span className="small" style={{ fontWeight: 700 }}>
-                ☁️ Host upgraded this lobby to Cloud (<span className="mono">{hostArcadeRoom.bridgedCloudPin}</span>)!
-              </span>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={async () => {
-                  try {
-                    await joinHostArcadeRoom({
-                      roomCode: hostArcadeRoom.bridgedCloudPin || hostArcadeRoom.roomCode,
-                      nickname: joinNickInput || profile.displayName,
-                      preferredMode: 'CLOUD',
-                    });
-                  } catch (err) {
-                    toast(formatRoomErrorMessage(err, 'Unable to switch to Cloud room.'), 'error');
-                  }
-                }}
-              >
-                Switch to Cloud Room →
-              </button>
-            </div>
-          ) : null}
-
-          {isHostOfRoom ? (
-            <div className="select-row">
-              <label className="xs muted" htmlFor="host-lobby-game-select" style={{ fontWeight: 700 }}>
-                Switch Lobby Game:
-              </label>
-              <select
-                id="host-lobby-game-select"
-                className="field field-compact"
-                style={{ minWidth: 210 }}
-                value={hostArcadeRoom.gameMode}
-                onChange={(e) => {
-                  const found = cards.find((c) => c.id === e.target.value);
-                  if (found) {
-                    sfx.playClick();
-                    startHostArcadeRoom({
-                      gameMode: found.id,
-                      gameTitle: found.title,
-                      nextStatus: hostArcadeRoom.status === 'LOBBY' ? 'LOBBY' : 'PLAYING',
-                    });
-                  }
-                }}
-              >
-                {cards.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.icon} {c.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
-
-          <div className="host-stage-grid">
-            <ArcadeTeamProgress
-              title="Arcade Team Progress (Live Lobby Dash)"
-              subtitle={`Share PIN ${hostArcadeRoom.roomCode} across tabs or devices · Pick your team below`}
-              roomCode={hostArcadeRoom.roomCode}
-              hostName={hostArcadeRoom.hostName}
-              status={hostArcadeRoom.status}
-              teams={hostArcadeRoom.teams}
-              teamMetrics={hostArcadeRoom.teamMetrics}
-              myTeamId={myRoomTeamId}
-              onSelectTeam={(teamId) => {
-                playGameSound('button-click');
-                switchHostArcadeTeam(teamId);
-              }}
-            />
-            {renderHostRoomChatCard()}
-          </div>
-        </section>
-      ) : null}
-
-      {/* Solo / Host Multiplayer / Join PIN + Language & Difficulty Controls */}
       <section className="card stack-sm">
-        <div className="row-between row-wrap">
-          <div className="row-wrap" dir={isArabic ? 'rtl' : 'ltr'}>
-            <button
-              type="button"
-              className={`chip ${multiplayerPanel === 'NONE' && !hostArcadeRoom ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => {
-                sfx.playClick();
-                setMultiplayerPanel('NONE');
-              }}
-            >
-              {isArabic ? '🧑 لعب فردي' : '🧑 Solo Play'}
-            </button>
-            <button
-              type="button"
-              className={`chip ${multiplayerPanel === 'HOST' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => {
-                sfx.playClick();
-                setMultiplayerPanel((p) => (p === 'HOST' ? 'NONE' : 'HOST'));
-              }}
-            >
-              {isArabic ? '📡 استضافة غرفة' : '📡 Host Multiplayer'}
-            </button>
-            <button
-              type="button"
-              className={`chip ${multiplayerPanel === 'JOIN' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => {
-                sfx.playClick();
-                setMultiplayerPanel((p) => (p === 'JOIN' ? 'NONE' : 'JOIN'));
-              }}
-            >
-              {isArabic ? '🔑 انضمام برمز PIN' : '🔑 Join Host PIN'}
-            </button>
-          </div>
-        </div>
-
-        {multiplayerPanel === 'HOST' ? (
-          <div className="card card-soft-primary stack-sm" data-testid="host-arcade-setup">
-            <div className="row-between row-wrap">
-              <div className="card-title" style={{ margin: 0 }}>
-                Host Multiplayer Room Setup
-              </div>
-              <div className="row-wrap" style={{ gap: 6 }}>
-                <button
-                  type="button"
-                  className={`chip ${hostSetupRoomMode === 'LOCAL' ? 'selected' : ''}`}
-                  onClick={() => setHostSetupRoomMode('LOCAL')}
-                >
-                  📡 Local Cross-Tab
-                </button>
-                <button
-                  type="button"
-                  className={`chip ${hostSetupRoomMode === 'CLOUD' ? 'selected' : ''}`}
-                  onClick={() => setHostSetupRoomMode('CLOUD')}
-                >
-                  ☁️ Cloud Cross-Device
-                </button>
-              </div>
-            </div>
-            <div className="grid-2">
-              <div className="stack-xs">
-                <label className="field-label" htmlFor="host-setup-game">
-                  Choose Arcade or Roblox Game
-                </label>
-                <select
-                  id="host-setup-game"
-                  className="field"
-                  value={hostSetupMode}
-                  onChange={(e) => setHostSetupMode(e.target.value as ArcadeModeId)}
-                >
-                  {cards.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.icon} {c.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="stack-xs">
-                <label className="field-label">Teams & Target Tasks</label>
-                <div className="row-wrap">
-                  {[2, 3, 4].map((cnt) => (
-                    <button
-                      key={cnt}
-                      type="button"
-                      className={`chip ${hostSetupTeams === cnt ? 'selected' : ''}`}
-                      onClick={() => setHostSetupTeams(cnt)}
-                    >
-                      {cnt} Teams
-                    </button>
-                  ))}
-                  {[6, 8, 12].map((tasks) => (
-                    <button
-                      key={tasks}
-                      type="button"
-                      className={`chip ${hostSetupTasks === tasks ? 'selected' : ''}`}
-                      onClick={() => setHostSetupTasks(tasks)}
-                    >
-                      {tasks} Tasks
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={hostActionBusy}
-              onClick={async () => {
-                const chosen = cards.find((c) => c.id === hostSetupMode) || cards[0];
-                setHostActionBusy(true);
-                try {
-                  await createHostArcadeRoom({
-                    gameMode: chosen.id,
-                    gameTitle: chosen.title,
-                    teamCount: hostSetupTeams,
-                    targetTasks: hostSetupTasks,
-                    mode: hostSetupRoomMode,
-                  });
-                  setMultiplayerPanel('NONE');
-                  setCloudPromptAction(null);
-                } catch (err) {
-                  if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
-                    setCloudPromptAction('HOST');
-                  } else {
-                    toast(formatRoomErrorMessage(err, 'Could not open host lobby.'), 'error');
-                  }
-                } finally {
-                  setHostActionBusy(false);
-                }
-              }}
-            >
-              {hostActionBusy
-                ? 'Opening Lobby...'
-                : hostSetupRoomMode === 'CLOUD'
-                ? '☁️ Open Cloud PIN Lobby'
-                : '📡 Open Local PIN Lobby'}
-            </button>
-          </div>
-        ) : null}
-
-        {multiplayerPanel === 'JOIN' ? (
-          <form
-            className="card card-soft-primary stack-sm"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              setHostActionBusy(true);
-              try {
-                await joinHostArcadeRoom({
-                  roomCode: joinPinInput,
-                  nickname: joinNickInput,
-                });
-                setMultiplayerPanel('NONE');
-                setJoinPinInput('');
-                setCloudPromptAction(null);
-              } catch (err) {
-                if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
-                  setCloudPromptAction('JOIN');
-                } else {
-                  toast(formatRoomErrorMessage(err, 'Unable to join room PIN.'), 'error');
-                }
-              } finally {
-                setHostActionBusy(false);
-              }
-            }}
-          >
-            <div className="card-title" style={{ margin: 0 }}>
-              Join Host Arcade Room
-            </div>
-            <div className="grid-2">
-              <input
-                type="text"
-                className="field mono"
-                value={joinPinInput}
-                onChange={(e) => setJoinPinInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
-                placeholder="ENTER 6-CHAR PIN"
-                maxLength={6}
-                style={{ textTransform: 'uppercase', letterSpacing: '0.12em', fontWeight: 800 }}
-                aria-label="Host room PIN"
-              />
-              <input
-                type="text"
-                dir="auto"
-                className="field"
-                value={joinNickInput}
-                onChange={(e) => setJoinNickInput(e.target.value)}
-                placeholder="Your nickname"
-                aria-label="Player nickname"
-                maxLength={32}
-              />
-            </div>
-            <button type="submit" className="btn btn-primary" disabled={hostActionBusy}>
-              {hostActionBusy ? 'Joining...' : '🔑 Join Multiplayer Lobby'}
-            </button>
-          </form>
-        ) : null}
-
-        {cloudPromptAction ? (
-          <div className="cloud-bridge-banner" data-testid="arcade-cloud-signin-banner">
-            <span className="small" style={{ fontWeight: 700 }}>
-              ☁️ Google Sign-In enables Cloud cross-device hosting and bridging local rooms.
-            </span>
-            <div className="row-wrap">
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={signingInCloud}
-                onClick={async () => {
-                  setSigningInCloud(true);
-                  try {
-                    await signInWithGoogle(true);
-                    if (cloudPromptAction === 'BRIDGE' && hostArcadeRoom) {
-                      await connectLocalArcadeToCloud();
-                    } else if (cloudPromptAction === 'HOST') {
-                      const chosen = cards.find((c) => c.id === hostSetupMode) || cards[0];
-                      await createHostArcadeRoom({
-                        gameMode: chosen.id,
-                        gameTitle: chosen.title,
-                        teamCount: hostSetupTeams,
-                        targetTasks: hostSetupTasks,
-                        mode: 'CLOUD',
-                      });
-                      setMultiplayerPanel('NONE');
-                    } else if (cloudPromptAction === 'JOIN' && joinPinInput.trim().length === 6) {
-                      await joinHostArcadeRoom({
-                        roomCode: joinPinInput,
-                        nickname: joinNickInput,
-                        preferredMode: 'CLOUD',
-                      });
-                      setMultiplayerPanel('NONE');
-                      setJoinPinInput('');
-                    }
-                    setCloudPromptAction(null);
-                  } catch (err) {
-                    toast(formatRoomErrorMessage(err, 'Google Sign-In did not complete.'), 'error');
-                  } finally {
-                    setSigningInCloud(false);
-                  }
-                }}
-              >
-                {signingInCloud ? 'Signing in...' : 'Sign in with Google & Continue'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => setCloudPromptAction(null)}
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-        ) : null}
 
         <ArcadeCatalogSection
           cards={cards}

@@ -10,7 +10,8 @@ import type { LocalSpeakingPlayer, LocalSpeakingRoom, LocalSpeakingTurn } from '
 import { updateStreakAndDailyXp } from './constants';
 import {
   buildRoomLeaderboardEntries,
-  computeQuizPointsEarned,
+  computeQuizPointsForQuestion,
+  evaluateTypeAnswer,
   getQuestionType,
   resolveQuestionLimitSec,
 } from './quizLogic';
@@ -507,6 +508,8 @@ export function calculateMasterQuestionAnswerOutcome({
   answeredAtMs,
   prevStreak,
   selectedIndex,
+  typedAnswer,
+  difficulty = DifficultyLevel.MEDIUM,
   clientCorrect,
   clientPointsEarned,
 }: {
@@ -515,6 +518,8 @@ export function calculateMasterQuestionAnswerOutcome({
   answeredAtMs: number;
   prevStreak: number;
   selectedIndex: number;
+  typedAnswer?: string;
+  difficulty?: DifficultyLevel;
   clientCorrect: boolean;
   clientPointsEarned: number;
 }): {
@@ -527,7 +532,7 @@ export function calculateMasterQuestionAnswerOutcome({
     const verified = Boolean(clientCorrect);
     const nextStreak = verified ? Math.min(safePrevStreak + 1, 50) : 0;
     const bounded = verified
-      ? Math.min(Math.max(0, Math.round(Number(clientPointsEarned || 0))), 2000)
+      ? Math.min(Math.max(0, Math.round(Number(clientPointsEarned || 0))), 1000)
       : 0;
     return { correct: verified, pointsEarned: bounded, nextStreak };
   }
@@ -540,12 +545,28 @@ export function calculateMasterQuestionAnswerOutcome({
       nextStreak: safePrevStreak,
     };
   }
+  if (qType === 'POLL') {
+    const pollResult = computeQuizPointsForQuestion(
+      question as QuizQuestion,
+      true,
+      0,
+      1,
+      safePrevStreak
+    );
+    return {
+      correct: true,
+      pointsEarned: pollResult.points,
+      nextStreak: Math.min(50, pollResult.nextStreak),
+    };
+  }
 
   const isChoiceBased = qType === 'MULTIPLE_CHOICE' || qType === 'TRUE_FALSE';
-
+  const hasTypedAnswer = qType === 'TYPE_ANSWER' && typeof typedAnswer === 'string' && typedAnswer.trim().length > 0;
   const verifiedCorrect = isChoiceBased
     ? Number(selectedIndex) === Number(question.correctIndex)
-    : Boolean(clientCorrect);
+    : hasTypedAnswer
+      ? evaluateTypeAnswer(question as QuizQuestion, typedAnswer!)
+      : Boolean(clientCorrect);
 
   if (!verifiedCorrect) {
     return {
@@ -555,37 +576,53 @@ export function calculateMasterQuestionAnswerOutcome({
     };
   }
 
-  const nextStreak = Math.min(safePrevStreak + 1, 50);
-  const limitSec = resolveQuestionLimitSec(question as QuizQuestion, DifficultyLevel.MEDIUM);
+  const limitSec = Math.max(5, resolveQuestionLimitSec(question as QuizQuestion, difficulty));
   const startedMs = Number(questionStartedAtMs || 0);
-  const maxForStreak = computeQuizPointsEarned(true, limitSec, limitSec, nextStreak);
 
   if (startedMs > 0) {
     const rawElapsedSec = (answeredAtMs - startedMs) / 1000;
     if (rawElapsedSec >= -5 && rawElapsedSec <= limitSec + 10) {
-      const clampedElapsed = Math.max(0, Math.min(limitSec, Math.floor(rawElapsedSec)));
-      const remainingSec = Math.max(0, limitSec - clampedElapsed);
+      const clampedElapsedSec = Math.max(0, Math.min(limitSec, rawElapsedSec));
+      const remainingSec = Math.max(0, limitSec - clampedElapsedSec);
+      const scored = computeQuizPointsForQuestion(
+        question as QuizQuestion,
+        true,
+        remainingSec,
+        limitSec,
+        safePrevStreak
+      );
       return {
         correct: true,
-        pointsEarned: Math.min(
-          2000,
-          computeQuizPointsEarned(true, remainingSec, limitSec, nextStreak)
-        ),
-        nextStreak,
+        pointsEarned: scored.points,
+        nextStreak: Math.min(50, scored.nextStreak),
       };
     }
   }
 
   const cleanClientPoints = Math.round(Number(clientPointsEarned || 0));
+  const maxPoints = computeQuizPointsForQuestion(
+    question as QuizQuestion,
+    true,
+    limitSec,
+    limitSec,
+    safePrevStreak
+  ).points;
+  const fallbackMid = computeQuizPointsForQuestion(
+    question as QuizQuestion,
+    true,
+    limitSec / 2,
+    limitSec,
+    safePrevStreak
+  ).points;
   const boundedPoints =
     cleanClientPoints > 0
-      ? Math.min(maxForStreak, Math.max(500, cleanClientPoints))
-      : computeQuizPointsEarned(true, Math.round(limitSec / 2), limitSec, nextStreak);
+      ? Math.min(maxPoints, Math.max(500, cleanClientPoints))
+      : fallbackMid;
 
   return {
     correct: true,
-    pointsEarned: Math.min(2000, boundedPoints),
-    nextStreak,
+    pointsEarned: boundedPoints,
+    nextStreak: Math.min(50, safePrevStreak + 1),
   };
 }
 
