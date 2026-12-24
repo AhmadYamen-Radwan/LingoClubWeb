@@ -2373,9 +2373,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      if (unlocked.length > 0) {
-        sfx.playBadgeUnlock();
+      const prevLevel = Math.floor(Math.max(0, Number(p.xp || 0)) / 500) + 1;
+      const nextLevel = Math.floor(Math.max(0, Number(p.xp || 0) + xpDelta) / 500) + 1;
+      const leveledUp = nextLevel > prevLevel;
+
+      if (leveledUp) {
+        triggerConfetti('LEVEL_UP');
+        toast(`🎉 Level Up! You reached Level ${nextLevel}!`, 'badge');
+      } else if (unlocked.length > 0) {
         triggerConfetti('MILESTONE');
+      }
+      if (unlocked.length > 0) {
         unlocked.forEach((b) => toast(`Badge Unlocked: ${b.icon} ${b.title}!`, 'badge'));
       }
     },
@@ -2386,7 +2394,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       firestoreConnected,
       isOfflineMode,
       setFirestoreConnected,
-      sfx,
       toast,
       trackCloudSync,
       triggerConfetti,
@@ -2563,7 +2570,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         wordsPracticed: wordIds.length,
         sessionsCompletedDelta: newlyCompleted ? 1 : 0,
       });
-      sfx.playSuccess();
       triggerConfetti('MILESTONE');
       toast(`Session ${sessionNumber} completed! +80 XP`, 'info');
     },
@@ -2575,7 +2581,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isOfflineMode,
       profile.learningLevel,
       setFirestoreConnected,
-      sfx,
       toast,
       triggerConfetti,
       weeklyProgress,

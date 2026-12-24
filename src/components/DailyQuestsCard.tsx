@@ -29,7 +29,6 @@ export const DailyQuestsCard: React.FC<DailyQuestsCardProps> = ({ open, onToggle
     navigate,
     awardActivity,
     triggerConfetti,
-    sfx,
     toast,
   } = useApp();
 
@@ -116,7 +115,6 @@ export const DailyQuestsCard: React.FC<DailyQuestsCardProps> = ({ open, onToggle
         wordsPracticed: 1,
         durationMinutes: 1,
       });
-      sfx.playSuccess();
       triggerConfetti('STANDARD');
       toast(
         isArabic
@@ -155,8 +153,7 @@ export const DailyQuestsCard: React.FC<DailyQuestsCardProps> = ({ open, onToggle
         wordsPracticed: 4,
         durationMinutes: 2,
       });
-      sfx.playBadgeUnlock();
-      triggerConfetti('QUIZ_WIN');
+      triggerConfetti('MILESTONE');
       toast(
         isArabic
           ? `🎉 فتحت صندوق اليوم! +${DAILY_CHEST_BONUS_XP} XP`

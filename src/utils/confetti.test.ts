@@ -3,10 +3,12 @@ import test from 'node:test';
 import { RevealStandingEntry, RoomStatus } from '../types';
 import {
   createConfettiBurst,
+  createConfettiRings,
   shouldCelebrateLiveQuizRound,
   shouldCelebrateSoloQuizAction,
   shouldCelebrateSpeakingTurn,
   stepConfettiParticles,
+  stepConfettiRings,
 } from './confetti';
 
 test('createConfettiBurst creates rich angled cannon & crown particles for QUIZ_WIN and MILESTONE presets', () => {
@@ -227,4 +229,56 @@ test('shouldCelebrateLiveQuizRound celebrates winning rounds once and honors hos
     }),
     null
   );
+});
+
+test('createConfettiBurst supports LEVEL_UP and STREAK presets with shimmer, sparkle/triangle shapes, and staggered waves', () => {
+  const levelUp = createConfettiBurst(1200, 800, 'LEVEL_UP', () => 0.45);
+  const streak = createConfettiBurst(1200, 800, 'STREAK', () => 0.7);
+  const milestone = createConfettiBurst(1200, 800, 'MILESTONE', () => 0.6);
+
+  assert.equal(levelUp.length, 130);
+  assert.equal(streak.length, 88);
+  assert.equal(milestone.length, 100);
+
+  // Delayed secondary waves exist for thrilling staggered bursts
+  const delayedLevelUp = levelUp.filter((p) => (p.delayMs || 0) > 0);
+  const delayedStreak = streak.filter((p) => (p.delayMs || 0) > 0);
+  const delayedMilestone = milestone.filter((p) => (p.delayMs || 0) > 0);
+  assert.ok(delayedLevelUp.length > 0);
+  assert.ok(delayedStreak.length > 0);
+  assert.ok(delayedMilestone.length > 0);
+
+  // Shimmering metallic particles are present
+  assert.ok(levelUp.some((p) => p.isShimmer));
+
+  // Delayed particles count down delayMs before advancing position or age
+  const delayedSample = delayedLevelUp[0];
+  const afterStep = stepConfettiParticles([delayedSample], 1200, 800, 32);
+  assert.equal(afterStep.length, 1);
+  assert.equal(afterStep[0].ageMs, 0);
+  assert.equal(afterStep[0].y, delayedSample.y);
+  assert.ok((afterStep[0].delayMs || 0) < (delayedSample.delayMs || 0));
+});
+
+test('createConfettiRings and stepConfettiRings manage shockwave rings cleanly for milestone presets', () => {
+  const levelRings = createConfettiRings(1200, 800, 'LEVEL_UP');
+  const milestoneRings = createConfettiRings(1200, 800, 'MILESTONE');
+  const streakRings = createConfettiRings(1200, 800, 'STREAK');
+  const standardRings = createConfettiRings(1200, 800, 'STANDARD');
+
+  assert.equal(levelRings.length, 2);
+  assert.equal(milestoneRings.length, 1);
+  assert.equal(streakRings.length, 1);
+  assert.equal(standardRings.length, 0);
+
+  const expanded = stepConfettiRings(milestoneRings, 48);
+  assert.equal(expanded.length, 1);
+  assert.ok(expanded[0].radius > milestoneRings[0].radius);
+
+  // Advance until rings expire cleanly
+  let active = levelRings;
+  for (let i = 0; i < 30; i++) {
+    active = stepConfettiRings(active, 48);
+  }
+  assert.equal(active.length, 0);
 });

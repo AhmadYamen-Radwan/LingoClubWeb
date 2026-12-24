@@ -210,7 +210,7 @@ export interface AppContextValue {
   toast: (message: string, kind?: ToastItem['kind']) => void;
   confettiVersion: number;
   confettiPreset: ConfettiPreset;
-  triggerConfetti: (preset?: ConfettiPreset) => void;
+  triggerConfetti: (preset?: ConfettiPreset, options?: { sound?: boolean }) => void;
   signInWithGoogle: (stayOnCurrentRoute?: boolean) => Promise<void>;
   signInWithGoogleRedirect: () => Promise<void>;
   enterOfflineMode: (name?: string) => void;

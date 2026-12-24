@@ -266,8 +266,7 @@ export const DictionaryView: React.FC = () => {
         setQuizDone(true);
         const xp = Math.max(15, nextScore * 12);
         if (nextScore >= 4) {
-          triggerConfetti('QUIZ_WIN');
-          sfx.playFanfare();
+          triggerConfetti(nextScore === quizQuestions.length ? 'MILESTONE' : 'QUIZ_WIN');
         }
         const safeAwardLevel =
           cefrFilter === 'A1' || cefrFilter === 'A2' || cefrFilter === 'B1' || cefrFilter === 'B2'

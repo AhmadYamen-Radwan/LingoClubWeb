@@ -106,9 +106,8 @@ export const GuessingView: React.FC = () => {
   useEffect(() => {
     if (!playing || finished || timeLeft > 0) return;
     setFinished(true);
-    sfx.playFanfare();
-    triggerConfetti();
-  }, [finished, playing, sfx, timeLeft, triggerConfetti]);
+    triggerConfetti('QUIZ_WIN');
+  }, [finished, playing, timeLeft, triggerConfetti]);
 
   const startRound = (packId: string, customCards?: GuessingPrompt[], replayFlag = false) => {
     const pack = GUESSING_PACKS.find((p) => p.id === packId) || GUESSING_PACKS[0];

@@ -328,7 +328,6 @@ export const CardsView: React.FC = () => {
         setMatchElapsedSec(finalSec);
         setMatchFinished(true);
         triggerConfetti('QUIZ_WIN');
-        sfx.playFanfare();
         if (matchRewardedRef.current !== matchSeed) {
           matchRewardedRef.current = matchSeed;
           void awardActivity({

@@ -343,8 +343,7 @@ export const AudiobooksView: React.FC = () => {
     if (!completedChallenges.includes(chapKey)) {
       setCompletedChallenges((prev) => [...prev, chapKey]);
       if (challengeScore >= Math.ceil(total / 2)) {
-        triggerConfetti('QUIZ_WIN');
-        sfx.playFanfare();
+        triggerConfetti(challengeScore === total ? 'MILESTONE' : 'QUIZ_WIN');
       }
       const accuracyPct = Math.round((challengeScore / Math.max(1, total)) * 100);
       void awardActivity({
@@ -365,8 +364,7 @@ export const AudiobooksView: React.FC = () => {
       toast(copy.alreadyCompletedToast, 'info');
       return;
     }
-    sfx.playFanfare();
-    triggerConfetti();
+    triggerConfetti('MILESTONE');
     await markAudiobookChapterDone(chapKey);
     await awardActivity({
       activityType: ActivityType.AUDIOBOOK,

@@ -94,13 +94,12 @@ export const PuzzlesView: React.FC = () => {
   );
 
   const recordOutcome = (item: RecapReviewItem, scoreDelta: number, xpDelta: number) => {
-    setReviewItems((prev) => {
-      const next = [...prev.filter((x) => x.id !== item.id), item];
-      if (next.length >= SESSION_GOAL && next.length % SESSION_GOAL === 0) {
-        triggerConfetti();
-      }
-      return next;
-    });
+    const existed = reviewItems.some((x) => x.id === item.id);
+    const nextCount = existed ? reviewItems.length : reviewItems.length + 1;
+    setReviewItems((prev) => [...prev.filter((x) => x.id !== item.id), item]);
+    if (nextCount >= SESSION_GOAL && nextCount % SESSION_GOAL === 0) {
+      triggerConfetti('MILESTONE');
+    }
     if (item.status === 'MASTERED') {
       const nextStreak = streak + 1;
       setStreak(nextStreak);

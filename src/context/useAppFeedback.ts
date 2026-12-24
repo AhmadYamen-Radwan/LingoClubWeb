@@ -20,9 +20,15 @@ export function useAppFeedback(sfxRef: MutableRefObject<SoundEffectsApi>) {
     }, 2800);
   }, []);
 
-  const triggerConfetti = useCallback((preset: ConfettiPreset = 'STANDARD') => {
-    setConfettiEvent((prev) => ({ version: prev.version + 1, preset }));
-  }, []);
+  const triggerConfetti = useCallback(
+    (preset: ConfettiPreset = 'STANDARD', options?: { sound?: boolean }) => {
+      setConfettiEvent((prev) => ({ version: prev.version + 1, preset }));
+      if (options?.sound !== false) {
+        sfxRef.current.playCelebration(preset);
+      }
+    },
+    [sfxRef]
+  );
 
   const dismissHostAlert = useCallback((id: string) => {
     setHostAlerts((prev) => prev.filter((a) => a.id !== id));

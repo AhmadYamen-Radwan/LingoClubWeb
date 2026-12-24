@@ -188,7 +188,7 @@ export const ArcadeView: React.FC = () => {
     uiStrings,
   } = useApp();
   const { play: playGameSound } = useSound();
-  const { playEvent: playSoundEffect, muted: sfxMuted } = useSoundEffects();
+  const { playEvent: playSoundEffect } = useSoundEffects();
 
   const [activeMode, setActiveMode] = useState<ArcadeModeId | null>(null);
   const [tabletopResetKey, setTabletopResetKey] = useState(0);
@@ -449,8 +449,7 @@ export const ArcadeView: React.FC = () => {
   const completeArcadeRun = useCallback(
     async (modeTitle: string, finalScore: number, accuracyPct: number, practiced: number, bestStreak: number) => {
       setFinished(true);
-      if (!sfxMuted) playSoundEffect('game-win');
-      triggerConfetti('QUIZ_WIN');
+      triggerConfetti(bestStreak >= 5 ? 'STREAK' : 'QUIZ_WIN');
 
       const curModeId = activeModeRef.current || 'DASH';
       const { nextState, rewardSummary } = recordArcadeRunResult(gamificationRef.current, {
@@ -484,7 +483,7 @@ export const ArcadeView: React.FC = () => {
         teamName: roomTeam?.name || profile.teamName,
       });
     },
-    [awardActivity, diffCfg.xpMultiplier, hostArcadeRoom, myRoomTeamId, playSoundEffect, profile.learningLevel, profile.teamId, profile.teamName, sfxMuted, triggerConfetti]
+    [awardActivity, diffCfg.xpMultiplier, hostArcadeRoom, myRoomTeamId, profile.learningLevel, profile.teamId, profile.teamName, triggerConfetti]
   );
 
   const handleClaimMission = useCallback(
@@ -493,8 +492,7 @@ export const ArcadeView: React.FC = () => {
       if (!res.claimed) return;
       gamificationRef.current = res.nextState;
       setGamification(res.nextState);
-      sfx.playSuccess();
-      triggerConfetti();
+      triggerConfetti('MILESTONE');
       toast(
         isArabic
           ? `🎉 حصلت على +${res.rewardCoins} عملة و +${res.rewardXp} XP!`
@@ -510,7 +508,7 @@ export const ArcadeView: React.FC = () => {
         arcadePlayed: true,
       });
     },
-    [awardActivity, isArabic, profile.learningLevel, sfx, toast, triggerConfetti]
+    [awardActivity, isArabic, profile.learningLevel, toast, triggerConfetti]
   );
 
   const handleBuyPowerUp = useCallback(

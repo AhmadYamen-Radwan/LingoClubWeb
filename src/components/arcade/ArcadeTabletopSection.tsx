@@ -89,7 +89,7 @@ export const ArcadeTabletopSection: React.FC<ArcadeTabletopSectionProps> = ({
       saveAllTabletopStats(nextMap);
 
       if (outcome === 'WIN') {
-        triggerConfetti('QUIZ_WIN');
+        triggerConfetti(result.stats.currentStreak >= 2 ? 'STREAK' : 'QUIZ_WIN');
       }
 
       if (isSignedIn) {

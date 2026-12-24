@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { unlockWebAudioContext } from '../utils/iosCompat';
+import type { ConfettiPreset } from '../utils/confetti';
 
 const MUTE_STORAGE_KEY = 'lingoclub_sfx_muted_v1';
 const VOLUME_STORAGE_KEY = 'lingoclub_sfx_volume_v1';
@@ -34,6 +35,7 @@ class SoundEffectsEngine {
   private unlockListeners = new Set<(ctx: AudioContext) => void>();
 
   private unlockAttached = false;
+  private lastCelebrationAtMs = 0;
 
   constructor() {
     try {
@@ -481,6 +483,122 @@ class SoundEffectsEngine {
     this.playTone(523.25, 0.14, { type: 'triangle', gain: 0.07, delay: 0.09 });
   };
 
+  playConfettiPop = (delay = 0): void => {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const volScale = this.volume / 100;
+    try {
+      const start = ctx.currentTime + delay;
+      const sampleCount = Math.floor(ctx.sampleRate * 0.09);
+      const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        const env = Math.pow(1 - i / sampleCount, 2.2);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1600, start);
+      filter.frequency.exponentialRampToValueAtTime(3800, start + 0.08);
+      filter.Q.value = 1.4;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(Math.max(0.0002, 0.11 * volScale), start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.09);
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(start);
+      noise.stop(start + 0.095);
+    } catch {
+      // Ignore audio errors when context is blocked
+    }
+    this.playTone(520, 0.07, { type: 'triangle', gain: 0.065, delay, endFreq: 1240 });
+    this.playTone(1567.98, 0.1, { type: 'sine', gain: 0.04, delay: delay + 0.06 });
+    this.playTone(2093, 0.12, { type: 'sine', gain: 0.032, delay: delay + 0.11 });
+  };
+
+  playMilestoneFanfare = (): void => {
+    if (this.muted || this.volume <= 0 || typeof window === 'undefined') return;
+    this.playConfettiPop(0);
+    const chord = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51];
+    chord.forEach((freq, idx) => {
+      const isFinal = idx >= chord.length - 2;
+      this.playTone(freq, isFinal ? 0.36 : 0.13, {
+        type: idx % 2 === 0 ? 'triangle' : 'sine',
+        gain: isFinal ? 0.075 : 0.07,
+        delay: 0.04 + idx * 0.065,
+      });
+    });
+    // Subtle shimmer bell sparkle tail
+    this.playTone(1975.53, 0.24, { type: 'sine', gain: 0.032, delay: 0.42 });
+    this.playTone(2637.02, 0.28, { type: 'sine', gain: 0.025, delay: 0.5 });
+  };
+
+  playLevelUp = (): void => {
+    if (this.muted || this.volume <= 0 || typeof window === 'undefined') return;
+    this.playConfettiPop(0);
+    const phrase1 = [392.0, 523.25, 659.25, 783.99];
+    phrase1.forEach((freq, idx) => {
+      this.playTone(freq, 0.12, {
+        type: 'triangle',
+        gain: 0.078,
+        delay: 0.03 + idx * 0.07,
+      });
+    });
+    // Soaring triumphant peak chord
+    [1046.5, 1318.51, 1567.98].forEach((freq, idx) => {
+      this.playTone(freq, 0.46, {
+        type: idx === 0 ? 'triangle' : 'sine',
+        gain: 0.068,
+        delay: 0.33 + idx * 0.025,
+      });
+    });
+    this.playTone(2093, 0.26, { type: 'sine', gain: 0.035, delay: 0.46 });
+    this.playTone(2637.02, 0.32, { type: 'sine', gain: 0.028, delay: 0.55 });
+  };
+
+  playStreakChime = (streak = 3): void => {
+    if (this.muted || this.volume <= 0 || typeof window === 'undefined') return;
+    this.playConfettiPop(0);
+    const base = Math.min(784, 493.88 + Math.max(0, streak - 2) * 32);
+    [1, 1.25, 1.5, 2].forEach((mult, idx) => {
+      this.playTone(base * mult, idx === 3 ? 0.26 : 0.1, {
+        type: idx % 2 === 0 ? 'triangle' : 'sine',
+        gain: 0.07,
+        delay: 0.03 + idx * 0.055,
+      });
+    });
+  };
+
+  playCelebration = (preset: ConfettiPreset = 'STANDARD'): void => {
+    if (this.muted || this.volume <= 0 || typeof window === 'undefined') return;
+    const now = Date.now();
+    if (now - this.lastCelebrationAtMs < 180) return;
+    this.lastCelebrationAtMs = now;
+
+    switch (preset) {
+      case 'LEVEL_UP':
+        this.playLevelUp();
+        break;
+      case 'MILESTONE':
+        this.playMilestoneFanfare();
+        break;
+      case 'STREAK':
+        this.playStreakChime(4);
+        break;
+      case 'QUIZ_WIN':
+        this.playConfettiPop(0);
+        this.playFanfareSynth();
+        break;
+      default:
+        this.playConfettiPop(0);
+        this.playCorrect();
+        break;
+    }
+  };
+
   resetPreloadCacheForTesting(): void {
     this.preloadedElements.clear();
     this.preloadedBytes.clear();
@@ -520,6 +638,11 @@ export interface UseSoundEffectsResult {
   playPop: () => void;
   playFanfare: () => void;
   playHostAlert: () => void;
+  playConfettiPop: (delay?: number) => void;
+  playMilestoneFanfare: () => void;
+  playLevelUp: () => void;
+  playStreakChime: (streak?: number) => void;
+  playCelebration: (preset?: ConfettiPreset) => void;
 }
 
 export type SoundEffectsApi = UseSoundEffectsResult;
@@ -594,6 +717,11 @@ export function useSoundEffects(): UseSoundEffectsResult {
       playPop: soundEngine.playStickerPop,
       playFanfare: soundEngine.playFanfare,
       playHostAlert: soundEngine.playHostAlert,
+      playConfettiPop: soundEngine.playConfettiPop,
+      playMilestoneFanfare: soundEngine.playMilestoneFanfare,
+      playLevelUp: soundEngine.playLevelUp,
+      playStreakChime: soundEngine.playStreakChime,
+      playCelebration: soundEngine.playCelebration,
     }),
     [applyPreferences, isPreloaded, playEvent, preloadAudio, setMuted, setVolume, state.muted, state.volume, toggleMute]
   );
