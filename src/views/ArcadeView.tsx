@@ -53,10 +53,7 @@ import { ArcadeDuelStage } from '../components/arcade/ArcadeDuelStage';
 import { ArcadeWheelStage } from '../components/arcade/ArcadeWheelStage';
 import { ArcadeGamificationHud } from '../components/arcade/ArcadeGamificationHud';
 import { ArcadeActiveHud, type ScorePopEvent } from '../components/arcade/ArcadeActiveHud';
-import { ChessGame } from '../components/arcade/games/ChessGame';
-import { TarneebGame } from '../components/arcade/games/TarneebGame';
-import { UnoGame } from '../components/arcade/games/UnoGame';
-import { TeamFormationGame } from '../components/arcade/games/TeamFormationGame';
+import { ArcadeTabletopSection } from '../components/arcade/ArcadeTabletopSection';
 import { formatRoomErrorMessage } from '../utils/roomAccess';
 import { computeArcadeMiniGamePoints } from '../utils/activityRewards';
 import {
@@ -1454,80 +1451,21 @@ export const ArcadeView: React.FC = () => {
         );
       }
 
-      if (activeMode === 'CHESS') {
-        const team0Id = hostArcadeRoom?.teams?.[0]?.id;
-        const chessSeeds = hostArcadeRoom
-          ? Object.values(hostArcadeRoom.players || {})
-              .filter((p) => p.nickname)
-              .map((p) => ({
-                name: p.nickname,
-                teamSide: (p.teamId === team0Id ? 'w' : 'b') as 'w' | 'b',
-              }))
-          : [];
+      if (
+        activeMode === 'CHESS' ||
+        activeMode === 'TARNEEB' ||
+        activeMode === 'UNO' ||
+        activeMode === 'TEAM_BUILDER'
+      ) {
         return (
-          <ChessGame
-            key={`chess-${tabletopResetKey}`}
-            isArabic={isArabic}
-            defaultPlayerName={profile.displayName || ''}
-            roomPlayers={chessSeeds}
-            onSoundClick={() => sfx.playClick()}
-            onSoundSuccess={() => sfx.playSuccess()}
-            onSoundError={() => sfx.playError()}
-          />
-        );
-      }
-
-      if (activeMode === 'TARNEEB') {
-        const otherNames = hostArcadeRoom
-          ? Object.values(hostArcadeRoom.players || {})
-              .map((p) => p.nickname)
-              .filter((n) => n && n !== profile.displayName)
-          : [];
-        return (
-          <TarneebGame
-            key={`tarneeb-${tabletopResetKey}`}
-            playerName={profile.displayName || 'You'}
-            partnerName={otherNames[0]}
-            eastName={otherNames[1]}
-            westName={otherNames[2]}
+          <ArcadeTabletopSection
+            mode={activeMode}
+            resetKey={tabletopResetKey}
+            hostArcadeRoom={hostArcadeRoom}
             isArabic={isArabic}
             onSoundClick={() => sfx.playClick()}
             onSoundSuccess={() => sfx.playSuccess()}
             onSoundError={() => sfx.playError()}
-          />
-        );
-      }
-
-      if (activeMode === 'UNO') {
-        const otherNames = hostArcadeRoom
-          ? Object.values(hostArcadeRoom.players || {})
-              .map((p) => p.nickname)
-              .filter((n) => n && n !== profile.displayName)
-          : [];
-        return (
-          <UnoGame
-            key={`uno-${tabletopResetKey}`}
-            playerName={profile.displayName || 'You'}
-            botNames={otherNames}
-            isArabic={isArabic}
-            onSoundClick={() => sfx.playClick()}
-            onSoundSuccess={() => sfx.playSuccess()}
-            onSoundError={() => sfx.playError()}
-          />
-        );
-      }
-
-      if (activeMode === 'TEAM_BUILDER') {
-        const roomNames = hostArcadeRoom
-          ? Object.values(hostArcadeRoom.players || {}).map((p) => p.nickname).filter(Boolean)
-          : [];
-        return (
-          <TeamFormationGame
-            key={`teams-${tabletopResetKey}`}
-            isArabic={isArabic}
-            roomPlayerNames={roomNames}
-            onSoundClick={() => sfx.playClick()}
-            onSoundSuccess={() => sfx.playSuccess()}
             onToast={toast}
           />
         );

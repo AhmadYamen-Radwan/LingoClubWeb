@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CardSuit,
   PlayingCard,
@@ -10,6 +10,7 @@ import {
   rankLabel,
 } from '../../../utils/playingCards';
 import {
+  TarneebHintResult,
   TarneebState,
   chooseBotTarneebCard,
   chooseTarneebTrump,
@@ -19,7 +20,24 @@ import {
   playTarneebCard,
   submitTarneebBid,
   suggestBotBid,
+  suggestTarneebHint,
 } from '../../../utils/tarneebEngine';
+import {
+  TabletopGameStats,
+  TabletopMatchResult,
+  TabletopOutcome,
+} from '../../../utils/tabletopGamification';
+import {
+  TabletopRoomDoc,
+  createTabletopRoom,
+  deleteTabletopRoom,
+  joinTabletopRoom,
+  pushTabletopRoomState,
+  subscribeTabletopRoom,
+} from '../../../services/tabletopSyncService';
+import { auth } from '../../../firebase';
+import { TabletopRoomBar } from './TabletopRoomBar';
+import { TabletopRecapBanner } from './TabletopRecapBanner';
 
 interface TarneebGameProps {
   playerName: string;
@@ -27,19 +45,25 @@ interface TarneebGameProps {
   eastName?: string;
   westName?: string;
   isArabic: boolean;
+  isSignedIn?: boolean;
+  stats?: TabletopGameStats;
+  onRecordOutcome?: (outcome: TabletopOutcome, difficultyBonus?: number) => TabletopMatchResult;
   onSoundClick: () => void;
   onSoundSuccess: () => void;
   onSoundError: () => void;
+  onToast?: (msg: string, kind?: 'info' | 'error') => void;
+  onSignIn?: () => void;
 }
 
 const CardChip: React.FC<{
   card: PlayingCard;
   playable?: boolean;
+  hinted?: boolean;
   disabled?: boolean;
   onClick?: () => void;
-}> = ({ card, playable, disabled, onClick }) => {
+}> = ({ card, playable, hinted, disabled, onClick }) => {
   const isRed = SUIT_COLOR[card.suit] === 'red';
-  const cls = `tbl-card ${isRed ? 'is-red' : 'is-black'} ${playable ? 'is-playable' : ''}`;
+  const cls = `tbl-card ${isRed ? 'is-red' : 'is-black'} ${playable ? 'is-playable' : ''} ${hinted ? 'is-hinted' : ''}`;
   if (onClick) {
     return (
       <button type="button" className={cls} disabled={disabled} onClick={onClick}>
@@ -62,9 +86,14 @@ export const TarneebGame: React.FC<TarneebGameProps> = ({
   eastName,
   westName,
   isArabic,
+  isSignedIn = false,
+  stats,
+  onRecordOutcome,
   onSoundClick,
   onSoundSuccess,
   onSoundError,
+  onToast,
+  onSignIn,
 }) => {
   const tr = (en: string, ar: string) => (isArabic ? ar : en);
   const [targetScore, setTargetScore] = useState<31 | 41>(31);
@@ -78,62 +107,231 @@ export const TarneebGame: React.FC<TarneebGameProps> = ({
       targetScore: 31,
     })
   );
+  const [undoStack, setUndoStack] = useState<TarneebState[]>([]);
+  const [hint, setHint] = useState<TarneebHintResult | null>(null);
+  const [matchResult, setMatchResult] = useState<TabletopMatchResult | null>(null);
+  const recordedHandRef = useRef<number>(-1);
+
+  // Live Firestore room sync
+  const [activeRoom, setActiveRoom] = useState<TabletopRoomDoc | null>(null);
+  const [roomBusy, setRoomBusy] = useState(false);
+  const moveCounterRef = useRef(0);
+  const myUid = auth.currentUser?.uid || '';
+
+  useEffect(() => {
+    if (!activeRoom?.roomCode) return;
+    const unsub = subscribeTabletopRoom(
+      activeRoom.roomCode,
+      (doc) => {
+        if (!doc) {
+          setActiveRoom(null);
+          return;
+        }
+        setActiveRoom(doc);
+        if (doc.moveCount !== moveCounterRef.current) {
+          moveCounterRef.current = doc.moveCount;
+          try {
+            const parsed = JSON.parse(doc.stateJson) as TarneebState;
+            if (parsed && Array.isArray(parsed.seats)) {
+              setState(parsed);
+              setHint(null);
+            }
+          } catch {
+            // Ignore malformed sync payload
+          }
+        }
+      },
+      () => onToast?.(tr('Sync connection interrupted.', 'انقطع الاتصال بالمزامنة.'), 'error')
+    );
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRoom?.roomCode]);
+
+  const syncNextState = (next: TarneebState) => {
+    if (!activeRoom) return;
+    moveCounterRef.current += 1;
+    void pushTabletopRoomState({
+      roomCode: activeRoom.roomCode,
+      state: next,
+      moveCount: moveCounterRef.current,
+      status: next.phase === 'MATCH_OVER' ? 'FINISHED' : 'ACTIVE',
+      winnerName:
+        next.phase === 'MATCH_OVER'
+          ? next.winnerTeam === 'A'
+            ? 'Team A'
+            : 'Team B'
+          : '',
+    });
+  };
+
+  // Record match outcome & XP cleanly on MATCH_OVER
+  useEffect(() => {
+    if (state.phase !== 'MATCH_OVER') return;
+    if (recordedHandRef.current === state.handNumber) return;
+    recordedHandRef.current = state.handNumber;
+    const outcome: TabletopOutcome = state.winnerTeam === 'A' ? 'WIN' : 'LOSS';
+    if (onRecordOutcome) {
+      setMatchResult(onRecordOutcome(outcome, targetScore === 41 ? 15 : 5));
+    }
+    if (outcome === 'WIN') onSoundSuccess();
+    else onSoundError();
+  }, [onRecordOutcome, onSoundError, onSoundSuccess, state.handNumber, state.phase, state.winnerTeam, targetScore]);
 
   // Automate bot turns for bidding, trump choice, and trick plays
   useEffect(() => {
     const activeSeat = state.seats[state.turnSeat];
     if (!activeSeat?.isBot) return;
     if (state.phase === 'HAND_OVER' || state.phase === 'MATCH_OVER') return;
+    // In live rooms, only the host drives bot seats to avoid duplicate writes
+    if (activeRoom && activeRoom.hostUid !== myUid) return;
 
     const timer = window.setTimeout(() => {
       if (state.phase === 'BIDDING') {
         const bid = suggestBotBid(activeSeat.hand, state.highestBid);
-        setState((prev) => submitTarneebBid(prev, prev.turnSeat, bid));
+        const next = submitTarneebBid(state, state.turnSeat, bid);
+        setState(next);
+        syncNextState(next);
         onSoundClick();
       } else if (state.phase === 'CHOOSE_TRUMP') {
         const suit = getBestSuitForHand(activeSeat.hand);
-        setState((prev) => chooseTarneebTrump(prev, suit));
+        const next = chooseTarneebTrump(state, suit);
+        setState(next);
+        syncNextState(next);
         onSoundClick();
       } else if (state.phase === 'PLAYING') {
         const card = chooseBotTarneebCard(state, state.turnSeat);
         if (card) {
-          setState((prev) => playTarneebCard(prev, prev.turnSeat, card.id) || prev);
-          onSoundClick();
+          const next = playTarneebCard(state, state.turnSeat, card.id);
+          if (next) {
+            setState(next);
+            syncNextState(next);
+            onSoundClick();
+          }
         }
       }
     }, 520);
 
     return () => window.clearTimeout(timer);
-  }, [onSoundClick, state]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRoom, myUid, onSoundClick, state]);
 
-  const handleNewMatch = (nextTarget: 31 | 41 = targetScore) => {
-    setTargetScore(nextTarget);
-    setState(
-      createInitialTarneebState({
+  const handleHostRoom = async () => {
+    setRoomBusy(true);
+    try {
+      const initial = createInitialTarneebState({
         playerName: playerName || 'You',
         partnerName: partnerName || 'Partner',
         eastName: eastName || 'East',
         westName: westName || 'West',
-        targetScore: nextTarget,
-      })
-    );
+        targetScore,
+      });
+      const doc = await createTabletopRoom({
+        gameKind: 'TARNEEB',
+        hostName: playerName || 'Host',
+        initialState: initial,
+      });
+      moveCounterRef.current = 0;
+      setState(initial);
+      setUndoStack([]);
+      setHint(null);
+      setMatchResult(null);
+      recordedHandRef.current = -1;
+      setActiveRoom(doc);
+      onSoundSuccess();
+      onToast?.(tr(`Tarneeb room created! PIN: ${doc.roomCode}`, `تم إنشاء غرفة طرنيب! الرمز: ${doc.roomCode}`), 'info');
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : tr('Unable to host room.', 'تعذّر إنشاء الغرفة.'), 'error');
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleJoinRoom = async (roomCode: string) => {
+    setRoomBusy(true);
+    try {
+      const doc = await joinTabletopRoom({
+        roomCode,
+        nickname: playerName || 'Player',
+        expectedGameKind: 'TARNEEB',
+      });
+      moveCounterRef.current = doc.moveCount;
+      setActiveRoom(doc);
+      try {
+        const parsed = JSON.parse(doc.stateJson) as TarneebState;
+        if (parsed && Array.isArray(parsed.seats)) setState(parsed);
+      } catch {
+        // Keep current hand
+      }
+      onSoundSuccess();
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : tr('Unable to join room.', 'تعذّر الانضمام.'), 'error');
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleLeaveRoom = async () => {
+    if (!activeRoom) return;
+    setRoomBusy(true);
+    try {
+      if (activeRoom.hostUid === myUid) await deleteTabletopRoom(activeRoom.roomCode);
+      setActiveRoom(null);
+      onSoundClick();
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleNewMatch = (nextTarget: 31 | 41 = targetScore) => {
+    setTargetScore(nextTarget);
+    const fresh = createInitialTarneebState({
+      playerName: playerName || 'You',
+      partnerName: partnerName || 'Partner',
+      eastName: eastName || 'East',
+      westName: westName || 'West',
+      targetScore: nextTarget,
+    });
+    setState(fresh);
+    setUndoStack([]);
+    setHint(null);
+    setMatchResult(null);
+    recordedHandRef.current = -1;
+    syncNextState(fresh);
     onSoundClick();
   };
 
   const handleNextHand = () => {
-    setState(
-      createInitialTarneebState({
-        playerName: playerName || 'You',
-        partnerName: partnerName || 'Partner',
-        eastName: eastName || 'East',
-        westName: westName || 'West',
-        targetScore: state.targetScore,
-        scores: state.scores,
-        handNumber: state.handNumber + 1,
-        dealerSeat: (state.dealerSeat + 1) % 4,
-      })
-    );
+    const next = createInitialTarneebState({
+      playerName: playerName || 'You',
+      partnerName: partnerName || 'Partner',
+      eastName: eastName || 'East',
+      westName: westName || 'West',
+      targetScore: state.targetScore,
+      scores: state.scores,
+      handNumber: state.handNumber + 1,
+      dealerSeat: (state.dealerSeat + 1) % 4,
+    });
+    setState(next);
+    setUndoStack([]);
+    setHint(null);
+    syncNextState(next);
     onSoundSuccess();
+  };
+
+  const handleUndo = () => {
+    if (undoStack.length === 0 || activeRoom) return;
+    const prevSnapshot = undoStack[undoStack.length - 1];
+    setUndoStack((prev) => prev.slice(0, -1));
+    setState(prevSnapshot);
+    setHint(null);
+    onSoundClick();
+  };
+
+  const handleHint = () => {
+    const h = suggestTarneebHint(state, 0);
+    if (!h) return;
+    setHint(h);
+    onSoundClick();
   };
 
   const myPlayableIds = new Set(
@@ -149,45 +347,70 @@ export const TarneebGame: React.FC<TarneebGameProps> = ({
 
   return (
     <div dir={isArabic ? 'rtl' : 'ltr'} className={`stack-md stage-enter ${isArabic ? 'arabic-text' : ''}`} data-testid="tarneeb-game">
+      <TabletopRoomBar
+        gameKind="TARNEEB"
+        isArabic={isArabic}
+        isSignedIn={isSignedIn}
+        playerName={playerName || 'Player'}
+        activeRoom={activeRoom}
+        busy={roomBusy}
+        onHostRoom={handleHostRoom}
+        onJoinRoom={handleJoinRoom}
+        onLeaveRoom={handleLeaveRoom}
+        onToast={onToast}
+        onSignIn={onSignIn}
+      />
+
       {/* Header & Scoreboard */}
       <div className="card stack-sm" style={{ padding: 12 }}>
         <div className="row-between row-wrap" style={{ gap: 8 }}>
           <div className="row-wrap" style={{ gap: 6 }}>
-            <span className="badge-pill card-soft-mint mono tabular-nums" style={{ fontWeight: 800 }}>
-              🤝 {tr('Us', 'فريقنا')}: {state.scores.A} ({tr('Tricks', 'أكلات')} {state.tricksWon.A})
+            <span className="badge-pill card-soft-mint tabular-nums" style={{ fontWeight: 800 }}>
+              🤝 {tr('Us', 'فريقنا')}: <bdi dir="ltr" className="mono">{state.scores.A}</bdi>{' '}
+              (<bdi dir="ltr" className="mono">{state.tricksWon.A}</bdi> {tr('Tricks', 'أكلات')})
             </span>
-            <span className="badge-pill card-soft-secondary mono tabular-nums" style={{ fontWeight: 800 }}>
-              ⚔️ {tr('Rivals', 'الخصوم')}: {state.scores.B} ({tr('Tricks', 'أكلات')} {state.tricksWon.B})
+            <span className="badge-pill card-soft-secondary tabular-nums" style={{ fontWeight: 800 }}>
+              ⚔️ {tr('Rivals', 'الخصوم')}: <bdi dir="ltr" className="mono">{state.scores.B}</bdi>{' '}
+              (<bdi dir="ltr" className="mono">{state.tricksWon.B}</bdi> {tr('Tricks', 'أكلات')})
             </span>
-            <span dir="ltr" className="badge-pill mono xs">
-              {tr('Goal', 'الهدف')}: {state.targetScore}
+            <span className="badge-pill xs">
+              {tr('Goal', 'الهدف')}: <bdi dir="ltr" className="mono">{state.targetScore}</bdi>
             </span>
           </div>
           <div className="row-wrap" style={{ gap: 6 }}>
             <button
               type="button"
               className="btn btn-outline btn-sm"
+              data-testid="tarneeb-hint-btn"
+              disabled={state.turnSeat !== 0 || state.phase === 'HAND_OVER' || state.phase === 'MATCH_OVER'}
+              onClick={handleHint}
+            >
+              {tr('💡 Hint', '💡 تلميح')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={undoStack.length === 0 || Boolean(activeRoom)}
+              onClick={handleUndo}
+            >
+              {tr('↩ Undo', '↩ تراجع')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
               aria-expanded={showGuide}
               onClick={() => setShowGuide((g) => !g)}
             >
-              {tr('📖 Guide', '📖 دليل طرنيب')}
+              {tr('📖 Guide', '📖 دليل')}
             </button>
-            <button
-              type="button"
-              className={`chip ${targetScore === 31 ? 'selected' : ''}`}
-              onClick={() => handleNewMatch(31)}
-            >
+            <button type="button" className={`chip ${targetScore === 31 ? 'selected' : ''}`} onClick={() => handleNewMatch(31)}>
               31
             </button>
-            <button
-              type="button"
-              className={`chip ${targetScore === 41 ? 'selected' : ''}`}
-              onClick={() => handleNewMatch(41)}
-            >
+            <button type="button" className={`chip ${targetScore === 41 ? 'selected' : ''}`} onClick={() => handleNewMatch(41)}>
               41
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => handleNewMatch()}>
-              {tr('New Match', 'مباراة جديدة')}
+              {tr('New Match', 'جديد')}
             </button>
           </div>
         </div>
@@ -201,19 +424,13 @@ export const TarneebGame: React.FC<TarneebGameProps> = ({
               : state.phase === 'HAND_OVER'
               ? tr(state.lastHandSummaryEn, state.lastHandSummaryAr)
               : state.phase === 'BIDDING'
-              ? tr(
-                  `Bidding turn: ${activeSeat.name}`,
-                  `دور المزايدة: ${activeSeat.nameAr}`
-                )
+              ? tr(`Bidding turn: ${activeSeat.name}`, `دور المزايدة: ${activeSeat.nameAr}`)
               : state.phase === 'CHOOSE_TRUMP'
               ? tr(
                   `${bidWinner?.name} is picking the Tarneeb (trump) suit...`,
                   `${bidWinner?.nameAr} يختار نوع الطرنيب...`
                 )
-              : tr(
-                  `Turn: ${activeSeat.name}`,
-                  `الدور: ${activeSeat.nameAr}`
-                )}
+              : tr(`Turn: ${activeSeat.name}`, `الدور: ${activeSeat.nameAr}`)}
           </span>
           <div className="row-wrap" style={{ gap: 6 }}>
             {state.highestBid > 0 ? (
@@ -230,7 +447,32 @@ export const TarneebGame: React.FC<TarneebGameProps> = ({
             ) : null}
           </div>
         </div>
+
+        {hint ? (
+          <div className="card card-soft-amber row-between row-wrap stage-enter" style={{ padding: '8px 12px', gap: 8 }} data-testid="tarneeb-hint-banner">
+            <span className="xs" style={{ fontWeight: 700 }}>
+              💡 {isArabic ? hint.reasonAr : hint.reasonEn}
+            </span>
+            <button type="button" className="btn-ghost xs" onClick={() => setHint(null)}>
+              ✕
+            </button>
+          </div>
+        ) : null}
       </div>
+
+      {/* Match Over Recap Banner */}
+      {state.phase === 'MATCH_OVER' ? (
+        <TabletopRecapBanner
+          outcome={state.winnerTeam === 'A' ? 'WIN' : 'LOSS'}
+          titleEn={state.winnerTeam === 'A' ? 'Your Team Won the Tarneeb Match!' : 'Rivals Won This Match'}
+          titleAr={state.winnerTeam === 'A' ? 'فاز فريقكم في مباراة الطرنيب!' : 'فاز فريق الخصوم في هذه المباراة'}
+          xpEarned={matchResult?.xpEarned ?? 20}
+          stats={matchResult?.stats ?? stats ?? { gameId: 'TARNEEB', gamesPlayed: 1, wins: 0, losses: 0, draws: 0, currentStreak: 0, bestStreak: 0, totalXp: 0 }}
+          isNewBestStreak={matchResult?.isNewBestStreak}
+          isArabic={isArabic}
+          onRematch={() => handleNewMatch()}
+        />
+      ) : null}
 
       {/* Collapsible Tarneeb Guide */}
       {showGuide ? (
@@ -245,20 +487,14 @@ export const TarneebGame: React.FC<TarneebGameProps> = ({
             </li>
             <li>
               {tr(
-                'Bidding: Call how many tricks (7–13) your team expects to win, or Pass. The highest bidder chooses the Tarneeb (trump suit).',
-                'المزايدة: اطلب عدد الأكلات التي تتوقع الفوز بها (7–13) أو مرّر. صاحب أعلى طلب يختار نوع الطرنيب.'
+                'Use 💡 Hint to get smart bid, trump suit, or card play advice, or ↩ Undo to replay your last move.',
+                'استخدم زر 💡 تلميح للحصول على نصيحة ذكية، أو ↩ تراجع لإعادة آخر حركة.'
               )}
             </li>
             <li>
               {tr(
-                'Play: You must follow the led suit if you have it. Otherwise play a trump card to beat non-trumps or discard any card.',
-                'اللعب: يجب اتباع نفس النوع المطلوب إن وُجد لديك. وإلا يمكنك لعب ورقة طرنيب للفوز أو رمي أي ورقة.'
-              )}
-            </li>
-            <li>
-              {tr(
-                'Scoring: Make your bid to add tricks won; miss it and lose the bid value! Defenders always keep the tricks they win. First to 31 (or 41) wins.',
-                'النقاط: تحقيق الطلب يمنحكم عدد الأكلات، والفشل يخصم قيمة الطلب! الخصوم يحصلون دائماً على أكلاتهم. أول فريق يصل إلى 31 أو 41 يفوز.'
+                'Follow the led suit when possible. First team to reach 31 (or 41) wins the match!',
+                'اتبع نفس النوع المطلوب إن وُجد لديك. أول فريق يصل إلى 31 أو 41 يفوز بالمباراة!'
               )}
             </li>
           </ul>
@@ -272,9 +508,13 @@ export const TarneebGame: React.FC<TarneebGameProps> = ({
           <div className="row-wrap" style={{ justifyContent: 'center', gap: 6 }}>
             <button
               type="button"
-              className="btn btn-outline btn-sm"
+              className={`btn btn-outline btn-sm ${hint?.kind === 'BID' && hint.suggestedBid === 0 ? 'btn-mint' : ''}`}
               onClick={() => {
-                setState((prev) => submitTarneebBid(prev, 0, 0));
+                setUndoStack((prev) => [...prev.slice(-8), state]);
+                const next = submitTarneebBid(state, 0, 0);
+                setState(next);
+                setHint(null);
+                syncNextState(next);
                 onSoundClick();
               }}
             >
@@ -286,9 +526,13 @@ export const TarneebGame: React.FC<TarneebGameProps> = ({
                 <button
                   key={n}
                   type="button"
-                  className="btn btn-primary btn-sm mono"
+                  className={`btn btn-sm mono ${hint?.kind === 'BID' && hint.suggestedBid === n ? 'btn-mint' : 'btn-primary'}`}
                   onClick={() => {
-                    setState((prev) => submitTarneebBid(prev, 0, n));
+                    setUndoStack((prev) => [...prev.slice(-8), state]);
+                    const next = submitTarneebBid(state, 0, n);
+                    setState(next);
+                    setHint(null);
+                    syncNextState(next);
                     onSoundSuccess();
                   }}
                 >
@@ -308,9 +552,12 @@ export const TarneebGame: React.FC<TarneebGameProps> = ({
               <button
                 key={suit}
                 type="button"
-                className="btn btn-outline btn-sm"
+                className={`btn btn-sm ${hint?.kind === 'TRUMP' && hint.suggestedSuit === suit ? 'btn-mint' : 'btn-outline'}`}
                 onClick={() => {
-                  setState((prev) => chooseTarneebTrump(prev, suit));
+                  const next = chooseTarneebTrump(state, suit);
+                  setState(next);
+                  setHint(null);
+                  syncNextState(next);
                   onSoundSuccess();
                 }}
               >
@@ -324,18 +571,12 @@ export const TarneebGame: React.FC<TarneebGameProps> = ({
         </div>
       ) : null}
 
-      {/* Hand Over / Match Over */}
-      {state.phase === 'HAND_OVER' || state.phase === 'MATCH_OVER' ? (
-        <div className={`card ${state.winnerTeam === 'B' ? 'card-soft-secondary' : 'card-soft-mint'} row-between row-wrap stage-enter`} style={{ padding: 14 }}>
+      {/* Hand Over */}
+      {state.phase === 'HAND_OVER' ? (
+        <div className="card card-soft-mint row-between row-wrap stage-enter" style={{ padding: 14 }}>
           <strong>{tr(state.lastHandSummaryEn, state.lastHandSummaryAr)}</strong>
-          <button
-            type="button"
-            className="btn btn-mint btn-sm"
-            onClick={state.phase === 'MATCH_OVER' ? () => handleNewMatch() : handleNextHand}
-          >
-            {state.phase === 'MATCH_OVER'
-              ? tr('Play New Match', 'مباراة جديدة')
-              : tr('Deal Next Hand →', '← توزيع الجولة التالية')}
+          <button type="button" className="btn btn-mint btn-sm" onClick={handleNextHand}>
+            {tr('Deal Next Hand →', '← توزيع الجولة التالية')}
           </button>
         </div>
       ) : null}
@@ -404,16 +645,21 @@ export const TarneebGame: React.FC<TarneebGameProps> = ({
         <div className="tbl-hand" dir="ltr">
           {myHand.map((card) => {
             const playable = myPlayableIds.has(card.id);
+            const hinted = hint?.kind === 'CARD' && hint.suggestedCardId === card.id;
             return (
               <CardChip
                 key={card.id}
                 card={card}
                 playable={playable}
+                hinted={hinted}
                 disabled={!playable}
                 onClick={() => {
                   const next = playTarneebCard(state, 0, card.id);
                   if (next) {
+                    setUndoStack((prev) => [...prev.slice(-8), state]);
                     setState(next);
+                    setHint(null);
+                    syncNextState(next);
                     if (next.phase === 'HAND_OVER' || next.phase === 'MATCH_OVER') onSoundSuccess();
                     else onSoundClick();
                   } else {

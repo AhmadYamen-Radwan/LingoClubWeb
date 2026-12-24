@@ -194,6 +194,72 @@ service cloud.firestore {
                          request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedQuestIds', 'chestClaimed', 'bonusXpAwarded', 'updatedAt']);
       }
+
+      match /tabletop_stats/{gameId} {
+        allow get: if request.auth != null && request.auth.uid == userId && gameId in ['CHESS', 'TARNEEB', 'UNO', 'TEAM_BUILDER'];
+        allow list: if request.auth != null && request.auth.uid == userId;
+        allow delete: if request.auth != null && request.auth.uid == userId && gameId in ['CHESS', 'TARNEEB', 'UNO', 'TEAM_BUILDER'];
+
+        allow create: if gameId in ['CHESS', 'TARNEEB', 'UNO', 'TEAM_BUILDER'] &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.keys().hasAll(['gameId', 'gamesPlayed', 'wins', 'losses', 'draws', 'currentStreak', 'bestStreak', 'totalXp', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['gameId', 'gamesPlayed', 'wins', 'losses', 'draws', 'currentStreak', 'bestStreak', 'totalXp', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.gameId == gameId &&
+                         request.resource.data.gamesPlayed is int && request.resource.data.gamesPlayed >= 0 && request.resource.data.gamesPlayed <= 100000 &&
+                         request.resource.data.wins is int && request.resource.data.wins >= 0 && request.resource.data.wins <= 100000 &&
+                         request.resource.data.losses is int && request.resource.data.losses >= 0 && request.resource.data.losses <= 100000 &&
+                         request.resource.data.draws is int && request.resource.data.draws >= 0 && request.resource.data.draws <= 100000 &&
+                         request.resource.data.currentStreak is int && request.resource.data.currentStreak >= 0 && request.resource.data.currentStreak <= 10000 &&
+                         request.resource.data.bestStreak is int && request.resource.data.bestStreak >= 0 && request.resource.data.bestStreak <= 10000 &&
+                         request.resource.data.totalXp is int && request.resource.data.totalXp >= 0 && request.resource.data.totalXp <= 1000000 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
+
+        allow update: if gameId in ['CHESS', 'TARNEEB', 'UNO', 'TEAM_BUILDER'] &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.gameId == resource.data.gameId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.gamesPlayed is int && request.resource.data.gamesPlayed >= 0 && request.resource.data.gamesPlayed <= 100000 &&
+                         request.resource.data.wins is int && request.resource.data.wins >= 0 && request.resource.data.wins <= 100000 &&
+                         request.resource.data.losses is int && request.resource.data.losses >= 0 && request.resource.data.losses <= 100000 &&
+                         request.resource.data.draws is int && request.resource.data.draws >= 0 && request.resource.data.draws <= 100000 &&
+                         request.resource.data.currentStreak is int && request.resource.data.currentStreak >= 0 && request.resource.data.currentStreak <= 10000 &&
+                         request.resource.data.bestStreak is int && request.resource.data.bestStreak >= 0 && request.resource.data.bestStreak <= 10000 &&
+                         request.resource.data.totalXp is int && request.resource.data.totalXp >= 0 && request.resource.data.totalXp <= 1000000 &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['gamesPlayed', 'wins', 'losses', 'draws', 'currentStreak', 'bestStreak', 'totalXp', 'updatedAt']);
+      }
+
+      match /audiobook_progress/{bookId} {
+        allow get: if request.auth != null && request.auth.uid == userId && bookId.size() >= 1 && bookId.size() <= 80;
+        allow list: if request.auth != null && request.auth.uid == userId;
+        allow delete: if request.auth != null && request.auth.uid == userId && bookId.size() >= 1 && bookId.size() <= 80;
+
+        allow create: if bookId.size() >= 1 && bookId.size() <= 80 &&
+                         bookId.matches('^[a-zA-Z0-9_\\-]+$') &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.keys().hasAll(['bookId', 'bookmarkedParagraphIds', 'lastChapterIdx', 'lastParagraphIdx', 'bestQuizScoresJson', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['bookId', 'bookmarkedParagraphIds', 'lastChapterIdx', 'lastParagraphIdx', 'bestQuizScoresJson', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.bookId == bookId &&
+                         request.resource.data.bookmarkedParagraphIds is list && request.resource.data.bookmarkedParagraphIds.size() <= 50 &&
+                         request.resource.data.lastChapterIdx is int && request.resource.data.lastChapterIdx >= 0 && request.resource.data.lastChapterIdx <= 100 &&
+                         request.resource.data.lastParagraphIdx is int && request.resource.data.lastParagraphIdx >= 0 && request.resource.data.lastParagraphIdx <= 200 &&
+                         request.resource.data.bestQuizScoresJson is string && request.resource.data.bestQuizScoresJson.size() <= 4000 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
+
+        allow update: if bookId.size() >= 1 && bookId.size() <= 80 &&
+                         bookId.matches('^[a-zA-Z0-9_\\-]+$') &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.bookId == resource.data.bookId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.bookmarkedParagraphIds is list && request.resource.data.bookmarkedParagraphIds.size() <= 50 &&
+                         request.resource.data.lastChapterIdx is int && request.resource.data.lastChapterIdx >= 0 && request.resource.data.lastChapterIdx <= 100 &&
+                         request.resource.data.lastParagraphIdx is int && request.resource.data.lastParagraphIdx >= 0 && request.resource.data.lastParagraphIdx <= 200 &&
+                         request.resource.data.bestQuizScoresJson is string && request.resource.data.bestQuizScoresJson.size() <= 4000 &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bookmarkedParagraphIds', 'lastChapterIdx', 'lastParagraphIdx', 'bestQuizScoresJson', 'updatedAt']);
+      }
     }
 
     match /teams/{teamId} {
@@ -654,6 +720,51 @@ service cloud.firestore {
                        request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
 
       allow update: if false;
+    }
+
+    match /tabletop_rooms/{roomCode} {
+      allow get: if roomCode.size() == 6 && roomCode.matches('^[A-Z0-9]{6}$');
+      allow list: if resource.data.visibility == 'CLUB' || (request.auth != null && resource.data.hostUid == request.auth.uid);
+
+      allow create: if roomCode.size() == 6 && roomCode.matches('^[A-Z0-9]{6}$') &&
+                       request.auth != null &&
+                       request.resource.data.hostUid == request.auth.uid &&
+                       request.resource.data.visibility == 'CLUB' &&
+                       request.resource.data.roomCode == roomCode &&
+                       request.resource.data.gameKind in ['CHESS', 'TARNEEB', 'UNO'] &&
+                       request.resource.data.status in ['LOBBY', 'ACTIVE'] &&
+                       request.resource.data.hostName is string && request.resource.data.hostName.size() >= 1 && request.resource.data.hostName.size() <= 50 &&
+                       request.resource.data.stateJson is string && request.resource.data.stateJson.size() <= 65000 &&
+                       request.resource.data.seats is list && request.resource.data.seats.size() <= 4 &&
+                       request.resource.data.playerUids is list && request.resource.data.playerUids.size() <= 8 &&
+                       request.resource.data.moveCount is int && request.resource.data.moveCount >= 0 && request.resource.data.moveCount <= 2000 &&
+                       request.resource.data.winnerName is string && request.resource.data.winnerName.size() <= 60 &&
+                       request.resource.data.keys().hasAll(['visibility', 'roomCode', 'hostUid', 'hostName', 'gameKind', 'status', 'stateJson', 'seats', 'playerUids', 'moveCount', 'winnerName', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['visibility', 'roomCode', 'hostUid', 'hostName', 'gameKind', 'status', 'stateJson', 'seats', 'playerUids', 'moveCount', 'winnerName', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
+
+      allow update: if request.auth != null &&
+                       request.resource.data.visibility == resource.data.visibility &&
+                       request.resource.data.roomCode == resource.data.roomCode &&
+                       request.resource.data.hostUid == resource.data.hostUid &&
+                       request.resource.data.hostName == resource.data.hostName &&
+                       request.resource.data.gameKind == resource.data.gameKind &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.status in ['LOBBY', 'ACTIVE', 'FINISHED'] &&
+                       request.resource.data.stateJson is string && request.resource.data.stateJson.size() <= 65000 &&
+                       request.resource.data.seats is list && request.resource.data.seats.size() <= 4 &&
+                       request.resource.data.playerUids is list && request.resource.data.playerUids.size() <= 8 &&
+                       request.resource.data.moveCount is int && request.resource.data.moveCount >= 0 && request.resource.data.moveCount <= 2000 &&
+                       request.resource.data.winnerName is string && request.resource.data.winnerName.size() <= 60 &&
+                       request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'stateJson', 'seats', 'playerUids', 'moveCount', 'winnerName', 'updatedAt']) &&
+                       (
+                         resource.data.hostUid == request.auth.uid ||
+                         (resource.data.status != 'FINISHED' && request.auth.uid in request.resource.data.playerUids)
+                       );
+
+      allow delete: if request.auth != null && resource.data.hostUid == request.auth.uid;
     }
   }
 }

@@ -325,18 +325,103 @@ export function callUnoForYou(state: UnoState): UnoState {
   };
 }
 
+function scoreUnoCardChoice(card: UnoCard, hand: UnoCard[], nextOppCount: number): number {
+  let score = 0;
+  const isDanger = nextOppCount <= 2;
+  if (card.kind === 'DRAW2') score += isDanger ? 95 : 55;
+  else if (card.kind === 'SKIP') score += isDanger ? 85 : 48;
+  else if (card.kind === 'REVERSE') score += isDanger ? 75 : 42;
+  else if (card.kind === 'NUMBER') {
+    const sameColorCount = hand.filter((c) => c.color === card.color).length;
+    score += 35 + sameColorCount * 6 + Number(card.value || 0);
+  } else if (card.kind === 'WILD') {
+    score += hand.length <= 2 ? 60 : 12;
+  } else if (card.kind === 'WILD4') {
+    score += isDanger ? 105 : 8;
+  }
+  return score;
+}
+
 export function stepUnoBotTurn(state: UnoState): UnoState {
   if (state.winnerId) return state;
-  const cur = state.players[state.currentPlayerIndex];
+  const curIdx = state.currentPlayerIndex;
+  const cur = state.players[curIdx];
   if (!cur?.isBot) return state;
   const top = state.discardPile[state.discardPile.length - 1];
   const playable = cur.hand.filter((c) => canPlayUnoCard(c, top, state.activeColor));
   if (playable.length === 0) return drawUnoCard(state);
-  const nonWild = playable.find((c) => c.color !== 'WILD');
-  const chosen = nonWild || playable[0];
+  const nextIdx = advanceIndex(curIdx, state.players.length, state.direction, 1);
+  const nextOppCount = state.players[nextIdx]?.hand.length ?? 7;
+
+  const ranked = [...playable].sort(
+    (a, b) => scoreUnoCardChoice(b, cur.hand, nextOppCount) - scoreUnoCardChoice(a, cur.hand, nextOppCount)
+  );
+  const chosen = ranked[0];
   const colorChoice =
     chosen.color === 'WILD'
       ? getBestUnoColor(cur.hand.filter((c) => c.id !== chosen.id))
       : undefined;
   return playUnoCard(state, chosen.id, colorChoice) || drawUnoCard(state);
+}
+
+export interface UnoHintResult {
+  cardId: string | null;
+  recommendedColor?: UnoColor;
+  reasonEn: string;
+  reasonAr: string;
+}
+
+export function suggestUnoHint(state: UnoState, playerIdx = 0): UnoHintResult | null {
+  if (state.winnerId || state.currentPlayerIndex !== playerIdx) return null;
+  const player = state.players[playerIdx];
+  if (!player) return null;
+  const top = state.discardPile[state.discardPile.length - 1];
+  const playable = player.hand.filter((c) => canPlayUnoCard(c, top, state.activeColor));
+  if (playable.length === 0) {
+    return {
+      cardId: null,
+      reasonEn: 'No matching card — tap the draw pile to draw 1.',
+      reasonAr: 'لا توجد ورقة مطابقة — اضغط على كومة السحب.',
+    };
+  }
+  const nextIdx = advanceIndex(playerIdx, state.players.length, state.direction, 1);
+  const nextOppCount = state.players[nextIdx]?.hand.length ?? 7;
+  const chosen = [...playable].sort(
+    (a, b) =>
+      scoreUnoCardChoice(b, player.hand, nextOppCount) -
+      scoreUnoCardChoice(a, player.hand, nextOppCount)
+  )[0];
+  const bestColor =
+    chosen.color === 'WILD'
+      ? getBestUnoColor(player.hand.filter((c) => c.id !== chosen.id))
+      : undefined;
+
+  if (chosen.kind === 'WILD4' || chosen.kind === 'DRAW2') {
+    return {
+      cardId: chosen.id,
+      recommendedColor: bestColor,
+      reasonEn: `Slow down the next player with ${unoCardLabel(chosen)}${bestColor ? ` → ${UNO_COLOR_NAME_EN[bestColor]}` : ''}!`,
+      reasonAr: `عطّل اللاعب التالي ببطاقة ${unoCardLabel(chosen)}${bestColor ? ` واختر ${UNO_COLOR_NAME_AR[bestColor]}` : ''}!`,
+    };
+  }
+  if (chosen.color === 'WILD') {
+    return {
+      cardId: chosen.id,
+      recommendedColor: bestColor,
+      reasonEn: `Play Wild and switch to ${UNO_COLOR_NAME_EN[bestColor || 'RED']} (most cards in hand).`,
+      reasonAr: `العب تغيير اللون وحوّل إلى ${UNO_COLOR_NAME_AR[bestColor || 'RED']} (الأكثر لديك).`,
+    };
+  }
+  if (chosen.kind === 'SKIP' || chosen.kind === 'REVERSE') {
+    return {
+      cardId: chosen.id,
+      reasonEn: `Use ${unoCardLabel(chosen)} to control turn order!`,
+      reasonAr: `استخدم ${unoCardLabel(chosen)} للتحكم في اتجاه الدور!`,
+    };
+  }
+  return {
+    cardId: chosen.id,
+    reasonEn: `Best match: ${UNO_COLOR_NAME_EN[chosen.color]} ${unoCardLabel(chosen)} keeps your strongest color.`,
+    reasonAr: `أفضل تطابق: ${UNO_COLOR_NAME_AR[chosen.color]} ${unoCardLabel(chosen)} للحفاظ على لونك الأقوى.`,
+  };
 }

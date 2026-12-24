@@ -320,26 +320,111 @@ export function chooseBotTarneebCard(state: TarneebState, seatId: number): Playi
   const playable = getPlayableTarneebCards(state, seatId);
   if (playable.length === 0) return null;
   if (state.currentTrick.length === 0) {
-    // Lead highest non-trump or trump card
+    // Prefer leading an Ace/King of a non-trump suit, otherwise longest suit's low card to probe
+    const nonTrump = state.trumpSuit
+      ? playable.filter((c) => c.suit !== state.trumpSuit)
+      : playable;
+    const highNonTrump = nonTrump
+      .filter((c) => tarneebRankValue(c.rank) >= 13)
+      .sort((a, b) => tarneebRankValue(b.rank) - tarneebRankValue(a.rank));
+    if (highNonTrump.length > 0) return highNonTrump[0];
+    if (nonTrump.length > 0) {
+      return [...nonTrump].sort((a, b) => tarneebRankValue(a.rank) - tarneebRankValue(b.rank))[0];
+    }
     return [...playable].sort((a, b) => tarneebRankValue(b.rank) - tarneebRankValue(a.rank))[0];
   }
-  const winningPlay = state.currentTrick[
-    state.currentTrick.findIndex(
-      (p) => p.seatId === resolveTrickWinner(state.currentTrick, state.trumpSuit)
-    )
-  ];
+  const winningIdx = state.currentTrick.findIndex(
+    (p) => p.seatId === resolveTrickWinner(state.currentTrick, state.trumpSuit)
+  );
+  const winningPlay = winningIdx >= 0 ? state.currentTrick[winningIdx] : null;
   const partnerLeading =
     winningPlay && state.seats[winningPlay.seatId].team === state.seats[seatId].team;
 
   if (partnerLeading) {
-    // Play lowest card to conserve strength
-    return [...playable].sort((a, b) => tarneebRankValue(a.rank) - tarneebRankValue(b.rank))[0];
+    // Conserve trump and high honors when partner already leads the trick
+    const nonTrumpLow = state.trumpSuit
+      ? playable.filter((c) => c.suit !== state.trumpSuit)
+      : playable;
+    const pool = nonTrumpLow.length > 0 ? nonTrumpLow : playable;
+    return [...pool].sort((a, b) => tarneebRankValue(a.rank) - tarneebRankValue(b.rank))[0];
   }
-  // Try to win cheaply
+
+  // Try to win cheaply — prefer non-trump winners over trump cuts
   const sortedAsc = [...playable].sort((a, b) => tarneebRankValue(a.rank) - tarneebRankValue(b.rank));
-  for (const c of sortedAsc) {
-    const testTrick = [...state.currentTrick, { seatId, card: c }];
-    if (resolveTrickWinner(testTrick, state.trumpSuit) === seatId) return c;
+  const nonTrumpWin = sortedAsc.find(
+    (c) =>
+      c.suit !== state.trumpSuit &&
+      resolveTrickWinner([...state.currentTrick, { seatId, card: c }], state.trumpSuit) === seatId
+  );
+  if (nonTrumpWin) return nonTrumpWin;
+  const anyWin = sortedAsc.find(
+    (c) =>
+      resolveTrickWinner([...state.currentTrick, { seatId, card: c }], state.trumpSuit) === seatId
+  );
+  if (anyWin) return anyWin;
+
+  // Discard lowest non-trump card if cannot win
+  const nonTrumpDiscard = state.trumpSuit
+    ? sortedAsc.filter((c) => c.suit !== state.trumpSuit)
+    : sortedAsc;
+  return (nonTrumpDiscard.length > 0 ? nonTrumpDiscard : sortedAsc)[0];
+}
+
+export interface TarneebHintResult {
+  kind: 'BID' | 'TRUMP' | 'CARD';
+  suggestedBid?: number;
+  suggestedSuit?: CardSuit;
+  suggestedCardId?: string;
+  reasonEn: string;
+  reasonAr: string;
+}
+
+export function suggestTarneebHint(state: TarneebState, seatId = 0): TarneebHintResult | null {
+  const seat = state.seats[seatId];
+  if (!seat) return null;
+  if (state.phase === 'BIDDING' && state.turnSeat === seatId) {
+    const bid = suggestBotBid(seat.hand, state.highestBid);
+    if (bid === 0) {
+      return {
+        kind: 'BID',
+        suggestedBid: 0,
+        reasonEn: 'Your hand is cautious — Pass and let opponents overbid.',
+        reasonAr: 'يدك متوسطة — يُفضّل التمرير وترك الخصم يخاطر.',
+      };
+    }
+    return {
+      kind: 'BID',
+      suggestedBid: bid,
+      reasonEn: `Suggested bid: ${bid} tricks based on your strongest suit.`,
+      reasonAr: `المزايدة المقترحة: ${bid} أكلات بناءً على أقوى نوع لديك.`,
+    };
   }
-  return sortedAsc[0];
+  if (state.phase === 'CHOOSE_TRUMP' && state.turnSeat === seatId) {
+    const suit = getBestSuitForHand(seat.hand);
+    const count = seat.hand.filter((c) => c.suit === suit).length;
+    return {
+      kind: 'TRUMP',
+      suggestedSuit: suit,
+      reasonEn: `Pick ${suit} (${count} cards — your longest & strongest suit).`,
+      reasonAr: `اختر هذا النوع (${count} أوراق — الأطول والأقوى في يدك).`,
+    };
+  }
+  if (state.phase === 'PLAYING' && state.turnSeat === seatId) {
+    const card = chooseBotTarneebCard(state, seatId);
+    if (!card) return null;
+    const isPartnerLead =
+      state.currentTrick.length > 0 &&
+      state.seats[resolveTrickWinner(state.currentTrick, state.trumpSuit)].team === seat.team;
+    return {
+      kind: 'CARD',
+      suggestedCardId: card.id,
+      reasonEn: isPartnerLead
+        ? 'Your partner leads this trick — play low to save honors.'
+        : 'Recommended play to contest the trick efficiently.',
+      reasonAr: isPartnerLead
+        ? 'شريكك يتصدّر الأكلة — العب ورقة صغيرة لتوفير الأوراق القوية.'
+        : 'أفضل ورقة لمحاولة كسب الأكلة بأقل تكلفة.',
+    };
+  }
+  return null;
 }

@@ -539,12 +539,19 @@ function evaluateBoardForColor(state: ChessState, color: ChessColor): number {
       const p = state.board[r][c];
       if (!p) continue;
       const base = PIECE_VALUE[p.type];
-      // Gentle center control bonus for pawns, knights, bishops
       const centerDist = Math.abs(3.5 - r) + Math.abs(3.5 - c);
-      const posBonus =
-        p.type === 'p' || p.type === 'n' || p.type === 'b'
-          ? Math.round((7 - centerDist) * 5)
-          : 0;
+      let posBonus = 0;
+      if (p.type === 'p') {
+        const advance = p.color === 'w' ? 6 - r : r - 1;
+        posBonus = Math.round((7 - centerDist) * 4 + advance * 8);
+      } else if (p.type === 'n' || p.type === 'b') {
+        posBonus = Math.round((7 - centerDist) * 6);
+      } else if (p.type === 'q') {
+        posBonus = Math.round((7 - centerDist) * 2);
+      } else if (p.type === 'k') {
+        const homeRow = p.color === 'w' ? 7 : 0;
+        if (r === homeRow && (c === 6 || c === 2)) posBonus = 32; // encourage castled king safety
+      }
       const val = base + posBonus;
       total += p.color === color ? val : -val;
     }
@@ -555,9 +562,63 @@ function evaluateBoardForColor(state: ChessState, color: ChessColor): number {
   return total;
 }
 
+function orderMovesForSearch(moves: ChessMove[]): ChessMove[] {
+  return [...moves].sort((a, b) => {
+    const scoreA =
+      (a.captured ? PIECE_VALUE[a.captured.type] * 10 - PIECE_VALUE[a.piece.type] : 0) +
+      (a.promotion ? 9000 : 0) +
+      (a.isCastle ? 400 : 0);
+    const scoreB =
+      (b.captured ? PIECE_VALUE[b.captured.type] * 10 - PIECE_VALUE[b.piece.type] : 0) +
+      (b.promotion ? 9000 : 0) +
+      (b.isCastle ? 400 : 0);
+    return scoreB - scoreA;
+  });
+}
+
+function minimaxAlphaBeta(
+  state: ChessState,
+  depth: number,
+  alpha: number,
+  beta: number,
+  maximizingColor: ChessColor
+): number {
+  if (depth === 0 || state.status === 'CHECKMATE' || state.status === 'STALEMATE') {
+    return evaluateBoardForColor(state, maximizingColor);
+  }
+  const moves = orderMovesForSearch(getLegalMoves(state, state.turn));
+  if (moves.length === 0) return evaluateBoardForColor(state, maximizingColor);
+  const cappedMoves = depth >= 2 ? moves.slice(0, 18) : moves;
+
+  const isMax = state.turn === maximizingColor;
+  if (isMax) {
+    let best = -Infinity;
+    for (const m of cappedMoves) {
+      const next = applyChessMove(state, m.from, m.to, m.promotion);
+      if (!next) continue;
+      const val = minimaxAlphaBeta(next, depth - 1, alpha, beta, maximizingColor);
+      if (val > best) best = val;
+      if (val > alpha) alpha = val;
+      if (beta <= alpha) break;
+    }
+    return best;
+  }
+
+  let best = Infinity;
+  for (const m of cappedMoves) {
+    const next = applyChessMove(state, m.from, m.to, m.promotion);
+    if (!next) continue;
+    const val = minimaxAlphaBeta(next, depth - 1, alpha, beta, maximizingColor);
+    if (val < best) best = val;
+    if (val < beta) beta = val;
+    if (beta <= alpha) break;
+  }
+  return best;
+}
+
 export function pickChessBotMove(
   state: ChessState,
-  level: 'EASY' | 'MEDIUM' = 'MEDIUM'
+  level: 'EASY' | 'MEDIUM' | 'HARD' = 'MEDIUM'
 ): ChessMove | null {
   const moves = getLegalMoves(state, state.turn);
   if (moves.length === 0) return null;
@@ -570,25 +631,32 @@ export function pickChessBotMove(
   }
 
   const aiColor = state.turn;
+  const searchDepth = level === 'HARD' ? 1 : 0; // plus root ply = 2-ply (HARD) or 1-ply (MEDIUM)
   let bestScore = -Infinity;
   let bestMoves: ChessMove[] = [];
+  const ordered = orderMovesForSearch(moves);
 
-  for (const m of moves) {
+  for (const m of ordered) {
     const afterAi = applyChessMove(state, m.from, m.to, m.promotion);
     if (!afterAi) continue;
-    let score = evaluateBoardForColor(afterAi, aiColor);
-
-    // 1-ply opponent reply check so the bot avoids hanging its queen/pieces
-    if (afterAi.status === 'PLAYING' || afterAi.status === 'CHECK') {
-      const oppMoves = getLegalMoves(afterAi, afterAi.turn);
+    let score: number;
+    if (afterAi.status === 'CHECKMATE') {
+      score = 100000;
+    } else if (afterAi.status === 'STALEMATE') {
+      score = 0;
+    } else if (level === 'HARD') {
+      score = minimaxAlphaBeta(afterAi, searchDepth, -Infinity, Infinity, aiColor);
+    } else {
+      // MEDIUM: 1-ply worst opponent reply check
+      const oppMoves = orderMovesForSearch(getLegalMoves(afterAi, afterAi.turn));
       let worstReply = Infinity;
-      for (const reply of oppMoves) {
+      for (const reply of oppMoves.slice(0, 22)) {
         const afterReply = applyChessMove(afterAi, reply.from, reply.to, reply.promotion);
         if (!afterReply) continue;
         const replyScore = evaluateBoardForColor(afterReply, aiColor);
         if (replyScore < worstReply) worstReply = replyScore;
       }
-      if (worstReply < Infinity) score = worstReply;
+      score = worstReply < Infinity ? worstReply : evaluateBoardForColor(afterAi, aiColor);
     }
 
     if (score > bestScore + 1) {
@@ -600,4 +668,62 @@ export function pickChessBotMove(
   }
 
   return bestMoves[Math.floor(Math.random() * bestMoves.length)] || moves[0];
+}
+
+export interface ChessHintResult {
+  move: ChessMove;
+  reasonEn: string;
+  reasonAr: string;
+}
+
+export function pickChessHintMove(state: ChessState): ChessHintResult | null {
+  if (state.status === 'CHECKMATE' || state.status === 'STALEMATE') return null;
+  const move = pickChessBotMove(state, 'HARD');
+  if (!move) return null;
+  const after = applyChessMove(state, move.from, move.to, move.promotion);
+  const fromAlg = squareToAlgebraic(move.from);
+  const toAlg = squareToAlgebraic(move.to);
+  const pieceEn = PIECE_NAME_EN[move.piece.type];
+  const pieceAr = PIECE_NAME_AR[move.piece.type];
+
+  if (after?.status === 'CHECKMATE') {
+    return {
+      move,
+      reasonEn: `Checkmate move! Move ${pieceEn} ${fromAlg} → ${toAlg}.`,
+      reasonAr: `نقلة كش ملك! حرّك ${pieceAr} من ${fromAlg} إلى ${toAlg}.`,
+    };
+  }
+  if (after?.status === 'CHECK') {
+    return {
+      move,
+      reasonEn: `Gives check! ${pieceEn} ${fromAlg} → ${toAlg}.`,
+      reasonAr: `تكشف كش ملك! ${pieceAr} من ${fromAlg} إلى ${toAlg}.`,
+    };
+  }
+  if (move.isCastle) {
+    return {
+      move,
+      reasonEn: 'Castle to protect your king and activate the rook.',
+      reasonAr: 'قم بالتبييت لحماية الملك وتفعيل القلعة.',
+    };
+  }
+  if (move.captured) {
+    return {
+      move,
+      reasonEn: `Capture ${PIECE_NAME_EN[move.captured.type]} with ${pieceEn} (${fromAlg} → ${toAlg}).`,
+      reasonAr: `اقبض على ${PIECE_NAME_AR[move.captured.type]} بـ ${pieceAr} (${fromAlg} ← ${toAlg}).`,
+    };
+  }
+  if (move.promotion) {
+    return {
+      move,
+      reasonEn: `Promote your pawn to Queen at ${toAlg}!`,
+      reasonAr: `رقّي بيدقك إلى وزير عند ${toAlg}!`,
+    };
+  }
+  return {
+    move,
+    reasonEn: `Strongest position: ${pieceEn} ${fromAlg} → ${toAlg}.`,
+    reasonAr: `أفضل تمركز: ${pieceAr} من ${fromAlg} إلى ${toAlg}.`,
+  };
 }

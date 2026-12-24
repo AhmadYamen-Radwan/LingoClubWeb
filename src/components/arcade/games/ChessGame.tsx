@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChessHintResult,
   ChessMove,
   ChessPieceType,
   ChessSquare,
@@ -13,7 +14,24 @@ import {
   findKingSquare,
   getLegalMovesFrom,
   pickChessBotMove,
+  pickChessHintMove,
 } from '../../../utils/chessEngine';
+import {
+  TabletopGameStats,
+  TabletopMatchResult,
+  TabletopOutcome,
+} from '../../../utils/tabletopGamification';
+import {
+  TabletopRoomDoc,
+  createTabletopRoom,
+  deleteTabletopRoom,
+  joinTabletopRoom,
+  pushTabletopRoomState,
+  subscribeTabletopRoom,
+} from '../../../services/tabletopSyncService';
+import { auth } from '../../../firebase';
+import { TabletopRoomBar } from './TabletopRoomBar';
+import { TabletopRecapBanner } from './TabletopRecapBanner';
 
 export interface ChessRoomPlayerSeed {
   name: string;
@@ -22,11 +40,16 @@ export interface ChessRoomPlayerSeed {
 
 interface ChessGameProps {
   isArabic: boolean;
+  isSignedIn?: boolean;
   defaultPlayerName?: string;
   roomPlayers?: ChessRoomPlayerSeed[];
+  stats?: TabletopGameStats;
+  onRecordOutcome?: (outcome: TabletopOutcome, difficultyBonus?: number) => TabletopMatchResult;
   onSoundClick: () => void;
   onSoundSuccess: () => void;
   onSoundError: () => void;
+  onToast?: (msg: string, kind?: 'info' | 'error') => void;
+  onSignIn?: () => void;
 }
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -34,21 +57,35 @@ const PROMO_PIECES: ChessPieceType[] = ['q', 'r', 'b', 'n'];
 
 export const ChessGame: React.FC<ChessGameProps> = ({
   isArabic,
+  isSignedIn = false,
   defaultPlayerName = '',
   roomPlayers = [],
+  stats,
+  onRecordOutcome,
   onSoundClick,
   onSoundSuccess,
   onSoundError,
+  onToast,
+  onSignIn,
 }) => {
   const tr = (en: string, ar: string) => (isArabic ? ar : en);
 
-  const [mode, setMode] = useState<'TEAM_2P' | 'BOT_EASY' | 'BOT_MEDIUM' | 'LOCAL_2P'>('TEAM_2P');
+  const [mode, setMode] = useState<'TEAM_2P' | 'BOT_EASY' | 'BOT_MEDIUM' | 'BOT_HARD' | 'LOCAL_2P'>('TEAM_2P');
   const [flipped, setFlipped] = useState(false);
   const [snapshots, setSnapshots] = useState<ChessState[]>([createInitialChessState()]);
   const [selected, setSelected] = useState<ChessSquare | null>(null);
   const [pendingPromo, setPendingPromo] = useState<{ from: ChessSquare; to: ChessSquare } | null>(null);
   const [botThinking, setBotThinking] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
+  const [hint, setHint] = useState<ChessHintResult | null>(null);
+  const [matchResult, setMatchResult] = useState<TabletopMatchResult | null>(null);
+  const [matchOutcome, setMatchOutcome] = useState<TabletopOutcome | null>(null);
+  const recordedGameRef = useRef<number>(-1);
+
+  // Live Firestore Multiplayer Room state
+  const [activeRoom, setActiveRoom] = useState<TabletopRoomDoc | null>(null);
+  const [roomBusy, setRoomBusy] = useState(false);
+  const lastRemoteMoveCountRef = useRef<number>(-1);
 
   // Team match rosters & scoreboard
   const [whiteTeam, setWhiteTeam] = useState<string[]>(() => {
@@ -66,8 +103,74 @@ export const ChessGame: React.FC<ChessGameProps> = ({
   const [lastScoredHistoryLen, setLastScoredHistoryLen] = useState(0);
 
   const state = snapshots[snapshots.length - 1];
-  const isVsBot = mode === 'BOT_EASY' || mode === 'BOT_MEDIUM';
+  const isVsBot = mode === 'BOT_EASY' || mode === 'BOT_MEDIUM' || mode === 'BOT_HARD';
   const isTeamMode = mode === 'TEAM_2P';
+  const isLiveRoom = Boolean(activeRoom);
+  const myUid = auth.currentUser?.uid || '';
+  const mySide: 'w' | 'b' | null = useMemo(() => {
+    if (!activeRoom || !myUid) return null;
+    const seat = (activeRoom.seats || []).find((s) => s.uid === myUid);
+    return seat?.side || null;
+  }, [activeRoom, myUid]);
+
+  // Subscribe to live room updates
+  useEffect(() => {
+    if (!activeRoom?.roomCode) return;
+    const unsub = subscribeTabletopRoom(
+      activeRoom.roomCode,
+      (doc) => {
+        if (!doc) {
+          setActiveRoom(null);
+          onToast?.(tr('Room was closed by the host.', 'أغلق المضيف الغرفة.'), 'info');
+          return;
+        }
+        setActiveRoom(doc);
+        if (doc.moveCount !== lastRemoteMoveCountRef.current) {
+          lastRemoteMoveCountRef.current = doc.moveCount;
+          try {
+            const parsed = JSON.parse(doc.stateJson) as ChessState;
+            if (parsed && Array.isArray(parsed.board)) {
+              setSnapshots((prev) => {
+                const cur = prev[prev.length - 1];
+                if (cur.history.length === parsed.history.length && doc.moveCount > 0) return prev;
+                return [parsed];
+              });
+              setSelected(null);
+              setHint(null);
+            }
+          } catch {
+            // Ignore malformed state JSON
+          }
+        }
+      },
+      () => onToast?.(tr('Sync connection interrupted.', 'انقطع الاتصال بالمزامنة.'), 'error')
+    );
+    return () => unsub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRoom?.roomCode]);
+
+  // Record match outcome & XP cleanly outside state updaters
+  useEffect(() => {
+    if (state.status !== 'CHECKMATE' && state.status !== 'STALEMATE') return;
+    if (recordedGameRef.current === state.history.length) return;
+    recordedGameRef.current = state.history.length;
+
+    let outcome: TabletopOutcome = 'DRAW';
+    if (state.status === 'CHECKMATE') {
+      if (isLiveRoom && mySide) {
+        outcome = state.winner === mySide ? 'WIN' : 'LOSS';
+      } else if (isVsBot) {
+        outcome = state.winner === 'w' ? 'WIN' : 'LOSS';
+      } else {
+        outcome = 'WIN';
+      }
+    }
+    const bonus = mode === 'BOT_HARD' ? 25 : mode === 'BOT_MEDIUM' ? 12 : 0;
+    setMatchOutcome(outcome);
+    if (onRecordOutcome) {
+      setMatchResult(onRecordOutcome(outcome, bonus));
+    }
+  }, [isLiveRoom, isVsBot, mode, mySide, onRecordOutcome, state.history.length, state.status, state.winner]);
 
   const legalMovesFromSelected: ChessMove[] = useMemo(
     () =>
@@ -103,7 +206,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
       onSoundError();
       return;
     }
-    if (isTeamMode) {
+    if (isTeamMode && !isLiveRoom) {
       if (state.turn === 'w' && whiteTeam.length > 0) {
         setWhiteTurnIdx((i) => (i + 1) % whiteTeam.length);
       } else if (state.turn === 'b' && blackTeam.length > 0) {
@@ -113,6 +216,8 @@ export const ChessGame: React.FC<ChessGameProps> = ({
     setSnapshots((prev) => [...prev, next]);
     setSelected(null);
     setPendingPromo(null);
+    setHint(null);
+
     if (next.status === 'CHECKMATE') {
       if (next.winner && next.history.length !== lastScoredHistoryLen) {
         setTeamWins((w) => ({ ...w, [next.winner!]: w[next.winner!] + 1 }));
@@ -124,15 +229,35 @@ export const ChessGame: React.FC<ChessGameProps> = ({
     } else {
       onSoundClick();
     }
+
+    if (activeRoom) {
+      lastRemoteMoveCountRef.current = next.history.length;
+      void pushTabletopRoomState({
+        roomCode: activeRoom.roomCode,
+        state: next,
+        moveCount: next.history.length,
+        status: next.status === 'CHECKMATE' || next.status === 'STALEMATE' ? 'FINISHED' : 'ACTIVE',
+        winnerName:
+          next.status === 'CHECKMATE'
+            ? next.winner === 'w'
+              ? 'White'
+              : 'Black'
+            : next.status === 'STALEMATE'
+            ? 'Draw'
+            : '',
+      });
+    }
   };
 
-  // Bot plays Black automatically
+  // Bot plays Black automatically (disabled inside live multiplayer rooms)
   useEffect(() => {
-    if (!isVsBot || state.turn !== 'b') return;
+    if (isLiveRoom || !isVsBot || state.turn !== 'b') return;
     if (state.status === 'CHECKMATE' || state.status === 'STALEMATE') return;
     setBotThinking(true);
+    const delay = mode === 'BOT_HARD' ? 420 : 340;
     const timer = window.setTimeout(() => {
-      const botMove = pickChessBotMove(state, mode === 'BOT_EASY' ? 'EASY' : 'MEDIUM');
+      const level = mode === 'BOT_EASY' ? 'EASY' : mode === 'BOT_HARD' ? 'HARD' : 'MEDIUM';
+      const botMove = pickChessBotMove(state, level);
       if (botMove) {
         const next = applyChessMove(state, botMove.from, botMove.to, botMove.promotion);
         if (next) {
@@ -142,12 +267,94 @@ export const ChessGame: React.FC<ChessGameProps> = ({
         }
       }
       setBotThinking(false);
-    }, 360);
+    }, delay);
     return () => {
       window.clearTimeout(timer);
       setBotThinking(false);
     };
-  }, [isVsBot, mode, onSoundClick, onSoundSuccess, state]);
+  }, [isLiveRoom, isVsBot, mode, onSoundClick, onSoundSuccess, state]);
+
+  const handleHostRoom = async () => {
+    setRoomBusy(true);
+    try {
+      const initial = createInitialChessState();
+      const doc = await createTabletopRoom({
+        gameKind: 'CHESS',
+        hostName: defaultPlayerName || 'Host',
+        initialState: initial,
+      });
+      lastRemoteMoveCountRef.current = 0;
+      setSnapshots([initial]);
+      setSelected(null);
+      setHint(null);
+      setMatchResult(null);
+      setMatchOutcome(null);
+      recordedGameRef.current = -1;
+      setMode('LOCAL_2P');
+      setFlipped(false);
+      setActiveRoom(doc);
+      onSoundSuccess();
+      onToast?.(tr(`Live Chess room created! PIN: ${doc.roomCode}`, `تم إنشاء غرفة شطرنج مباشرة! الرمز: ${doc.roomCode}`), 'info');
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : tr('Unable to host room.', 'تعذّر إنشاء الغرفة.'), 'error');
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleJoinRoom = async (roomCode: string) => {
+    setRoomBusy(true);
+    try {
+      const doc = await joinTabletopRoom({
+        roomCode,
+        nickname: defaultPlayerName || 'Player',
+        expectedGameKind: 'CHESS',
+      });
+      lastRemoteMoveCountRef.current = doc.moveCount;
+      setActiveRoom(doc);
+      setMode('LOCAL_2P');
+      const seat = doc.seats.find((s) => s.uid === auth.currentUser?.uid);
+      if (seat?.side === 'b') setFlipped(true);
+      try {
+        const parsed = JSON.parse(doc.stateJson) as ChessState;
+        if (parsed && Array.isArray(parsed.board)) setSnapshots([parsed]);
+      } catch {
+        // Keep current board if parse fails
+      }
+      setMatchResult(null);
+      setMatchOutcome(null);
+      recordedGameRef.current = -1;
+      onSoundSuccess();
+      onToast?.(tr(`Joined Chess room ${doc.roomCode}!`, `تم الانضمام لغرفة الشطرنج ${doc.roomCode}!`), 'info');
+    } catch (err) {
+      onToast?.(err instanceof Error ? err.message : tr('Unable to join room.', 'تعذّر الانضمام للغرفة.'), 'error');
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleLeaveRoom = async () => {
+    if (!activeRoom) return;
+    setRoomBusy(true);
+    try {
+      if (activeRoom.hostUid === myUid) {
+        await deleteTabletopRoom(activeRoom.roomCode);
+      }
+      setActiveRoom(null);
+      onSoundClick();
+    } finally {
+      setRoomBusy(false);
+    }
+  };
+
+  const handleRequestHint = () => {
+    if (botThinking || state.status === 'CHECKMATE' || state.status === 'STALEMATE') return;
+    const h = pickChessHintMove(state);
+    if (!h) return;
+    setHint(h);
+    setSelected(h.move.from);
+    onSoundClick();
+  };
 
   const handleJoinTeam = (side: 'w' | 'b') => {
     const clean = joinName.trim();
@@ -193,7 +400,11 @@ export const ChessGame: React.FC<ChessGameProps> = ({
 
   const handleSquareClick = (row: number, col: number) => {
     if (botThinking || state.status === 'CHECKMATE' || state.status === 'STALEMATE') return;
-    if (isVsBot && state.turn !== 'w') return;
+    if (!isLiveRoom && isVsBot && state.turn !== 'w') return;
+    if (isLiveRoom && mySide && state.turn !== mySide) {
+      onToast?.(tr('Wait for your opponent’s move.', 'انتظر نقلة الخصم.'), 'info');
+      return;
+    }
 
     const clickedPiece = state.board[row][col];
     if (selected) {
@@ -218,20 +429,38 @@ export const ChessGame: React.FC<ChessGameProps> = ({
   };
 
   const handleUndo = () => {
-    if (snapshots.length <= 1 || botThinking) return;
+    if (snapshots.length <= 1 || botThinking || isLiveRoom) return;
     const popCount = isVsBot && snapshots.length >= 3 && state.turn === 'w' ? 2 : 1;
     setSnapshots((prev) => prev.slice(0, Math.max(1, prev.length - popCount)));
     setSelected(null);
     setPendingPromo(null);
+    setHint(null);
+    setMatchResult(null);
+    setMatchOutcome(null);
     onSoundClick();
   };
 
   const handleResetBoard = () => {
-    setSnapshots([createInitialChessState()]);
+    const fresh = createInitialChessState();
+    setSnapshots([fresh]);
     setSelected(null);
     setPendingPromo(null);
     setBotThinking(false);
+    setHint(null);
+    setMatchResult(null);
+    setMatchOutcome(null);
+    recordedGameRef.current = -1;
     setLastScoredHistoryLen(0);
+    if (activeRoom) {
+      lastRemoteMoveCountRef.current = 0;
+      void pushTabletopRoomState({
+        roomCode: activeRoom.roomCode,
+        state: fresh,
+        moveCount: 0,
+        status: 'ACTIVE',
+        winnerName: '',
+      });
+    }
     onSoundClick();
   };
 
@@ -254,10 +483,10 @@ export const ChessGame: React.FC<ChessGameProps> = ({
     if (botThinking) return tr('Bot is thinking...', 'الحاسوب يفكّر...');
     const turnLabel =
       state.turn === 'w'
-        ? isTeamMode
+        ? isTeamMode && !isLiveRoom
           ? tr(`White turn: ${activeWhitePlayer}`, `دور الأبيض: ${activeWhitePlayer}`)
           : tr('White to move', 'دور الأبيض')
-        : isTeamMode
+        : isTeamMode && !isLiveRoom
         ? tr(`Black turn: ${activeBlackPlayer}`, `دور الأسود: ${activeBlackPlayer}`)
         : tr('Black to move', 'دور الأسود');
     return state.status === 'CHECK' ? `${turnLabel} · ${tr('CHECK!', 'كش!')}` : turnLabel;
@@ -265,6 +494,21 @@ export const ChessGame: React.FC<ChessGameProps> = ({
 
   return (
     <div dir={isArabic ? 'rtl' : 'ltr'} className={`stack-md stage-enter ${isArabic ? 'arabic-text' : ''}`} data-testid="chess-game">
+      {/* Live Multiplayer Room Bar */}
+      <TabletopRoomBar
+        gameKind="CHESS"
+        isArabic={isArabic}
+        isSignedIn={isSignedIn}
+        playerName={defaultPlayerName || 'Player'}
+        activeRoom={activeRoom}
+        busy={roomBusy}
+        onHostRoom={handleHostRoom}
+        onJoinRoom={handleJoinRoom}
+        onLeaveRoom={handleLeaveRoom}
+        onToast={onToast}
+        onSignIn={onSignIn}
+      />
+
       {/* Mode & Controls */}
       <div className="card stack-sm" style={{ padding: 12 }}>
         <div className="row-between row-wrap" style={{ gap: 8 }}>
@@ -273,8 +517,9 @@ export const ChessGame: React.FC<ChessGameProps> = ({
               [
                 { id: 'TEAM_2P', en: '👥 Teams Match', ar: '👥 مباراة فرق' },
                 { id: 'LOCAL_2P', en: '2 Players', ar: 'لاعبان' },
-                { id: 'BOT_MEDIUM', en: 'Medium Bot', ar: 'حاسوب متوسط' },
-                { id: 'BOT_EASY', en: 'Easy Bot', ar: 'حاسوب سهل' },
+                { id: 'BOT_EASY', en: 'Easy Bot', ar: 'سهل' },
+                { id: 'BOT_MEDIUM', en: 'Medium Bot', ar: 'متوسط' },
+                { id: 'BOT_HARD', en: '🧠 Hard Bot', ar: '🧠 صعب' },
               ] as const
             ).map((opt) => (
               <button
@@ -282,6 +527,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
                 type="button"
                 className={`chip ${mode === opt.id ? 'selected' : ''}`}
                 aria-pressed={mode === opt.id}
+                disabled={isLiveRoom && opt.id !== 'LOCAL_2P'}
                 onClick={() => {
                   setMode(opt.id);
                   handleResetBoard();
@@ -295,24 +541,33 @@ export const ChessGame: React.FC<ChessGameProps> = ({
             <button
               type="button"
               className="btn btn-outline btn-sm"
-              aria-expanded={showGuide}
-              onClick={() => setShowGuide((g) => !g)}
+              data-testid="chess-hint-btn"
+              disabled={botThinking || state.status === 'CHECKMATE' || state.status === 'STALEMATE'}
+              onClick={handleRequestHint}
             >
-              {tr('📖 Guide', '📖 دليل اللعب')}
-            </button>
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => setFlipped((f) => !f)}>
-              {tr('↕ Flip', '↕ قلب اللوح')}
+              {tr('💡 Hint', '💡 تلميح')}
             </button>
             <button
               type="button"
               className="btn btn-outline btn-sm"
-              disabled={snapshots.length <= 1 || botThinking}
+              aria-expanded={showGuide}
+              onClick={() => setShowGuide((g) => !g)}
+            >
+              {tr('📖 Guide', '📖 دليل')}
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setFlipped((f) => !f)}>
+              {tr('↕ Flip', '↕ قلب')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={snapshots.length <= 1 || botThinking || isLiveRoom}
               onClick={handleUndo}
             >
               {tr('↩ Undo', '↩ تراجع')}
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={handleResetBoard}>
-              {tr('New Game', 'لعبة جديدة')}
+              {tr('New Game', 'جديد')}
             </button>
           </div>
         </div>
@@ -329,13 +584,61 @@ export const ChessGame: React.FC<ChessGameProps> = ({
             style={{ fontWeight: 800 }}
           >
             {statusText}
+            {isLiveRoom && mySide ? (
+              <>
+                {' · '}
+                {mySide === 'w' ? tr('You: White', 'أنت: الأبيض') : tr('You: Black', 'أنت: الأسود')}
+              </>
+            ) : null}
           </span>
-          <span dir="ltr" className="xs mono muted tabular-nums" style={{ fontWeight: 700 }}>
-            {tr('Moves', 'نقلات')}: {state.history.length}
-            {material !== 0 ? ` · ${material > 0 ? `W+${material}` : `B+${Math.abs(material)}`}` : ''}
+          <span className="xs mono muted tabular-nums" style={{ fontWeight: 700 }}>
+            {tr('Moves', 'نقلات')}: <bdi dir="ltr">{state.history.length}</bdi>
+            {material !== 0 ? (
+              <>
+                {' · '}
+                <bdi dir="ltr">{material > 0 ? `W+${material}` : `B+${Math.abs(material)}`}</bdi>
+              </>
+            ) : null}
           </span>
         </div>
+
+        {hint ? (
+          <div className="card card-soft-amber row-between row-wrap stage-enter" style={{ padding: '8px 12px', gap: 8 }} data-testid="chess-hint-banner">
+            <span className="xs" style={{ fontWeight: 700 }}>
+              💡 {isArabic ? hint.reasonAr : hint.reasonEn}
+            </span>
+            <button type="button" className="btn-ghost xs" onClick={() => setHint(null)}>
+              ✕
+            </button>
+          </div>
+        ) : null}
       </div>
+
+      {/* End-of-Match Recap Banner */}
+      {(state.status === 'CHECKMATE' || state.status === 'STALEMATE') && matchOutcome ? (
+        <TabletopRecapBanner
+          outcome={matchOutcome}
+          titleEn={
+            state.status === 'STALEMATE'
+              ? 'Draw by Stalemate!'
+              : state.winner === 'w'
+              ? 'Checkmate — White Wins!'
+              : 'Checkmate — Black Wins!'
+          }
+          titleAr={
+            state.status === 'STALEMATE'
+              ? 'تعادل بحصار الملك!'
+              : state.winner === 'w'
+              ? 'كش ملك — فاز الأبيض!'
+              : 'كش ملك — فاز الأسود!'
+          }
+          xpEarned={matchResult?.xpEarned ?? 25}
+          stats={matchResult?.stats ?? stats ?? { gameId: 'CHESS', gamesPlayed: 1, wins: 0, losses: 0, draws: 0, currentStreak: 0, bestStreak: 0, totalXp: 0 }}
+          isNewBestStreak={matchResult?.isNewBestStreak}
+          isArabic={isArabic}
+          onRematch={handleResetBoard}
+        />
+      ) : null}
 
       {/* Collapsible Chess Rules Guide */}
       {showGuide ? (
@@ -344,20 +647,20 @@ export const ChessGame: React.FC<ChessGameProps> = ({
           <ul className="game-guide-list small">
             <li>
               {tr(
-                'Teams Match: Players join White (Falcons) or Black (Comets). After each move, the turn automatically passes to the next teammate.',
-                'مباراة الفرق: ينضم اللاعبون إلى الفريق الأبيض (الصقور) أو الأسود (النيازك)، وينتقل الدور تلقائياً للاعب التالي في الفريق بعد كل نقلة.'
+                'Teams Match: Players join White (Falcons) or Black (Comets). After each move, the turn passes to the next teammate.',
+                'مباراة الفرق: ينضم اللاعبون إلى الفريق الأبيض (الصقور) أو الأسود (النيازك)، وينتقل الدور تلقائياً للاعب التالي في الفريق.'
               )}
             </li>
             <li>
               {tr(
-                'Special moves supported: Castling (move King 2 squares), En Passant, and Pawn Promotion on the last rank.',
-                'الحركات الخاصة المدعومة: التبييت (تحريك الملك مربعَين)، الأخذ بالتجاوز، وترقية البيدق عند وصوله للصف الأخير.'
+                'Use 💡 Hint for a tactical suggestion powered by the 2-ply Hard engine, or Host a Live Room PIN to play across devices.',
+                'استخدم زر 💡 تلميح لاقتراح نقلة ذكية، أو أنشئ غرفة مباشرة برمز للعب عبر الأجهزة.'
               )}
             </li>
             <li>
               {tr(
-                'Tap any piece to see its legal move dots. Rings mark captures. Checkmate wins the round and adds +1 to the team score.',
-                'اضغط على أي قطعة لإظهار النقلات القانونية بنقاط. الحلقات تعني أسر قطعة. كش ملك يمنح الفريق الفائز نقطة.'
+                'Special moves supported: Castling, En Passant, and Pawn Promotion on the last rank.',
+                'الحركات الخاصة المدعومة: التبييت، الأخذ بالتجاوز، وترقية البيدق عند وصوله للصف الأخير.'
               )}
             </li>
           </ul>
@@ -365,7 +668,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
       ) : null}
 
       {/* Team Join Panel */}
-      {isTeamMode ? (
+      {isTeamMode && !isLiveRoom ? (
         <div className="card stack-sm" style={{ padding: 12 }} data-testid="chess-teams-panel">
           <div className="row-between row-wrap" style={{ gap: 8 }}>
             <strong className="small">{tr('🤝 Join Chess Teams', '🤝 الانضمام إلى فرق الشطرنج')}</strong>
@@ -418,10 +721,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
           </div>
 
           <div className="grid-2" style={{ gap: 10 }}>
-            <div
-              className={`card stack-xs ${state.turn === 'w' ? 'card-soft-primary' : ''}`}
-              style={{ padding: 10 }}
-            >
+            <div className={`card stack-xs ${state.turn === 'w' ? 'card-soft-primary' : ''}`} style={{ padding: 10 }}>
               <div className="row-between">
                 <strong className="small">🦅 {tr('White Falcons', 'الصقور (أبيض)')}</strong>
                 <span dir="ltr" className="badge-pill mono tabular-nums">{teamWins.w}</span>
@@ -433,11 +733,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
                   whiteTeam.map((name, i) => {
                     const isActive = state.turn === 'w' && i === whiteTurnIdx % whiteTeam.length;
                     return (
-                      <span
-                        key={`${name}-${i}`}
-                        className={`badge-pill xs ${isActive ? 'card-soft-mint' : ''}`}
-                        style={{ gap: 4 }}
-                      >
+                      <span key={`${name}-${i}`} className={`badge-pill xs ${isActive ? 'card-soft-mint' : ''}`} style={{ gap: 4 }}>
                         {isActive ? '▶ ' : ''}
                         <bdi>{name}</bdi>
                         <button
@@ -456,10 +752,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
               </div>
             </div>
 
-            <div
-              className={`card stack-xs ${state.turn === 'b' ? 'card-soft-primary' : ''}`}
-              style={{ padding: 10 }}
-            >
+            <div className={`card stack-xs ${state.turn === 'b' ? 'card-soft-primary' : ''}`} style={{ padding: 10 }}>
               <div className="row-between">
                 <strong className="small">☄️ {tr('Black Comets', 'النيازك (أسود)')}</strong>
                 <span dir="ltr" className="badge-pill mono tabular-nums">{teamWins.b}</span>
@@ -471,11 +764,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
                   blackTeam.map((name, i) => {
                     const isActive = state.turn === 'b' && i === blackTurnIdx % blackTeam.length;
                     return (
-                      <span
-                        key={`${name}-${i}`}
-                        className={`badge-pill xs ${isActive ? 'card-soft-mint' : ''}`}
-                        style={{ gap: 4 }}
-                      >
+                      <span key={`${name}-${i}`} className={`badge-pill xs ${isActive ? 'card-soft-mint' : ''}`} style={{ gap: 4 }}>
                         {isActive ? '▶ ' : ''}
                         <bdi>{name}</bdi>
                         <button
@@ -519,6 +808,9 @@ export const ChessGame: React.FC<ChessGameProps> = ({
               const isLast =
                 (lastMove?.from.row === r && lastMove?.from.col === c) ||
                 (lastMove?.to.row === r && lastMove?.to.col === c);
+              const isHintSq =
+                (hint?.move.from.row === r && hint?.move.from.col === c) ||
+                (hint?.move.to.row === r && hint?.move.to.col === c);
               const isChecked = checkKingSq?.row === r && checkKingSq?.col === c;
 
               return (
@@ -528,7 +820,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
                   role="gridcell"
                   className={`chess-sq ${isDark ? 'is-dark' : 'is-light'} ${isSelected ? 'is-selected' : ''} ${
                     isLast ? 'is-last' : ''
-                  } ${isChecked ? 'is-check' : ''}`}
+                  } ${isHintSq ? 'is-hint' : ''} ${isChecked ? 'is-check' : ''}`}
                   aria-label={`${FILES[c]}${8 - r}${piece ? ` ${piece.color === 'w' ? 'White' : 'Black'} ${PIECE_NAME_EN[piece.type]}` : ''}`}
                   onClick={() => handleSquareClick(r, c)}
                 >

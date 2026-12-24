@@ -593,6 +593,60 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["dateKey", "recipientEmail", "triggeredByEmail", "triggerMode", "totalVisitors", "googleCount", "localCount", "totalVisits", "status", "sentAtMs", "createdAt", "updatedAt"]
+    },
+    "TabletopRoom": {
+      "title": "TabletopRoom",
+      "description": "Live multiplayer tabletop room for Chess, Tarneeb, and Uno synced across devices via Firestore.",
+      "type": "object",
+      "properties": {
+        "visibility": { "type": "string", "enum": ["CLUB"] },
+        "roomCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "hostUid": { "type": "string", "maxLength": 128 },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "gameKind": { "type": "string", "enum": ["CHESS", "TARNEEB", "UNO"] },
+        "status": { "type": "string", "enum": ["LOBBY", "ACTIVE", "FINISHED"] },
+        "stateJson": { "type": "string", "maxLength": 65000 },
+        "seats": { "type": "array" },
+        "playerUids": { "type": "array" },
+        "moveCount": { "type": "integer" },
+        "winnerName": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["visibility", "roomCode", "hostUid", "hostName", "gameKind", "status", "stateJson", "seats", "playerUids", "moveCount", "winnerName", "createdAt", "updatedAt"]
+    },
+    "TabletopStats": {
+      "title": "TabletopStats",
+      "description": "Per-game persistent win/loss/streak/XP stats for Chess, Tarneeb, Uno, and Team Builder.",
+      "type": "object",
+      "properties": {
+        "gameId": { "type": "string", "enum": ["CHESS", "TARNEEB", "UNO", "TEAM_BUILDER"] },
+        "gamesPlayed": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "draws": { "type": "integer" },
+        "currentStreak": { "type": "integer" },
+        "bestStreak": { "type": "integer" },
+        "totalXp": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["gameId", "gamesPlayed", "wins", "losses", "draws", "currentStreak", "bestStreak", "totalXp", "createdAt", "updatedAt"]
+    },
+    "AudiobookProgress": {
+      "title": "AudiobookProgress",
+      "description": "Per-book paragraph bookmarks, last reading position, and chapter comprehension quiz best scores.",
+      "type": "object",
+      "properties": {
+        "bookId": { "type": "string", "maxLength": 80 },
+        "bookmarkedParagraphIds": { "type": "array" },
+        "lastChapterIdx": { "type": "integer" },
+        "lastParagraphIdx": { "type": "integer" },
+        "bestQuizScoresJson": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookId", "bookmarkedParagraphIds", "lastChapterIdx", "lastParagraphIdx", "bestQuizScoresJson", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -687,6 +741,18 @@
     "/room_access_requests/{requestId}": {
       "schema": { "$ref": "#/entities/RoomAccessRequest" },
       "description": "Permission requests submitted by learners for locked quiz rooms."
+    },
+    "/tabletop_rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/TabletopRoom" },
+      "description": "Live multiplayer Chess, Tarneeb, and Uno tabletop rooms synced via Firestore."
+    },
+    "/users/{userId}/tabletop_stats/{gameId}": {
+      "schema": { "$ref": "#/entities/TabletopStats" },
+      "description": "Owner-only tabletop game stats, streaks, and XP totals."
+    },
+    "/users/{userId}/audiobook_progress/{bookId}": {
+      "schema": { "$ref": "#/entities/AudiobookProgress" },
+      "description": "Owner-only audiobook bookmarks, continue-reading cursor, and best chapter quiz scores."
     }
   }
 }

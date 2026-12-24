@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityType, AudiobookItem, AudiobookParagraph, FlashcardItem } from '../types';
 import { useApp } from '../context/AppContext';
 import { CURATED_AUDIOBOOKS } from '../data/audiobooks';
@@ -11,12 +11,29 @@ import { buildChapterComprehensionQuestions } from '../utils/studyChallenges';
 import { computeChallengeXp } from '../utils/activityRewards';
 import { getStudioCopy } from '../utils/studioStrings';
 import { clampFirestoreCefrLevel } from '../utils/weeklyIpa';
+import {
+  AudiobookBookProgress,
+  createEmptyBookProgress,
+  loadAllAudiobookProgress,
+  makeParagraphBookmarkKey,
+  mergeBookProgress,
+  parseParagraphBookmarkKey,
+  recordChapterQuizScore,
+  saveAllAudiobookProgress,
+  toggleParagraphBookmark,
+} from '../utils/audiobookBookmarks';
+import {
+  loadAudiobookProgressFromCloud,
+  saveAudiobookProgressToCloud,
+} from '../services/tabletopSyncService';
 
 const AUDIOBOOK_LEVEL_FILTERS: readonly string[] = [...CEFR_LEVELS, 'C1', 'C2'];
 
 export const AudiobooksView: React.FC = () => {
   const {
     profile,
+    currentUid,
+    isOfflineMode,
     awardActivity,
     markAudiobookChapterDone,
     saveCustomDeck,
@@ -29,15 +46,25 @@ export const AudiobooksView: React.FC = () => {
     uiStrings,
   } = useApp();
 
+  const isSignedIn = Boolean(currentUid) && !isOfflineMode;
   const copy = useMemo(() => getStudioCopy(language).audiobooks, [language]);
+  const tr = (en: string, ar: string) => (isArabic ? ar : en);
 
   const [cefrFilter, setCefrFilter] = useState<string>('ALL');
   const [bookId, setBookId] = useState(CURATED_AUDIOBOOKS[0]?.id || '');
   const [chapIdx, setChapIdx] = useState(0);
   const [rate, setRate] = useState(1.0);
   const [showArabic, setShowArabic] = useState(true);
+  const [autoAdvance, setAutoAdvance] = useState(true);
   const [activeParaIdx, setActiveParaIdx] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [showBookmarksPanel, setShowBookmarksPanel] = useState(false);
+
+  // Per-book bookmarks, continue-reading cursor, and best quiz scores
+  const [progressMap, setProgressMap] = useState<Record<string, AudiobookBookProgress>>(() =>
+    loadAllAudiobookProgress()
+  );
+  const lastSyncTimerRef = useRef<number | null>(null);
 
   // Interactive chapter comprehension challenge state
   const [challengeOpen, setChallengeOpen] = useState(false);
@@ -70,10 +97,46 @@ export const AudiobooksView: React.FC = () => {
   const safeChapIdx = Math.min(chapIdx, Math.max(0, (book?.chapters.length || 1) - 1));
   const chapter = book?.chapters[safeChapIdx];
   const chapKey = chapter?.id || `${book.id}_ch_${safeChapIdx}`;
+  const bookProgress = progressMap[book.id] || createEmptyBookProgress(book.id);
+
+  // Pull cloud progress for the active book when signed in
+  useEffect(() => {
+    if (!isSignedIn || !book?.id) return;
+    let active = true;
+    void (async () => {
+      const cloud = await loadAudiobookProgressFromCloud(book.id);
+      if (!active || !cloud) return;
+      setProgressMap((prev) => {
+        const local = prev[book.id] || createEmptyBookProgress(book.id);
+        const merged = mergeBookProgress(local, cloud);
+        const next = { ...prev, [book.id]: merged };
+        saveAllAudiobookProgress(next);
+        return next;
+      });
+    })();
+    return () => {
+      active = false;
+    };
+  }, [book?.id, isSignedIn]);
+
+  const persistBookProgress = (nextBookProgress: AudiobookBookProgress) => {
+    setProgressMap((prev) => {
+      const next = { ...prev, [nextBookProgress.bookId]: nextBookProgress };
+      saveAllAudiobookProgress(next);
+      return next;
+    });
+    if (isSignedIn) {
+      if (lastSyncTimerRef.current) window.clearTimeout(lastSyncTimerRef.current);
+      lastSyncTimerRef.current = window.setTimeout(() => {
+        void saveAudiobookProgressToCloud(nextBookProgress);
+      }, 1200);
+    }
+  };
 
   useEffect(() => {
     return () => {
       ttsSpeaker.stop();
+      if (lastSyncTimerRef.current) window.clearTimeout(lastSyncTimerRef.current);
     };
   }, []);
 
@@ -109,41 +172,118 @@ export const AudiobooksView: React.FC = () => {
     sfx.playClick();
   };
 
-  const selectChapter = (nextIdx: number) => {
+  const selectChapter = (nextIdx: number, focusPara: number | null = null) => {
     ttsSpeaker.stop();
     setIsPlaying(false);
-    setActiveParaIdx(null);
+    setActiveParaIdx(focusPara);
     setChapIdx(nextIdx);
     setChallengeOpen(false);
     resetChallenge();
+    persistBookProgress({
+      ...bookProgress,
+      lastChapterIdx: nextIdx,
+      lastParagraphIdx: focusPara ?? 0,
+    });
     sfx.playClick();
   };
 
-  const handleTogglePlay = (customRate?: number) => {
-    const playRate = customRate ?? rate;
-    if (isPlaying && customRate === undefined) {
-      ttsSpeaker.stop();
-      setIsPlaying(false);
-      setActiveParaIdx(null);
-      return;
-    }
+  const playFromParagraph = (startIdx: number, customRate?: number) => {
     if (paragraphs.length === 0) return;
+    const playRate = customRate ?? rate;
     if (customRate !== undefined) setRate(customRate);
-    sfx.playClick();
+    const boundedStart = Math.max(0, Math.min(paragraphs.length - 1, startIdx));
     setIsPlaying(true);
+    setActiveParaIdx(boundedStart);
+    persistBookProgress({
+      ...bookProgress,
+      lastChapterIdx: safeChapIdx,
+      lastParagraphIdx: boundedStart,
+    });
     ttsSpeaker.speakParagraphs(
       paragraphs.map((p) => p.english),
       {
-        startIndex: activeParaIdx ?? 0,
+        startIndex: boundedStart,
         rate: playRate,
         lang: 'en-US',
-        onParagraphStart: (idx) => setActiveParaIdx(idx),
+        onParagraphStart: (idx) => {
+          setActiveParaIdx(idx);
+          persistBookProgress({
+            ...bookProgress,
+            lastChapterIdx: safeChapIdx,
+            lastParagraphIdx: idx,
+          });
+        },
         onComplete: () => {
           setIsPlaying(false);
-          setActiveParaIdx(null);
+          if (autoAdvance && safeChapIdx < book.chapters.length - 1) {
+            toast(
+              tr('Advancing to next chapter...', 'الانتقال للفصل التالي...'),
+              'info'
+            );
+            selectChapter(safeChapIdx + 1, 0);
+          } else {
+            setActiveParaIdx(null);
+          }
         },
       }
     );
+  };
+
+  const handleTogglePlay = (customRate?: number) => {
+    if (isPlaying && customRate === undefined) {
+      ttsSpeaker.stop();
+      setIsPlaying(false);
+      return;
+    }
+    sfx.playClick();
+    playFromParagraph(activeParaIdx ?? 0, customRate);
+  };
+
+  const handleStepParagraph = (delta: -1 | 1) => {
+    if (paragraphs.length === 0) return;
+    const cur = activeParaIdx ?? 0;
+    const nextIdx = Math.max(0, Math.min(paragraphs.length - 1, cur + delta));
+    ttsSpeaker.stop();
+    setIsPlaying(false);
+    setActiveParaIdx(nextIdx);
+    persistBookProgress({
+      ...bookProgress,
+      lastChapterIdx: safeChapIdx,
+      lastParagraphIdx: nextIdx,
+    });
+    sfx.playClick();
+    const el = document.getElementById(`ab-para-${chapKey}-${nextIdx}`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  const handleToggleBookmark = (paraIdx: number) => {
+    const key = makeParagraphBookmarkKey(chapKey, paraIdx);
+    const updated = toggleParagraphBookmark(bookProgress, key);
+    persistBookProgress(updated);
+    const added = updated.bookmarkedParagraphIds.includes(key);
+    sfx.playClick();
+    toast(
+      added
+        ? tr('Paragraph bookmarked!', 'تم حفظ الفقرة في المفضلة!')
+        : tr('Bookmark removed.', 'تمت إزالة العلامة المرجعية.'),
+      'info'
+    );
+  };
+
+  const handleJumpToBookmark = (bookmarkKey: string) => {
+    const parsed = parseParagraphBookmarkKey(bookmarkKey);
+    if (!parsed) return;
+    const targetIdx = book.chapters.findIndex(
+      (ch, i) => (ch.id || `${book.id}_ch_${i}`) === parsed.chapterKey
+    );
+    if (targetIdx >= 0) {
+      selectChapter(targetIdx, parsed.paragraphIndex);
+      setShowBookmarksPanel(false);
+      window.setTimeout(() => {
+        const el = document.getElementById(`ab-para-${parsed.chapterKey}-${parsed.paragraphIndex}`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 120);
+    }
   };
 
   const handleSaveChapterVocab = async () => {
@@ -197,6 +337,9 @@ export const AudiobooksView: React.FC = () => {
     }
     setChallengeDone(true);
     const total = challengeQuestions.length;
+    const updatedProgress = recordChapterQuizScore(bookProgress, chapKey, challengeScore, total);
+    persistBookProgress(updatedProgress);
+
     if (!completedChallenges.includes(chapKey)) {
       setCompletedChallenges((prev) => [...prev, chapKey]);
       if (challengeScore >= Math.ceil(total / 2)) {
@@ -238,6 +381,13 @@ export const AudiobooksView: React.FC = () => {
   };
 
   const currentQuestion = challengeQuestions[qIdx];
+  const progressPct =
+    paragraphs.length > 0
+      ? Math.round((((activeParaIdx ?? 0) + (isPlaying ? 1 : 0)) / paragraphs.length) * 100)
+      : 0;
+  const bestQuizForChap = bookProgress.bestQuizScores[chapKey];
+  const hasSavedPosition =
+    bookProgress.lastChapterIdx !== safeChapIdx || bookProgress.lastParagraphIdx > 0;
 
   return (
     <div className="stack-lg" dir={isArabic ? 'rtl' : 'ltr'} data-testid="audiobooks-view">
@@ -324,46 +474,53 @@ export const AudiobooksView: React.FC = () => {
             </button>
           </div>
         ) : (
-        <div className="grid-2">
-          {filteredBooks.map((b) => {
-            const doneCount = b.chapters.filter((ch, i) =>
-              completedChapterIds.includes(ch.id || `${b.id}_ch_${i}`)
-            ).length;
-            const active = book.id === b.id;
-            return (
-              <button
-                key={b.id}
-                type="button"
-                className={`card tactile-card stack-xs ${active ? 'card-soft-primary' : ''}`}
-                style={{
-                  textAlign: 'start',
-                  padding: '11px 14px',
-                  minHeight: 'auto',
-                  justifyContent: 'flex-start',
-                  gap: 4,
-                  borderColor: active ? 'var(--primary)' : 'var(--outline-soft)',
-                }}
-                onClick={() => selectBook(b.id)}
-              >
-                <div className="row-between" style={{ width: '100%', gap: 8 }}>
-                  <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
-                    <strong className="small ltr-text" dir="ltr">{b.title}</strong>
-                    {isArabic && b.arabicTitle ? (
-                      <span className="xs muted arabic-text" dir="rtl" style={{ fontWeight: 700 }}>
-                        {b.arabicTitle}
-                      </span>
-                    ) : null}
+          <div className="grid-2">
+            {filteredBooks.map((b) => {
+              const doneCount = b.chapters.filter((ch, i) =>
+                completedChapterIds.includes(ch.id || `${b.id}_ch_${i}`)
+              ).length;
+              const bmCount = (progressMap[b.id]?.bookmarkedParagraphIds || []).length;
+              const active = book.id === b.id;
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  className={`card tactile-card stack-xs ${active ? 'card-soft-primary' : ''}`}
+                  style={{
+                    textAlign: 'start',
+                    padding: '11px 14px',
+                    minHeight: 'auto',
+                    justifyContent: 'flex-start',
+                    gap: 4,
+                    borderColor: active ? 'var(--primary)' : 'var(--outline-soft)',
+                  }}
+                  onClick={() => selectBook(b.id)}
+                >
+                  <div className="row-between" style={{ width: '100%', gap: 8 }}>
+                    <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
+                      <strong className="small ltr-text" dir="ltr">{b.title}</strong>
+                      {isArabic && b.arabicTitle ? (
+                        <span className="xs muted arabic-text" dir="rtl" style={{ fontWeight: 700 }}>
+                          {b.arabicTitle}
+                        </span>
+                      ) : null}
+                    </div>
+                    <CefrBadge level={b.cefrLevel} />
                   </div>
-                  <CefrBadge level={b.cefrLevel} />
-                </div>
-                <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                  <bdi dir="ltr">{b.genre}</bdi> · {copy.chaptersLabel(b.chapters.length)}
-                  {doneCount > 0 ? ` · ${copy.completedRatio(doneCount, b.chapters.length)}` : ''}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                  <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                    <bdi dir="ltr">{b.genre}</bdi> · {copy.chaptersLabel(b.chapters.length)}
+                    {doneCount > 0 ? ` · ${copy.completedRatio(doneCount, b.chapters.length)}` : ''}
+                    {bmCount > 0 ? (
+                      <>
+                        {' · 🔖 '}
+                        <bdi dir="ltr" className="mono">{bmCount}</bdi>
+                      </>
+                    ) : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         )}
       </section>
 
@@ -383,7 +540,16 @@ export const AudiobooksView: React.FC = () => {
               <bdi dir="ltr">{book.subtitle || book.genre}</bdi> · {copy.narratedBy(book.narrator || 'Lingo Studio')}
             </span>
           </div>
-          <div className="row">
+          <div className="row" style={{ gap: 8 }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              data-testid="audiobook-bookmarks-toggle"
+              aria-expanded={showBookmarksPanel}
+              onClick={() => setShowBookmarksPanel((v) => !v)}
+            >
+              🔖 <bdi dir="ltr" className="mono">{bookProgress.bookmarkedParagraphIds.length}</bdi>
+            </button>
             <CefrBadge level={book.cefrLevel} />
             <div className={`eq-bars ${isPlaying ? 'active' : ''}`} aria-hidden="true">
               <div className="eq-bar" />
@@ -394,11 +560,70 @@ export const AudiobooksView: React.FC = () => {
           </div>
         </div>
 
-        {/* Chapters */}
+        {/* Continue Reading Pill */}
+        {hasSavedPosition && bookProgress.lastChapterIdx !== safeChapIdx ? (
+          <div className="card card-soft-amber row-between row-wrap" style={{ padding: '8px 12px', gap: 8 }}>
+            <span className={`xs ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
+              {tr(
+                `Continue from Chapter ${bookProgress.lastChapterIdx + 1}, Paragraph ${bookProgress.lastParagraphIdx + 1}`,
+                `أكمل من الفصل ${bookProgress.lastChapterIdx + 1}، الفقرة ${bookProgress.lastParagraphIdx + 1}`
+              )}
+            </span>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => selectChapter(bookProgress.lastChapterIdx, bookProgress.lastParagraphIdx)}
+            >
+              {tr('Resume →', '← متابعة')}
+            </button>
+          </div>
+        ) : null}
+
+        {/* Saved Bookmarks Drawer */}
+        {showBookmarksPanel ? (
+          <div className="card stack-xs stage-enter" style={{ padding: 12 }} data-testid="audiobook-bookmarks-list">
+            <strong className={`xs ${isArabic ? 'arabic-text' : ''}`}>
+              {tr('Saved Bookmarks in this Story', 'الفقرات المحفوظة في هذه القصة')}
+            </strong>
+            {bookProgress.bookmarkedParagraphIds.length === 0 ? (
+              <span className="xs muted">
+                {tr('Tap 🔖 on any paragraph below to bookmark it.', 'اضغط على 🔖 في أي فقرة لحفظها هنا.')}
+              </span>
+            ) : (
+              <div className="row-wrap" style={{ gap: 6 }}>
+                {bookProgress.bookmarkedParagraphIds.map((bk) => {
+                  const parsed = parseParagraphBookmarkKey(bk);
+                  if (!parsed) return null;
+                  const chIndex = book.chapters.findIndex(
+                    (c, i) => (c.id || `${book.id}_ch_${i}`) === parsed.chapterKey
+                  );
+                  if (chIndex < 0) return null;
+                  return (
+                    <button
+                      key={bk}
+                      type="button"
+                      className="chip"
+                      onClick={() => handleJumpToBookmark(bk)}
+                    >
+                      🔖{' '}
+                      {tr(
+                        `Ch ${chIndex + 1} · P${parsed.paragraphIndex + 1}`,
+                        `فصل ${chIndex + 1} · فقرة ${parsed.paragraphIndex + 1}`
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {/* Chapters with Quiz Mastery Badges */}
         <div className="row-wrap">
           {book.chapters.map((ch, idx) => {
             const key = ch.id || `${book.id}_ch_${idx}`;
             const done = completedChapterIds.includes(key);
+            const best = bookProgress.bestQuizScores[key];
             return (
               <button
                 key={ch.id || idx}
@@ -409,20 +634,69 @@ export const AudiobooksView: React.FC = () => {
               >
                 {done ? '✓ ' : ''}
                 {copy.chapterShort(idx + 1, ch.title)}
+                {best ? (
+                  <>
+                    {' · ⭐ '}
+                    <bdi dir="ltr" className="mono">
+                      {best.score}/{best.total}
+                    </bdi>
+                  </>
+                ) : null}
               </button>
             );
           })}
         </div>
 
+        {/* Listening Progress Bar */}
+        <div className="stack-xs" style={{ gap: 4 }}>
+          <div className="ab-progress-track" aria-hidden="true">
+            <div className="ab-progress-fill" style={{ width: `${progressPct}%` }} />
+          </div>
+          <div className="row-between">
+            <span className="xs muted tabular-nums">
+              {tr('Paragraph', 'الفقرة')}{' '}
+              <bdi dir="ltr" className="mono">
+                {Math.min(paragraphs.length, (activeParaIdx ?? 0) + 1)}/{paragraphs.length}
+              </bdi>
+            </span>
+            <label className="xs muted row" style={{ gap: 6, cursor: 'pointer', fontWeight: 700 }}>
+              <input
+                type="checkbox"
+                checked={autoAdvance}
+                onChange={(e) => setAutoAdvance(e.target.checked)}
+              />
+              {tr('Auto-advance chapter', 'الانتقال التلقائي للفصل التالي')}
+            </label>
+          </div>
+        </div>
+
         {/* Playback Controls */}
         <div className="row-between row-wrap">
-          <div className="row-wrap">
+          <div className="row-wrap" style={{ gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              aria-label={tr('Previous paragraph', 'الفقرة السابقة')}
+              disabled={(activeParaIdx ?? 0) <= 0}
+              onClick={() => handleStepParagraph(-1)}
+            >
+              {isArabic ? '⏭' : '⏮'}
+            </button>
             <button
               type="button"
               className={`btn btn-primary ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => handleTogglePlay()}
             >
               {isPlaying ? `⏹ ${copy.stopReading}` : `▶ ${copy.listenChapter}`}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              aria-label={tr('Next paragraph', 'الفقرة التالية')}
+              disabled={(activeParaIdx ?? 0) >= paragraphs.length - 1}
+              onClick={() => handleStepParagraph(1)}
+            >
+              {isArabic ? '⏮' : '⏭'}
             </button>
             <button
               type="button"
@@ -477,86 +751,118 @@ export const AudiobooksView: React.FC = () => {
             </div>
           </div>
 
-          {paragraphs.map((para, idx) => (
-            <div
-              key={para.id || idx}
-              className={`card stack-xs ${activeParaIdx === idx ? 'card-soft-mint' : ''}`}
-            >
-              <div className="row-between row-wrap">
-                <span className={`xs muted ${isArabic ? 'arabic-text' : 'mono'}`}>
-                  {copy.paragraphLabel(idx + 1)}
-                  {para.keyVocabulary && para.keyVocabulary.length > 0 ? (
-                    <>
-                      {' · '}
-                      {copy.keyWordsLabel}:{' '}
-                      <bdi dir="ltr" className="mono">{para.keyVocabulary.join(', ')}</bdi>
-                    </>
-                  ) : null}
-                </span>
-                <div className="row" style={{ gap: 5 }}>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    style={{ width: 32, height: 32, minWidth: 32, minHeight: 32, padding: 0, fontSize: '0.86rem', flexShrink: 0 }}
-                    aria-label={isArabic ? `قراءة بطيئة للفقرة ${idx + 1}` : `Read paragraph ${idx + 1} slowly (0.72x)`}
-                    title={isArabic ? 'قراءة أمريكية بطيئة (0.72x)' : 'Slow US (0.72x)'}
-                    onClick={() => {
-                      setActiveParaIdx(idx);
-                      ttsSpeaker.speak(para.english, {
-                        lang: 'en-US',
-                        rate: 0.72,
-                        onEnd: () => setActiveParaIdx(null),
-                      });
-                    }}
-                  >
-                    🐢
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    style={{ width: 32, height: 32, minWidth: 32, minHeight: 32, padding: 0, flexShrink: 0 }}
-                    aria-label={isArabic ? `قراءة الفقرة ${idx + 1}` : `Read paragraph ${idx + 1}`}
-                    title={isArabic ? 'قراءة أمريكية' : 'US pronunciation'}
-                    onClick={() => {
-                      setActiveParaIdx(idx);
-                      ttsSpeaker.speak(para.english, {
-                        lang: 'en-US',
-                        rate,
-                        onEnd: () => setActiveParaIdx(null),
-                      });
-                    }}
-                  >
-                    🔊
-                  </button>
+          {paragraphs.map((para, idx) => {
+            const bmKey = makeParagraphBookmarkKey(chapKey, idx);
+            const isBookmarked = bookProgress.bookmarkedParagraphIds.includes(bmKey);
+            return (
+              <div
+                id={`ab-para-${chapKey}-${idx}`}
+                key={para.id || idx}
+                className={`card stack-xs ${activeParaIdx === idx ? 'card-soft-mint' : ''} ${
+                  isBookmarked ? 'ab-para-bookmarked' : ''
+                }`}
+              >
+                <div className="row-between row-wrap">
+                  <span className={`xs muted ${isArabic ? 'arabic-text' : 'mono'}`}>
+                    {copy.paragraphLabel(idx + 1)}
+                    {para.keyVocabulary && para.keyVocabulary.length > 0 ? (
+                      <>
+                        {' · '}
+                        {copy.keyWordsLabel}:{' '}
+                        <bdi dir="ltr" className="mono">{para.keyVocabulary.join(', ')}</bdi>
+                      </>
+                    ) : null}
+                  </span>
+                  <div className="row" style={{ gap: 5 }}>
+                    <button
+                      type="button"
+                      className={`btn-icon ${isBookmarked ? 'is-bookmarked' : ''}`}
+                      data-testid={`audiobook-bookmark-${idx}`}
+                      style={{ width: 32, height: 32, minWidth: 32, minHeight: 32, padding: 0, fontSize: '0.86rem', flexShrink: 0 }}
+                      aria-pressed={isBookmarked}
+                      aria-label={
+                        isBookmarked
+                          ? tr(`Remove bookmark paragraph ${idx + 1}`, `إزالة علامة الفقرة ${idx + 1}`)
+                          : tr(`Bookmark paragraph ${idx + 1}`, `حفظ علامة للفقرة ${idx + 1}`)
+                      }
+                      onClick={() => handleToggleBookmark(idx)}
+                    >
+                      {isBookmarked ? '🔖' : '📑'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      style={{ width: 32, height: 32, minWidth: 32, minHeight: 32, padding: 0, fontSize: '0.86rem', flexShrink: 0 }}
+                      aria-label={isArabic ? `قراءة بطيئة للفقرة ${idx + 1}` : `Read paragraph ${idx + 1} slowly (0.72x)`}
+                      title={isArabic ? 'قراءة أمريكية بطيئة (0.72x)' : 'Slow US (0.72x)'}
+                      onClick={() => {
+                        setActiveParaIdx(idx);
+                        ttsSpeaker.speak(para.english, {
+                          lang: 'en-US',
+                          rate: 0.72,
+                          onEnd: () => setActiveParaIdx(null),
+                        });
+                      }}
+                    >
+                      🐢
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      style={{ width: 32, height: 32, minWidth: 32, minHeight: 32, padding: 0, flexShrink: 0 }}
+                      aria-label={isArabic ? `قراءة الفقرة ${idx + 1}` : `Read paragraph ${idx + 1}`}
+                      title={isArabic ? 'قراءة أمريكية' : 'US pronunciation'}
+                      onClick={() => {
+                        setActiveParaIdx(idx);
+                        ttsSpeaker.speak(para.english, {
+                          lang: 'en-US',
+                          rate,
+                          onEnd: () => setActiveParaIdx(null),
+                        });
+                      }}
+                    >
+                      🔊
+                    </button>
+                  </div>
                 </div>
+                <div dir="ltr" className="ltr-text" style={{ textAlign: 'left' }}>
+                  <TranslatableText text={para.english} />
+                </div>
+                {showArabic && para.arabic ? (
+                  <p
+                    className="small muted arabic-text"
+                    dir="rtl"
+                    style={{
+                      margin: '4px 0 0',
+                      paddingTop: 8,
+                      borderTop: '1px solid var(--outline-soft)',
+                    }}
+                  >
+                    {para.arabic}
+                  </p>
+                ) : null}
               </div>
-              <div dir="ltr" className="ltr-text" style={{ textAlign: 'left' }}>
-                <TranslatableText text={para.english} />
-              </div>
-              {showArabic && para.arabic ? (
-                <p
-                  className="small muted arabic-text"
-                  dir="rtl"
-                  style={{
-                    margin: '4px 0 0',
-                    paddingTop: 8,
-                    borderTop: '1px solid var(--outline-soft)',
-                  }}
-                >
-                  {para.arabic}
-                </p>
-              ) : null}
-            </div>
-          ))}
+            );
+          })}
 
           {/* Interactive Comprehension Challenge */}
           {challengeQuestions.length > 0 ? (
             <section className="card card-soft-primary stack-sm" data-testid="audiobook-challenge-panel">
               <div className="row-between row-wrap">
                 <div className="stack-xs" style={{ gap: 2 }}>
-                  <h3 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-                    {copy.challengeTitle}
-                  </h3>
+                  <div className="row-wrap" style={{ gap: 8, alignItems: 'center' }}>
+                    <h3 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                      {copy.challengeTitle}
+                    </h3>
+                    {bestQuizForChap ? (
+                      <span className="badge-pill card-soft-mint xs" data-testid="audiobook-best-score">
+                        ⭐ {tr('Best', 'الأفضل')}:{' '}
+                        <bdi dir="ltr" className="mono">
+                          {bestQuizForChap.score}/{bestQuizForChap.total}
+                        </bdi>
+                      </span>
+                    ) : null}
+                  </div>
                   <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
                     {copy.challengeSubtitle}
                   </span>
@@ -581,13 +887,24 @@ export const AudiobooksView: React.FC = () => {
                     <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
                       {copy.challengeScore(challengeScore, challengeQuestions.length)}
                     </strong>
-                    <button
-                      type="button"
-                      className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                      onClick={resetChallenge}
-                    >
-                      {copy.challengeRetryBtn}
-                    </button>
+                    <div className="row-wrap" style={{ gap: 8, justifyContent: 'center' }}>
+                      <button
+                        type="button"
+                        className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                        onClick={resetChallenge}
+                      >
+                        {copy.challengeRetryBtn}
+                      </button>
+                      {safeChapIdx < book.chapters.length - 1 ? (
+                        <button
+                          type="button"
+                          className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                          onClick={() => selectChapter(safeChapIdx + 1, 0)}
+                        >
+                          {copy.nextChapterBtn} {isArabic ? '←' : '→'}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 ) : currentQuestion ? (
                   <div key={`ch-q-${qIdx}`} className="stack-sm stage-enter">
@@ -622,8 +939,8 @@ export const AudiobooksView: React.FC = () => {
                               reveal && isCorrect
                                 ? 'card-soft-mint'
                                 : reveal && isPicked && !isCorrect
-                                  ? 'card-soft-coral'
-                                  : ''
+                                ? 'card-soft-coral'
+                                : ''
                             } ${currentQuestion.kind === 'MEANING' ? 'arabic-text' : 'ltr-text'}`}
                             style={{
                               minHeight: 52,
@@ -639,8 +956,8 @@ export const AudiobooksView: React.FC = () => {
                                 reveal && isCorrect
                                   ? 'var(--tertiary)'
                                   : reveal && isPicked
-                                    ? 'var(--secondary)'
-                                    : 'var(--outline)',
+                                  ? 'var(--secondary)'
+                                  : 'var(--outline)',
                             }}
                           >
                             {opt}

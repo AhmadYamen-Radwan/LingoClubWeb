@@ -9,10 +9,22 @@ import {
   parsePlayerNames,
   pickRandomCaptains,
 } from '../../../utils/teamFormation';
+import {
+  TabletopGameStats,
+  TabletopMatchResult,
+  TabletopOutcome,
+  TabletopRosterPreset,
+  loadTeamRosterPresets,
+  saveTeamRosterPresets,
+  upsertTeamRosterPreset,
+} from '../../../utils/tabletopGamification';
+import { TabletopRecapBanner } from './TabletopRecapBanner';
 
 interface TeamFormationGameProps {
   isArabic: boolean;
   roomPlayerNames?: string[];
+  stats?: TabletopGameStats;
+  onRecordOutcome?: (outcome: TabletopOutcome, difficultyBonus?: number) => TabletopMatchResult;
   onSoundClick: () => void;
   onSoundSuccess: () => void;
   onToast: (msg: string, kind?: 'info' | 'error') => void;
@@ -21,6 +33,8 @@ interface TeamFormationGameProps {
 export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
   isArabic,
   roomPlayerNames = [],
+  stats,
+  onRecordOutcome,
   onSoundClick,
   onSoundSuccess,
   onToast,
@@ -37,6 +51,13 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
   const [draftMode, setDraftMode] = useState<'RANDOM' | 'BALANCED'>('BALANCED');
   const [teams, setTeams] = useState<FormedTeam[]>([]);
   const [singleName, setSingleName] = useState('');
+  const [presets, setPresets] = useState<TabletopRosterPreset[]>(() => loadTeamRosterPresets());
+  const [presetName, setPresetName] = useState('');
+  const [finishedRecap, setFinishedRecap] = useState<{
+    winnerTitleEn: string;
+    winnerTitleAr: string;
+    result: TabletopMatchResult | null;
+  } | null>(null);
 
   const pairings = useMemo(() => generateRoundRobinSchedule(teams), [teams]);
 
@@ -52,6 +73,7 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
     setMembers(parsed);
     const created = formTeams(parsed, teamCount, draftMode);
     setTeams(created);
+    setFinishedRecap(null);
     onSoundSuccess();
   };
 
@@ -87,13 +109,63 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
         handleLoadInput();
         return;
       }
-      onToast(
-        tr('Add at least 2 players first.', 'أضف لاعبين اثنين على الأقل أولاً.'),
-        'error'
-      );
+      onToast(tr('Add at least 2 players first.', 'أضف لاعبين اثنين على الأقل أولاً.'), 'error');
       return;
     }
     setTeams(formTeams(members, teamCount, draftMode));
+    setFinishedRecap(null);
+    onSoundSuccess();
+  };
+
+  const handleSavePreset = () => {
+    const text = members.length > 0 ? members.map((m) => m.name).join(', ') : rawInput.trim();
+    const name = presetName.trim() || tr(`Roster ${presets.length + 1}`, `قائمة ${presets.length + 1}`);
+    if (!text) {
+      onToast(tr('Add players before saving a preset.', 'أضف لاعبين أولاً قبل الحفظ.'), 'error');
+      return;
+    }
+    const next = upsertTeamRosterPreset(presets, name, text, teamCount);
+    setPresets(next);
+    saveTeamRosterPresets(next);
+    setPresetName('');
+    onSoundSuccess();
+    onToast(tr(`Saved roster "${name}"!`, `تم حفظ القائمة "${name}"!`), 'info');
+  };
+
+  const handleLoadPreset = (p: TabletopRosterPreset) => {
+    setRawInput(p.namesText);
+    setTeamCount(p.teamCount);
+    const parsed = parsePlayerNames(p.namesText);
+    setMembers(parsed);
+    if (parsed.length >= 2) {
+      setTeams(formTeams(parsed, p.teamCount, draftMode));
+    }
+    setFinishedRecap(null);
+    onSoundClick();
+  };
+
+  const handleDeletePreset = (id: string) => {
+    const next = presets.filter((p) => p.id !== id);
+    setPresets(next);
+    saveTeamRosterPresets(next);
+    onSoundClick();
+  };
+
+  const handleFinishSession = () => {
+    if (teams.length === 0) return;
+    const sorted = [...teams].sort((a, b) => b.score - a.score);
+    const top = sorted[0];
+    const isTie = sorted.length > 1 && sorted[1].score === top.score;
+    const result = onRecordOutcome ? onRecordOutcome(isTie ? 'DRAW' : 'WIN', teams.length * 4) : null;
+    setFinishedRecap({
+      winnerTitleEn: isTie
+        ? `Tie Session! Top score: ${top.score}`
+        : `${top.emoji} ${top.nameEn} Won (${top.score} pts)!`,
+      winnerTitleAr: isTie
+        ? `تعادل رائع! أعلى نتيجة: ${top.score}`
+        : `فاز ${top.emoji} ${top.nameAr} (${top.score} نقطة)!`,
+      result,
+    });
     onSoundSuccess();
   };
 
@@ -110,9 +182,7 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
 
   const handleScoreDelta = (teamId: string, delta: number) => {
     setTeams((prev) =>
-      prev.map((t) =>
-        t.id === teamId ? { ...t, score: Math.max(0, t.score + delta) } : t
-      )
+      prev.map((t) => (t.id === teamId ? { ...t, score: Math.max(0, t.score + delta) } : t))
     );
     onSoundClick();
   };
@@ -124,6 +194,26 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
 
   return (
     <div dir={isArabic ? 'rtl' : 'ltr'} className={`stack-md stage-enter ${isArabic ? 'arabic-text' : ''}`} data-testid="team-formation-game">
+      {/* Match Finished Recap Banner */}
+      {finishedRecap ? (
+        <TabletopRecapBanner
+          outcome="WIN"
+          titleEn={finishedRecap.winnerTitleEn}
+          titleAr={finishedRecap.winnerTitleAr}
+          xpEarned={finishedRecap.result?.xpEarned ?? 30}
+          stats={finishedRecap.result?.stats ?? stats ?? { gameId: 'TEAM_BUILDER', gamesPlayed: 1, wins: 0, losses: 0, draws: 0, currentStreak: 0, bestStreak: 0, totalXp: 0 }}
+          isNewBestStreak={finishedRecap.result?.isNewBestStreak}
+          isArabic={isArabic}
+          onRematch={() => {
+            setTeams((prev) => prev.map((t) => ({ ...t, score: 0 })));
+            setFinishedRecap(null);
+            onSoundClick();
+          }}
+          rematchLabelEn="↺ Reset Scores"
+          rematchLabelAr="↺ تصفير النقاط"
+        />
+      ) : null}
+
       {/* Player Roster Setup */}
       <div className="card stack-sm" style={{ padding: 14 }}>
         <div className="row-between row-wrap" style={{ gap: 8 }}>
@@ -154,6 +244,7 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
                 setRawInput('');
                 setMembers([]);
                 setTeams([]);
+                setFinishedRecap(null);
                 onSoundClick();
               }}
             >
@@ -161,6 +252,36 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Saved Roster Presets */}
+        {presets.length > 0 ? (
+          <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+            <span className="xs muted" style={{ fontWeight: 700 }}>
+              {tr('Saved:', 'محفوظة:')}
+            </span>
+            {presets.map((p) => (
+              <span key={p.id} className="badge-pill xs" style={{ gap: 4 }}>
+                <button
+                  type="button"
+                  className="btn-ghost xs"
+                  style={{ padding: 0, minHeight: 20, fontWeight: 700 }}
+                  onClick={() => handleLoadPreset(p)}
+                >
+                  📋 <bdi>{p.name}</bdi>
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost xs"
+                  style={{ padding: 0, minHeight: 18 }}
+                  aria-label={tr(`Delete ${p.name}`, `حذف ${p.name}`)}
+                  onClick={() => handleDeletePreset(p.id)}
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+          </div>
+        ) : null}
 
         <form onSubmit={handleAddSingle} className="row" style={{ gap: 8 }}>
           <input
@@ -188,6 +309,21 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
           )}
         />
 
+        <div className="row-wrap" style={{ gap: 8 }}>
+          <input
+            type="text"
+            dir="auto"
+            className="field field-compact flex-1"
+            style={{ minWidth: 140 }}
+            value={presetName}
+            onChange={(e) => setPresetName(e.target.value)}
+            placeholder={tr('Preset name (e.g. Friday Group)', 'اسم القائمة (مثال: مجموعة الجمعة)')}
+          />
+          <button type="button" className="btn btn-outline btn-sm" onClick={handleSavePreset}>
+            {tr('💾 Save Preset', '💾 حفظ القائمة')}
+          </button>
+        </div>
+
         <div className="row-between row-wrap" style={{ gap: 8 }}>
           <div className="row-wrap" style={{ gap: 6 }}>
             {[2, 3, 4, 5, 6].map((n) => (
@@ -198,7 +334,7 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
                 aria-pressed={teamCount === n}
                 onClick={() => setTeamCount(n)}
               >
-                {tr(`${n} Teams`, `${n} فرق`)}
+                <bdi dir="ltr">{n}</bdi> {tr('Teams', 'فرق')}
               </button>
             ))}
           </div>
@@ -227,7 +363,7 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
           <div className="row-wrap" style={{ gap: 6 }}>
             {members.map((m) => (
               <div key={m.id} className="badge-pill" style={{ gap: 6 }}>
-                <span>{m.name}</span>
+                <bdi>{m.name}</bdi>
                 <button
                   type="button"
                   className="btn-ghost xs mono"
@@ -271,12 +407,11 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
               >
                 {tr('👑 Pick Captains', '👑 اختيار القادة')}
               </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => void handleCopy()}
-              >
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => void handleCopy()}>
                 {tr('📋 Copy Teams', '📋 نسخ الفرق')}
+              </button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleFinishSession}>
+                {tr('🏁 Finish & Claim XP', '🏁 إنهاء واستلام XP')}
               </button>
             </>
           ) : null}
@@ -287,11 +422,7 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
       {teams.length > 0 ? (
         <div className="team-formation-grid stage-enter">
           {teams.map((t) => (
-            <div
-              key={t.id}
-              className="card stack-sm"
-              style={{ borderTop: `4px solid ${t.accent}`, padding: 14 }}
-            >
+            <div key={t.id} className="card stack-sm" style={{ borderTop: `4px solid ${t.accent}`, padding: 14 }}>
               <div className="row-between row-wrap" style={{ gap: 6 }}>
                 <strong style={{ fontSize: '1.05rem' }}>
                   {t.emoji} {isArabic ? t.nameAr : t.nameEn}
@@ -329,7 +460,7 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
                     <div key={m.id} className="row-between" style={{ gap: 6 }}>
                       <span className="small" style={{ fontWeight: 700 }}>
                         {t.captainId === m.id ? '👑 ' : ''}
-                        {m.name} <span className="xs muted">{'★'.repeat(m.tier)}</span>
+                        <bdi>{m.name}</bdi> <span className="xs muted">{'★'.repeat(m.tier)}</span>
                       </span>
                       <select
                         className="field field-compact xs"
