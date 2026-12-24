@@ -54,8 +54,8 @@ import { ArcadeWheelStage } from '../components/arcade/ArcadeWheelStage';
 import { ArcadeGamificationHud } from '../components/arcade/ArcadeGamificationHud';
 import { ArcadeActiveHud, type ScorePopEvent } from '../components/arcade/ArcadeActiveHud';
 import { ChessGame } from '../components/arcade/games/ChessGame';
-import { SolitaireGame } from '../components/arcade/games/SolitaireGame';
-import { CardTableGame } from '../components/arcade/games/CardTableGame';
+import { TarneebGame } from '../components/arcade/games/TarneebGame';
+import { UnoGame } from '../components/arcade/games/UnoGame';
 import { TeamFormationGame } from '../components/arcade/games/TeamFormationGame';
 import { formatRoomErrorMessage } from '../utils/roomAccess';
 import { computeArcadeMiniGamePoints } from '../utils/activityRewards';
@@ -95,12 +95,12 @@ type ArcadeModeId =
   | 'AR_VAULT'
   | 'AR_DUEL'
   | 'CHESS'
-  | 'SOLITAIRE'
-  | 'CARD_TABLE'
+  | 'TARNEEB'
+  | 'UNO'
   | 'TEAM_BUILDER'
   | RobloxModeId;
 
-const SELF_PACED_MODES = new Set<ArcadeModeId>(['CHESS', 'SOLITAIRE', 'CARD_TABLE', 'TEAM_BUILDER']);
+const SELF_PACED_MODES = new Set<ArcadeModeId>(['CHESS', 'TARNEEB', 'UNO', 'TEAM_BUILDER']);
 
 interface PoolWord {
   english: string;
@@ -378,9 +378,9 @@ export const ArcadeView: React.FC = () => {
 
   const cards = useMemo<ArcadeCardDef[]>(
     () => [
-      { id: 'CHESS', lang: 'TABLETOP', cat: 'TABLETOP', icon: '♟️', title: 'Chess Club', titleAr: 'الشطرنج التفاعلي', desc: 'Play vs Easy/Medium Bot or 2P local with castling, en passant & undo', descAr: 'العب ضد الحاسوب أو لاعبَين مع كافة قوانين الشطرنج والتراجع', bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
-      { id: 'SOLITAIRE', lang: 'TABLETOP', cat: 'TABLETOP', icon: '🂠', title: 'Klondike Solitaire', titleAr: 'سوليتير الكلاسيكية', desc: 'Classic 52-card solitaire with Draw 1/3, smart auto-stack & undo', descAr: 'لعبة الـ 52 ورقة الكلاسيكية مع سحب 1 أو 3 وتكديس تلقائي', bg: 'var(--tertiary-soft)', ink: 'var(--on-tertiary-soft)' },
-      { id: 'CARD_TABLE', lang: 'TABLETOP', cat: 'TABLETOP', icon: '🃏', title: 'Card Table (8s & 21)', titleAr: 'طاولة الورق (8 و21)', desc: 'Crazy Eights vs bots with wild suits plus classic Blackjack 21', descAr: 'لعبة ثمانية المجنونة ضد الخصوم بالإضافة إلى بلاك جاك 21', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
+      { id: 'CHESS', lang: 'TABLETOP', cat: 'TABLETOP', icon: '♟️', title: 'Chess Club (Teams)', titleAr: 'الشطرنج والفرق', desc: 'Join White or Black teams, rotate turns across teammates, or play Bots', descAr: 'انضم لفريق الأبيض أو الأسود، تبادل الأدوار أو العب ضد الحاسوب', bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
+      { id: 'TARNEEB', lang: 'TABLETOP', cat: 'TABLETOP', icon: '🂡', title: 'Tarneeb (2v2 Teams)', titleAr: 'طرنيب (فريقان)', desc: 'Classic 4-player bidding & trump trick-taking game with bilingual guide', descAr: 'لعبة الطرنيب الكلاسيكية (4 لاعبين، فريقان) مع مزايدة ودليل لعب', bg: 'var(--tertiary-soft)', ink: 'var(--on-tertiary-soft)' },
+      { id: 'UNO', lang: 'TABLETOP', cat: 'TABLETOP', icon: '🎴', title: 'UNO Color Cards', titleAr: 'أونو مع دليل اللعب', desc: 'Match colors & numbers with Skip, Reverse, +2, Wild & built-in rules guide', descAr: 'طابق الألوان والأرقام مع بطاقات التخطي والعكس والتغيير ودليل شرح', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
       { id: 'TEAM_BUILDER', lang: 'TABLETOP', cat: 'TABLETOP', icon: '👥', title: 'Teams Formation', titleAr: 'تشكيل الفرق', desc: 'Balanced or random snake draft, captains, swap tool & live scoreboard', descAr: 'توزيع متوازن أو عشوائي، اختيار قادة، نقل اللاعبين ولوحة نقاط', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
       { id: 'ROBLOX_OBBY', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🧱', title: 'Roblox Tower Obby', titleAr: 'برج روبلوكس التفاعلي', desc: 'Animated neon obby tower — answer clues to leap across 8 blocky stages!', descAr: 'أجب على الأسئلة لتقفز عبر 8 مراحل في برج النيون!', bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
       { id: 'ROBLOX_MM2', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🗡️', title: 'Roblox Murder Mystery 2', titleAr: 'غموض روبلوكس MM2', desc: 'Grab gold coins on map scenarios, scan clues & make the Sheriff shot!', descAr: 'اجمع العملات وافحص الأدلة لكشف المشتبه به!', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
@@ -1455,10 +1455,21 @@ export const ArcadeView: React.FC = () => {
       }
 
       if (activeMode === 'CHESS') {
+        const team0Id = hostArcadeRoom?.teams?.[0]?.id;
+        const chessSeeds = hostArcadeRoom
+          ? Object.values(hostArcadeRoom.players || {})
+              .filter((p) => p.nickname)
+              .map((p) => ({
+                name: p.nickname,
+                teamSide: (p.teamId === team0Id ? 'w' : 'b') as 'w' | 'b',
+              }))
+          : [];
         return (
           <ChessGame
             key={`chess-${tabletopResetKey}`}
             isArabic={isArabic}
+            defaultPlayerName={profile.displayName || ''}
+            roomPlayers={chessSeeds}
             onSoundClick={() => sfx.playClick()}
             onSoundSuccess={() => sfx.playSuccess()}
             onSoundError={() => sfx.playError()}
@@ -1466,10 +1477,19 @@ export const ArcadeView: React.FC = () => {
         );
       }
 
-      if (activeMode === 'SOLITAIRE') {
+      if (activeMode === 'TARNEEB') {
+        const otherNames = hostArcadeRoom
+          ? Object.values(hostArcadeRoom.players || {})
+              .map((p) => p.nickname)
+              .filter((n) => n && n !== profile.displayName)
+          : [];
         return (
-          <SolitaireGame
-            key={`solitaire-${tabletopResetKey}`}
+          <TarneebGame
+            key={`tarneeb-${tabletopResetKey}`}
+            playerName={profile.displayName || 'You'}
+            partnerName={otherNames[0]}
+            eastName={otherNames[1]}
+            westName={otherNames[2]}
             isArabic={isArabic}
             onSoundClick={() => sfx.playClick()}
             onSoundSuccess={() => sfx.playSuccess()}
@@ -1478,11 +1498,17 @@ export const ArcadeView: React.FC = () => {
         );
       }
 
-      if (activeMode === 'CARD_TABLE') {
+      if (activeMode === 'UNO') {
+        const otherNames = hostArcadeRoom
+          ? Object.values(hostArcadeRoom.players || {})
+              .map((p) => p.nickname)
+              .filter((n) => n && n !== profile.displayName)
+          : [];
         return (
-          <CardTableGame
-            key={`cards-${tabletopResetKey}`}
+          <UnoGame
+            key={`uno-${tabletopResetKey}`}
             playerName={profile.displayName || 'You'}
+            botNames={otherNames}
             isArabic={isArabic}
             onSoundClick={() => sfx.playClick()}
             onSoundSuccess={() => sfx.playSuccess()}

@@ -15,8 +15,15 @@ import {
   pickChessBotMove,
 } from '../../../utils/chessEngine';
 
+export interface ChessRoomPlayerSeed {
+  name: string;
+  teamSide?: 'w' | 'b';
+}
+
 interface ChessGameProps {
   isArabic: boolean;
+  defaultPlayerName?: string;
+  roomPlayers?: ChessRoomPlayerSeed[];
   onSoundClick: () => void;
   onSoundSuccess: () => void;
   onSoundError: () => void;
@@ -27,35 +34,68 @@ const PROMO_PIECES: ChessPieceType[] = ['q', 'r', 'b', 'n'];
 
 export const ChessGame: React.FC<ChessGameProps> = ({
   isArabic,
+  defaultPlayerName = '',
+  roomPlayers = [],
   onSoundClick,
   onSoundSuccess,
   onSoundError,
 }) => {
   const tr = (en: string, ar: string) => (isArabic ? ar : en);
 
-  const [mode, setMode] = useState<'BOT_EASY' | 'BOT_MEDIUM' | 'LOCAL_2P'>('BOT_MEDIUM');
+  const [mode, setMode] = useState<'TEAM_2P' | 'BOT_EASY' | 'BOT_MEDIUM' | 'LOCAL_2P'>('TEAM_2P');
   const [flipped, setFlipped] = useState(false);
   const [snapshots, setSnapshots] = useState<ChessState[]>([createInitialChessState()]);
   const [selected, setSelected] = useState<ChessSquare | null>(null);
   const [pendingPromo, setPendingPromo] = useState<{ from: ChessSquare; to: ChessSquare } | null>(null);
   const [botThinking, setBotThinking] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+
+  // Team match rosters & scoreboard
+  const [whiteTeam, setWhiteTeam] = useState<string[]>(() => {
+    const seeded = roomPlayers.filter((p) => p.teamSide === 'w').map((p) => p.name);
+    if (seeded.length > 0) return seeded;
+    return defaultPlayerName ? [defaultPlayerName] : [];
+  });
+  const [blackTeam, setBlackTeam] = useState<string[]>(() =>
+    roomPlayers.filter((p) => p.teamSide === 'b').map((p) => p.name)
+  );
+  const [joinName, setJoinName] = useState('');
+  const [whiteTurnIdx, setWhiteTurnIdx] = useState(0);
+  const [blackTurnIdx, setBlackTurnIdx] = useState(0);
+  const [teamWins, setTeamWins] = useState<{ w: number; b: number }>({ w: 0, b: 0 });
+  const [lastScoredHistoryLen, setLastScoredHistoryLen] = useState(0);
 
   const state = snapshots[snapshots.length - 1];
-  const isVsBot = mode !== 'LOCAL_2P';
+  const isVsBot = mode === 'BOT_EASY' || mode === 'BOT_MEDIUM';
+  const isTeamMode = mode === 'TEAM_2P';
+
   const legalMovesFromSelected: ChessMove[] = useMemo(
-    () => (selected && !botThinking && state.status !== 'CHECKMATE' && state.status !== 'STALEMATE'
-      ? getLegalMovesFrom(state, selected)
-      : []),
+    () =>
+      selected && !botThinking && state.status !== 'CHECKMATE' && state.status !== 'STALEMATE'
+        ? getLegalMovesFrom(state, selected)
+        : [],
     [botThinking, selected, state]
   );
 
   const checkKingSq = useMemo(
-    () => (state.status === 'CHECK' || state.status === 'CHECKMATE' ? findKingSquare(state.board, state.turn) : null),
+    () =>
+      state.status === 'CHECK' || state.status === 'CHECKMATE'
+        ? findKingSquare(state.board, state.turn)
+        : null,
     [state.board, state.status, state.turn]
   );
 
   const lastMove = state.history[state.history.length - 1] || null;
   const material = computeMaterialAdvantage(state);
+
+  const activeWhitePlayer =
+    whiteTeam.length > 0
+      ? whiteTeam[whiteTurnIdx % whiteTeam.length]
+      : tr('White Team', 'الفريق الأبيض');
+  const activeBlackPlayer =
+    blackTeam.length > 0
+      ? blackTeam[blackTurnIdx % blackTeam.length]
+      : tr('Black Team', 'الفريق الأسود');
 
   const commitMove = (from: ChessSquare, to: ChessSquare, promo?: ChessPieceType) => {
     const next = applyChessMove(state, from, to, promo);
@@ -63,12 +103,27 @@ export const ChessGame: React.FC<ChessGameProps> = ({
       onSoundError();
       return;
     }
+    if (isTeamMode) {
+      if (state.turn === 'w' && whiteTeam.length > 0) {
+        setWhiteTurnIdx((i) => (i + 1) % whiteTeam.length);
+      } else if (state.turn === 'b' && blackTeam.length > 0) {
+        setBlackTurnIdx((i) => (i + 1) % blackTeam.length);
+      }
+    }
     setSnapshots((prev) => [...prev, next]);
     setSelected(null);
     setPendingPromo(null);
-    if (next.status === 'CHECKMATE') onSoundSuccess();
-    else if (next.status === 'CHECK') onSoundError();
-    else onSoundClick();
+    if (next.status === 'CHECKMATE') {
+      if (next.winner && next.history.length !== lastScoredHistoryLen) {
+        setTeamWins((w) => ({ ...w, [next.winner!]: w[next.winner!] + 1 }));
+        setLastScoredHistoryLen(next.history.length);
+      }
+      onSoundSuccess();
+    } else if (next.status === 'CHECK') {
+      onSoundError();
+    } else {
+      onSoundClick();
+    }
   };
 
   // Bot plays Black automatically
@@ -93,6 +148,48 @@ export const ChessGame: React.FC<ChessGameProps> = ({
       setBotThinking(false);
     };
   }, [isVsBot, mode, onSoundClick, onSoundSuccess, state]);
+
+  const handleJoinTeam = (side: 'w' | 'b') => {
+    const clean = joinName.trim();
+    if (!clean) return;
+    setWhiteTeam((prev) => prev.filter((n) => n.toLowerCase() !== clean.toLowerCase()));
+    setBlackTeam((prev) => prev.filter((n) => n.toLowerCase() !== clean.toLowerCase()));
+    if (side === 'w') setWhiteTeam((prev) => [...prev, clean]);
+    else setBlackTeam((prev) => [...prev, clean]);
+    setJoinName('');
+    onSoundSuccess();
+  };
+
+  const handleImportRoom = () => {
+    if (roomPlayers.length === 0) return;
+    const w: string[] = [];
+    const b: string[] = [];
+    roomPlayers.forEach((p, idx) => {
+      const side = p.teamSide || (idx % 2 === 0 ? 'w' : 'b');
+      if (side === 'w') w.push(p.name);
+      else b.push(p.name);
+    });
+    setWhiteTeam(w);
+    setBlackTeam(b);
+    setWhiteTurnIdx(0);
+    setBlackTurnIdx(0);
+    onSoundSuccess();
+  };
+
+  const handleShuffleTeams = () => {
+    const all = [...whiteTeam, ...blackTeam];
+    if (all.length < 2) return;
+    for (let i = all.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [all[i], all[j]] = [all[j], all[i]];
+    }
+    const mid = Math.ceil(all.length / 2);
+    setWhiteTeam(all.slice(0, mid));
+    setBlackTeam(all.slice(mid));
+    setWhiteTurnIdx(0);
+    setBlackTurnIdx(0);
+    onSoundClick();
+  };
 
   const handleSquareClick = (row: number, col: number) => {
     if (botThinking || state.status === 'CHECKMATE' || state.status === 'STALEMATE') return;
@@ -129,11 +226,12 @@ export const ChessGame: React.FC<ChessGameProps> = ({
     onSoundClick();
   };
 
-  const handleReset = () => {
+  const handleResetBoard = () => {
     setSnapshots([createInitialChessState()]);
     setSelected(null);
     setPendingPromo(null);
     setBotThinking(false);
+    setLastScoredHistoryLen(0);
     onSoundClick();
   };
 
@@ -143,12 +241,25 @@ export const ChessGame: React.FC<ChessGameProps> = ({
   const statusText = (() => {
     if (state.status === 'CHECKMATE') {
       return state.winner === 'w'
-        ? tr('Checkmate! White wins 🏆', 'كش ملك! فاز الأبيض 🏆')
-        : tr('Checkmate! Black wins 🏆', 'كش ملك! فاز الأسود 🏆');
+        ? tr(
+            `Checkmate! ${isTeamMode ? 'White Falcons' : 'White'} win 🏆`,
+            `كش ملك! فاز ${isTeamMode ? 'فريق الصقور (الأبيض)' : 'الأبيض'} 🏆`
+          )
+        : tr(
+            `Checkmate! ${isTeamMode ? 'Black Comets' : 'Black'} win 🏆`,
+            `كش ملك! فاز ${isTeamMode ? 'فريق النيازك (الأسود)' : 'الأسود'} 🏆`
+          );
     }
     if (state.status === 'STALEMATE') return tr('Stalemate — Draw 🤝', 'تعادل (حصار بدون حركات) 🤝');
     if (botThinking) return tr('Bot is thinking...', 'الحاسوب يفكّر...');
-    const turnLabel = state.turn === 'w' ? tr('White to move', 'دور الأبيض') : tr('Black to move', 'دور الأسود');
+    const turnLabel =
+      state.turn === 'w'
+        ? isTeamMode
+          ? tr(`White turn: ${activeWhitePlayer}`, `دور الأبيض: ${activeWhitePlayer}`)
+          : tr('White to move', 'دور الأبيض')
+        : isTeamMode
+        ? tr(`Black turn: ${activeBlackPlayer}`, `دور الأسود: ${activeBlackPlayer}`)
+        : tr('Black to move', 'دور الأسود');
     return state.status === 'CHECK' ? `${turnLabel} · ${tr('CHECK!', 'كش!')}` : turnLabel;
   })();
 
@@ -160,9 +271,10 @@ export const ChessGame: React.FC<ChessGameProps> = ({
           <div className="row-wrap" style={{ gap: 6 }}>
             {(
               [
-                { id: 'BOT_EASY', en: 'Easy Bot', ar: 'حاسوب سهل' },
-                { id: 'BOT_MEDIUM', en: 'Medium Bot', ar: 'حاسوب متوسط' },
+                { id: 'TEAM_2P', en: '👥 Teams Match', ar: '👥 مباراة فرق' },
                 { id: 'LOCAL_2P', en: '2 Players', ar: 'لاعبان' },
+                { id: 'BOT_MEDIUM', en: 'Medium Bot', ar: 'حاسوب متوسط' },
+                { id: 'BOT_EASY', en: 'Easy Bot', ar: 'حاسوب سهل' },
               ] as const
             ).map((opt) => (
               <button
@@ -172,7 +284,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
                 aria-pressed={mode === opt.id}
                 onClick={() => {
                   setMode(opt.id);
-                  handleReset();
+                  handleResetBoard();
                 }}
               >
                 {tr(opt.en, opt.ar)}
@@ -180,6 +292,14 @@ export const ChessGame: React.FC<ChessGameProps> = ({
             ))}
           </div>
           <div className="row-wrap" style={{ gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              aria-expanded={showGuide}
+              onClick={() => setShowGuide((g) => !g)}
+            >
+              {tr('📖 Guide', '📖 دليل اللعب')}
+            </button>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setFlipped((f) => !f)}>
               {tr('↕ Flip', '↕ قلب اللوح')}
             </button>
@@ -191,7 +311,7 @@ export const ChessGame: React.FC<ChessGameProps> = ({
             >
               {tr('↩ Undo', '↩ تراجع')}
             </button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={handleReset}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleResetBoard}>
               {tr('New Game', 'لعبة جديدة')}
             </button>
           </div>
@@ -216,6 +336,166 @@ export const ChessGame: React.FC<ChessGameProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Collapsible Chess Rules Guide */}
+      {showGuide ? (
+        <div className="card card-soft-primary stack-xs stage-enter" style={{ padding: 12 }}>
+          <strong className="small">{tr('📖 Quick Chess & Team Guide', '📖 دليل الشطرنج والفرق السريع')}</strong>
+          <ul className="game-guide-list small">
+            <li>
+              {tr(
+                'Teams Match: Players join White (Falcons) or Black (Comets). After each move, the turn automatically passes to the next teammate.',
+                'مباراة الفرق: ينضم اللاعبون إلى الفريق الأبيض (الصقور) أو الأسود (النيازك)، وينتقل الدور تلقائياً للاعب التالي في الفريق بعد كل نقلة.'
+              )}
+            </li>
+            <li>
+              {tr(
+                'Special moves supported: Castling (move King 2 squares), En Passant, and Pawn Promotion on the last rank.',
+                'الحركات الخاصة المدعومة: التبييت (تحريك الملك مربعَين)، الأخذ بالتجاوز، وترقية البيدق عند وصوله للصف الأخير.'
+              )}
+            </li>
+            <li>
+              {tr(
+                'Tap any piece to see its legal move dots. Rings mark captures. Checkmate wins the round and adds +1 to the team score.',
+                'اضغط على أي قطعة لإظهار النقلات القانونية بنقاط. الحلقات تعني أسر قطعة. كش ملك يمنح الفريق الفائز نقطة.'
+              )}
+            </li>
+          </ul>
+        </div>
+      ) : null}
+
+      {/* Team Join Panel */}
+      {isTeamMode ? (
+        <div className="card stack-sm" style={{ padding: 12 }} data-testid="chess-teams-panel">
+          <div className="row-between row-wrap" style={{ gap: 8 }}>
+            <strong className="small">{tr('🤝 Join Chess Teams', '🤝 الانضمام إلى فرق الشطرنج')}</strong>
+            <div className="row-wrap" style={{ gap: 6 }}>
+              {roomPlayers.length > 0 ? (
+                <button type="button" className="btn btn-mint btn-sm" onClick={handleImportRoom}>
+                  {tr(`Import Room (${roomPlayers.length})`, `استيراد الغرفة (${roomPlayers.length})`)}
+                </button>
+              ) : null}
+              {whiteTeam.length + blackTeam.length >= 2 ? (
+                <button type="button" className="btn btn-outline btn-sm" onClick={handleShuffleTeams}>
+                  {tr('🔀 Shuffle Teams', '🔀 خلط الفرق')}
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="row-wrap" style={{ gap: 8 }}>
+            <input
+              type="text"
+              dir="auto"
+              className="field flex-1"
+              style={{ minWidth: 160 }}
+              value={joinName}
+              onChange={(e) => setJoinName(e.target.value)}
+              placeholder={tr('Enter player name to join...', 'أدخل اسم اللاعب للانضمام...')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && joinName.trim()) {
+                  e.preventDefault();
+                  handleJoinTeam(whiteTeam.length <= blackTeam.length ? 'w' : 'b');
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={!joinName.trim()}
+              onClick={() => handleJoinTeam('w')}
+            >
+              {tr('♔ Join White', '♔ انضمام للأبيض')}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={!joinName.trim()}
+              onClick={() => handleJoinTeam('b')}
+            >
+              {tr('♚ Join Black', '♚ انضمام للأسود')}
+            </button>
+          </div>
+
+          <div className="grid-2" style={{ gap: 10 }}>
+            <div
+              className={`card stack-xs ${state.turn === 'w' ? 'card-soft-primary' : ''}`}
+              style={{ padding: 10 }}
+            >
+              <div className="row-between">
+                <strong className="small">🦅 {tr('White Falcons', 'الصقور (أبيض)')}</strong>
+                <span dir="ltr" className="badge-pill mono tabular-nums">{teamWins.w}</span>
+              </div>
+              <div className="row-wrap" style={{ gap: 4 }}>
+                {whiteTeam.length === 0 ? (
+                  <span className="xs muted">{tr('Open seat — join above', 'مقعد متاح — انضم أعلاه')}</span>
+                ) : (
+                  whiteTeam.map((name, i) => {
+                    const isActive = state.turn === 'w' && i === whiteTurnIdx % whiteTeam.length;
+                    return (
+                      <span
+                        key={`${name}-${i}`}
+                        className={`badge-pill xs ${isActive ? 'card-soft-mint' : ''}`}
+                        style={{ gap: 4 }}
+                      >
+                        {isActive ? '▶ ' : ''}
+                        <bdi>{name}</bdi>
+                        <button
+                          type="button"
+                          className="btn-ghost xs"
+                          style={{ padding: 0, minHeight: 18, minWidth: 16 }}
+                          aria-label={tr(`Remove ${name}`, `حذف ${name}`)}
+                          onClick={() => setWhiteTeam((prev) => prev.filter((_, idx) => idx !== i))}
+                        >
+                          ✕
+                        </button>
+                      </span>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            <div
+              className={`card stack-xs ${state.turn === 'b' ? 'card-soft-primary' : ''}`}
+              style={{ padding: 10 }}
+            >
+              <div className="row-between">
+                <strong className="small">☄️ {tr('Black Comets', 'النيازك (أسود)')}</strong>
+                <span dir="ltr" className="badge-pill mono tabular-nums">{teamWins.b}</span>
+              </div>
+              <div className="row-wrap" style={{ gap: 4 }}>
+                {blackTeam.length === 0 ? (
+                  <span className="xs muted">{tr('Open seat — join above', 'مقعد متاح — انضم أعلاه')}</span>
+                ) : (
+                  blackTeam.map((name, i) => {
+                    const isActive = state.turn === 'b' && i === blackTurnIdx % blackTeam.length;
+                    return (
+                      <span
+                        key={`${name}-${i}`}
+                        className={`badge-pill xs ${isActive ? 'card-soft-mint' : ''}`}
+                        style={{ gap: 4 }}
+                      >
+                        {isActive ? '▶ ' : ''}
+                        <bdi>{name}</bdi>
+                        <button
+                          type="button"
+                          className="btn-ghost xs"
+                          style={{ padding: 0, minHeight: 18, minWidth: 16 }}
+                          aria-label={tr(`Remove ${name}`, `حذف ${name}`)}
+                          onClick={() => setBlackTeam((prev) => prev.filter((_, idx) => idx !== i))}
+                        >
+                          ✕
+                        </button>
+                      </span>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Captured by Black */}
       <div className="chess-capture-strip" dir="ltr">

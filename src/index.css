@@ -7574,7 +7574,7 @@ html.reduce-effects .shimmer-surface::after,
   }
 }
 
-/* ================= TABLETOP GAMES: CHESS, SOLITAIRE, CARDS, TEAMS ================= */
+/* ================= TABLETOP GAMES: CHESS, TARNEEB, UNO, TEAMS ================= */
 .chess-board-wrap {
   display: flex;
   justify-content: center;
@@ -7690,124 +7690,174 @@ html.reduce-effects .shimmer-surface::after,
   font-size: 1.15rem;
 }
 
-/* Solitaire */
-.sol-table {
+/* Rules Guide List (shared across Chess, Tarneeb, UNO) */
+.game-guide-list {
+  margin: 0;
+  padding-inline-start: 18px;
+  display: grid;
+  gap: 6px;
+}
+
+/* Tarneeb 4-Seat Trick Table */
+.tarneeb-table {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 12px;
+  gap: 12px;
+  padding: 14px;
   border-radius: 16px;
   background: linear-gradient(155deg, #0b5d44 0%, #064e3b 100%);
   border: 2px solid rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 2px 14px rgba(0, 0, 0, 0.25);
-  overflow-x: auto;
+  box-shadow: inset 0 2px 14px rgba(0, 0, 0, 0.24);
 }
-.sol-top-row {
+.tarneeb-seat {
   display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 310px;
-}
-.sol-stock-group,
-.sol-foundations-group {
-  display: flex;
-  gap: 6px;
-}
-.sol-slot {
-  position: relative;
-  width: clamp(42px, 11.8vw, 68px);
-  height: clamp(60px, 16.5vw, 94px);
-  border-radius: 8px;
-  border: 1.5px dashed rgba(255, 255, 255, 0.35);
-  background: rgba(0, 0, 0, 0.16);
-  color: #ffffff;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-.sol-slot-hint {
-  font-weight: 800;
-  font-size: 0.9rem;
-  opacity: 0.55;
-}
-.sol-card-face {
-  width: 100%;
-  height: 100%;
-  background: #ffffff;
-  border-radius: 7px;
-  border: 1.5px solid #cbd5e1;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 3px 4px;
-  box-sizing: border-box;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
-}
-.sol-card-face.is-red {
-  color: #dc2626;
-}
-.sol-card-face.is-black {
-  color: #0f172a;
-}
-.sol-card-face.is-selected {
-  border: 2.5px solid #facc15;
-  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.55), 0 6px 14px rgba(0, 0, 0, 0.32);
-}
-.sol-card-corner {
-  display: flex;
+  justify-content: center;
   align-items: center;
-  justify-content: space-between;
-  font-size: clamp(0.7rem, 2.5vw, 0.92rem);
-  line-height: 1;
 }
-.sol-card-center {
-  font-size: clamp(1rem, 4vw, 1.5rem);
-  line-height: 1;
-  text-align: center;
-  margin-bottom: 4px;
-}
-.sol-card-back {
-  width: 100%;
-  height: 100%;
-  border-radius: 7px;
-  border: 1.5px solid rgba(255, 255, 255, 0.7);
-  background: repeating-linear-gradient(
-    45deg,
-    #4f46e5,
-    #4f46e5 5px,
-    #3730a3 5px,
-    #3730a3 10px
-  );
+.tarneeb-middle {
   display: grid;
-  place-items: center;
-  color: #ffffff;
-  font-weight: 800;
-  font-size: 0.85rem;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
 }
-.sol-tableau {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 5px;
-  min-width: 310px;
-  min-height: 270px;
-}
-.sol-col {
-  position: relative;
-  min-height: 240px;
-}
-.sol-tableau-card {
-  position: absolute;
-  left: 0;
-  width: 100%;
-  height: clamp(60px, 16.5vw, 94px);
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
+.tarneeb-trick-arena {
+  min-height: 112px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.16);
+  border: 1px dashed rgba(255, 255, 255, 0.25);
 }
 
-/* Card Table (Crazy Eights & Blackjack) */
+/* UNO Color Cards & Guide */
+.uno-card {
+  width: 60px;
+  height: 88px;
+  border-radius: 11px;
+  border: 3px solid #ffffff;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.26);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  color: #ffffff;
+  font-weight: 900;
+}
+.uno-card.is-red {
+  background: linear-gradient(145deg, #ef4444 0%, #b91c1c 100%);
+}
+.uno-card.is-blue {
+  background: linear-gradient(145deg, #3b82f6 0%, #1d4ed8 100%);
+}
+.uno-card.is-green {
+  background: linear-gradient(145deg, #10b981 0%, #047857 100%);
+}
+.uno-card.is-yellow {
+  background: linear-gradient(145deg, #facc15 0%, #ca8a04 100%);
+  color: #1f2937;
+}
+.uno-card.is-wild {
+  background: conic-gradient(#ef4444 0deg 90deg, #3b82f6 90deg 180deg, #10b981 180deg 270deg, #facc15 270deg 360deg);
+}
+.uno-card-oval {
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.uno-card-val {
+  font-size: 1.5rem;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.uno-card-sub {
+  font-size: 0.56rem;
+  letter-spacing: 0.05em;
+  margin-top: 2px;
+}
+.uno-card.is-playable {
+  cursor: pointer;
+  box-shadow: 0 0 0 2.5px #facc15, 0 8px 16px rgba(15, 23, 42, 0.32);
+}
+.uno-card.is-playable:hover {
+  transform: translateY(-6px);
+}
+.uno-card:disabled {
+  opacity: 0.58;
+  cursor: default;
+}
+.uno-color-pill,
+.uno-color-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #ffffff;
+  border: none;
+}
+.uno-color-btn {
+  min-height: 38px;
+  padding: 6px 16px;
+  cursor: pointer;
+}
+.uno-color-pill.is-red,
+.uno-color-btn.is-red,
+.uno-guide-badge.is-red {
+  background: #dc2626;
+}
+.uno-color-pill.is-blue,
+.uno-color-btn.is-blue,
+.uno-guide-badge.is-blue {
+  background: #2563eb;
+}
+.uno-color-pill.is-green,
+.uno-color-btn.is-green,
+.uno-guide-badge.is-green {
+  background: #059669;
+}
+.uno-color-pill.is-yellow,
+.uno-color-btn.is-yellow,
+.uno-guide-badge.is-yellow {
+  background: #eab308;
+  color: #1f2937;
+}
+.uno-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.uno-guide-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.uno-guide-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 0.85rem;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+.uno-guide-badge.is-wild {
+  background: conic-gradient(#ef4444 0deg 90deg, #3b82f6 90deg 180deg, #10b981 180deg 270deg, #facc15 270deg 360deg);
+}
+
+/* Shared Card Table Surface (Tarneeb & UNO) */
 .tbl-center-area {
   display: flex;
   justify-content: center;

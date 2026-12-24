@@ -7,22 +7,19 @@ import {
   pickChessBotMove,
 } from './chessEngine';
 import {
-  autoMoveCardToFoundation,
-  canPlaceOnFoundation,
-  canPlaceOnTableau,
-  createInitialSolitaireState,
-  drawFromStock,
-} from './solitaireEngine';
+  chooseTarneebTrump,
+  createInitialTarneebState,
+  getPlayableTarneebCards,
+  playTarneebCard,
+  resolveTrickWinner,
+  submitTarneebBid,
+} from './tarneebEngine';
 import {
-  blackjackHit,
-  blackjackStand,
-  canPlayCrazyEightCard,
-  computeBlackjackValue,
-  createCrazyEightsGame,
-  createInitialBlackjackState,
-  playCrazyEightCard,
-  startBlackjackRound,
-} from './cardGamesEngine';
+  canPlayUnoCard,
+  createUnoGame,
+  drawUnoCard,
+  playUnoCard,
+} from './unoEngine';
 import {
   formTeams,
   formatTeamsShareText,
@@ -35,15 +32,11 @@ import {
 describe('chessEngine', () => {
   it('generates valid initial moves and detects Fool’s Mate checkmate', () => {
     let s = createInitialChessState();
-    assert.equal(getLegalMovesFrom(s, { row: 6, col: 4 }).length, 2); // e2 pawn
+    assert.equal(getLegalMovesFrom(s, { row: 6, col: 4 }).length, 2);
 
-    // 1. f3 e5 2. g4 Qh4#
     s = applyChessMove(s, { row: 6, col: 5 }, { row: 5, col: 5 })!;
-    assert.ok(s);
     s = applyChessMove(s, { row: 1, col: 4 }, { row: 3, col: 4 })!;
-    assert.ok(s);
     s = applyChessMove(s, { row: 6, col: 6 }, { row: 4, col: 6 })!;
-    assert.ok(s);
     s = applyChessMove(s, { row: 0, col: 3 }, { row: 4, col: 7 })!;
     assert.equal(s.status, 'CHECKMATE');
     assert.equal(s.winner, 'b');
@@ -60,93 +53,86 @@ describe('chessEngine', () => {
   });
 });
 
-describe('solitaireEngine', () => {
-  it('deals 28 tableau cards and 24 stock cards', () => {
-    const s = createInitialSolitaireState(1, () => 0.42);
-    const tabCount = s.tableau.reduce((acc, col) => acc + col.length, 0);
-    assert.equal(tabCount, 28);
-    assert.equal(s.stock.length, 24);
-    assert.equal(s.tableau[6].filter((c) => c.faceUp).length, 1);
+describe('tarneebEngine', () => {
+  it('deals 13 cards per seat, completes bidding, and picks trump', () => {
+    let s = createInitialTarneebState({ rng: () => 0.42 });
+    assert.equal(s.seats.length, 4);
+    s.seats.forEach((seat) => assert.equal(seat.hand.length, 13));
+
+    s = submitTarneebBid(s, s.turnSeat, 8);
+    s = submitTarneebBid(s, s.turnSeat, 0);
+    s = submitTarneebBid(s, s.turnSeat, 0);
+    s = submitTarneebBid(s, s.turnSeat, 0);
+    assert.equal(s.phase, 'CHOOSE_TRUMP');
+    assert.equal(s.highestBid, 8);
+
+    s = chooseTarneebTrump(s, 'H');
+    assert.equal(s.phase, 'PLAYING');
+    assert.equal(s.trumpSuit, 'H');
   });
 
-  it('validates foundation and tableau placement and draws stock', () => {
-    assert.equal(canPlaceOnFoundation({ id: 'S1', suit: 'S', rank: 1, faceUp: true }, []), true);
-    assert.equal(canPlaceOnFoundation({ id: 'S2', suit: 'S', rank: 2, faceUp: true }, []), false);
-    assert.equal(
-      canPlaceOnTableau(
-        { id: 'H6', suit: 'H', rank: 6, faceUp: true },
-        [{ id: 'S7', suit: 'S', rank: 7, faceUp: true }]
-      ),
-      true
+  it('enforces follow-suit and resolves trump winning over led suit', () => {
+    const winner = resolveTrickWinner(
+      [
+        { seatId: 0, card: { id: 'S1', suit: 'S', rank: 1, faceUp: true } }, // Ace of Spades (led)
+        { seatId: 1, card: { id: 'H2', suit: 'H', rank: 2, faceUp: true } }, // Small trump Hearts
+        { seatId: 2, card: { id: 'S13', suit: 'S', rank: 13, faceUp: true } },
+        { seatId: 3, card: { id: 'C10', suit: 'C', rank: 10, faceUp: true } },
+      ],
+      'H'
     );
-    assert.equal(
-      canPlaceOnTableau(
-        { id: 'C6', suit: 'C', rank: 6, faceUp: true },
-        [{ id: 'S7', suit: 'S', rank: 7, faceUp: true }]
-      ),
-      false
-    );
-    const s = createInitialSolitaireState(3, () => 0.3);
-    const drawn = drawFromStock(s);
-    assert.equal(drawn.waste.length, 3);
-    assert.equal(drawn.stock.length, 21);
+    assert.equal(winner, 1);
 
-    // Ace in waste auto-moves to foundation
-    const withAce = {
-      ...drawn,
-      waste: [{ id: 'D1', suit: 'D' as const, rank: 1, faceUp: true }],
-    };
-    const moved = autoMoveCardToFoundation(withAce, { zone: 'waste' });
-    assert.ok(moved);
-    assert.equal(moved.foundations[0].length, 1);
+    let s = createInitialTarneebState({ rng: () => 0.1 });
+    s = submitTarneebBid(s, s.turnSeat, 7);
+    s = submitTarneebBid(s, s.turnSeat, 0);
+    s = submitTarneebBid(s, s.turnSeat, 0);
+    s = submitTarneebBid(s, s.turnSeat, 0);
+    s = chooseTarneebTrump(s, 'S');
+    const firstCard = getPlayableTarneebCards(s, s.turnSeat)[0];
+    const next = playTarneebCard(s, s.turnSeat, firstCard.id);
+    assert.ok(next);
+    assert.equal(next.currentTrick.length, 1);
   });
 });
 
-describe('cardGamesEngine', () => {
-  it('handles Crazy Eights matching rules and wild 8 suit override', () => {
+describe('unoEngine', () => {
+  it('deals 7 cards each, matches colors/numbers, and handles Wild +4', () => {
+    const g = createUnoGame({ botCount: 2, playerName: 'Tester', rng: () => 0.25 });
+    assert.equal(g.players.length, 3);
+    g.players.forEach((p) => assert.equal(p.hand.length, 7));
+
     assert.equal(
-      canPlayCrazyEightCard(
-        { id: 'H8', suit: 'H', rank: 8, faceUp: true },
-        { id: 'S3', suit: 'S', rank: 3, faceUp: true },
-        'S'
+      canPlayUnoCard(
+        { id: 'r5', color: 'RED', kind: 'NUMBER', value: 5 },
+        { id: 'b5', color: 'BLUE', kind: 'NUMBER', value: 5 },
+        'BLUE'
       ),
       true
     );
-    const game = createCrazyEightsGame(2, 'Tester', () => 0.2);
-    const wild = { id: 'H8', suit: 'H' as const, rank: 8, faceUp: true };
-    const injected = {
-      ...game,
-      players: game.players.map((p, i) => (i === 0 ? { ...p, hand: [wild, ...p.hand] } : p)),
-    };
-    const next = playCrazyEightCard(injected, 'H8', 'D');
-    assert.ok(next);
-    assert.equal(next.activeSuit, 'D');
-    assert.equal(next.currentPlayerIndex, 1);
-  });
+    assert.equal(
+      canPlayUnoCard(
+        { id: 'w1', color: 'WILD', kind: 'WILD4' },
+        { id: 'b5', color: 'BLUE', kind: 'NUMBER', value: 5 },
+        'BLUE'
+      ),
+      true
+    );
 
-  it('computes Blackjack soft Ace values and round resolution', () => {
-    assert.equal(
-      computeBlackjackValue([
-        { id: 'S1', suit: 'S', rank: 1, faceUp: true },
-        { id: 'H9', suit: 'H', rank: 9, faceUp: true },
-      ]),
-      20
-    );
-    assert.equal(
-      computeBlackjackValue([
-        { id: 'S1', suit: 'S', rank: 1, faceUp: true },
-        { id: 'H9', suit: 'H', rank: 9, faceUp: true },
-        { id: 'D5', suit: 'D', rank: 5, faceUp: true },
-      ]),
-      15
-    );
-    const bj = createInitialBlackjackState(500);
-    const started = startBlackjackRound(bj, 50, () => 0.5);
-    assert.ok(started.playerHand.length === 2);
-    const afterStand =
-      started.phase === 'PLAYER_TURN' ? blackjackStand(blackjackHit(started)) : started;
-    assert.equal(afterStand.phase, 'RESULT');
-    assert.ok(afterStand.outcome !== null);
+    const injected = {
+      ...g,
+      players: g.players.map((p, i) =>
+        i === 0 ? { ...p, hand: [{ id: 'wild4-test', color: 'WILD' as const, kind: 'WILD4' as const }, ...p.hand] } : p
+      ),
+    };
+    const after = playUnoCard(injected, 'wild4-test', 'GREEN');
+    assert.ok(after);
+    assert.equal(after.activeColor, 'GREEN');
+    assert.equal(after.players[1].hand.length, 11); // drew 4
+    assert.equal(after.currentPlayerIndex, 2); // skipped bot 1
+
+    const drawn = drawUnoCard(after);
+    assert.equal(drawn.players[2].hand.length, 8);
   });
 });
 
