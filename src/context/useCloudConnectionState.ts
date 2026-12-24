@@ -144,25 +144,58 @@ export function useCloudConnectionState() {
     return diag;
   }, []);
 
-  // Real-time browser online/offline & Firestore reachability monitor
+  const retryAttemptRef = useRef<number>(0);
+
+  // Real-time browser online/offline, foreground resume & exponential backoff monitor
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleOnline = () => {
+      retryAttemptRef.current = 0;
       setBrowserOnline(true);
       void recheckCloudConnection(true);
     };
     const handleOffline = () => {
+      retryAttemptRef.current = 0;
       setBrowserOnline(false);
       setFirestoreConnected(false);
     };
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        const online = getNavigatorOnline();
+        setBrowserOnline(online);
+        if (online) {
+          void recheckCloudConnection(true);
+        }
+      }
+    };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     void recheckCloudConnection(true);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
     };
   }, [recheckCloudConnection]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (!hasConfiguredFirestoreDatabase || !browserOnline || firestoreConnected) {
+      retryAttemptRef.current = 0;
+      return;
+    }
+    const delayMs = Math.min(30_000, 5_000 * Math.pow(2, retryAttemptRef.current));
+    const timer = window.setTimeout(() => {
+      retryAttemptRef.current = Math.min(retryAttemptRef.current + 1, 3);
+      void recheckCloudConnection(true);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [browserOnline, firestoreConnected, recheckCloudConnection]);
 
   return {
     browserOnline,

@@ -7,14 +7,14 @@ export function getStudioCopy(language: AppLanguage) {
     cards: {
       newDeckBtn: ar ? '+ مجموعة جديدة' : '+ New Deck',
       cancelBtn: ar ? 'إلغاء' : 'Cancel',
-      createDeckTitle: ar ? 'إنشاء مجموعة بطاقات مخصصة' : 'Create Custom Flashcard Deck',
-      deckTitlePlaceholder: ar ? 'اسم المجموعة (مثلاً: مفردات السفر)' : 'Deck title (e.g. Medical Clinic Verbs)',
+      createDeckTitle: ar ? 'مجموعة بطاقات جديدة' : 'New Custom Deck',
+      deckTitlePlaceholder: ar ? 'اسم المجموعة (مثلاً: مفردات السفر)' : 'Deck title (e.g. Travel Verbs)',
       deckLevelAria: ar ? 'مستوى المجموعة' : 'Custom deck CEFR level',
-      deckCardsPlaceholder: ar ? 'المصطلح | المعنى بالعربي | مثال' : 'Term | Arabic meaning | Example sentence',
-      saveDeckBtn: ar ? 'حفظ المجموعة' : 'Save Custom Deck',
+      deckCardsPlaceholder: ar ? 'المصطلح | المعنى | مثال' : 'Term | Meaning | Example',
+      saveDeckBtn: ar ? 'حفظ المجموعة' : 'Save Deck',
       deckValidationErr: ar
-        ? 'أضف اسماً وسطراً واحداً على الأقل بصيغة: مصطلح | معنى | مثال'
-        : 'Add a title and at least one "Term | Meaning | Example" line.',
+        ? 'أضف اسماً وسطراً بصيغة: مصطلح | معنى'
+        : 'Add a title and one "Term | Meaning" line.',
       deleteDeckBtn: ar ? 'حذف المجموعة' : 'Delete Deck',
       smartQueueLabel: ar ? 'طابور المراجعة الذكي' : 'Smart SRS Queue',
       mistakeBankLabel: ar ? 'بنك الأخطاء' : 'Mistake Bank',
@@ -32,50 +32,50 @@ export function getStudioCopy(language: AppLanguage) {
       modeMatch: ar ? 'تحدي السرعة' : 'Speed Match',
       reverseDirEnAr: ar ? 'EN → AR' : 'EN → AR',
       reverseDirArEn: ar ? 'AR → EN' : 'AR → EN',
-      tapToFlip: ar ? 'اضغط للقلب أو Space' : 'TAP TO FLIP · SPACE',
+      tapToFlip: ar ? 'اضغط للقلب · Space' : 'TAP TO FLIP · SPACE',
       answerSideLabel: ar ? 'المعنى والاستخدام' : 'MEANING & USAGE',
-      audioPromptHint: ar ? 'اسمع الكلمة وخمّن المعنى ثم اقلب البطاقة' : 'Listen first, recall the meaning, then flip',
+      audioPromptHint: ar ? 'استمع ثم اقلب البطاقة' : 'Listen, guess, then flip',
       listenAgainBtn: ar ? 'استمع مجدداً' : 'Listen Again',
       slowListenBtn: ar ? 'بطيء 0.72x' : 'Slow 0.72x',
       typePlaceholderEn: ar ? 'اكتب الكلمة الإنجليزية...' : 'Type the English term...',
       typePlaceholderAr: ar ? 'اكتب المعنى بالعربي...' : 'Type the Arabic meaning...',
       checkAnswerBtn: ar ? 'تحقّق' : 'Check',
-      exactMatchMsg: ar ? 'ممتاز! إجابة مطابقة تماماً.' : 'Spot on! Exact match.',
-      closeMatchMsg: ar ? 'قريبة جداً ومقبولة!' : 'Close enough — nice recall!',
+      exactMatchMsg: ar ? 'إجابة مطابقة!' : 'Exact match!',
+      closeMatchMsg: ar ? 'قريبة ومقبولة!' : 'Close match!',
       retryMatchMsg: (expected: string) =>
-        ar ? `الإجابة الصحيحة: ${expected}` : `Expected answer: ${expected}`,
-      ratePrompt: ar ? 'كيف كان تذكّرك؟' : 'How well did you remember?',
+        ar ? `الإجابة: ${expected}` : `Answer: ${expected}`,
+      ratePrompt: ar ? 'كيف كان تذكّرك؟' : 'How well did you recall?',
       rateAgain: ar ? 'أعدها' : 'Again',
       rateHard: ar ? 'صعبة' : 'Hard',
       rateGood: ar ? 'جيدة' : 'Good',
       rateEasy: ar ? 'سهلة' : 'Easy',
       prevBtn: ar ? 'السابقة' : 'Prev',
       nextBtn: ar ? 'التالية' : 'Next',
-      emptyQueueTitle: ar ? 'لا توجد بطاقات مستحقة الآن!' : 'All caught up on due cards!',
+      emptyQueueTitle: ar ? 'لا بطاقات مستحقة!' : 'All caught up!',
       emptyQueueHint: ar
-        ? 'اضغط لعرض كل البطاقات أو جرّب تحدي السرعة للمراجعة السريعة.'
-        : 'Switch off Due Only to review ahead, or launch Speed Match.',
+        ? 'أوقف «المستحق فقط» للمراجعة أو جرّب التوصيل.'
+        : 'Turn off Due Only to study ahead, or play Speed Match.',
       showAllBtn: ar ? 'عرض الكل' : 'Show All Cards',
       summaryDue: ar ? 'مستحق الآن' : 'Due Now',
       summaryMastered: ar ? 'متقن' : 'Mastered',
       summaryLearning: ar ? 'قيد التعلّم' : 'Learning',
       summaryNew: ar ? 'جديد' : 'New',
       shortcutHint: ar
-        ? 'اختصارات: Space للقلب · 1-4 للتقييم · الأسهم للتنقّل'
-        : 'Shortcuts: Space to flip · 1-4 to rate · ←/→ to move',
+        ? 'Space للقلب · 1–4 للتقييم · الأسهم للتنقل'
+        : 'Space: flip · 1–4: rate · ←/→: move',
       speedMatchTitle: ar ? 'تحدي التوصيل' : 'Speed Match',
       speedMatchSubtitle: ar
         ? 'طابق الكلمات بمعانيها بسرعة.'
         : 'Match each term to its meaning.',
       speedMatchDone: (secs: number, misses: number) =>
         ar
-          ? `أحسنت! أنهيت التحدي خلال ${secs} ثانية (${misses} أخطاء) · +40 XP`
-          : `Cleared in ${secs}s with ${misses} misses · +40 XP`,
+          ? `انتهى خلال ${secs}ث (${misses} أخطاء) · +40 XP`
+          : `Cleared in ${secs}s · ${misses} misses · +40 XP`,
       speedMatchReplay: ar ? 'جولة جديدة' : 'Play Again',
       speedMatchTime: ar ? 'الوقت' : 'Time',
       speedMatchPairs: ar ? 'الأزواج' : 'Pairs',
       speedMatchMisses: ar ? 'الأخطاء' : 'Misses',
-      mistakeResolvedToast: ar ? 'تم إتقان الخطأ وإزالته من بنك الأخطاء!' : 'Mistake mastered and cleared!',
+      mistakeResolvedToast: ar ? 'تم إتقان الخطأ وإزالته!' : 'Mistake cleared!',
     },
     audiobooks: {
       storyLibraryAria: ar ? 'أدوات مكتبة القصص' : 'Story library controls',
@@ -128,33 +128,33 @@ export function getStudioCopy(language: AppLanguage) {
       wrongTag: ar ? 'ليس تماماً' : 'Not quite',
     },
     dictionary: {
-      tabBrowse: ar ? 'تصفح القاموس' : 'Browse',
+      tabBrowse: ar ? 'تصفح' : 'Browse',
       tabSaved: (n: number) => (ar ? `المحفوظة (${n})` : `Saved (${n})`),
       tabQuiz: ar ? 'اختبار سريع' : 'Speed Quiz',
       wordOfDayTag: ar ? 'كلمة اليوم' : 'WORD OF THE DAY',
       saveBtn: ar ? 'حفظ' : 'Save',
       savedBtn: ar ? 'محفوظة' : 'Saved',
-      savedDeckBtn: ar ? 'إنشاء مجموعة بطاقات من المحفوظة' : 'Create Flashcard Deck from Saved',
+      savedDeckBtn: ar ? 'إنشاء مجموعة' : 'Deck from Saved',
       savedDeckCreated: (n: number) =>
-        ar ? `تم إنشاء مجموعة بطاقات من ${n} كلمة محفوظة!` : `Created a flashcard deck from ${n} saved words!`,
+        ar ? `تم إنشاء مجموعة (${n} كلمة)` : `Created deck (${n} words)`,
       emptySavedTitle: ar ? 'لا كلمات محفوظة بعد.' : 'No saved words yet.',
       emptySavedHint: ar
-        ? 'اضغط حفظ على أي كلمة لإضافتها هنا.'
-        : 'Tap Save on any word to collect it here.',
-      emptySearch: ar ? 'لا توجد نتائج.' : 'No matches found.',
+        ? 'اضغط حفظ لإضافة كلمة هنا.'
+        : 'Tap Save on any word to bookmark it.',
+      emptySearch: ar ? 'لا توجد نتائج مطابقة.' : 'No matching words.',
       quizTitle: ar ? 'اختبار المفردات' : 'Vocab Quiz',
       quizSubtitle: ar
-        ? '5 أسئلة سريعة لكسب XP.'
-        : '5 quick bilingual questions for XP.',
+        ? '5 أسئلة سريعة.'
+        : '5 quick questions for XP.',
       quizDirEnAr: ar ? 'إنجليزي → عربي' : 'English → Arabic',
       quizDirArEn: ar ? 'عربي → إنجليزي' : 'Arabic → English',
-      quizStartBtn: ar ? 'ابدأ جولة جديدة' : 'Start New Round',
+      quizStartBtn: ar ? 'جولة جديدة' : 'New Round',
       quizScoreLabel: (score: number, total: number) =>
         ar ? `النتيجة: ${score}/${total}` : `Score: ${score}/${total}`,
       quizQuestionLabel: (n: number, total: number) =>
         ar ? `سؤال ${n} من ${total}` : `Question ${n} of ${total}`,
       quizDoneToast: (xp: number) =>
-        ar ? `انتهى التحدي! +${xp} XP` : `Quiz complete! +${xp} XP`,
+        ar ? `انتهى الاختبار! +${xp} XP` : `Quiz complete! +${xp} XP`,
       pronounceAria: (word: string) =>
         ar ? `استمع لنطق ${word}` : `Pronounce ${word}`,
     },

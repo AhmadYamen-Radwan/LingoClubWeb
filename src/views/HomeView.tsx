@@ -251,7 +251,7 @@ export const HomeView: React.FC = () => {
   };
 
   return (
-    <div className="stack-lg home-page-stack">
+    <div dir={isArabic ? 'rtl' : 'ltr'} className="stack-lg home-page-stack">
       {/* Studio Hero Banner */}
       <section className="hero-banner home-hero-banner">
         <div className="hero-banner-media">
@@ -362,7 +362,7 @@ export const HomeView: React.FC = () => {
           <span className="home-quick-action-icon" aria-hidden="true">📝</span>
           <span>{isArabic ? 'الأخطاء' : 'Mistakes'}</span>
           {mistakes.length > 0 ? (
-            <span className="home-quick-action-badge tabular-nums">{mistakes.length}</span>
+            <span dir="ltr" className="home-quick-action-badge tabular-nums">{mistakes.length}</span>
           ) : null}
         </button>
         <button
@@ -388,10 +388,10 @@ export const HomeView: React.FC = () => {
 
       {/* Rejoin Bookmarked Room Banner */}
       {showBookmarkBanner && activeRoomBookmark ? (
-        <div className="rejoin-banner" data-testid="rejoin-room-banner">
+        <div className="rejoin-banner stage-enter" data-testid="rejoin-room-banner">
           <div className="stack-xs" style={{ gap: 2 }}>
             <div className="row-wrap" style={{ gap: 6 }}>
-              <span className="badge-pill card-soft-primary mono">
+              <span dir="ltr" className="badge-pill card-soft-primary mono">
                 {activeRoomBookmark.kind} · {activeRoomBookmark.roomCode}
               </span>
               <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
@@ -399,7 +399,10 @@ export const HomeView: React.FC = () => {
               </span>
             </div>
             <strong className={isArabic ? 'arabic-text' : ''}>
-              {h.rejoinPrefix(activeRoomBookmark.title)}
+              {isArabic ? 'العودة إلى غرفة: ' : 'Rejoin: '}
+              <bdi dir={resolveTextDirection(activeRoomBookmark.title)}>
+                {activeRoomBookmark.title}
+              </bdi>
             </strong>
           </div>
           <div className="row" style={{ gap: 8 }}>
@@ -462,10 +465,13 @@ export const HomeView: React.FC = () => {
 
       {/* Active Live Room Banners if inside a hosted room */}
       {roomSession?.room ? (
-        <div className="card card-soft-primary row-between row-wrap">
+        <div className="card card-soft-primary row-between row-wrap stage-enter">
           <div>
             <strong className={isArabic ? 'arabic-text' : ''}>
-              {h.liveQuizBannerTitle(roomSession.roomCode, roomSession.room.quizTitle)}
+              ⚡ <bdi dir="ltr" className="mono">{roomSession.roomCode}</bdi> ·{' '}
+              <bdi dir={resolveTextDirection(roomSession.room.quizTitle)}>
+                {roomSession.room.quizTitle}
+              </bdi>
             </strong>
             <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
               {h.liveQuizBannerSub(roomSession.room.status, roomSession.players.length)}
@@ -482,10 +488,13 @@ export const HomeView: React.FC = () => {
       ) : null}
 
       {hostArcadeRoom ? (
-        <div className="card card-soft-mint row-between row-wrap">
+        <div className="card card-soft-mint row-between row-wrap stage-enter">
           <div>
             <strong className={isArabic ? 'arabic-text' : ''}>
-              {h.hostArcadeBannerTitle(hostArcadeRoom.roomCode, hostArcadeRoom.gameTitle)}
+              🎮 <bdi dir="ltr" className="mono">{hostArcadeRoom.roomCode}</bdi> ·{' '}
+              <bdi dir={resolveTextDirection(hostArcadeRoom.gameTitle)}>
+                {hostArcadeRoom.gameTitle}
+              </bdi>
             </strong>
             <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
               {h.hostArcadeBannerSub(
@@ -505,7 +514,7 @@ export const HomeView: React.FC = () => {
       ) : null}
 
       {speakingRoom ? (
-        <div className="card card-soft-amber row-between row-wrap">
+        <div className="card card-soft-amber row-between row-wrap stage-enter">
           <div>
             <strong className={isArabic ? 'arabic-text' : ''}>
               🎙️ <bdi dir="ltr" className="mono">{speakingRoom.roomCode}</bdi> ·{' '}
@@ -519,9 +528,14 @@ export const HomeView: React.FC = () => {
               </bdi>
             </strong>
             <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-              {isArabic
-                ? `الجولة ${speakingRoom.roundNumber}/${speakingRoom.totalRounds} · ${Object.keys(speakingRoom.players || {}).length} لاعب`
-                : `Round ${speakingRoom.roundNumber}/${speakingRoom.totalRounds} · ${Object.keys(speakingRoom.players || {}).length} player(s)`}
+              {isArabic ? (
+                <>
+                  الجولة <bdi dir="ltr" className="mono tabular-nums">{speakingRoom.roundNumber}/{speakingRoom.totalRounds}</bdi> ·{' '}
+                  {Object.keys(speakingRoom.players || {}).length} لاعب
+                </>
+              ) : (
+                `Round ${speakingRoom.roundNumber}/${speakingRoom.totalRounds} · ${Object.keys(speakingRoom.players || {}).length} player(s)`
+              )}
             </div>
           </div>
           <button
@@ -663,6 +677,11 @@ export const HomeView: React.FC = () => {
                       <bdi dir={resolveTextDirection(rm.title)}>{rm.title}</bdi> ·{' '}
                       <bdi dir={resolveTextDirection(rm.hostName)}>{rm.hostName}</bdi>
                     </span>
+                    {rm.playersCount > 0 ? (
+                      <span dir="ltr" className="xs mono tabular-nums muted" style={{ fontWeight: 700 }}>
+                        👥{rm.playersCount}
+                      </span>
+                    ) : null}
                   </button>
                 ))}
               </div>
@@ -697,7 +716,7 @@ export const HomeView: React.FC = () => {
         </button>
 
         {openSections.studios ? (
-          <div className="home-collapsible-body">
+          <div className="home-collapsible-body stage-enter">
             <div className="grid-modes">
               {MODE_TILE_CONFIGS.map((tile) => {
                 const tileCopy = h.modeTiles[tile.route];
@@ -746,7 +765,11 @@ export const HomeView: React.FC = () => {
           onClick={() => setMistakesOpen(false)}
           data-testid="mistakes-modal"
         >
-          <div className="modal-card stack-md" onClick={(e) => e.stopPropagation()}>
+          <div
+            dir={isArabic ? 'rtl' : 'ltr'}
+            className="modal-card stack-md stage-enter"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="row-between row-wrap">
               <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
                 {h.mistakesModalTitle(mistakes.length)}
@@ -782,7 +805,7 @@ export const HomeView: React.FC = () => {
                   <div key={m.id} className="mistake-row">
                     <div className="row-between row-wrap">
                       <div className="row" style={{ gap: 6 }}>
-                        <span className="badge-pill card-soft-secondary mono">{m.source}</span>
+                        <span dir="ltr" className="badge-pill card-soft-secondary mono">{m.source}</span>
                         <CefrBadge level={m.cefrLevel} />
                       </div>
                       <button
@@ -811,7 +834,8 @@ export const HomeView: React.FC = () => {
                         </span>
                         {m.userAnswer ? (
                           <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                            {h.pickedLabel(m.userAnswer)}
+                            {isArabic ? 'إجابتك: ' : 'You picked: '}
+                            <bdi dir={resolveTextDirection(m.userAnswer)}>{m.userAnswer}</bdi>
                           </span>
                         ) : null}
                       </div>

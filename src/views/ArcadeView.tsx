@@ -33,7 +33,7 @@ import {
 } from '../utils/randomization';
 import { ttsSpeaker } from '../services/speechMedia';
 import { isGenericVisitorName } from '../utils/visitorTracking';
-import { SpinWheelCanvas, WordStageCanvas } from '../components/Canvas3D';
+import { WordStageCanvas } from '../components/Canvas3D';
 import { InGameChatModal } from '../components/InGameChatModal';
 import { ArcadeTeamProgress } from '../components/ArcadeTeamProgress';
 import { AnimatedArcadeCanvas, type CanvasWave } from '../components/arcade/AnimatedArcadeCanvas';
@@ -48,8 +48,15 @@ import { ArcadeEvidenceStage } from '../components/arcade/ArcadeEvidenceStage';
 import { ArcadeVaultStage } from '../components/arcade/ArcadeVaultStage';
 import { ArcadeMemoryStage } from '../components/arcade/ArcadeMemoryStage';
 import { ArcadeMazeStage } from '../components/arcade/ArcadeMazeStage';
+import { ArcadeDetectiveStage } from '../components/arcade/ArcadeDetectiveStage';
+import { ArcadeDuelStage } from '../components/arcade/ArcadeDuelStage';
+import { ArcadeWheelStage } from '../components/arcade/ArcadeWheelStage';
 import { ArcadeGamificationHud } from '../components/arcade/ArcadeGamificationHud';
 import { ArcadeActiveHud, type ScorePopEvent } from '../components/arcade/ArcadeActiveHud';
+import { ChessGame } from '../components/arcade/games/ChessGame';
+import { SolitaireGame } from '../components/arcade/games/SolitaireGame';
+import { CardTableGame } from '../components/arcade/games/CardTableGame';
+import { TeamFormationGame } from '../components/arcade/games/TeamFormationGame';
 import { formatRoomErrorMessage } from '../utils/roomAccess';
 import { computeArcadeMiniGamePoints } from '../utils/activityRewards';
 import {
@@ -87,7 +94,13 @@ type ArcadeModeId =
   | 'AR_DETECTIVE'
   | 'AR_VAULT'
   | 'AR_DUEL'
+  | 'CHESS'
+  | 'SOLITAIRE'
+  | 'CARD_TABLE'
+  | 'TEAM_BUILDER'
   | RobloxModeId;
+
+const SELF_PACED_MODES = new Set<ArcadeModeId>(['CHESS', 'SOLITAIRE', 'CARD_TABLE', 'TEAM_BUILDER']);
 
 interface PoolWord {
   english: string;
@@ -134,8 +147,8 @@ function buildWordsPool(): PoolWord[] {
 
 interface ArcadeCardDef {
   id: ArcadeModeId;
-  lang: 'EN' | 'AR' | 'ROBLOX';
-  cat: 'BLITZ' | 'DETECTIVE' | 'MEMORY' | 'ROBLOX';
+  lang: 'EN' | 'AR' | 'ROBLOX' | 'TABLETOP';
+  cat: 'BLITZ' | 'DETECTIVE' | 'MEMORY' | 'ROBLOX' | 'TABLETOP';
   icon: string;
   title: string;
   titleAr?: string;
@@ -181,8 +194,9 @@ export const ArcadeView: React.FC = () => {
   const { playEvent: playSoundEffect, muted: sfxMuted } = useSoundEffects();
 
   const [activeMode, setActiveMode] = useState<ArcadeModeId | null>(null);
-  const [hubLang, setHubLang] = useState<'ALL' | 'EN' | 'ROBLOX' | 'AR'>('ALL');
-  const [hubCat, setHubCat] = useState<'ALL' | 'BLITZ' | 'DETECTIVE' | 'MEMORY' | 'ROBLOX'>('ALL');
+  const [tabletopResetKey, setTabletopResetKey] = useState(0);
+  const [hubLang, setHubLang] = useState<'ALL' | 'EN' | 'ROBLOX' | 'AR' | 'TABLETOP'>('ALL');
+  const [hubCat, setHubCat] = useState<'ALL' | 'BLITZ' | 'DETECTIVE' | 'MEMORY' | 'ROBLOX' | 'TABLETOP'>('ALL');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>(DifficultyLevel.MEDIUM);
   const [multiplayerPanel, setMultiplayerPanel] = useState<'NONE' | 'HOST' | 'JOIN'>('NONE');
   const [hostSetupMode, setHostSetupMode] = useState<ArcadeModeId>('ROBLOX_OBBY');
@@ -364,6 +378,10 @@ export const ArcadeView: React.FC = () => {
 
   const cards = useMemo<ArcadeCardDef[]>(
     () => [
+      { id: 'CHESS', lang: 'TABLETOP', cat: 'TABLETOP', icon: '♟️', title: 'Chess Club', titleAr: 'الشطرنج التفاعلي', desc: 'Play vs Easy/Medium Bot or 2P local with castling, en passant & undo', descAr: 'العب ضد الحاسوب أو لاعبَين مع كافة قوانين الشطرنج والتراجع', bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
+      { id: 'SOLITAIRE', lang: 'TABLETOP', cat: 'TABLETOP', icon: '🂠', title: 'Klondike Solitaire', titleAr: 'سوليتير الكلاسيكية', desc: 'Classic 52-card solitaire with Draw 1/3, smart auto-stack & undo', descAr: 'لعبة الـ 52 ورقة الكلاسيكية مع سحب 1 أو 3 وتكديس تلقائي', bg: 'var(--tertiary-soft)', ink: 'var(--on-tertiary-soft)' },
+      { id: 'CARD_TABLE', lang: 'TABLETOP', cat: 'TABLETOP', icon: '🃏', title: 'Card Table (8s & 21)', titleAr: 'طاولة الورق (8 و21)', desc: 'Crazy Eights vs bots with wild suits plus classic Blackjack 21', descAr: 'لعبة ثمانية المجنونة ضد الخصوم بالإضافة إلى بلاك جاك 21', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
+      { id: 'TEAM_BUILDER', lang: 'TABLETOP', cat: 'TABLETOP', icon: '👥', title: 'Teams Formation', titleAr: 'تشكيل الفرق', desc: 'Balanced or random snake draft, captains, swap tool & live scoreboard', descAr: 'توزيع متوازن أو عشوائي، اختيار قادة، نقل اللاعبين ولوحة نقاط', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
       { id: 'ROBLOX_OBBY', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🧱', title: 'Roblox Tower Obby', titleAr: 'برج روبلوكس التفاعلي', desc: 'Animated neon obby tower — answer clues to leap across 8 blocky stages!', descAr: 'أجب على الأسئلة لتقفز عبر 8 مراحل في برج النيون!', bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
       { id: 'ROBLOX_MM2', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🗡️', title: 'Roblox Murder Mystery 2', titleAr: 'غموض روبلوكس MM2', desc: 'Grab gold coins on map scenarios, scan clues & make the Sheriff shot!', descAr: 'اجمع العملات وافحص الأدلة لكشف المشتبه به!', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
       { id: 'ROBLOX_DOORS', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🚪', title: 'Roblox Doors Escape', titleAr: 'هروب أبواب روبلوكس', desc: 'Survive Rush flickers in 3D hallways & unlock Rooms 1 to 100!', descAr: 'انجُ من الممرات ثلاثية الأبعاد وافتح الأبواب من 1 إلى 100!', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
@@ -398,7 +416,11 @@ export const ArcadeView: React.FC = () => {
   );
 
   const featuredModeId = useMemo(
-    () => getDailyFeaturedModeId(cards.map((c) => c.id), todayDateKey()),
+    () =>
+      getDailyFeaturedModeId(
+        cards.filter((c) => !SELF_PACED_MODES.has(c.id)).map((c) => c.id),
+        todayDateKey()
+      ),
     [cards]
   );
   const featuredCard = useMemo(
@@ -538,6 +560,9 @@ export const ArcadeView: React.FC = () => {
       setScorePop(null);
       setHiddenIndices([]);
       setFrozenUntilMs(0);
+      if (SELF_PACED_MODES.has(modeId)) {
+        setTabletopResetKey((k) => k + 1);
+      }
       playGameSound('button-click');
 
       const enPool = shuffleAvoidingFirst(wordsPool, lastOpenerRef.current[modeId], (w) => w.english);
@@ -1429,6 +1454,59 @@ export const ArcadeView: React.FC = () => {
         );
       }
 
+      if (activeMode === 'CHESS') {
+        return (
+          <ChessGame
+            key={`chess-${tabletopResetKey}`}
+            isArabic={isArabic}
+            onSoundClick={() => sfx.playClick()}
+            onSoundSuccess={() => sfx.playSuccess()}
+            onSoundError={() => sfx.playError()}
+          />
+        );
+      }
+
+      if (activeMode === 'SOLITAIRE') {
+        return (
+          <SolitaireGame
+            key={`solitaire-${tabletopResetKey}`}
+            isArabic={isArabic}
+            onSoundClick={() => sfx.playClick()}
+            onSoundSuccess={() => sfx.playSuccess()}
+            onSoundError={() => sfx.playError()}
+          />
+        );
+      }
+
+      if (activeMode === 'CARD_TABLE') {
+        return (
+          <CardTableGame
+            key={`cards-${tabletopResetKey}`}
+            playerName={profile.displayName || 'You'}
+            isArabic={isArabic}
+            onSoundClick={() => sfx.playClick()}
+            onSoundSuccess={() => sfx.playSuccess()}
+            onSoundError={() => sfx.playError()}
+          />
+        );
+      }
+
+      if (activeMode === 'TEAM_BUILDER') {
+        const roomNames = hostArcadeRoom
+          ? Object.values(hostArcadeRoom.players || {}).map((p) => p.nickname).filter(Boolean)
+          : [];
+        return (
+          <TeamFormationGame
+            key={`teams-${tabletopResetKey}`}
+            isArabic={isArabic}
+            roomPlayerNames={roomNames}
+            onSoundClick={() => sfx.playClick()}
+            onSoundSuccess={() => sfx.playSuccess()}
+            onToast={toast}
+          />
+        );
+      }
+
       // 0) Roblox Animated Mini-Games (ROBLOX_OBBY, ROBLOX_MM2, ROBLOX_DOORS)
       if (activeMode === 'ROBLOX_OBBY' || activeMode === 'ROBLOX_MM2' || activeMode === 'ROBLOX_DOORS') {
         return (
@@ -1645,149 +1723,79 @@ export const ArcadeView: React.FC = () => {
 
       // 3) Detective (EN & AR)
       if (activeMode === 'DETECTIVE' || activeMode === 'AR_DETECTIVE') {
-        const chars = Array.from(detectiveTarget);
-        const allFound = chars.length > 0 && chars.every((c) => detectiveGuessed.includes(c));
-        const lost = detectiveWrong >= diffCfg.detectiveLives;
         return (
-          <div className="stack-md">
-            <div className="row-between">
-              <span className="badge-pill card-soft-secondary mono">
-                Lives: {Math.max(0, diffCfg.detectiveLives - detectiveWrong)}/{diffCfg.detectiveLives}
-              </span>
-              <div className="row">
-                {!isArabicMode ? (
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    aria-label="Hear target word"
-                    onClick={() => ttsSpeaker.speak(detectiveTarget)}
-                  >
-                    🔊
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="chip"
-                  disabled={detectiveHintUsed || allFound || lost}
-                  onClick={() => {
-                    const unguessed = chars.find((c) => !detectiveGuessed.includes(c));
-                    if (unguessed) {
-                      setDetectiveGuessed((prev) => [...prev, unguessed]);
-                      setDetectiveHintUsed(true);
-                      playSoundEffect('answer-reveal');
-                    }
-                  }}
-                >
-                  {isArabic ? '💡 تلميح' : '💡 Hint'}
-                </button>
-              </div>
-            </div>
-
-            <div className="card card-soft-primary bilingual-pair">
-              <span className="xs muted">{isArabic ? 'التلميح' : 'CLUE'}</span>
-              <div className="bilingual-split">
-                <span
-                  dir={resolveTextDirection(detectiveMeaning)}
-                  className={`card-title ${hasArabicChars(detectiveMeaning) ? 'arabic-text' : 'ltr-text'}`}
-                  style={{ margin: 0 }}
-                >
-                  {detectiveMeaning}
-                </span>
-                {detectiveClue ? (
-                  <span
-                    dir={resolveTextDirection(detectiveClue)}
-                    className={`small muted ${hasArabicChars(detectiveClue) ? 'arabic-text' : 'ltr-text'}`}
-                  >
-                    {detectiveClue}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-
-            <div className="row row-wrap" style={{ justifyContent: 'center', gap: 8 }} dir={isArabicMode ? 'rtl' : 'ltr'}>
-              {chars.map((ch, idx) => {
-                const shown = detectiveGuessed.includes(ch) || lost;
-                return (
-                  <div
-                    key={idx}
-                    className={`vault-cell ${shown ? (allFound ? 'hit' : 'filled') : ''}`}
-                    style={{ width: 42, height: 48 }}
-                  >
-                    {shown ? ch : ''}
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="alpha-pad" dir={isArabicMode ? 'rtl' : 'ltr'}>
-              {detectivePool.map((ch) => {
-                const picked = detectiveGuessed.includes(ch);
-                const hit = picked && detectiveTarget.includes(ch);
-                const miss = picked && !detectiveTarget.includes(ch);
-                return (
-                  <button
-                    key={ch}
-                    type="button"
-                    disabled={picked || allFound || lost}
-                    className={`alpha-key ${hit ? 'hit' : miss ? 'miss' : ''}`}
-                    onClick={() => {
-                      const nextGuessed = [...detectiveGuessed, ch];
-                      setDetectiveGuessed(nextGuessed);
-                      if (detectiveTarget.includes(ch)) {
-                        sfx.playSuccess();
-                        const letterPts = computeArcadeMiniGamePoints('BONUS', diffCfg.xpMultiplier);
-                        setScore((s) => s + letterPts);
-                        recordArcadeOutcome(true, letterPts, 1, `Letter match: ${ch}`);
-                        if (chars.every((c) => nextGuessed.includes(c))) {
-                          const decodePts = computeArcadeMiniGamePoints('CHALLENGE', diffCfg.xpMultiplier);
-                          const finalS = score + letterPts + decodePts;
-                          setScore(finalS);
-                          setCorrectCount(1);
-                          setTotalAnswered(1);
-                          recordArcadeOutcome(true, decodePts, 2, `Decoded ${detectiveTarget}`);
-                          void completeArcadeRun(
-                            isArabicMode ? 'كاشف الكلمة العربية' : 'Word Detective',
-                            finalS,
-                            Math.round(((diffCfg.detectiveLives - detectiveWrong) / diffCfg.detectiveLives) * 100),
-                            1,
-                            1
-                          );
-                        }
-                      } else {
-                        sfx.playError();
-                        const nextWrong = detectiveWrong + 1;
-                        setDetectiveWrong(nextWrong);
-                        recordArcadeOutcome(false, 0, 0, `Wrong letter: ${ch}`);
-                        if (nextWrong >= diffCfg.detectiveLives) {
-                          recordMistake({
-                            source: 'ARCADE',
-                            prompt: detectiveClue || detectiveMeaning,
-                            correctAnswer: detectiveTarget,
-                            userAnswer: nextGuessed.join(''),
-                            explanation: detectiveMeaning,
-                            cefrLevel: String(profile.learningLevel),
-                          });
-                          toast(
-                            isArabic ? `الكلمة كانت: ${detectiveTarget}` : `Word was: ${detectiveTarget}`,
-                            'error'
-                          );
-                          void completeArcadeRun(
-                            isArabicMode ? 'كاشف الكلمة العربية' : 'Word Detective',
-                            score,
-                            40,
-                            1,
-                            0
-                          );
-                        }
-                      }
-                    }}
-                  >
-                    {ch}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <ArcadeDetectiveStage
+            detectiveTarget={detectiveTarget}
+            detectiveMeaning={detectiveMeaning}
+            detectiveClue={detectiveClue}
+            detectiveGuessed={detectiveGuessed}
+            detectiveWrong={detectiveWrong}
+            detectiveLives={diffCfg.detectiveLives}
+            detectiveHintUsed={detectiveHintUsed}
+            detectivePool={detectivePool}
+            isArabicMode={isArabicMode}
+            isArabic={isArabic}
+            onHint={() => {
+              const chars = Array.from(detectiveTarget);
+              const unguessed = chars.find((c) => !detectiveGuessed.includes(c));
+              if (unguessed) {
+                setDetectiveGuessed((prev) => [...prev, unguessed]);
+                setDetectiveHintUsed(true);
+                playSoundEffect('answer-reveal');
+              }
+            }}
+            onPickLetter={(ch, chars) => {
+              const nextGuessed = [...detectiveGuessed, ch];
+              setDetectiveGuessed(nextGuessed);
+              if (detectiveTarget.includes(ch)) {
+                sfx.playSuccess();
+                const letterPts = computeArcadeMiniGamePoints('BONUS', diffCfg.xpMultiplier);
+                setScore((s) => s + letterPts);
+                recordArcadeOutcome(true, letterPts, 1, `Letter match: ${ch}`);
+                if (chars.every((c) => nextGuessed.includes(c))) {
+                  const decodePts = computeArcadeMiniGamePoints('CHALLENGE', diffCfg.xpMultiplier);
+                  const finalS = score + letterPts + decodePts;
+                  setScore(finalS);
+                  setCorrectCount(1);
+                  setTotalAnswered(1);
+                  recordArcadeOutcome(true, decodePts, 2, `Decoded ${detectiveTarget}`);
+                  void completeArcadeRun(
+                    isArabicMode ? 'كاشف الكلمة العربية' : 'Word Detective',
+                    finalS,
+                    Math.round(((diffCfg.detectiveLives - detectiveWrong) / diffCfg.detectiveLives) * 100),
+                    1,
+                    1
+                  );
+                }
+              } else {
+                sfx.playError();
+                const nextWrong = detectiveWrong + 1;
+                setDetectiveWrong(nextWrong);
+                recordArcadeOutcome(false, 0, 0, `Wrong letter: ${ch}`);
+                if (nextWrong >= diffCfg.detectiveLives) {
+                  recordMistake({
+                    source: 'ARCADE',
+                    prompt: detectiveClue || detectiveMeaning,
+                    correctAnswer: detectiveTarget,
+                    userAnswer: nextGuessed.join(''),
+                    explanation: detectiveMeaning,
+                    cefrLevel: String(profile.learningLevel),
+                  });
+                  toast(
+                    isArabic ? `الكلمة كانت: ${detectiveTarget}` : `Word was: ${detectiveTarget}`,
+                    'error'
+                  );
+                  void completeArcadeRun(
+                    isArabicMode ? 'كاشف الكلمة العربية' : 'Word Detective',
+                    score,
+                    40,
+                    1,
+                    0
+                  );
+                }
+              }
+            }}
+          />
         );
       }
 
@@ -2061,94 +2069,50 @@ export const ArcadeView: React.FC = () => {
         const round = duelRounds[duelIdx % Math.max(1, duelRounds.length)];
         if (!round) return null;
         return (
-          <div className="stack-md">
-            <div className="row-between">
-              <span className="badge-pill card-soft-secondary mono">⏱ {timeLeft}s</span>
-              <span className="mono" style={{ fontWeight: 800 }}>
-                {isArabic ? `النقاط: ${score} · 🔥${combo}x` : `Score: ${score} · 🔥${combo}x`}
-              </span>
-            </div>
-
-            {round.scenarioTitle ? (
-              <div className="scenario-briefing-card stack-xs" dir={isArabicMode ? 'rtl' : 'ltr'}>
-                <div className="row-between row-wrap">
-                  <strong className="small">{round.scenarioTitle}</strong>
-                  {round.caseTime ? <span className="badge-pill card-soft-amber">{round.caseTime}</span> : null}
-                </div>
-                {round.caseLocation ? <div className="xs muted">📍 {round.caseLocation}</div> : null}
-                {round.missionObjective ? (
-                  <div className="xs" style={{ fontWeight: 800, color: 'var(--primary)' }}>
-                    🎯 {round.missionObjective}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            <div className="card card-soft-primary stack-xs" dir={isArabicMode ? 'rtl' : 'ltr'}>
-              <span className="xs muted">{isArabicMode ? 'اختر الإجابة الدقيقة' : 'SPOT THE ODD CLUE'}</span>
-              <h2
-                dir={resolveTextDirection(round.prompt)}
-                className={`card-title ${hasArabicChars(round.prompt) ? 'arabic-text' : 'ltr-text'}`}
-                style={{ margin: 0 }}
-              >
-                {round.prompt}
-              </h2>
-            </div>
-            <div className="grid-2" dir={isArabicMode ? 'rtl' : 'ltr'} key={`duel-grid-${duelIdx}`}>
-              {round.opts.map((opt, idx) => (
-                <button
-                  key={`duel-${duelIdx}-${idx}`}
-                  type="button"
-                  dir={resolveTextDirection(opt)}
-                  disabled={hiddenIndices.includes(idx)}
-                  className={`btn btn-outline ${hasArabicChars(opt) ? 'arabic-text' : 'ltr-text'}`}
-                  style={{
-                    minHeight: 58,
-                    opacity: hiddenIndices.includes(idx) ? 0.25 : 1,
-                    whiteSpace: 'normal',
-                  }}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    setHiddenIndices([]);
-                    setTotalAnswered((n) => n + 1);
-                    if (idx === round.oddIndex) {
-                      sfx.playSuccess();
-                      const nextC = combo + 1;
-                      setCombo(nextC);
-                      setBestCombo((b) => Math.max(b, nextC));
-                      setCorrectCount((c) => c + 1);
-                      const pts = computeArcadeMiniGamePoints('STANDARD', diffCfg.xpMultiplier, { streak: nextC });
-                      setScore((s) => s + pts);
-                      const tier = getComboMultiplierInfo(nextC);
-                      flashScorePop(
-                        tier.isFever ? `🔥 +${pts} FEVER 3×!` : `+${pts}`,
-                        tier.isFever ? 'fever' : 'hit'
-                      );
-                      recordArcadeOutcome(true, pts, nextC, round.scenarioTitle || 'Duel hit');
-                    } else {
-                      sfx.playError();
-                      setCombo(0);
-                      flashScorePop(isArabic ? 'خطأ!' : 'MISS', 'miss');
-                      recordArcadeOutcome(false, 0, 0, round.scenarioTitle || 'Duel miss');
-                      recordMistake({
-                        source: 'ARCADE',
-                        prompt: round.prompt,
-                        correctAnswer: round.opts[round.oddIndex] || '',
-                        userAnswer: opt,
-                        explanation: round.explanation,
-                        cefrLevel: String(profile.learningLevel),
-                      });
-                      toast(round.explanation, 'error');
-                    }
-                    setDuelIdx((i) => i + 1);
-                  }}
-                >
-                  <span className="badge-pill card-soft-primary mono" style={{ marginInlineEnd: 6 }}>{idx + 1}</span>
-                  {opt}
-                </button>
-              ))}
-            </div>
-          </div>
+          <ArcadeDuelStage
+            round={round}
+            duelIdx={duelIdx}
+            timeLeft={timeLeft}
+            score={score}
+            combo={combo}
+            hiddenIndices={hiddenIndices}
+            isArabicMode={isArabicMode}
+            isArabic={isArabic}
+            onSelectOption={(idx, opt) => {
+              setHiddenIndices([]);
+              setTotalAnswered((n) => n + 1);
+              if (idx === round.oddIndex) {
+                sfx.playSuccess();
+                const nextC = combo + 1;
+                setCombo(nextC);
+                setBestCombo((b) => Math.max(b, nextC));
+                setCorrectCount((c) => c + 1);
+                const pts = computeArcadeMiniGamePoints('STANDARD', diffCfg.xpMultiplier, { streak: nextC });
+                setScore((s) => s + pts);
+                const tier = getComboMultiplierInfo(nextC);
+                flashScorePop(
+                  tier.isFever ? `🔥 +${pts} FEVER 3×!` : `+${pts}`,
+                  tier.isFever ? 'fever' : 'hit'
+                );
+                recordArcadeOutcome(true, pts, nextC, round.scenarioTitle || 'Duel hit');
+              } else {
+                sfx.playError();
+                setCombo(0);
+                flashScorePop(isArabic ? 'خطأ!' : 'MISS', 'miss');
+                recordArcadeOutcome(false, 0, 0, round.scenarioTitle || 'Duel miss');
+                recordMistake({
+                  source: 'ARCADE',
+                  prompt: round.prompt,
+                  correctAnswer: round.opts[round.oddIndex] || '',
+                  userAnswer: opt,
+                  explanation: round.explanation,
+                  cefrLevel: String(profile.learningLevel),
+                });
+                toast(round.explanation, 'error');
+              }
+              setDuelIdx((i) => i + 1);
+            }}
+          />
         );
       }
 
@@ -2221,89 +2185,69 @@ export const ArcadeView: React.FC = () => {
       if (activeMode === 'WHEEL') {
         const wheelTwists = isArabic
           ? [
-              'تحدٍ إضافي: أجب بجملة إنجليزية كاملة في أقل من 10 ثوانٍ!',
-              'تحدٍ إضافي: تحدَّ زميلك بجانبك لكسر سلسلتك!',
-              'تحدٍ إضافي: أضف ترجمة عربية واحدة بعد إنهاء التحدي!',
-              'تحدٍ إضافي: تحدّث بحماس المحققين لنيل تصفيق النادي!',
+              'تحدٍ: أجب بجملة كاملة خلال 10 ثوانٍ.',
+              'تحدٍ: تحدَّ زميلك لكسر سلسلتك.',
+              'تحدٍ: أضف ترجمة عربية واحدة.',
+              'تحدٍ: تحدّث بحماس المحققين!',
             ]
           : [
-              'Bonus Twist: Answer using a full English sentence in under 10 seconds!',
-              'Bonus Twist: Challenge the teammate sitting next to you to beat your streak!',
-              'Bonus Twist: Add one Arabic translation after completing the prompt!',
-              'Bonus Twist: Speak with dramatic detective energy for extra club cheers!',
+              'Twist: Answer in a full sentence under 10s.',
+              'Twist: Challenge a teammate to beat your streak.',
+              'Twist: Add one Arabic translation.',
+              'Twist: Deliver it like a detective!',
             ];
         return (
-          <div className="stack-md" style={{ alignItems: 'center' }} dir={isArabic ? 'rtl' : 'ltr'}>
-            <SpinWheelCanvas slices={wheelSlices} rotationDeg={wheelRot} size={280} />
-            <button
-              type="button"
-              className="btn btn-primary btn-lg"
-              disabled={wheelSpinning}
-              onClick={() => {
-                setWheelSpinning(true);
-                sfx.playClick();
-                let pickedIdx = Math.floor(Math.random() * wheelSlices.length);
-                if (wheelSlices.length > 1 && wheelSlice && wheelSlices[pickedIdx]?.title === wheelSlice.title) {
-                  pickedIdx = (pickedIdx + 1) % wheelSlices.length;
-                }
-                const sliceDeg = 360 / wheelSlices.length;
-                const extra = 720 + (360 - pickedIdx * sliceDeg - sliceDeg / 2);
-                const targetRot = wheelRot + extra;
-                setWheelRot(targetRot);
-                arcadeTimerRef.current = window.setTimeout(() => {
-                  setWheelSpinning(false);
-                  const chosen = wheelSlices[pickedIdx];
-                  setWheelSlice(chosen);
-                  setWheelTwistNote(wheelTwists[Math.floor(Math.random() * wheelTwists.length)]);
-                  playSoundEffect('game-win');
-                  triggerConfetti();
-                  const wheelPts = computeArcadeMiniGamePoints('BONUS', diffCfg.xpMultiplier, {
-                    bonusFlat: chosen.bonusXp * 4,
-                  });
-                  setScore((s) => s + wheelPts);
-                  setGamification((prev) =>
-                    recordArcadeRunResult(prev, {
-                      modeId: 'WHEEL',
-                      score: wheelPts,
-                      accuracyPct: 100,
-                      correctCount: 1,
-                      bestCombo: 1,
-                      featuredModeId: featuredModeIdRef.current,
-                    }).nextState
-                  );
-                  recordArcadeOutcome(true, wheelPts, 1, `Wheel: ${chosen.title}`);
-                  void awardActivity({
-                    activityType: ActivityType.GAME,
-                    title: isArabic ? `عجلة الحظ · ${chosen.title}` : `Spin Wheel · ${chosen.title}`,
-                    cefrLevel: profile.learningLevel,
+          <ArcadeWheelStage
+            wheelSlices={wheelSlices}
+            wheelRot={wheelRot}
+            wheelSpinning={wheelSpinning}
+            wheelSlice={wheelSlice}
+            wheelTwistNote={wheelTwistNote}
+            isArabic={isArabic}
+            onSpin={() => {
+              setWheelSpinning(true);
+              sfx.playClick();
+              let pickedIdx = Math.floor(Math.random() * wheelSlices.length);
+              if (wheelSlices.length > 1 && wheelSlice && wheelSlices[pickedIdx]?.title === wheelSlice.title) {
+                pickedIdx = (pickedIdx + 1) % wheelSlices.length;
+              }
+              const sliceDeg = 360 / wheelSlices.length;
+              const extra = 720 + (360 - pickedIdx * sliceDeg - sliceDeg / 2);
+              const targetRot = wheelRot + extra;
+              setWheelRot(targetRot);
+              arcadeTimerRef.current = window.setTimeout(() => {
+                setWheelSpinning(false);
+                const chosen = wheelSlices[pickedIdx];
+                setWheelSlice(chosen);
+                setWheelTwistNote(wheelTwists[Math.floor(Math.random() * wheelTwists.length)]);
+                playSoundEffect('game-win');
+                triggerConfetti();
+                const wheelPts = computeArcadeMiniGamePoints('BONUS', diffCfg.xpMultiplier, {
+                  bonusFlat: chosen.bonusXp * 4,
+                });
+                setScore((s) => s + wheelPts);
+                setGamification((prev) =>
+                  recordArcadeRunResult(prev, {
+                    modeId: 'WHEEL',
                     score: wheelPts,
-                    xpDelta: chosen.bonusXp,
-                    arcadePlayed: true,
-                  });
-                }, 850);
-              }}
-            >
-              {wheelSpinning
-                ? isArabic ? 'جاري التدوير...' : 'Spinning...'
-                : isArabic ? '🎡 أدر العجلة!' : '🎡 Spin the Wheel!'}
-            </button>
-            {wheelSlice ? (
-              <div className="card card-soft-mint stack-xs" style={{ width: '100%' }}>
-                <div className="row-between">
-                  <strong className="card-title">{wheelSlice.title}</strong>
-                  <span className="badge-pill card-soft-amber">+{wheelSlice.bonusXp} XP</span>
-                </div>
-                <p className="small" style={{ margin: 0 }}>
-                  {wheelSlice.challengePrompt}
-                </p>
-                {wheelTwistNote ? (
-                  <span className="xs muted" style={{ fontWeight: 700 }}>
-                    🎲 {wheelTwistNote}
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+                    accuracyPct: 100,
+                    correctCount: 1,
+                    bestCombo: 1,
+                    featuredModeId: featuredModeIdRef.current,
+                  }).nextState
+                );
+                recordArcadeOutcome(true, wheelPts, 1, `Wheel: ${chosen.title}`);
+                void awardActivity({
+                  activityType: ActivityType.GAME,
+                  title: isArabic ? `عجلة الحظ · ${chosen.title}` : `Spin Wheel · ${chosen.title}`,
+                  cefrLevel: profile.learningLevel,
+                  score: wheelPts,
+                  xpDelta: chosen.bonusXp,
+                  arcadePlayed: true,
+                });
+              }, 850);
+            }}
+          />
         );
       }
 
@@ -2440,7 +2384,7 @@ export const ArcadeView: React.FC = () => {
         </div>
 
         {renderHostLiveHud()}
-        {!finished && activeMode !== 'WHEEL' ? (
+        {!finished && activeMode !== 'WHEEL' && !SELF_PACED_MODES.has(activeMode) ? (
           <ArcadeActiveHud
             modeId={activeMode}
             combo={combo}

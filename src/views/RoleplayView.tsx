@@ -156,7 +156,7 @@ export const RoleplayView: React.FC = () => {
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!genTopic.trim()) {
-      toast(tr('Enter a roleplay scene topic first.', 'أدخل فكرة المشهد التمثيلي أولاً.'), 'info');
+      toast(tr('Enter a scene idea first.', 'أدخل فكرة المشهد أولاً.'), 'info');
       return;
     }
     setGenerating(true);
@@ -220,8 +220,8 @@ export const RoleplayView: React.FC = () => {
     if (!spokenText.trim()) {
       toast(
         tr(
-          'Speak into the microphone or type your response first.',
-          'تحدّث عبر الميكروفون أو اكتب إجابتك أولاً.'
+          'Speak or type your reply first.',
+          'تحدّث أو اكتب ردك أولاً.'
         ),
         'error'
       );
@@ -324,9 +324,9 @@ export const RoleplayView: React.FC = () => {
       />
 
       {/* Scene Generator */}
-      <form onSubmit={handleGenerate} className="card card-soft-primary stack-sm">
+      <form onSubmit={handleGenerate} className="card card-soft-primary stack-sm stage-enter">
         <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-          {tr('Generate Custom Roleplay Scene', 'إنشاء مشهد تمثيلي مخصص')}
+          {tr('New Custom Scene', 'مشهد تمثيلي جديد')}
         </h2>
         <div className="grid-2">
           <input
@@ -373,7 +373,7 @@ export const RoleplayView: React.FC = () => {
           disabled={generating}
         >
           {generating
-            ? tr('Drafting Dialogue...', 'جارٍ إعداد الحوار...')
+            ? tr('Creating…', 'جارٍ الإنشاء…')
             : tr('✨ Create Scene', '✨ إنشاء المشهد')}
         </button>
       </form>
@@ -386,6 +386,7 @@ export const RoleplayView: React.FC = () => {
               <button
                 key={lvl}
                 type="button"
+                aria-pressed={levelFilter === lvl}
                 data-testid={`roleplay-level-${lvl}`}
                 className={`chip ${levelFilter === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => {
@@ -411,6 +412,7 @@ export const RoleplayView: React.FC = () => {
 
           <button
             type="button"
+            aria-pressed={showArabicHints}
             data-testid="roleplay-arabic-hints-toggle"
             className={`chip ${showArabicHints ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => {
@@ -419,8 +421,8 @@ export const RoleplayView: React.FC = () => {
             }}
           >
             {showArabicHints
-              ? tr('Arabic Hints & Audio: ON', 'التلميحات والصوت العربي: مفعّل')
-              : tr('Arabic Hints & Audio: OFF', 'التلميحات والصوت العربي: متوقف')}
+              ? tr('Arabic Hints: ON', 'تلميحات عربية: مفعّل')
+              : tr('Arabic Hints: OFF', 'تلميحات عربية: متوقف')}
           </button>
         </div>
 
@@ -457,8 +459,32 @@ export const RoleplayView: React.FC = () => {
         </div>
       </div>
 
-      {scenario ? (
-        <div className="stack-md">
+      {filteredScenarios.length === 0 ? (
+        <div
+          className="card stack-sm stage-enter"
+          data-testid="roleplay-empty-level"
+          style={{ textAlign: 'center', alignItems: 'center', padding: '28px 18px' }}
+        >
+          <span aria-hidden="true" style={{ fontSize: '1.8rem' }}>🎭</span>
+          <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+            {tr(`No ${levelFilter} scenes yet.`, `لا مشاهد بمستوى ${levelFilter} بعد.`)}
+          </strong>
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+            {tr('Create one above or view all levels.', 'أنشئ مشهداً بالأعلى أو اعرض كل المستويات.')}
+          </span>
+          <button
+            type="button"
+            className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => {
+              sfx.playClick();
+              setLevelFilter('ALL');
+            }}
+          >
+            {tr('Show All Levels', 'عرض كل المستويات')}
+          </button>
+        </div>
+      ) : scenario ? (
+        <div key={scenario.id} className="stack-md stage-enter">
           <section className="card stack-sm">
             <div className="row-between row-wrap">
               <div>
@@ -495,6 +521,7 @@ export const RoleplayView: React.FC = () => {
               <div className="row-wrap">
                 <button
                   type="button"
+                  aria-pressed={userRole === 'A'}
                   className={`chip ${userRole === 'A' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                   onClick={() => setUserRole('A')}
                 >
@@ -503,11 +530,12 @@ export const RoleplayView: React.FC = () => {
                       الدور أ: <bdi dir="auto">{scenario.roleAName}</bdi>
                     </>
                   ) : (
-                    `Play Role A: ${scenario.roleAName}`
+                    `Role A: ${scenario.roleAName}`
                   )}
                 </button>
                 <button
                   type="button"
+                  aria-pressed={userRole === 'B'}
                   className={`chip ${userRole === 'B' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                   onClick={() => setUserRole('B')}
                 >
@@ -516,7 +544,7 @@ export const RoleplayView: React.FC = () => {
                       الدور ب: <bdi dir="auto">{scenario.roleBName}</bdi>
                     </>
                   ) : (
-                    `Play Role B: ${scenario.roleBName}`
+                    `Role B: ${scenario.roleBName}`
                   )}
                 </button>
               </div>
@@ -529,14 +557,15 @@ export const RoleplayView: React.FC = () => {
                     setTwistIdx((i) => (i + 1) % scenario.plotTwists.length);
                   }}
                 >
-                  {tr('🎭 Plot Twist!', '🎭 مفاجأة في القصة!')}
+                  {tr('🎭 Plot Twist', '🎭 مفاجأة')}
                 </button>
               ) : null}
             </div>
 
             {twistIdx >= 0 && scenario.plotTwists[twistIdx] ? (
               <div
-                className="card card-soft-amber small"
+                key={`twist-${twistIdx}`}
+                className="card card-soft-amber small stage-enter"
                 dir={resolveTextDirection(scenario.plotTwists[twistIdx])}
                 style={{ fontWeight: 700 }}
               >
@@ -609,6 +638,7 @@ export const RoleplayView: React.FC = () => {
                       ) : null}
                       <button
                         type="button"
+                        aria-pressed={targetLineIndex === idx}
                         className={`chip ${targetLineIndex === idx ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                         onClick={() => {
                           setTargetLineIndex(idx);
@@ -618,7 +648,7 @@ export const RoleplayView: React.FC = () => {
                         }}
                       >
                         {activePracticedLines.includes(idx) ? '✓ ' : '🎤 '}
-                        {tr('Practice Line', 'تدرّب على الجملة')}
+                        {tr('Practice', 'تدرّب')}
                       </button>
                     </div>
                   </div>

@@ -11,10 +11,7 @@ import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
 import { useSoundEffects } from '../hooks/useSoundEffects';
 import { ARABIC_QUIZ_PACKS, QUIZ_PACKS } from '../data/curatedContent';
-import {
-  DIFFICULTY_CONFIG,
-  avatarColorForTag,
-} from '../utils/constants';
+import { DIFFICULTY_CONFIG } from '../utils/constants';
 import {
   annotateStandingsMomentum,
   buildRevealLeaderboardStandings,
@@ -44,22 +41,15 @@ import { RequestAccessModal } from '../components/RequestAccessModal';
 import { QuizHubControls } from '../components/quiz/QuizHubControls';
 import { SoloBlitzStage, type SoloBlitzRunState } from '../components/quiz/SoloBlitzStage';
 import { isGenericVisitorName } from '../utils/visitorTracking';
-import {
-  encodeStickerMessage,
-  hasArabicChars,
-  parseStickerMessage,
-  resolveTextDirection,
-} from '../utils/gameLogic';
+import { resolveTextDirection } from '../utils/gameLogic';
 import {
   shouldCelebrateLiveQuizRound,
   shouldCelebrateSoloQuizAction,
 } from '../utils/confetti';
 import { downloadQuizCsv, parseKahootCsv } from '../services/csvQuiz';
-import { ttsSpeaker } from '../services/speechMedia';
 import { AppHeroBanner } from '../components/CefrBadge';
 import { QuizGeneratorCard } from '../components/QuizGeneratorCard';
 import { QuizEditorStudio } from '../components/QuizEditorStudio';
-import { FormattedText } from '../components/FormattedText';
 import {
   buildQuizRecapCsv,
   buildQuizRecapText,
@@ -68,8 +58,13 @@ import {
   slugifyRecapFilename,
 } from '../utils/sessionRecap';
 import { stripRichTextFormatting } from '../utils/richText';
-import { StickerBubble, StickerPickerDrawer } from '../components/Stickers';
 import { QuizPodiumPhase, QuizRevealPhase } from '../components/quiz/QuizRevealAndPodium';
+import { QuizRoomBanner } from '../components/quiz/QuizRoomBanner';
+import { QuizRoomSidebar } from '../components/quiz/QuizRoomSidebar';
+import {
+  QuizLobbyPanel,
+  QuizQuestionPanel,
+} from '../components/quiz/QuizLobbyAndQuestionPanels';
 
 const KAHOOT_SHAPES = ['▲', '◆', '●', '■'];
 
@@ -80,19 +75,6 @@ const TYPE_META: Record<QuizQuestionType, { label: string; icon: string; badgeCl
   TYPE_ANSWER: { label: 'Type Answer', icon: '⌨️', badgeClass: 'quiz-type-badge-type' },
   POLL: { label: 'Live Poll', icon: '📊', badgeClass: 'quiz-type-badge-poll' },
 };
-
-function slideAccentClass(accent?: QuizQuestion['slideAccent']): string {
-  switch (accent) {
-    case 'MINT':
-      return 'quiz-slide-accent-mint';
-    case 'AMBER':
-      return 'quiz-slide-accent-amber';
-    case 'CORAL':
-      return 'quiz-slide-accent-coral';
-    default:
-      return 'quiz-slide-accent-indigo';
-  }
-}
 
 type SoloRunState = SoloBlitzRunState;
 
@@ -1094,232 +1076,64 @@ export const QuizArenaView: React.FC = () => {
 
     return (
       <div
+        dir={isArabic ? 'rtl' : 'ltr'}
         className="stack-lg"
         data-testid="live-quiz-room"
       >
         {/* Prominent Host/Player PIN Control Header */}
-        {(() => {
-          const kickablePlayers = players.filter((p) => {
-            const pUid = p.playerUid || p.uid;
-            return pUid !== room.hostUid && pUid !== currentUid;
-          });
-          return (
-            <div className="host-pin-hero" data-testid="quiz-host-banner">
-              <div className="host-pin-hero-top">
-                <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: 1 }}>
-                  <div className="row-wrap">
-                    <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-                      {isHost ? '🎙️ HOST STAGE' : '🙋 PLAYER STAGE'}
-                    </span>
-                    <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-                      {room.cefrLevel} · {roomSession.mode}
-                    </span>
-                    {room.isStoryline ? (
-                      <span className="badge-pill" style={{ background: 'rgba(251,191,36,0.28)', color: '#FFFFFF' }}>
-                        📖 STORYLINE
-                      </span>
-                    ) : null}
-                    <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-                      👥 {players.length} joined
-                    </span>
-                    {room.locked ? (
-                      <span
-                        className="badge-pill"
-                        data-testid="room-locked-badge"
-                        style={{
-                          background: 'rgba(255, 214, 102, 0.94)',
-                          color: '#3A2500',
-                          fontWeight: 800,
-                        }}
-                      >
-                        🔒 Locked
-                      </span>
-                    ) : null}
-                  </div>
-                  <h1
-                    dir={resolveTextDirection(room.quizTitle)}
-                    className={`section-title ${hasArabicChars(room.quizTitle) ? 'arabic-text' : 'bidi-auto'}`}
-                    style={{ margin: 0, color: '#FFFFFF' }}
-                  >
-                    {room.quizTitle}
-                  </h1>
-                </div>
-
-                <div className="row-wrap" style={{ alignItems: 'center' }}>
-                  <div className="host-pin-code" data-testid="live-room-pin">
-                    {room.roomCode}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm host-banner-ghost-btn"
-                    data-testid="host-banner-sync-btn"
-                    disabled={syncingRoom}
-                    onClick={async () => {
-                      setSyncingRoom(true);
-                      try {
-                        await syncQuizRoomNow(false);
-                      } finally {
-                        setSyncingRoom(false);
-                      }
-                    }}
-                  >
-                    {syncingRoom
-                      ? isArabic
-                        ? '↻ جارٍ التحديث…'
-                        : '↻ Syncing…'
-                      : isArabic
-                      ? '↻ مزامنة'
-                      : '↻ Sync'}
-                  </button>
-                  {isHost ? (
-                    <>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${room.locked ? 'btn-amber' : 'host-banner-ghost-btn'}`}
-                        data-testid="host-banner-lock-toggle-btn"
-                        aria-pressed={Boolean(room.locked)}
-                        onClick={() => void toggleRoomLock()}
-                      >
-                        {room.locked
-                          ? isArabic
-                            ? '🔒 فتح الغرفة'
-                            : '🔒 Unlock Room'
-                          : isArabic
-                          ? '🔓 قفل الغرفة'
-                          : '🔓 Lock Room'}
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${hostManageOpen ? 'btn-amber' : 'host-banner-ghost-btn'}`}
-                        data-testid="host-banner-kick-menu-btn"
-                        aria-expanded={hostManageOpen}
-                        onClick={() => setHostManageOpen((prev) => !prev)}
-                      >
-                        {isArabic ? `🚫 إزالة (${kickablePlayers.length})` : `🚫 Kick (${kickablePlayers.length})`}
-                      </button>
-                    </>
-                  ) : null}
-                  {roomSession.mode === 'LOCAL' && isHost ? (
-                    <button
-                      type="button"
-                      className="btn btn-mint btn-sm"
-                      disabled={bridgingCloud}
-                      onClick={async () => {
-                        if (isOfflineMode) {
-                          setCloudPromptAction({ kind: 'BRIDGE' });
-                          return;
-                        }
-                        setBridgingCloud(true);
-                        try {
-                          await connectLocalQuizRoomToCloud();
-                        } catch (err) {
-                          if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
-                            setCloudPromptAction({ kind: 'BRIDGE' });
-                          } else {
-                            toast(formatRoomErrorMessage(err, 'Could not connect room to Cloud.'), 'error');
-                          }
-                        } finally {
-                          setBridgingCloud(false);
-                        }
-                      }}
-                      data-testid="quiz-connect-cloud-btn"
-                    >
-                      {bridgingCloud ? 'Connecting...' : '☁️ Connect to Cloud'}
-                    </button>
-                  ) : null}
-                  <button
-                    type="button"
-                    className="btn btn-sm host-banner-ghost-btn"
-                    onClick={handleCopyPin}
-                  >
-                    {copiedPin ? '✓ Copied!' : '📋 Copy PIN'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger-soft btn-sm"
-                    onClick={() => void leaveRoom()}
-                  >
-                    {isHost ? 'Close Room' : 'Leave Room'}
-                  </button>
-                </div>
-              </div>
-
-              {isHost && hostManageOpen ? (
-                <div className="host-banner-kick-drawer" data-testid="host-banner-kick-drawer">
-                  <div className="row-between row-wrap" style={{ gap: 8 }}>
-                    <span className="xs" style={{ fontWeight: 800, color: 'rgba(255,255,255,0.94)' }}>
-                      {kickablePlayers.length === 0
-                        ? 'No players to remove yet.'
-                        : `Manage active players (${kickablePlayers.length}) — tap twice to confirm removal:`}
-                    </span>
-                    <div className="row" style={{ gap: 6 }}>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${room.locked ? 'btn-mint' : 'btn-amber'}`}
-                        onClick={() => void toggleRoomLock()}
-                      >
-                        {room.locked ? '🔓 Open Room' : '🔒 Lock Now'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-sm host-banner-ghost-btn"
-                        onClick={() => setHostManageOpen(false)}
-                      >
-                        Done
-                      </button>
-                    </div>
-                  </div>
-                  {kickablePlayers.length > 0 ? (
-                    <div className="row-wrap" style={{ gap: 8 }}>
-                      {kickablePlayers.map((p) => {
-                        const pUid = p.playerUid || p.uid;
-                        const isConfirming = confirmKickUid === pUid;
-                        return (
-                          <div key={pUid} className="host-banner-player-chip">
-                            <span
-                              style={{
-                                width: 9,
-                                height: 9,
-                                borderRadius: '50%',
-                                background: avatarColorForTag(p.avatarColor),
-                                display: 'inline-block',
-                                flexShrink: 0,
-                              }}
-                            />
-                            <span dir={resolveTextDirection(p.nickname)} className="xs bidi-auto" style={{ fontWeight: 700, color: '#FFFFFF' }}>
-                              {p.nickname}
-                            </span>
-                            <button
-                              type="button"
-                              className={`btn btn-sm lb-kick-btn ${isConfirming ? 'btn-danger-soft' : 'host-banner-ghost-btn'}`}
-                              data-testid={`host-banner-kick-${pUid}`}
-                              aria-label={isConfirming ? `Confirm kicking ${p.nickname}` : `Kick ${p.nickname}`}
-                              onClick={() => {
-                                if (isConfirming) {
-                                  setConfirmKickUid(null);
-                                  void kickRoomPlayer(pUid, p.nickname);
-                                } else {
-                                  setConfirmKickUid(pUid);
-                                }
-                              }}
-                            >
-                              {isConfirming ? 'Confirm Kick?' : 'Kick'}
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          );
-        })()}
+        <QuizRoomBanner
+          room={room}
+          players={players}
+          mode={roomSession.mode}
+          isHost={isHost}
+          isArabic={isArabic}
+          currentUid={currentUid}
+          syncingRoom={syncingRoom}
+          bridgingCloud={bridgingCloud}
+          copiedPin={copiedPin}
+          hostManageOpen={hostManageOpen}
+          confirmKickUid={confirmKickUid}
+          onSyncNow={() => {
+            setSyncingRoom(true);
+            void syncQuizRoomNow(false).finally(() => setSyncingRoom(false));
+          }}
+          onToggleRoomLock={() => void toggleRoomLock()}
+          onToggleManageOpen={() => setHostManageOpen((prev) => !prev)}
+          onCloseManage={() => setHostManageOpen(false)}
+          onConnectToCloud={() => {
+            if (isOfflineMode) {
+              setCloudPromptAction({ kind: 'BRIDGE' });
+              return;
+            }
+            setBridgingCloud(true);
+            void connectLocalQuizRoomToCloud()
+              .catch((err) => {
+                if (err instanceof Error && err.message === 'CLOUD_SIGN_IN_REQUIRED') {
+                  setCloudPromptAction({ kind: 'BRIDGE' });
+                } else {
+                  toast(formatRoomErrorMessage(err, 'Could not connect room to Cloud.'), 'error');
+                }
+              })
+              .finally(() => setBridgingCloud(false));
+          }}
+          onCopyPin={handleCopyPin}
+          onLeaveRoom={() => void leaveRoom()}
+          onSetConfirmKickUid={setConfirmKickUid}
+          onKickPlayer={(uid, nick) => void kickRoomPlayer(uid, nick)}
+        />
 
         {roomSession.mode === 'LOCAL' && !isHost && room.bridgedCloudPin ? (
-          <div className="cloud-bridge-banner">
+          <div className={`cloud-bridge-banner stage-enter ${isArabic ? 'arabic-text' : ''}`}>
             <span className="small" style={{ fontWeight: 700 }}>
-              ☁️ Host connected this room to Cloud (<span className="mono">{room.bridgedCloudPin}</span>)!
+              {isArabic ? (
+                <>
+                  ☁️ قام المضيف بربط هذه الغرفة بالسحابة (<bdi dir="ltr" className="mono">{room.bridgedCloudPin}</bdi>)!
+                </>
+              ) : (
+                <>
+                  ☁️ Host connected this room to Cloud (<span className="mono" dir="ltr">{room.bridgedCloudPin}</span>)!
+                </>
+              )}
             </span>
             <button
               type="button"
@@ -1337,7 +1151,7 @@ export const QuizArenaView: React.FC = () => {
                 }
               }}
             >
-              Switch to Cloud Room →
+              {isArabic ? '← الانتقال إلى الغرفة السحابية' : 'Switch to Cloud Room →'}
             </button>
           </div>
         ) : null}
@@ -1388,520 +1202,74 @@ export const QuizArenaView: React.FC = () => {
           <div className="stack-md">
             {/* LOBBY PHASE */}
             {room.status === RoomStatus.LOBBY ? (
-              <div className="stack-md">
-                <div className="card stack-md">
-                  <div className="row-between row-wrap">
-                    <div>
-                      <h2 className="card-title" style={{ margin: 0 }}>
-                        Waiting Lobby ({players.length} joined)
-                      </h2>
-                      <span className="small muted">
-                        {room.questions.length} items ready · Share PIN <strong className="mono">{room.roomCode}</strong>
-                      </span>
-                    </div>
-                    {isHost ? (
-                      <div className="row-wrap" style={{ gap: 8 }}>
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${room.locked ? 'btn-amber' : 'btn-outline'}`}
-                          data-testid="room-lock-toggle-lobby-btn"
-                          onClick={() => void toggleRoomLock()}
-                        >
-                          {room.locked ? '🔒 Unlock Room' : '🔓 Lock Room'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-mint"
-                          onClick={() => {
-                            play('quiz-transition');
-                            void advanceRoomPhase(RoomStatus.QUESTION, 0);
-                          }}
-                        >
-                          ▶ {isSlideQuestion(room.questions[0]) ? 'Start Deck (Slide 1)' : 'Start Question 1'}
-                        </button>
-                      </div>
-                    ) : (
-                      <span className="badge-pill">
-                        {room.locked ? '🔒 Room locked · ' : ''}Waiting for host {room.hostName} to start...
-                      </span>
-                    )}
-                  </div>
-
-                  {players.length === 0 ? (
-                    <div className="card card-soft-primary" style={{ padding: 14 }}>
-                      <span className="small muted">
-                        No contenders in the lobby yet. Invite friends with PIN <strong className="mono">{room.roomCode}</strong>!
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="row-wrap">
-                      {players.map((p) => {
-                        const pUid = p.playerUid || p.uid;
-                        const isRowHost = pUid === room.hostUid;
-                        const canKick = isHost && !isRowHost && pUid !== currentUid;
-                        const isConfirming = confirmKickUid === pUid;
-                        return (
-                          <div
-                            key={pUid}
-                            className="badge-pill lobby-player-pill"
-                            style={{ padding: canKick ? '4px 6px 4px 12px' : '8px 12px', gap: 6 }}
-                          >
-                            <span
-                              style={{
-                                width: 10,
-                                height: 10,
-                                borderRadius: '50%',
-                                background: avatarColorForTag(p.avatarColor),
-                                display: 'inline-block',
-                                flexShrink: 0,
-                              }}
-                            />
-                            <span dir={resolveTextDirection(p.nickname)} className="bidi-auto">
-                              {p.nickname}
-                            </span>
-                            {canKick ? (
-                              <button
-                                type="button"
-                                className={`btn btn-sm lb-kick-btn ${isConfirming ? 'btn-danger-soft' : 'btn-ghost'}`}
-                                data-testid={`lobby-kick-${pUid}`}
-                                aria-label={isConfirming ? `Confirm removing ${p.nickname}` : `Remove ${p.nickname}`}
-                                onClick={() => {
-                                  if (isConfirming) {
-                                    setConfirmKickUid(null);
-                                    void kickRoomPlayer(pUid, p.nickname);
-                                  } else {
-                                    setConfirmKickUid(pUid);
-                                  }
-                                }}
-                              >
-                                {isConfirming ? 'Kick?' : '✕'}
-                              </button>
-                            ) : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
+              <QuizLobbyPanel
+                room={room}
+                players={players}
+                isHost={isHost}
+                isArabic={isArabic}
+                currentUid={currentUid}
+                confirmKickUid={confirmKickUid}
+                onToggleRoomLock={() => void toggleRoomLock()}
+                onStartQuiz={() => {
+                  play('quiz-transition');
+                  void advanceRoomPhase(RoomStatus.QUESTION, 0);
+                }}
+                onSetConfirmKickUid={setConfirmKickUid}
+                onKickPlayer={(uid, nick) => void kickRoomPlayer(uid, nick)}
+              />
             ) : null}
 
             {/* QUESTION OR SLIDE PHASE */}
             {room.status === RoomStatus.QUESTION && q ? (
-              isSlide ? (
-                <div className={`quiz-slide-stage ${slideAccentClass(q.slideAccent)}`}>
-                  <div className="row-between row-wrap">
-                    <span className="quiz-type-badge quiz-type-badge-slide">
-                      {q.slideEmoji || '📖'}{' '}
-                      {room.isStoryline
-                        ? `Story Slide ${room.currentQuestionIndex + 1} / ${room.questions.length}`
-                        : `Slide ${room.currentQuestionIndex + 1} / ${room.questions.length}`}
-                    </span>
-                    <div className="row-wrap">
-                      {room.isStoryline ? (
-                        <span className="badge-pill card-soft-amber">📖 Storyline Chapter</span>
-                      ) : null}
-                      <span className="badge-pill">Untimed Story / Briefing Slide</span>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={() =>
-                          ttsSpeaker.speak(stripRichTextFormatting(q.prompt), {
-                            lang: hasArabicChars(q.prompt) ? 'ar-SA' : 'en-US',
-                          })
-                        }
-                      >
-                        🔊 Listen
-                      </button>
-                    </div>
-                  </div>
-                  <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
-                    <div className="quiz-slide-emoji" aria-hidden="true">
-                      {q.slideEmoji || '📖'}
-                    </div>
-                    <div className="stack-xs" style={{ flex: 1 }}>
-                      <h2
-                        dir={resolveTextDirection(q.prompt)}
-                        className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
-                        style={{ margin: 0 }}
-                      >
-                        <FormattedText text={q.prompt} />
-                      </h2>
-                      {q.slideSubtitle ? (
-                        <p
-                          dir={resolveTextDirection(q.slideSubtitle)}
-                          className={`small muted bidi-auto ${hasArabicChars(q.slideSubtitle) ? 'arabic-text' : ''}`}
-                          style={{ margin: 0 }}
-                        >
-                          <FormattedText text={q.slideSubtitle} />
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-                  {renderQuestionMedia(q)}
-                  {q.bullets && q.bullets.length > 0 ? (
-                    <ul className="quiz-slide-bullets">
-                      {q.bullets.map((b, bi) => (
-                        <li
-                          key={bi}
-                          dir={resolveTextDirection(b)}
-                          className={hasArabicChars(b) ? 'arabic-text' : 'bidi-auto'}
-                        >
-                          <FormattedText text={b} />
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {q.slideArabicNote ? (
-                    <div className="quiz-slide-arabic-note arabic-text" dir="rtl">
-                      <FormattedText text={q.slideArabicNote} />
-                    </div>
-                  ) : null}
-                  {q.tip ? (
-                    <span
-                      dir={resolveTextDirection(q.tip)}
-                      className={`xs muted bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
-                    >
-                      💡 <bdi dir={resolveTextDirection(q.tip)}><FormattedText text={q.tip} /></bdi>
-                    </span>
-                  ) : null}
-                  {/* Player "Finished Reading" confirmation + Host readiness controls */}
-                  {(!isHost || amIJoinedPlayer) ? (
-                    hasAnsweredCurrent ? (
-                      <div
-                        className="card card-soft-mint row-between row-wrap"
-                        style={{ padding: '12px 16px', gap: 10 }}
-                        data-testid="slide-ready-confirmed"
-                      >
-                        <div className="stack-xs" style={{ gap: 2 }}>
-                          <span className="small" style={{ fontWeight: 800 }}>
-                            ✓ Finished reading — waiting for host to open the next item
-                          </span>
-                          <span className="xs arabic-text" dir="rtl" style={{ fontWeight: 700 }}>
-                            أنهيت القراءة — بانتظار المضيف لفتح السؤال التالي
-                          </span>
-                        </div>
-                        <span className="badge-pill card-soft-mint">✓ Ready ({slideReadiness.readyCount}/{Math.max(1, slideReadiness.totalPlayers)})</span>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-mint btn-full"
-                        data-testid="slide-finished-reading-btn"
-                        style={{ minHeight: 50, fontSize: 15, fontWeight: 800 }}
-                        onClick={() => {
-                          const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
-                          play('button-click');
-                          void submitRoomAnswer(0, true, 0, Number(me?.streak || 0), 'READY', {
-                            preserveStreak: true,
-                          });
-                        }}
-                      >
-                        <span>
-                          ✓ I Finished Reading — Ready{' '}
-                          <bdi className="arabic-text" dir="rtl" style={{ fontWeight: 700 }}>
-                            · أنهيت القراءة
-                          </bdi>
-                        </span>
-                      </button>
-                    )
-                  ) : null}
-
-                  {isHost ? (
-                    <div className="stack-sm">
-                      <div
-                        className={`card stack-xs ${slideReadiness.allReady ? 'card-soft-mint' : 'card-soft'}`}
-                        style={{ padding: '12px 14px' }}
-                        data-testid="host-slide-readiness-status"
-                      >
-                        <div className="row-between row-wrap" style={{ gap: 8 }}>
-                          <span className="small" style={{ fontWeight: 800 }}>
-                            📖 Storyline Reader Progress
-                          </span>
-                          <span className="badge-pill mono" style={{ fontWeight: 800 }}>
-                            {slideReadiness.readyCount} / {slideReadiness.totalPlayers} finished reading
-                          </span>
-                        </div>
-                        {slideReadiness.totalPlayers > 0 ? (
-                          <div className="progress-track" aria-hidden="true">
-                            <div
-                              className="progress-fill"
-                              style={{
-                                width: `${Math.min(
-                                  100,
-                                  Math.round((slideReadiness.readyCount / slideReadiness.totalPlayers) * 100)
-                                )}%`,
-                              }}
-                            />
-                          </div>
-                        ) : null}
-                        {slideReadiness.allReady ? (
-                          <div
-                            className="row-between row-wrap"
-                            data-testid="host-all-readers-ready"
-                            style={{ gap: 6 }}
-                          >
-                            <span className="small" style={{ fontWeight: 800 }}>
-                              ✓ All players finished reading! Ready for the next item.
-                            </span>
-                            <span className="xs arabic-text" dir="rtl" style={{ fontWeight: 700 }}>
-                              جميع اللاعبين أنهوا القراءة!
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="xs muted">
-                            {slideReadiness.totalPlayers === 0
-                              ? 'Share the room PIN or advance whenever you are ready.'
-                              : `${slideReadiness.pendingCount} contender(s) still reading — you can wait for them or proceed anytime.`}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="row-wrap">
-                        {room.currentQuestionIndex + 1 < room.questions.length ? (
-                          <button
-                            type="button"
-                            className={`btn ${slideReadiness.allReady ? 'btn-mint' : 'btn-primary'}`}
-                            data-testid="host-slide-next-btn"
-                            style={{ minHeight: 48 }}
-                            onClick={() => {
-                              playEffect('answer-reveal');
-                              void advanceRoomPhase(RoomStatus.QUESTION, room.currentQuestionIndex + 1);
-                            }}
-                          >
-                            {room.isStoryline
-                              ? `Continue Story (Item ${room.currentQuestionIndex + 2}) →`
-                              : `Continue to Item ${room.currentQuestionIndex + 2} →`}
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-mint"
-                            data-testid="host-slide-next-btn"
-                            style={{ minHeight: 48 }}
-                            onClick={() => {
-                              playEffect('game-win');
-                              void advanceRoomPhase(RoomStatus.PODIUM, room.currentQuestionIndex);
-                            }}
-                          >
-                            🏆 Show Final Podium
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="card stack-md">
-                  <div className="row-between row-wrap">
-                    <div className="row-wrap">
-                      <span className="mono small" style={{ fontWeight: 800 }}>
-                        Item {room.currentQuestionIndex + 1} / {room.questions.length}
-                      </span>
-                      <span className={`quiz-type-badge ${typeMeta.badgeClass}`}>
-                        {typeMeta.icon} {typeMeta.label}
-                      </span>
-                    </div>
-                    <div className="row-wrap" style={{ gap: 8 }}>
-                      <span className="badge-pill">
-                        {answeredCount}/{players.length} answered
-                      </span>
-                      {room.paused ? (
-                        <span className="quiz-pause-pill" data-testid="room-paused-badge">
-                          ⏸ PAUSED
-                        </span>
-                      ) : null}
-                      <span className="mono badge-pill tabular-nums" style={{ fontWeight: 800 }}>
-                        ⏱ {roomTimeLeft}s
-                      </span>
-                    </div>
-                  </div>
-
-                  {(() => {
-                    const limitSec = Math.max(1, resolveQuestionLimitSec(q, DifficultyLevel.MEDIUM));
-                    const pct = Math.max(0, Math.min(100, Math.round((roomTimeLeft / limitSec) * 100)));
-                    const urgencyClass = roomTimeLeft <= 5 || pct <= 25 ? 'is-urgent' : pct <= 50 ? 'is-warning' : '';
-                    return (
-                      <div
-                        className="quiz-countdown-track"
-                        role="progressbar"
-                        aria-label="Question countdown timer"
-                        aria-valuemin={0}
-                        aria-valuemax={limitSec}
-                        aria-valuenow={Math.max(0, Math.min(limitSec, roomTimeLeft))}
-                        data-testid="room-countdown-progress"
-                      >
-                        <div
-                          className={`quiz-countdown-fill ${urgencyClass} ${room.paused ? 'is-paused' : ''}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    );
-                  })()}
-
-                  {isHost ? (
-                    <div className="row-wrap" style={{ gap: 8 }} data-testid="room-host-controls">
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${room.paused ? 'btn-mint' : 'btn-outline'}`}
-                        data-testid="room-pause-toggle-btn"
-                        onClick={() => void toggleRoomPause()}
-                      >
-                        {room.paused ? '▶ Resume Quiz' : '⏸ Pause Quiz'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        data-testid="room-extend-timer-btn"
-                        onClick={() => void extendRoomTimer(10)}
-                      >
-                        +10s
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${room.locked ? 'btn-amber' : 'btn-outline'}`}
-                        data-testid="room-lock-toggle-btn"
-                        onClick={() => void toggleRoomLock()}
-                      >
-                        {room.locked ? '🔒 Unlock' : '🔓 Lock'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        data-testid="room-reveal-now-btn"
-                        onClick={() => {
-                          autoRevealTriggeredKeyRef.current = `${room.roomCode}:${room.currentQuestionIndex}`;
-                          playEffect('answer-reveal');
-                          void advanceRoomPhase(RoomStatus.REVEAL, room.currentQuestionIndex);
-                        }}
-                      >
-                        {isPoll ? 'Reveal Poll Results →' : 'Reveal Answer →'}
-                      </button>
-                    </div>
-                  ) : null}
-
-                  {room.paused ? (
-                    <div
-                      className="card card-soft-amber row-between row-wrap"
-                      style={{ padding: 12 }}
-                      data-testid="room-paused-banner"
-                    >
-                      <span className="small" style={{ fontWeight: 700 }}>
-                        ⏸ Quiz paused by host — timer and answer submissions are frozen.
-                      </span>
-                      {isHost ? (
-                        <button
-                          type="button"
-                          className="btn btn-mint btn-sm"
-                          onClick={() => void toggleRoomPause()}
-                        >
-                          ▶ Resume Quiz
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  <h2
-                    dir={resolveTextDirection(q.prompt)}
-                    className={`section-title bidi-auto ${hasArabicChars(q.prompt) ? 'arabic-text' : ''}`}
-                    style={{ margin: 0 }}
-                  >
-                    <FormattedText text={q.prompt} />
-                  </h2>
-
-                  {renderQuestionMedia(q)}
-
-                  {isTypeQ ? (
-                    <form onSubmit={(e) => void handleRoomTypeSubmit(e)} className="type-answer-stage">
-                      <label htmlFor="room-type-answer-input" className="field-label" style={{ margin: 0 }}>
-                        Type your short exact answer:
-                      </label>
-                      <div className="row-wrap">
-                        <input
-                          id="room-type-answer-input"
-                          type="text"
-                          dir="auto"
-                          disabled={!canSubmitRoomAnswer}
-                          className="field flex-1"
-                          style={{ minWidth: 180 }}
-                          value={roomTypedAnswer}
-                          onChange={(e) => setRoomTypedAnswer(e.target.value)}
-                          placeholder={roomPaused ? 'Quiz paused by host...' : 'Type answer here...'}
-                        />
-                        <button
-                          type="submit"
-                          className="btn btn-primary"
-                          disabled={!canSubmitRoomAnswer || !roomTypedAnswer.trim()}
-                        >
-                          Submit Answer →
-                        </button>
-                      </div>
-                    </form>
-                  ) : isTfQ ? (
-                    <div className="tf-duel-grid" key={`room-tf-${room.currentQuestionIndex}`}>
-                      {q.options.slice(0, 2).map((opt, idx) => (
-                        <button
-                          key={`room-tf-${room.currentQuestionIndex}-${idx}`}
-                          type="button"
-                          dir={resolveTextDirection(opt)}
-                          disabled={!canSubmitRoomAnswer}
-                          onClick={(e) => {
-                            e.currentTarget.blur();
-                            void handlePlayerAnswer(idx);
-                          }}
-                          className={`tf-tile ${idx === 0 ? 'tf-tile-true' : 'tf-tile-false'} ${
-                            hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'
-                          } ${!canSubmitRoomAnswer && selectedOptionIndex !== idx ? 'dimmed' : ''} ${
-                            selectedOptionIndex === idx ? 'selected-ring' : ''
-                          }`}
-                        >
-                          <span className="tf-tile-badge" aria-hidden="true">
-                            {idx === 0 ? '✓' : '✕'}
-                          </span>
-                          <span>{opt}</span>
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="kahoot-grid" key={`room-q-${room.currentQuestionIndex}`}>
-                      {q.options.map((opt, idx) => (
-                        <button
-                          key={`room-${room.currentQuestionIndex}-${idx}`}
-                          type="button"
-                          dir={resolveTextDirection(opt)}
-                          disabled={!canSubmitRoomAnswer}
-                          onClick={(e) => {
-                            e.currentTarget.blur();
-                            void handlePlayerAnswer(idx);
-                          }}
-                          className={`kahoot-tile c-${idx % 4} ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'} ${
-                            !canSubmitRoomAnswer && selectedOptionIndex !== idx ? 'dimmed' : ''
-                          } ${selectedOptionIndex === idx ? 'selected-ring' : ''}`}
-                        >
-                          <span className="kahoot-shape-badge" aria-hidden="true">
-                            {KAHOOT_SHAPES[idx % 4]}
-                          </span>
-                          <span>{opt}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {hasAnsweredCurrent ? (
-                    <div className="card card-soft-primary" style={{ padding: 12 }}>
-                      <span className="small" style={{ fontWeight: 700 }}>
-                        {isPoll ? 'Vote recorded!' : 'Answer locked in!'} Auto-reveals when everyone answers or time hits 0s.
-                      </span>
-                    </div>
-                  ) : isHost && !amIJoinedPlayer && !roomPaused ? (
-                    <div className="card card-soft-primary" style={{ padding: 12 }}>
-                      <span className="small" style={{ fontWeight: 700 }}>
-                        Waiting for contenders ({answeredCount}/{players.length}) — auto-reveals when everyone answers or timer hits 0s.
-                      </span>
-                    </div>
-                  ) : null}
-                </div>
-              )
+              <QuizQuestionPanel
+                room={room}
+                question={q}
+                players={players}
+                isHost={isHost}
+                isArabic={isArabic}
+                isSlide={isSlide}
+                isPoll={isPoll}
+                isTypeQ={isTypeQ}
+                isTfQ={isTfQ}
+                typeMeta={typeMeta}
+                kahootShapes={KAHOOT_SHAPES}
+                amIJoinedPlayer={amIJoinedPlayer}
+                hasAnsweredCurrent={hasAnsweredCurrent}
+                canSubmitRoomAnswer={canSubmitRoomAnswer}
+                roomPaused={roomPaused}
+                selectedOptionIndex={selectedOptionIndex}
+                answeredCount={answeredCount}
+                roomTimeLeft={roomTimeLeft}
+                roomTypedAnswer={roomTypedAnswer}
+                slideReadiness={slideReadiness}
+                renderQuestionMedia={renderQuestionMedia}
+                onMarkSlideReady={() => {
+                  const me = players.find((p) => (p.playerUid || p.uid) === currentUid);
+                  play('button-click');
+                  void submitRoomAnswer(0, true, 0, Number(me?.streak || 0), 'READY', {
+                    preserveStreak: true,
+                  });
+                }}
+                onSlideNext={() => {
+                  playEffect('answer-reveal');
+                  void advanceRoomPhase(RoomStatus.QUESTION, room.currentQuestionIndex + 1);
+                }}
+                onSlidePodium={() => {
+                  playEffect('game-win');
+                  void advanceRoomPhase(RoomStatus.PODIUM, room.currentQuestionIndex);
+                }}
+                onTogglePause={() => void toggleRoomPause()}
+                onExtendTimer={() => void extendRoomTimer(10)}
+                onToggleLock={() => void toggleRoomLock()}
+                onRevealNow={() => {
+                  autoRevealTriggeredKeyRef.current = `${room.roomCode}:${room.currentQuestionIndex}`;
+                  playEffect('answer-reveal');
+                  void advanceRoomPhase(RoomStatus.REVEAL, room.currentQuestionIndex);
+                }}
+                onChangeTypedAnswer={setRoomTypedAnswer}
+                onSubmitTypeAnswer={(e) => void handleRoomTypeSubmit(e)}
+                onSelectOption={(idx) => void handlePlayerAnswer(idx)}
+              />
             ) : null}
 
             {/* REVEAL PHASE + ANSWER DISTRIBUTION VISUALIZATION + POST-QUESTION LEADERBOARD */}
@@ -1952,184 +1320,39 @@ export const QuizArenaView: React.FC = () => {
           </div>
 
           {/* Side Column: Live Player Roster Status + Room Chat & WhatsApp Stickers */}
-          <aside className="stack-md">
-            <section className="card stack-xs" aria-label="Connected players status">
-              <div className="row-between">
-                <h3 className="card-title" style={{ margin: 0 }}>
-                  Contenders ({players.length})
-                </h3>
-                {room.status === RoomStatus.QUESTION ? (
-                  <span className="badge-pill card-soft-mint mono">
-                    {answeredCount}/{players.length} {isSlide ? 'read' : 'in'}
-                  </span>
-                ) : null}
-              </div>
-              {players.length === 0 ? (
-                <span className="xs muted">Players who join with PIN {room.roomCode} appear here live.</span>
-              ) : (
-                <div className="stack-xs chat-feed-scroll" style={{ maxHeight: 240, overflowY: 'auto' }}>
-                  {players.map((p) => {
-                    const pUid = p.playerUid || p.uid;
-                    const answeredNow = Number(p.lastAnsweredQuestion ?? -1) === room.currentQuestionIndex;
-                    const canKick = isHost && pUid !== room.hostUid && pUid !== currentUid;
-                    const isConfirming = confirmKickUid === pUid;
-                    return (
-                      <div key={pUid} className="row-between" style={{ gap: 8 }}>
-                        <div className="row" style={{ gap: 8, minWidth: 0 }}>
-                          <span
-                            style={{
-                              width: 10,
-                              height: 10,
-                              borderRadius: '50%',
-                              background: avatarColorForTag(p.avatarColor),
-                              flexShrink: 0,
-                            }}
-                          />
-                          <span
-                            dir={resolveTextDirection(p.nickname)}
-                            className="small bidi-auto"
-                            style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                          >
-                            {p.nickname}
-                          </span>
-                        </div>
-                        <div className="row" style={{ gap: 6, flexShrink: 0, alignItems: 'center' }}>
-                          {room.status === RoomStatus.QUESTION ? (
-                            <span className="xs">
-                              {isSlide ? (answeredNow ? '✅ Read' : '⏳ Reading') : answeredNow ? '✅' : '⏳'}
-                            </span>
-                          ) : null}
-                          <span className="xs mono tabular-nums" style={{ fontWeight: 800 }}>
-                            {p.score}
-                          </span>
-                          {canKick ? (
-                            <button
-                              type="button"
-                              className={`btn btn-sm lb-kick-btn ${isConfirming ? 'btn-danger-soft' : 'btn-ghost'}`}
-                              data-testid={`roster-kick-${pUid}`}
-                              aria-label={isConfirming ? `Confirm removing ${p.nickname}` : `Remove ${p.nickname}`}
-                              onClick={() => {
-                                if (isConfirming) {
-                                  setConfirmKickUid(null);
-                                  void kickRoomPlayer(pUid, p.nickname);
-                                } else {
-                                  setConfirmKickUid(pUid);
-                                }
-                              }}
-                            >
-                              {isConfirming ? 'Kick?' : '✕'}
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            <section className="card stack-sm" aria-label="Room chat and stickers">
-              <div className="row-between">
-                <h3 className="card-title" style={{ margin: 0 }}>
-                  Player Chat &amp; Stickers
-                </h3>
-                <span className="xs muted">{roomMessages.length} msg(s)</span>
-              </div>
-
-              <div
-                ref={roomChatFeedRef}
-                className="chat-scroll card"
-                style={{ padding: 10, minHeight: 180, maxHeight: 260 }}
-                data-testid="quiz-room-chat-feed"
-              >
-                {roomMessages.length === 0 ? (
-                  <p className="small muted" style={{ textAlign: 'center', margin: '18px 0' }}>
-                    Chat between players or drop a WhatsApp sticker!
-                  </p>
-                ) : (
-                  roomMessages.map((m) => {
-                    const mine = m.senderUid === currentUid;
-                    const st = parseStickerMessage(m.text);
-                    return (
-                      <div key={m.id} className={`chat-bubble ${mine ? 'mine' : ''}`}>
-                        <div className="row-between" style={{ gap: 8, marginBottom: 4 }}>
-                          <span dir={resolveTextDirection(m.senderName)} className="xs muted bidi-auto" style={{ fontWeight: 700 }}>
-                            {m.senderName} {m.hostSender ? '· Host' : ''}
-                          </span>
-                          {(mine || isHost) && !(roomSession.mode === 'CLOUD' && isOfflineMode) ? (
-                            <button
-                              type="button"
-                              className="btn btn-ghost btn-sm"
-                              style={{ minHeight: 24, padding: '0 6px', fontSize: '0.72rem' }}
-                              aria-label={`Delete message from ${m.senderName}`}
-                              onClick={() => void deleteRoomChatMessage(m.id)}
-                            >
-                              ✕
-                            </button>
-                          ) : null}
-                        </div>
-                        {st ? (
-                          <StickerBubble stickerId={st.id} label={st.label} emoji={st.emoji} />
-                        ) : (
-                          <span
-                            dir={resolveTextDirection(m.text)}
-                            className={`bidi-auto ${hasArabicChars(m.text) ? 'arabic-text' : ''}`}
-                            style={{ display: 'block' }}
-                          >
-                            {m.text}
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-
-              {showRoomStickers ? (
-                <StickerPickerDrawer
-                  onClose={() => setShowRoomStickers(false)}
-                  onSelect={(st) => {
-                    play('sticker-pop');
-                    void sendRoomChatMessage(encodeStickerMessage(st), 'REACTION');
-                    setShowRoomStickers(false);
-                  }}
-                />
-              ) : null}
-
-              <form onSubmit={(e) => void handleSendRoomChat(e)} className="row">
-                <button
-                  type="button"
-                  className="btn-icon"
-                  aria-label="Open room stickers"
-                  onClick={() => {
-                    play('button-click');
-                    setShowRoomStickers((v) => !v);
-                  }}
-                >
-                  😊
-                </button>
-                <input
-                  ref={roomChatInputRef}
-                  type="text"
-                  dir="auto"
-                  className="field flex-1"
-                  data-testid="quiz-room-chat-input"
-                  value={roomChatText}
-                  onChange={(e) => setRoomChatText(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent.isComposing && e.key === 'Enter') {
-                      e.preventDefault();
-                    }
-                  }}
-                  placeholder="Chat with players..."
-                  aria-label="Room chat message"
-                />
-                <button type="submit" className="btn btn-primary btn-sm" disabled={sendingRoomChat || !roomChatText.trim()}>
-                  Send
-                </button>
-              </form>
-            </section>
-          </aside>
+          <QuizRoomSidebar
+            room={room}
+            players={players}
+            roomMessages={roomMessages}
+            mode={roomSession.mode}
+            isHost={isHost}
+            isArabic={isArabic}
+            isOfflineMode={isOfflineMode}
+            isSlide={isSlide}
+            currentUid={currentUid}
+            answeredCount={answeredCount}
+            confirmKickUid={confirmKickUid}
+            showRoomStickers={showRoomStickers}
+            roomChatText={roomChatText}
+            sendingRoomChat={sendingRoomChat}
+            roomChatFeedRef={roomChatFeedRef}
+            roomChatInputRef={roomChatInputRef}
+            onSetConfirmKickUid={setConfirmKickUid}
+            onKickPlayer={(uid, nick) => void kickRoomPlayer(uid, nick)}
+            onDeleteMessage={(id) => void deleteRoomChatMessage(id)}
+            onToggleStickers={() => {
+              play('button-click');
+              setShowRoomStickers((v) => !v);
+            }}
+            onCloseStickers={() => setShowRoomStickers(false)}
+            onSendSticker={(encoded) => {
+              play('sticker-pop');
+              void sendRoomChatMessage(encoded, 'REACTION');
+              setShowRoomStickers(false);
+            }}
+            onChangeChatText={setRoomChatText}
+            onSubmitChat={(e) => void handleSendRoomChat(e)}
+          />
         </div>
       </div>
     );

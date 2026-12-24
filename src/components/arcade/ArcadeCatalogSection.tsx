@@ -7,8 +7,8 @@ import { SyriaLiberationFlag } from '../SyriaLiberationFlag';
 
 export interface ArcadeCatalogCardItem {
   id: string;
-  lang: 'EN' | 'AR' | 'ROBLOX';
-  cat: 'BLITZ' | 'DETECTIVE' | 'MEMORY' | 'ROBLOX';
+  lang: 'EN' | 'AR' | 'ROBLOX' | 'TABLETOP';
+  cat: 'BLITZ' | 'DETECTIVE' | 'MEMORY' | 'ROBLOX' | 'TABLETOP';
   icon: string;
   title: string;
   titleAr?: string;
@@ -24,14 +24,14 @@ export interface ArcadeCatalogSectionProps {
   activeHostArcadeRooms: HostArcadeRoom[];
   hostArcadeRoom: HostArcadeRoom | null;
   hostActionBusy: boolean;
-  hubLang: 'ALL' | 'EN' | 'ROBLOX' | 'AR';
-  hubCat: 'ALL' | 'BLITZ' | 'DETECTIVE' | 'MEMORY' | 'ROBLOX';
+  hubLang: 'ALL' | 'EN' | 'ROBLOX' | 'AR' | 'TABLETOP';
+  hubCat: 'ALL' | 'BLITZ' | 'DETECTIVE' | 'MEMORY' | 'ROBLOX' | 'TABLETOP';
   difficulty: DifficultyLevel;
   teamContributionsCount: number;
   isArabic: boolean;
   defaultNickname: string;
-  onSetHubLang: (lang: 'ALL' | 'EN' | 'ROBLOX' | 'AR') => void;
-  onSetHubCat: (cat: 'ALL' | 'BLITZ' | 'DETECTIVE' | 'MEMORY' | 'ROBLOX') => void;
+  onSetHubLang: (lang: 'ALL' | 'EN' | 'ROBLOX' | 'AR' | 'TABLETOP') => void;
+  onSetHubCat: (cat: 'ALL' | 'BLITZ' | 'DETECTIVE' | 'MEMORY' | 'ROBLOX' | 'TABLETOP') => void;
   onSetDifficulty: (lvl: DifficultyLevel) => void;
   onStartMode: (id: string) => void;
   onJoinOpenRoom: (roomCode: string, nickname: string) => Promise<void>;
@@ -41,8 +41,9 @@ export interface ArcadeCatalogSectionProps {
   featuredModeId?: string;
 }
 
-const CAT_ITEMS: Array<{ id: 'ALL' | 'ROBLOX' | 'BLITZ' | 'DETECTIVE' | 'MEMORY'; en: string; ar: string }> = [
+const CAT_ITEMS: Array<{ id: 'ALL' | 'TABLETOP' | 'ROBLOX' | 'BLITZ' | 'DETECTIVE' | 'MEMORY'; en: string; ar: string }> = [
   { id: 'ALL', en: 'All Types', ar: 'جميع الأنواع' },
+  { id: 'TABLETOP', en: 'Board, Cards & Teams', ar: 'لوحية وورق وفرق' },
   { id: 'ROBLOX', en: 'Roblox Worlds', ar: 'عوالم روبلوكس' },
   { id: 'BLITZ', en: 'Fast Blitz', ar: 'تحدي سريع' },
   { id: 'DETECTIVE', en: 'Detective & Crime', ar: 'تحقيق وغموض' },
@@ -79,6 +80,7 @@ export const ArcadeCatalogSection: React.FC<ArcadeCatalogSectionProps> = ({
 }) => {
   const diffCfg = DIFFICULTY_CONFIG[difficulty];
   const robloxCount = cards.filter((c) => c.lang === 'ROBLOX').length;
+  const tabletopCount = cards.filter((c) => c.lang === 'TABLETOP').length;
   const enCount = cards.filter((c) => c.lang === 'EN').length;
   const arCount = cards.filter((c) => c.lang === 'AR').length;
   const discoverableArcadeRooms = !hostArcadeRoom
@@ -142,6 +144,13 @@ export const ArcadeCatalogSection: React.FC<ArcadeCatalogSectionProps> = ({
             onClick={() => onSetHubLang('ALL')}
           >
             {isArabic ? `🌐 الكل (${cards.length})` : `🌐 All (${cards.length})`}
+          </button>
+          <button
+            type="button"
+            className={`chip ${hubLang === 'TABLETOP' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => onSetHubLang('TABLETOP')}
+          >
+            {isArabic ? `♟️ كلاسيك وفرق (${tabletopCount})` : `♟️ Classic & Teams (${tabletopCount})`}
           </button>
           <button
             type="button"
@@ -249,6 +258,8 @@ export const ArcadeCatalogSection: React.FC<ArcadeCatalogSectionProps> = ({
                       </>
                     ) : g.lang === 'ROBLOX' ? (
                       isArabic ? '🧱 روبلوكس' : '🧱 ROBLOX'
+                    ) : g.lang === 'TABLETOP' ? (
+                      isArabic ? '♟️ كلاسيك' : '♟️ CLASSIC'
                     ) : (
                       isArabic ? '🇬🇧 EN' : '🇬🇧 EN'
                     )}

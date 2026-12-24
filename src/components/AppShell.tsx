@@ -6,6 +6,7 @@ import { ThemeToggle } from './ThemeToggle';
 import { LanguageToggle } from './LanguageToggle';
 import { CloudSyncIndicator } from './CloudSyncIndicator';
 import { ConfettiOverlay } from './ConfettiOverlay';
+import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 interface RailItem {
   id: 'home' | 'quiz' | 'arcade' | 'curriculum' | 'chat' | 'profile';
@@ -145,6 +146,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </label>
                 <select
                   id="header-cefr-select"
+                  dir="ltr"
                   className="field field-compact"
                   value={profile.learningLevel}
                   onChange={(e) => void setLearningLevel(e.target.value)}
@@ -212,19 +214,24 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {/* Host-Only Floating Player Departure Notification Stack */}
       {(roomSession?.isHost || hostArcadeRoom?.hostUid === currentUid) && hostAlerts.length > 0 ? (
         <div
+          dir={isArabic ? 'rtl' : 'ltr'}
           className="host-alert-stack"
           role="status"
           aria-live="polite"
           data-testid="host-alert-stack"
         >
           {hostAlerts.map((alert) => (
-            <div key={alert.id} className="host-alert-card" data-testid="host-alert-card">
+            <div key={alert.id} className="host-alert-card stage-enter" data-testid="host-alert-card">
               <div className="stack-xs" style={{ gap: 2 }}>
-                <span className="xs" style={{ color: '#FCD34D', fontWeight: 800 }}>
+                <span className={`xs ${isArabic ? 'arabic-text' : ''}`} style={{ color: '#FCD34D', fontWeight: 800 }}>
                   {navStrings.hostAlertHeader(alert.roomCode)}
                 </span>
-                <span className="small" style={{ fontWeight: 700 }}>
-                  {alert.message}
+                <span
+                  dir={resolveTextDirection(alert.message)}
+                  className={`small ${hasArabicChars(alert.message) ? 'arabic-text' : ''}`}
+                  style={{ fontWeight: 700 }}
+                >
+                  <bdi dir={resolveTextDirection(alert.message)}>{alert.message}</bdi>
                 </span>
               </div>
               <button
@@ -247,9 +254,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       ) : null}
 
       {toasts.length > 0 ? (
-        <div className="toast-root" role="status" aria-live="polite">
+        <div dir={isArabic ? 'rtl' : 'ltr'} className="toast-root" role="status" aria-live="polite">
           {toasts.map((t) => (
-            <div key={t.id} className={`toast-item ${t.kind}`}>
+            <div
+              key={t.id}
+              dir={resolveTextDirection(t.message)}
+              className={`toast-item stage-enter ${t.kind} ${hasArabicChars(t.message) ? 'arabic-text' : ''}`}
+            >
               <span>{t.message}</span>
             </div>
           ))}

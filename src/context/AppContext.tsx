@@ -1359,6 +1359,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (outcome.flushedIds.length > 0) {
         toast(uiStrings.sync.queueFlushedToast(outcome.flushedIds.length), 'info');
       }
+      if (outcome.droppedCount > 0) {
+        toast(
+          isArabic
+            ? `تعذّرت مزامنة ${outcome.droppedCount} تحديث بعد عدة محاولات.`
+            : `${outcome.droppedCount} queued update${outcome.droppedCount === 1 ? '' : 's'} could not sync.`,
+          'error'
+        );
+      }
       return outcome.flushedIds.length;
     } catch {
       return 0;
@@ -1369,6 +1377,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     browserOnline,
     executePendingMutation,
     firestoreConnected,
+    isArabic,
     isOfflineMode,
     refreshStorageDiagnostics,
     setPendingSyncCount,
@@ -1384,16 +1393,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [browserOnline, firestoreConnected, flushPendingSyncQueue, isOfflineMode, pendingSyncCount, user?.uid]);
 
-  // Auto-retry cloud reachability when queued updates are waiting while browser is online
+  // Flush queued mutations when returning to foreground on mobile
   useEffect(() => {
-    if (!browserOnline || firestoreConnected || isOfflineMode || !user?.uid || pendingSyncCount <= 0) {
+    if (typeof document === 'undefined' || isOfflineMode || !user?.uid || pendingSyncCount <= 0) {
       return;
     }
-    const timer = window.setInterval(() => {
-      void recheckCloudConnection(true);
-    }, 15_000);
-    return () => window.clearInterval(timer);
-  }, [browserOnline, firestoreConnected, isOfflineMode, pendingSyncCount, recheckCloudConnection, user?.uid]);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && browserOnline && firestoreConnected) {
+        void flushPendingSyncQueue();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [browserOnline, firestoreConnected, flushPendingSyncQueue, isOfflineMode, pendingSyncCount, user?.uid]);
 
   const toggleSfxMuted = useCallback(() => {
     const nextMuted = sfx.toggleMute();

@@ -849,7 +849,7 @@ export const SpeakingView: React.FC = () => {
   const speechEngineSupported = isSpeechRecognitionAvailable();
 
   return (
-    <div className="stack-lg" data-testid="speaking-view">
+    <div className="stack-lg" dir={isArabic ? 'rtl' : 'ltr'} data-testid="speaking-view">
       {/* Page Header */}
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
@@ -891,7 +891,7 @@ export const SpeakingView: React.FC = () => {
               setArenaMode('DUEL');
             }}
           >
-            {isArabic ? 'منافسة ثنائية / جماعية (2–4)' : 'Pass-and-Play Duel (2–4 Players)'}
+            {isArabic ? 'منافسة (2–4)' : 'Duel (2–4 Players)'}
           </button>
           <button
             type="button"
@@ -903,7 +903,7 @@ export const SpeakingView: React.FC = () => {
               setArenaMode('ROOM');
             }}
           >
-            {isArabic ? 'غرفة محادثة مباشرة (PIN)' : 'Live PIN Speaking Room'}
+            {isArabic ? 'غرفة PIN مباشرة' : 'Live PIN Room'}
           </button>
         </div>
 
@@ -915,22 +915,23 @@ export const SpeakingView: React.FC = () => {
                   🔥 <bdi dir="ltr" className="mono">{profile.pronunciationStreak}</bdi> نطق متتالي
                 </>
               ) : (
-                `🔥 ${profile.pronunciationStreak} Pron. Streak`
+                `🔥 ${profile.pronunciationStreak} Streak`
               )}
             </span>
           ) : null}
           <button
             type="button"
+            aria-pressed={showArabicCue}
             className={`chip ${showArabicCue ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => setShowArabicCue((v) => !v)}
           >
             {showArabicCue
               ? isArabic
-                ? 'التلميح العربي مفعّل'
-                : 'Arabic Cue On'
+                ? 'التلميح العربي: مفعّل'
+                : 'Arabic Cue: ON'
               : isArabic
-              ? 'التلميح العربي متوقف'
-              : 'Arabic Cue Off'}
+              ? 'التلميح العربي: متوقف'
+              : 'Arabic Cue: OFF'}
           </button>
         </div>
       </div>
@@ -946,7 +947,7 @@ export const SpeakingView: React.FC = () => {
 
       {/* ========================= PASS-AND-PLAY DUEL ========================= */}
       {arenaMode === 'DUEL' ? (
-        <div className="stack-md">
+        <div key={`duel-${duelPhase}`} className="stack-md stage-enter">
           {duelPhase === 'SETUP' ? (
             <SpeakingDuelSetupPanel
               isArabic={isArabic}
@@ -1059,6 +1060,7 @@ export const SpeakingView: React.FC = () => {
 
       {/* ========================= LIVE PIN SPEAKING ROOM ========================= */}
       {arenaMode === 'ROOM' ? (
+        <div key="speaking-room-mode" className="stage-enter">
         <SpeakingRoomSection
           isArabic={isArabic}
           speakingRoom={speakingRoom}
@@ -1154,6 +1156,7 @@ export const SpeakingView: React.FC = () => {
           onPlayClick={() => sfx.playClick()}
           onToast={toast}
         />
+        </div>
       ) : null}
 
       <SpeakingMilestoneModal
@@ -1167,8 +1170,8 @@ export const SpeakingView: React.FC = () => {
               ? 'إرسال الدور (15–55 XP)'
               : 'Submit Turn (15–55 XP)'
             : isArabic
-            ? 'إرسال وتقييم الدور ←'
-            : 'Submit & Score Turn →'
+            ? 'إرسال الدور ←'
+            : 'Submit Turn →'
         }
         onClose={() => setMilestoneModal(null)}
         onSubmitTurn={() => {

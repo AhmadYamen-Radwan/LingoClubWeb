@@ -170,6 +170,7 @@ export const DailyQuestsCard: React.FC<DailyQuestsCardProps> = ({ open, onToggle
 
   return (
     <section
+      dir={isArabic ? 'rtl' : 'ltr'}
       className="card home-collapsible-card"
       aria-label={isArabic ? 'مهام اليوم' : "Today's Quests"}
       data-testid="daily-quests-section"
@@ -202,7 +203,7 @@ export const DailyQuestsCard: React.FC<DailyQuestsCardProps> = ({ open, onToggle
       </button>
 
       {open ? (
-        <div className="home-collapsible-body stack-sm">
+        <div className="home-collapsible-body stack-sm stage-enter">
           {/* Daily Chest Progress Strip */}
           <div className="daily-chest-bar" data-testid="daily-chest-bar">
             <div className="row" style={{ gap: 10, minWidth: 0, flex: 1 }}>
@@ -251,7 +252,7 @@ export const DailyQuestsCard: React.FC<DailyQuestsCardProps> = ({ open, onToggle
                     : `Claim +${DAILY_CHEST_BONUS_XP} XP`}
               </button>
             ) : (
-              <span className="xs mono muted tabular-nums" style={{ fontWeight: 800 }}>
+              <span dir="ltr" className="xs mono muted tabular-nums" style={{ fontWeight: 800 }}>
                 {summary.completedCount}/{summary.quests.length}
               </span>
             )}
@@ -294,7 +295,7 @@ export const DailyQuestsCard: React.FC<DailyQuestsCardProps> = ({ open, onToggle
                       <div className="progress-fill mint" style={{ width: `${pct}%` }} />
                     </div>
                     <div className="row-between">
-                      <span className="xs mono tabular-nums">
+                      <span dir="ltr" className="xs mono tabular-nums">
                         {q.current}/{q.target}
                       </span>
                       {canClaim ? (

@@ -199,6 +199,7 @@ export const CloudSyncIndicator: React.FC = () => {
 
       {open ? (
         <div
+          dir={isArabic ? 'rtl' : 'ltr'}
           className={`cloud-sync-popover card stack-sm ${isArabic ? 'arabic-text' : ''}`}
           role="dialog"
           aria-label={s.popoverTitle}
@@ -221,11 +222,10 @@ export const CloudSyncIndicator: React.FC = () => {
             <button
               type="button"
               className="btn-icon"
-              style={{ width: 32, height: 32, minWidth: 32, fontSize: '0.85rem' }}
               aria-label={s.closeBtnAria}
               onClick={() => setOpen(false)}
             >
-              ✕
+              <span aria-hidden="true" style={{ fontSize: '0.9rem' }}>✕</span>
             </button>
           </div>
 
@@ -238,11 +238,20 @@ export const CloudSyncIndicator: React.FC = () => {
               {s.roomStatusHeading}
             </span>
             <strong className="xs" style={{ overflowWrap: 'anywhere' }}>
-              {activeRoomLine}
+              {cloudSyncState.roomKind !== 'NONE' && cloudSyncState.roomCode ? (
+                <>
+                  {s.roomKindLabels[cloudSyncState.roomKind]} ·{' '}
+                  <bdi dir="ltr" className="mono">{cloudSyncState.roomCode}</bdi> ·{' '}
+                  {cloudSyncState.roomMode === 'CLOUD' ? s.roomModeCloud : s.roomModeLocal}
+                </>
+              ) : (
+                activeRoomLine
+              )}
             </strong>
             {cloudSyncState.bridgedCloudPin ? (
               <span className="xs" style={{ color: 'var(--tertiary)', fontWeight: 700 }}>
-                {s.bridgedBadge(cloudSyncState.bridgedCloudPin)}
+                {s.bridgedBadge(cloudSyncState.bridgedCloudPin).replace(cloudSyncState.bridgedCloudPin, '')}
+                <bdi dir="ltr" className="mono">{cloudSyncState.bridgedCloudPin}</bdi>
               </span>
             ) : null}
             {cloudSyncState.activeSyncOps > 0 ? (

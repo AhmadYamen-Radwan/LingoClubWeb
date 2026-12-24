@@ -1,16 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CefrLevel, QuizPack, QuizQuestion, QuizQuestionType, SlideAccent, SlideLayout } from '../types';
-import { CEFR_LEVELS } from '../utils/constants';
+import { CefrLevel, QuizPack, QuizQuestion, QuizQuestionType } from '../types';
 import { useApp } from '../context/AppContext';
 import { getQuestionType, sanitizeMediaUrl, summarizeQuizComposition } from '../utils/quizLogic';
-import { hasArabicChars } from '../utils/gameLogic';
 import { stripRichTextFormatting } from '../utils/richText';
-import { RichTextField } from './RichTextField';
-import { SyriaLiberationFlag } from './SyriaLiberationFlag';
 import { QuizStudioOutlineRail } from './quiz/QuizStudioOutlineRail';
 import { QuizStudioPreviewPane } from './quiz/QuizStudioPreviewPane';
-
-const KAHOOT_SHAPES = ['▲', '◆', '●', '■'];
+import { QuizStudioHeaderAndSettings } from './quiz/QuizStudioHeaderAndSettings';
+import { QuizStudioEditorCanvas } from './quiz/QuizStudioEditorCanvas';
 
 const TYPE_META: Record<QuizQuestionType, { label: string; labelAr: string; shortLabel: string; shortLabelAr: string; icon: string; badgeClass: string }> = {
   SLIDE: { label: 'Teaching Slide', labelAr: 'شريحة تعليمية', shortLabel: 'Slide', shortLabelAr: 'شريحة', icon: '🖼️', badgeClass: 'quiz-type-badge-slide' },
@@ -61,17 +57,6 @@ function clearSavedDraft(key: string): void {
     // ignore storage quota errors
   }
 }
-
-const PRESET_ARTWORK: Array<{ label: string; url: string }> = [
-  { label: 'Quiz Stage', url: '/assets/img_quiz_arena.jpg' },
-  { label: 'Blackwood Palace', url: '/assets/blackwood_palace.jpg' },
-  { label: 'Roleplay', url: '/assets/img_roleplay_stage.jpg' },
-  { label: 'Party Cards', url: '/assets/img_party_cards.jpg' },
-  { label: 'Studio', url: '/assets/img_hero_studio.jpg' },
-  { label: 'Mascot', url: '/assets/img_3d_lingo_mascot.jpg' },
-];
-
-const QUICK_TIMERS = [10, 15, 20, 30, 45, 60];
 
 function normalizeEditableCefr(raw?: string): string {
   const upper = String(raw || 'B1').toUpperCase();
@@ -721,287 +706,41 @@ export const QuizEditorStudio: React.FC<{
       data-testid="fullpage-quiz-studio"
       aria-label={isArabic ? 'استوديو إنشاء وتحرير الاختبارات' : isEditingExistingCustom ? 'Edit Quiz and Slide Studio' : 'Create Quiz and Slide Studio'}
     >
-      {pendingDraft ? (
-        <div
-          className="card studio-draft-banner row-between row-wrap"
-          data-testid="studio-draft-banner"
-          style={{ gap: 10 }}
-        >
-          <div className="stack-xs" style={{ gap: 2 }}>
-            <strong className="small">
-              {isArabic ? 'تم العثور على مسودة غير محفوظة' : 'Unsaved draft found'}
-            </strong>
-            <span className="xs muted">
-              {isArabic
-                ? `${pendingDraft.title || 'بدون عنوان'} · ${pendingDraft.items.length} عناصر`
-                : `${pendingDraft.title || 'Untitled'} · ${pendingDraft.items.length} items`}
-            </span>
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              data-testid="studio-discard-draft-btn"
-              onClick={discardSavedDraft}
-            >
-              {isArabic ? 'تجاهل' : 'Discard'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              data-testid="studio-restore-draft-btn"
-              onClick={restoreSavedDraft}
-            >
-              {isArabic ? 'استعادة المسودة' : 'Restore Draft'}
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Full-Page Sticky Studio Command Bar */}
-      <header className="card quiz-studio-topbar">
-        <div className="row-between row-wrap" style={{ gap: 12 }}>
-          <div className="row" style={{ gap: 12, minWidth: 0, flex: '1 1 300px' }}>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={onClose}
-              data-testid="studio-back-btn"
-              aria-label={isArabic ? 'العودة لمكتبة الاختبارات' : 'Back to Quiz Library'}
-            >
-              {isArabic ? '→ العودة للمكتبة' : '← Back to Library'}
-            </button>
-            <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
-              <h1 className="section-title" style={{ margin: 0 }}>
-                {isEditingExistingCustom
-                  ? isArabic
-                    ? 'تعديل الاختبار والشرائح'
-                    : 'Edit Quiz & Slide Deck'
-                  : isArabic
-                  ? 'استوديو تأليف الاختبارات والشرائح'
-                  : 'Quiz & Slide Authoring Studio'}
-              </h1>
-              <div className="quiz-studio-meta-line xs muted tabular-nums">
-                {metadataSummaryParts.map((part, i) => (
-                  <React.Fragment key={part}>
-                    {i > 0 ? <span aria-hidden="true">·</span> : null}
-                    <span>{part}</span>
-                  </React.Fragment>
-                ))}
-                {draftTimeLabel ? (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="studio-draft-status" data-testid="studio-draft-status">
-                      {isArabic ? `تم حفظ المسودة ${draftTimeLabel}` : `Draft saved ${draftTimeLabel}`}
-                    </span>
-                  </>
-                ) : null}
-              </div>
-            </div>
-          </div>
-
-          <div className="row-wrap" style={{ gap: 8 }}>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={loadStarterTemplate}
-            >
-              {isArabic ? 'قالب متنوّع' : 'Mixed Template'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              data-testid="builder-crime-storyline-template-btn"
-              onClick={loadCrimeStorylineTemplate}
-            >
-              {isArabic ? 'قصة تحقيق' : 'Crime Storyline'}
-            </button>
-            {isEditingExistingCustom ? (
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                disabled={saving}
-                data-testid="builder-save-copy-btn"
-                onClick={() => void handleSave('SAVE_COPY')}
-              >
-                {isArabic ? 'حفظ كنسخة' : 'Save as Copy'}
-              </button>
-            ) : null}
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              disabled={saving}
-              data-testid="builder-save-btn"
-              onClick={() => void handleSave('SAVE')}
-            >
-              {saving
-                ? isArabic
-                  ? 'جارٍ الحفظ...'
-                  : 'Saving...'
-                : isEditingExistingCustom
-                ? isArabic
-                  ? 'حفظ التعديلات'
-                  : 'Save Changes'
-                : isArabic
-                ? 'حفظ المجموعة'
-                : 'Save Deck'}
-            </button>
-            {onPlaySolo ? (
-              <button
-                type="button"
-                className="btn btn-mint btn-sm"
-                data-testid="studio-save-play-solo-btn"
-                disabled={saving}
-                onClick={() => void handleSave('SOLO')}
-              >
-                {isArabic ? 'حفظ ولعب فردي' : 'Save & Play Solo'}
-              </button>
-            ) : null}
-            {onHostLive ? (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={saving}
-                onClick={() => void handleSave('HOST')}
-              >
-                {isArabic ? 'حفظ واستضافة مباشرة' : 'Save & Host Live'}
-              </button>
-            ) : null}
-          </div>
-        </div>
-      </header>
-
-      {/* Deck Settings & Storyline Bar */}
-      <section className="card stack-sm quiz-studio-settings" aria-label={isArabic ? 'إعدادات المجموعة' : 'Deck details'}>
-        <div className="row-between row-wrap" style={{ gap: 8 }}>
-          <div className="row-wrap" style={{ gap: 10 }}>
-            <strong className="small">{isArabic ? 'إعدادات المجموعة' : 'Deck Settings'}</strong>
-            <span className="xs muted">
-              {stripRichTextFormatting(title) || (isArabic ? 'مجموعة بدون عنوان' : 'Untitled Deck')} · {cefrLevel} · {language}
-              {isStoryline ? (isArabic ? ' · تسلسل القصة' : ' · Storyline Chapters') : ''}
-            </span>
-          </div>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            aria-expanded={settingsExpanded}
-            onClick={() => setSettingsExpanded((v) => !v)}
-          >
-            {settingsExpanded
-              ? isArabic
-                ? 'إخفاء الإعدادات ▲'
-                : 'Hide Settings ▲'
-              : isArabic
-              ? 'تعديل الإعدادات ▼'
-              : 'Edit Settings ▼'}
-          </button>
-        </div>
-
-        {settingsExpanded ? (
-          <div className="stack-sm">
-            <div className="quiz-studio-meta-grid">
-              <div className="stack-xs">
-                <label htmlFor="builder-title" className="field-label">
-                  {isArabic ? 'عنوان المجموعة' : 'Deck Title'}
-                </label>
-                <input
-                  id="builder-title"
-                  type="text"
-                  dir="auto"
-                  className="field"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={isArabic ? 'مثال: استكشاف الفضاء ومعلومات عامة' : 'e.g., Space Exploration & Trivia Deck'}
-                />
-              </div>
-              <div className="stack-xs">
-                <label htmlFor="builder-topic" className="field-label">
-                  {isArabic ? 'الموضوع' : 'Topic'}
-                </label>
-                <input
-                  id="builder-topic"
-                  type="text"
-                  dir="auto"
-                  className="field"
-                  value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
-                />
-              </div>
-              <div className="stack-xs">
-                <label htmlFor="builder-cefr" className="field-label">
-                  {isArabic ? 'المستوى' : 'Level'}
-                </label>
-                <select
-                  id="builder-cefr"
-                  className="field"
-                  value={cefrLevel}
-                  onChange={(e) => setCefrLevel(e.target.value)}
-                >
-                  {CEFR_LEVELS.map((l) => (
-                    <option key={l} value={l}>{l}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="stack-xs">
-                <span className="field-label">{isArabic ? 'اللغة' : 'Language'}</span>
-                <div className="quiz-studio-segmented" role="group" aria-label={isArabic ? 'لغة المجموعة' : 'Deck language'}>
-                  <button
-                    type="button"
-                    className={`quiz-studio-seg-btn ${language === 'EN' ? 'is-active' : ''}`}
-                    onClick={() => setLanguage('EN')}
-                  >
-                    {isArabic ? 'الإنجليزية' : 'English'}
-                  </button>
-                  <button
-                    type="button"
-                    className={`quiz-studio-seg-btn ${language === 'AR' ? 'is-active' : ''}`}
-                    onClick={() => setLanguage('AR')}
-                  >
-                    <SyriaLiberationFlag size="xs" /> {isArabic ? 'العربية' : 'Arabic'}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="quiz-studio-storyline-row">
-              <div className="stack-xs" style={{ flex: '1 1 260px', gap: 2 }}>
-                <span className="small" style={{ fontWeight: 700 }}>
-                  {isArabic ? (
-                    'وضع القصة والتسلسل المترابط'
-                  ) : (
-                    <>
-                      Storyline Chapter Order{' '}
-                      <span className="xs muted arabic-text" dir="rtl">(وضع القصة والتسلسل)</span>
-                    </>
-                  )}
-                </span>
-                <span className="xs muted">
-                  {isArabic
-                    ? 'يحافظ على ترتيب الشرائح والأسئلة بدقة ويُفعّل زر «أنهيت القراءة — مستعد» في شرائح القصة.'
-                    : 'Keeps slides and questions in exact chapter order and enables “Finished Reading — Ready” checks on story slides.'}
-                </span>
-              </div>
-              <button
-                type="button"
-                data-testid="builder-storyline-toggle"
-                className={`btn btn-sm ${isStoryline ? 'btn-primary' : 'btn-outline'}`}
-                onClick={() => {
-                  sfx.playClick();
-                  setIsStoryline((prev) => !prev);
-                }}
-              >
-                {isStoryline
-                  ? isArabic
-                    ? '✓ وضع القصة مفعّل'
-                    : '✓ Storyline Enabled'
-                  : isArabic
-                  ? 'تفعيل وضع القصة'
-                  : 'Enable Storyline Mode'}
-              </button>
-            </div>
-          </div>
-        ) : null}
-      </section>
+      <QuizStudioHeaderAndSettings
+        isArabic={isArabic}
+        isEditingExistingCustom={isEditingExistingCustom}
+        saving={saving}
+        canPlaySolo={Boolean(onPlaySolo)}
+        canHostLive={Boolean(onHostLive)}
+        title={title}
+        topic={topic}
+        cefrLevel={cefrLevel}
+        language={language}
+        isStoryline={isStoryline}
+        settingsExpanded={settingsExpanded}
+        metadataSummaryParts={metadataSummaryParts}
+        draftTimeLabel={draftTimeLabel}
+        pendingDraft={
+          pendingDraft
+            ? { title: pendingDraft.title, itemCount: pendingDraft.items.length }
+            : null
+        }
+        onDiscardDraft={discardSavedDraft}
+        onRestoreDraft={restoreSavedDraft}
+        onClose={onClose}
+        onLoadStarterTemplate={loadStarterTemplate}
+        onLoadCrimeStorylineTemplate={loadCrimeStorylineTemplate}
+        onSave={(mode) => void handleSave(mode)}
+        onToggleSettingsExpanded={() => setSettingsExpanded((v) => !v)}
+        onTitleChange={setTitle}
+        onTopicChange={setTopic}
+        onCefrLevelChange={setCefrLevel}
+        onLanguageChange={setLanguage}
+        onToggleStoryline={() => {
+          sfx.playClick();
+          setIsStoryline((prev) => !prev);
+        }}
+      />
 
       {/* Main 3-Zone Full-Page Authoring Workspace */}
       <div className="quiz-studio-workspace">
@@ -1052,358 +791,19 @@ export const QuizEditorStudio: React.FC<{
             </div>
 
             {/* Center Zone: Authoring Canvas */}
-            <div
-              className={`card stack-md quiz-studio-editor-pane ${mobilePane === 'PREVIEW' ? 'is-hidden-mobile' : ''}`}
-              data-testid="studio-editor-pane"
-            >
-              <div className="stack-sm">
-                <div className="row-between row-wrap" style={{ gap: 8 }}>
-                  <div className="stack-xs" style={{ gap: 2 }}>
-                    <span className="xs muted tabular-nums" style={{ fontWeight: 700 }}>
-                      {isArabic ? `العنصر ${safeIdx + 1} من ${items.length}` : `Item ${safeIdx + 1} of ${items.length}`}
-                    </span>
-                    <h2 className="card-title" style={{ margin: 0 }}>
-                      {TYPE_META[activeType].icon} {isArabic ? TYPE_META[activeType].labelAr : TYPE_META[activeType].label}
-                    </h2>
-                  </div>
-                  <div className="quiz-studio-segmented" role="group" aria-label={isArabic ? 'نوع البطاقة' : 'Item format type'}>
-                    {(['SLIDE', 'MULTIPLE_CHOICE', 'TRUE_FALSE', 'TYPE_ANSWER', 'POLL'] as QuizQuestionType[]).map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        className={`quiz-studio-seg-btn ${activeType === t ? 'is-active' : ''}`}
-                        onClick={() => switchItemType(t)}
-                      >
-                        {isArabic ? TYPE_META[t].shortLabelAr : TYPE_META[t].shortLabel}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <hr className="quiz-studio-divider" />
-
-              {/* Primary Prompt / Slide Headline with Full Rich Text Toolbar */}
-              <RichTextField
-                id="builder-item-prompt"
-                testId="builder-item-prompt"
-                label={activeType === 'SLIDE' ? 'Slide Headline' : 'Question Prompt'}
-                value={activeItem.prompt}
-                onChange={(nextVal) => updateActive({ prompt: nextVal })}
-                multiline
-                rows={2}
-                toolbarMode="always"
-                className={hasArabicChars(activeItem.prompt) ? 'arabic-text' : ''}
-                placeholder={
-                  activeType === 'SLIDE'
-                    ? 'Write your formatted slide headline...'
-                    : 'Write your question — highlight words, bold keywords, or insert ____ blanks...'
-                }
-              />
-
-              {/* Slide-Specific Authoring Fields */}
-              {activeType === 'SLIDE' ? (
-                <div className="stack-md">
-                  <div className="quiz-slide-meta-grid">
-                    <div className="stack-xs">
-                      <label htmlFor="builder-slide-emoji" className="field-label">Slide Icon</label>
-                      <input
-                        id="builder-slide-emoji"
-                        type="text"
-                        className="field"
-                        value={activeItem.slideEmoji || '📖'}
-                        onChange={(e) => updateActive({ slideEmoji: e.target.value })}
-                      />
-                    </div>
-                    <div className="stack-xs">
-                      <label htmlFor="builder-slide-layout" className="field-label">Layout Style</label>
-                      <select
-                        id="builder-slide-layout"
-                        className="field"
-                        value={activeItem.slideLayout || 'KEY_TAKEAWAY'}
-                        onChange={(e) => updateActive({ slideLayout: e.target.value as SlideLayout })}
-                      >
-                        <option value="KEY_TAKEAWAY">Key Takeaway</option>
-                        <option value="VOCAB_CARD">Vocab Spotlight</option>
-                        <option value="SPOTLIGHT">Story / Case Brief</option>
-                        <option value="QUOTE">Quote Card</option>
-                      </select>
-                    </div>
-                    <div className="stack-xs">
-                      <label htmlFor="builder-slide-accent" className="field-label">Accent Theme</label>
-                      <select
-                        id="builder-slide-accent"
-                        className="field"
-                        value={activeItem.slideAccent || 'INDIGO'}
-                        onChange={(e) => updateActive({ slideAccent: e.target.value as SlideAccent })}
-                      >
-                        <option value="INDIGO">Indigo Studio</option>
-                        <option value="MINT">Emerald Mint</option>
-                        <option value="AMBER">Warm Amber</option>
-                        <option value="CORAL">Vibrant Coral</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <RichTextField
-                    id="builder-slide-subtitle"
-                    testId="builder-slide-subtitle"
-                    label="Subtitle / Framing Line"
-                    value={activeItem.slideSubtitle || ''}
-                    onChange={(nextVal) => updateActive({ slideSubtitle: nextVal })}
-                    toolbarMode="focus"
-                    className={hasArabicChars(activeItem.slideSubtitle) ? 'arabic-text' : ''}
-                    placeholder="Concise framing line shown beneath the headline..."
-                  />
-
-                  <RichTextField
-                    id="builder-slide-bullets"
-                    testId="builder-slide-bullets"
-                    label="Key Bullet Points (one bullet per line — supports bold, highlight & colors)"
-                    value={(activeItem.bullets || []).join('\n')}
-                    onChange={(nextVal) => updateActive({ bullets: nextVal.split('\n') })}
-                    multiline
-                    rows={4}
-                    toolbarMode="always"
-                    className={hasArabicChars((activeItem.bullets || []).join(' ')) ? 'arabic-text' : ''}
-                    placeholder="First bullet point&#10;Second bullet point"
-                  />
-
-                  <RichTextField
-                    id="builder-slide-ar"
-                    testId="builder-slide-ar"
-                    label="Bilingual Arabic Companion Note (optional)"
-                    value={activeItem.slideArabicNote || ''}
-                    onChange={(nextVal) => updateActive({ slideArabicNote: nextVal })}
-                    dir="rtl"
-                    toolbarMode="focus"
-                    className="arabic-text"
-                    placeholder="ملاحظة عربية مساعدة..."
-                  />
-                </div>
-              ) : activeType === 'TYPE_ANSWER' ? (
-                <div className="stack-sm">
-                  <div className="stack-xs">
-                    <label htmlFor="builder-type-primary" className="field-label">Primary Correct Answer</label>
-                    <input
-                      id="builder-type-primary"
-                      type="text"
-                      dir="auto"
-                      className="field"
-                      placeholder={language === 'AR' ? 'اكتب الإجابة الصحيحة...' : 'Enter the correct answer...'}
-                      value={activeItem.options?.[0] || ''}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        const others = (activeItem.acceptedAnswers || []).slice(1);
-                        updateActive({ options: [val], acceptedAnswers: [val, ...others].filter((s) => s.length > 0) });
-                      }}
-                    />
-                  </div>
-                  <div className="stack-xs">
-                    <label htmlFor="builder-type-accepted" className="field-label">
-                      Accepted Variations (comma-separated, case &amp; Arabic-hamza tolerant)
-                    </label>
-                    <input
-                      id="builder-type-accepted"
-                      type="text"
-                      dir="auto"
-                      className="field"
-                      placeholder={language === 'AR' ? 'مثال: جواب1، جواب2' : 'e.g. alibi, an alibi'}
-                      value={(activeItem.acceptedAnswers || activeItem.options || []).filter(Boolean).join(', ')}
-                      onChange={(e) => {
-                        const list = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
-                        updateActive({
-                          acceptedAnswers: list,
-                          options: [list[0] || ''],
-                        });
-                      }}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="stack-sm">
-                  <div className="row-between" style={{ gap: 8 }}>
-                    <span className="field-label" style={{ margin: 0 }}>
-                      {activeType === 'POLL'
-                        ? 'Poll Choices (every choice awards participation points)'
-                        : 'Answer Choices (mark the correct answer)'}
-                    </span>
-                  </div>
-                  <div className="quiz-studio-choices-grid">
-                    {(activeType === 'TRUE_FALSE' ? [0, 1] : [0, 1, 2, 3]).map((optIdx) => {
-                      const val = activeItem.options?.[optIdx] ?? '';
-                      const isCorrect = Number(activeItem.correctIndex) === optIdx;
-                      return (
-                        <div
-                          key={optIdx}
-                          className={`quiz-studio-choice-box ${activeType !== 'POLL' && isCorrect ? 'is-correct' : ''}`}
-                        >
-                          <div className="row-between" style={{ gap: 8 }}>
-                            <div className="row" style={{ gap: 8 }}>
-                              <span className="xs muted tabular-nums" style={{ fontWeight: 800 }}>
-                                {KAHOOT_SHAPES[optIdx % 4]} Choice {optIdx + 1}
-                              </span>
-                            </div>
-                            {activeType !== 'POLL' ? (
-                              <button
-                                type="button"
-                                className={`btn btn-sm ${isCorrect ? 'btn-mint' : 'btn-outline'}`}
-                                style={{ minHeight: 34, padding: '4px 10px' }}
-                                onClick={() => updateActive({ correctIndex: optIdx })}
-                                aria-label={`Mark option ${optIdx + 1} as correct`}
-                              >
-                                {isCorrect ? '✓ Correct' : 'Set Correct'}
-                              </button>
-                            ) : (
-                              <span className="xs muted">Open Vote</span>
-                            )}
-                          </div>
-                          <input
-                            id={`builder-choice-${optIdx}`}
-                            data-testid={`builder-choice-${optIdx}`}
-                            type="text"
-                            dir="auto"
-                            className={`field ${hasArabicChars(val) ? 'arabic-text' : ''}`}
-                            value={val}
-                            onChange={(e) => {
-                              const nextOpts = [...(activeItem.options || [])];
-                              while (nextOpts.length <= optIdx) nextOpts.push('');
-                              nextOpts[optIdx] = e.target.value;
-                              updateActive({ options: nextOpts });
-                            }}
-                            placeholder={`Choice ${optIdx + 1}`}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Timer & Teaching Tip */}
-              <div className="stack-md">
-                {activeType !== 'SLIDE' ? (
-                  <div className="stack-xs">
-                    <label htmlFor="builder-item-time" className="field-label">Round Timer (seconds)</label>
-                    <div className="row-wrap" style={{ gap: 8, alignItems: 'center' }}>
-                      <div className="quiz-studio-segmented" role="group" aria-label="Quick timer presets">
-                        {QUICK_TIMERS.map((sec) => (
-                          <button
-                            key={sec}
-                            type="button"
-                            className={`quiz-studio-seg-btn tabular-nums ${Number(activeItem.timeLimitSec || 20) === sec ? 'is-active' : ''}`}
-                            onClick={() => updateActive({ timeLimitSec: sec })}
-                          >
-                            {sec}s
-                          </button>
-                        ))}
-                      </div>
-                      <input
-                        id="builder-item-time"
-                        type="number"
-                        min={5}
-                        max={120}
-                        className="field"
-                        style={{ width: 92 }}
-                        value={activeItem.timeLimitSec || 20}
-                        onChange={(e) => updateActive({ timeLimitSec: Number(e.target.value) || 20 })}
-                      />
-                    </div>
-                  </div>
-                ) : null}
-
-                <RichTextField
-                  id="builder-item-tip"
-                  testId="builder-item-tip"
-                  label="Teaching Tip / Reveal Note"
-                  value={activeItem.tip || ''}
-                  onChange={(nextVal) => updateActive({ tip: nextVal })}
-                  multiline
-                  rows={2}
-                  toolbarMode="focus"
-                  className={hasArabicChars(activeItem.tip) ? 'arabic-text' : ''}
-                  placeholder="Helpful formatted explanation shown after answer reveal..."
-                />
-              </div>
-
-              <hr className="quiz-studio-divider" />
-
-              {/* Visual Media / Artwork Picker */}
-              <div className="stack-sm">
-                <div className="row-between row-wrap" style={{ gap: 8 }}>
-                  <span className="field-label" style={{ margin: 0 }}>
-                    Visual Artwork &amp; Scene Image (optional)
-                  </span>
-                  {activeItem.imageUrl ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => updateActive({ imageUrl: '', imageCaption: '' })}
-                    >
-                      Remove Image
-                    </button>
-                  ) : null}
-                </div>
-
-                <div className="quiz-studio-artwork-grid">
-                  {PRESET_ARTWORK.map((art) => {
-                    const selected = activeItem.imageUrl === art.url;
-                    return (
-                      <button
-                        key={art.url}
-                        type="button"
-                        className={`quiz-studio-art-card ${selected ? 'is-selected' : ''}`}
-                        onClick={() =>
-                          updateActive({
-                            imageUrl: art.url,
-                            imageCaption: activeItem.imageCaption || art.label,
-                          })
-                        }
-                      >
-                        <img src={art.url} alt={art.label} referrerPolicy="no-referrer" />
-                        <span>{art.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="grid-2" style={{ alignItems: 'end' }}>
-                  <div className="stack-xs">
-                    <label htmlFor="builder-item-image" className="xs muted">
-                      Custom Image URL (https:// or /assets/...)
-                    </label>
-                    <input
-                      id="builder-item-image"
-                      type="text"
-                      className="field"
-                      value={activeItem.imageUrl || ''}
-                      onChange={(e) => updateActive({ imageUrl: e.target.value })}
-                      placeholder="https://... or /assets/img_quiz_arena.jpg"
-                    />
-                  </div>
-                  <div className="stack-xs">
-                    <label htmlFor="builder-item-image-caption" className="xs muted">
-                      Image Caption (optional)
-                    </label>
-                    <input
-                      id="builder-item-image-caption"
-                      type="text"
-                      dir="auto"
-                      className="field"
-                      value={activeItem.imageCaption || ''}
-                      onChange={(e) => updateActive({ imageCaption: e.target.value })}
-                      placeholder="Context or credit line..."
-                    />
-                  </div>
-                </div>
-
-                {hasInvalidMediaInput ? (
-                  <span className="xs" style={{ color: 'var(--error)', fontWeight: 700 }}>
-                    Enter a valid https://, http://, /assets/..., or data:image/... URL.
-                  </span>
-                ) : null}
-              </div>
-            </div>
+            <QuizStudioEditorCanvas
+              isArabic={isArabic}
+              mobilePane={mobilePane}
+              language={language}
+              safeIdx={safeIdx}
+              totalItems={items.length}
+              activeItem={activeItem}
+              activeType={activeType}
+              typeMeta={TYPE_META}
+              hasInvalidMediaInput={hasInvalidMediaInput}
+              onSwitchItemType={switchItemType}
+              onUpdateActive={updateActive}
+            />
 
             {/* Right Zone: Real-Time Formatted Stage Preview */}
             <QuizStudioPreviewPane

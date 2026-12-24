@@ -435,7 +435,7 @@ export const DictionaryView: React.FC = () => {
   const activeScopeLabel = buildScopeLabel(cefrFilter, categoryFilter);
 
   return (
-    <div className="stack-lg" data-testid="dictionary-view">
+    <div className="stack-lg" dir={isArabic ? 'rtl' : 'ltr'} data-testid="dictionary-view">
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
@@ -464,7 +464,7 @@ export const DictionaryView: React.FC = () => {
         const wotdPracticing = practiceWordId === wotdPracticeKey;
 
         return (
-          <section className="card card-soft-primary stack-xs" data-testid="word-of-the-day">
+          <section className="card card-soft-primary stack-xs stage-enter" data-testid="word-of-the-day">
             <div className="row-between row-wrap" style={{ gap: 6 }}>
               <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                 <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
@@ -494,7 +494,7 @@ export const DictionaryView: React.FC = () => {
                     setPracticeWordId((cur) => (cur === wotdPracticeKey ? null : wotdPracticeKey));
                   }}
                 >
-                  {isArabic ? '🎤 تمرين النطق' : '🎤 Practice US'}
+                  {isArabic ? '🎤 تمرين' : '🎤 Practice'}
                 </button>
                 <button
                   type="button"
@@ -579,9 +579,11 @@ export const DictionaryView: React.FC = () => {
 
       {/* Tabs + Split A1–C2 Level Filter */}
       <div className="row-between row-wrap" style={{ gap: 8 }}>
-        <div className="row-wrap">
+        <div className="row-wrap" role="tablist" aria-label={isArabic ? 'أقسام القاموس' : 'Dictionary sections'}>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'BROWSE'}
             className={`chip ${tab === 'BROWSE' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => {
               sfx.playClick();
@@ -592,6 +594,8 @@ export const DictionaryView: React.FC = () => {
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'SAVED'}
             data-testid="dict-tab-saved"
             className={`chip ${tab === 'SAVED' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => {
@@ -603,6 +607,8 @@ export const DictionaryView: React.FC = () => {
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'QUIZ'}
             data-testid="dict-tab-quiz"
             className={`chip ${tab === 'QUIZ' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => {
@@ -621,6 +627,7 @@ export const DictionaryView: React.FC = () => {
               <button
                 key={lvl}
                 type="button"
+                aria-pressed={cefrFilter === lvl}
                 data-testid={`dict-level-${lvl}`}
                 className={`chip ${cefrFilter === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => {
@@ -637,7 +644,7 @@ export const DictionaryView: React.FC = () => {
       </div>
 
       {tab === 'BROWSE' ? (
-        <>
+        <div key="dict-browse-tab" className="stack-lg stage-enter">
           <section className="card stack-sm">
             <input
               type="search"
@@ -664,6 +671,7 @@ export const DictionaryView: React.FC = () => {
             >
               <button
                 type="button"
+                aria-pressed={categoryFilter === 'ALL'}
                 className={`chip ${categoryFilter === 'ALL' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 style={{ flexShrink: 0, fontSize: '0.78rem', padding: '5px 11px' }}
                 onClick={() => {
@@ -681,6 +689,7 @@ export const DictionaryView: React.FC = () => {
                   <button
                     key={cat.id}
                     type="button"
+                    aria-pressed={categoryFilter === cat.id}
                     data-testid={`dict-cat-${cat.id}`}
                     className={`chip ${categoryFilter === cat.id ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                     style={{ flexShrink: 0, fontSize: '0.78rem', padding: '5px 11px' }}
@@ -718,7 +727,7 @@ export const DictionaryView: React.FC = () => {
                   disabled={entries.length < 4}
                   onClick={handlePracticeQuizCategory}
                 >
-                  {isArabic ? '⚡ اختبار هذه الفئة' : '⚡ Quiz this Category'}
+                  {isArabic ? '⚡ اختبار الفئة' : '⚡ Quiz Category'}
                 </button>
                 <button
                   type="button"
@@ -727,7 +736,7 @@ export const DictionaryView: React.FC = () => {
                   disabled={filtered.length === 0}
                   onClick={() => void handleCreateDeckFromCategory()}
                 >
-                  {isArabic ? '🗂 إنشاء مجموعة بطاقات' : '🗂 Make Flashcard Deck'}
+                  {isArabic ? '🗂 إنشاء مجموعة' : '🗂 Make Deck'}
                 </button>
                 {lastCreatedDeckTitle ? (
                   <button
@@ -743,10 +752,32 @@ export const DictionaryView: React.FC = () => {
           </section>
 
           {visible.length === 0 ? (
-            <div className="card" style={{ textAlign: 'center' }}>
-              <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+            <div className="card stack-sm" style={{ textAlign: 'center', alignItems: 'center', padding: '28px 18px' }}>
+              <span aria-hidden="true" style={{ fontSize: '1.8rem' }}>🔍</span>
+              <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
                 {copy.emptySearch}
+              </strong>
+              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                {isArabic
+                  ? 'جرّب كلمة أخرى أو أعد ضبط الفلاتر.'
+                  : 'Try another word or clear active filters.'}
               </span>
+              {(query || cefrFilter !== 'ALL' || categoryFilter !== 'ALL') ? (
+                <button
+                  type="button"
+                  data-testid="dict-reset-filters-btn"
+                  className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                  onClick={() => {
+                    sfx.playClick();
+                    setQuery('');
+                    setCefrFilter('ALL');
+                    setCategoryFilter('ALL');
+                    setLimit(40);
+                  }}
+                >
+                  {isArabic ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
+                </button>
+              ) : null}
             </div>
           ) : (
             <div className="grid-2">{visible.map((e) => renderEntryCard(e, 'browse'))}</div>
@@ -763,9 +794,9 @@ export const DictionaryView: React.FC = () => {
               </button>
             </div>
           ) : null}
-        </>
+        </div>
       ) : tab === 'SAVED' ? (
-        <div className="stack-sm">
+        <div key="dict-saved-tab" className="stack-sm stage-enter">
           {savedEntries.length > 0 ? (
             <>
               <div className="row-between row-wrap">
@@ -783,20 +814,33 @@ export const DictionaryView: React.FC = () => {
               <div className="grid-2">{savedEntries.map((e) => renderEntryCard(e, 'saved'))}</div>
             </>
           ) : (
-            <div className="card stack-xs" style={{ textAlign: 'center', alignItems: 'center' }}>
+            <div className="card stack-sm" style={{ textAlign: 'center', alignItems: 'center', padding: '28px 18px' }}>
+              <span aria-hidden="true" style={{ fontSize: '1.8rem' }}>🔖</span>
               <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
                 {copy.emptySavedTitle}
               </strong>
               <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
                 {copy.emptySavedHint}
               </span>
+              <button
+                type="button"
+                data-testid="dict-saved-browse-btn"
+                className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => {
+                  sfx.playClick();
+                  setTab('BROWSE');
+                }}
+              >
+                {isArabic ? 'تصفح الكلمات' : 'Browse Words'}
+              </button>
             </div>
           )}
         </div>
       ) : (
         /* Speed Quiz Tab */
         <section
-          className="card stack-md"
+          key="dict-quiz-tab"
+          className="card stack-md stage-enter"
           style={{ maxWidth: 640, margin: '0 auto', width: '100%' }}
           data-testid="dict-speed-quiz"
         >
@@ -812,6 +856,7 @@ export const DictionaryView: React.FC = () => {
             <div className="row-wrap">
               <button
                 type="button"
+                aria-pressed={quizDir === 'EN_AR'}
                 className={`chip ${quizDir === 'EN_AR' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => startQuizRound('EN_AR', cefrFilter, categoryFilter)}
               >
@@ -819,6 +864,7 @@ export const DictionaryView: React.FC = () => {
               </button>
               <button
                 type="button"
+                aria-pressed={quizDir === 'AR_EN'}
                 className={`chip ${quizDir === 'AR_EN' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => startQuizRound('AR_EN', cefrFilter, categoryFilter)}
               >

@@ -240,7 +240,7 @@ export const AudiobooksView: React.FC = () => {
   const currentQuestion = challengeQuestions[qIdx];
 
   return (
-    <div className="stack-lg" data-testid="audiobooks-view">
+    <div className="stack-lg" dir={isArabic ? 'rtl' : 'ltr'} data-testid="audiobooks-view">
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
@@ -267,6 +267,7 @@ export const AudiobooksView: React.FC = () => {
               <button
                 key={lvl}
                 type="button"
+                aria-pressed={cefrFilter === lvl}
                 data-testid={`audiobook-filter-${lvl}`}
                 className={`chip ${cefrFilter === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => {
@@ -306,6 +307,23 @@ export const AudiobooksView: React.FC = () => {
           </div>
         </div>
 
+        {filteredBooks.length === 0 ? (
+          <div className="card stack-xs stage-enter" style={{ textAlign: 'center', alignItems: 'center', padding: '20px 14px' }}>
+            <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+              {isArabic ? `لا قصص بمستوى ${cefrFilter} حالياً.` : `No ${cefrFilter} stories yet.`}
+            </strong>
+            <button
+              type="button"
+              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => {
+                sfx.playClick();
+                setCefrFilter('ALL');
+              }}
+            >
+              {isArabic ? 'عرض كل المستويات' : 'Show All Levels'}
+            </button>
+          </div>
+        ) : (
         <div className="grid-2">
           {filteredBooks.map((b) => {
             const doneCount = b.chapters.filter((ch, i) =>
@@ -346,6 +364,7 @@ export const AudiobooksView: React.FC = () => {
             );
           })}
         </div>
+        )}
       </section>
 
       {/* Player Card */}
@@ -384,6 +403,7 @@ export const AudiobooksView: React.FC = () => {
               <button
                 key={ch.id || idx}
                 type="button"
+                aria-pressed={idx === safeChapIdx}
                 className={`chip ${idx === safeChapIdx ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => selectChapter(idx)}
               >
@@ -413,17 +433,19 @@ export const AudiobooksView: React.FC = () => {
             </button>
             <button
               type="button"
+              aria-pressed={showArabic}
               className={`chip ${showArabic ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => setShowArabic((v) => !v)}
             >
               {showArabic ? copy.arabicOn : copy.arabicOff}
             </button>
           </div>
-          <div className="row">
+          <div className="row" dir="ltr">
             {[0.72, 1.0, 1.2].map((spd) => (
               <button
                 key={spd}
                 type="button"
+                aria-pressed={rate === spd}
                 className={`chip ${rate === spd ? 'selected' : ''}`}
                 onClick={() => setRate(spd)}
               >
@@ -436,7 +458,7 @@ export const AudiobooksView: React.FC = () => {
 
       {/* Chapter Paragraphs */}
       {chapter ? (
-        <div className="stack-sm">
+        <div key={`ab-ch-${book.id}-${safeChapIdx}`} className="stack-sm stage-enter">
           <div className="row-between row-wrap">
             <span className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
               {copy.chapterProgress(safeChapIdx + 1, book.chapters.length, chapter.title)}
@@ -463,9 +485,13 @@ export const AudiobooksView: React.FC = () => {
               <div className="row-between row-wrap">
                 <span className={`xs muted ${isArabic ? 'arabic-text' : 'mono'}`}>
                   {copy.paragraphLabel(idx + 1)}
-                  {para.keyVocabulary && para.keyVocabulary.length > 0
-                    ? ` · ${copy.keyWordsLabel}: ${para.keyVocabulary.join(', ')}`
-                    : ''}
+                  {para.keyVocabulary && para.keyVocabulary.length > 0 ? (
+                    <>
+                      {' · '}
+                      {copy.keyWordsLabel}:{' '}
+                      <bdi dir="ltr" className="mono">{para.keyVocabulary.join(', ')}</bdi>
+                    </>
+                  ) : null}
                 </span>
                 <div className="row" style={{ gap: 5 }}>
                   <button
@@ -504,7 +530,9 @@ export const AudiobooksView: React.FC = () => {
                   </button>
                 </div>
               </div>
-              <TranslatableText text={para.english} className="ltr-text" />
+              <div dir="ltr" className="ltr-text" style={{ textAlign: 'left' }}>
+                <TranslatableText text={para.english} />
+              </div>
               {showArabic && para.arabic ? (
                 <p
                   className="small muted arabic-text"
@@ -549,7 +577,7 @@ export const AudiobooksView: React.FC = () => {
 
               {challengeOpen ? (
                 challengeDone ? (
-                  <div className="card card-soft-mint stack-xs" style={{ alignItems: 'center', textAlign: 'center' }}>
+                  <div className="card card-soft-mint stack-xs stage-enter" style={{ alignItems: 'center', textAlign: 'center' }}>
                     <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
                       {copy.challengeScore(challengeScore, challengeQuestions.length)}
                     </strong>
@@ -562,7 +590,7 @@ export const AudiobooksView: React.FC = () => {
                     </button>
                   </div>
                 ) : currentQuestion ? (
-                  <div className="stack-sm">
+                  <div key={`ch-q-${qIdx}`} className="stack-sm stage-enter">
                     <div className="row-between">
                       <span className="xs muted mono tabular-nums" dir="ltr">
                         {qIdx + 1} / {challengeQuestions.length}

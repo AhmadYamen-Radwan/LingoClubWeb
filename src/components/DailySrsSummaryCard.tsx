@@ -60,12 +60,15 @@ export const DailySrsSummaryCard: React.FC<DailySrsSummaryCardProps> = ({
       : null;
 
   const hasDue = data.totalDueNow > 0;
+  const isFreshStart =
+    !hasDue && data.reviewedTodayCount === 0 && data.masteredCount === 0;
 
   return (
     <section
-      className={`card ${hasDue ? 'card-soft-amber' : 'card-soft-mint'} srs-daily-summary-card stack-sm`}
+      dir={isArabic ? 'rtl' : 'ltr'}
+      className={`card ${hasDue ? 'card-soft-amber' : 'card-soft-mint'} srs-daily-summary-card stack-sm stage-enter`}
       data-testid="daily-srs-summary-card"
-      aria-label={tr('Daily spaced-repetition summary', 'ملخص التكرار المتباعد اليومي')}
+      aria-label={tr('Daily review summary', 'ملخص مراجعة اليوم')}
     >
       <div className="row-between row-wrap" style={{ gap: 10 }}>
         <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: '1 1 200px' }}>
@@ -83,32 +86,39 @@ export const DailySrsSummaryCard: React.FC<DailySrsSummaryCardProps> = ({
             >
               {hasDue
                 ? tr(
-                    `${data.totalDueNow} words due today`,
-                    `${data.totalDueNow} كلمة مستحقّة للمراجعة اليوم`
+                    `${data.totalDueNow} due today`,
+                    `${data.totalDueNow} مستحقة اليوم`
                   )
-                : tr('All caught up for today!', 'أنجزت جميع مراجعات اليوم!')}
+                : isFreshStart
+                  ? tr('Start your daily queue', 'ابدأ مراجعتك اليومية')
+                  : tr('All caught up!', 'لا مراجعات متبقية!')}
             </h2>
           </div>
           <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
             {hasDue
               ? data.overdueCount > 0
                 ? tr(
-                    `Includes ${data.overdueCount} overdue review${data.overdueCount === 1 ? '' : 's'} · ${data.reviewedTodayCount} reviewed today`,
-                    `تشمل ${data.overdueCount} متأخرة · راجعت ${data.reviewedTodayCount} اليوم`
+                    `${data.overdueCount} overdue · ${data.reviewedTodayCount} done`,
+                    `${data.overdueCount} متأخرة · ${data.reviewedTodayCount} منجزة`
                   )
                 : tr(
-                    `${data.reviewedTodayCount} reviewed today · ${data.masteredCount} mastered`,
-                    `راجعت ${data.reviewedTodayCount} اليوم · ${data.masteredCount} متقَنة`
+                    `${data.reviewedTodayCount} done · ${data.masteredCount} mastered`,
+                    `${data.reviewedTodayCount} منجزة · ${data.masteredCount} متقَنة`
                   )
-              : nextLabel
+              : isFreshStart
                 ? tr(
-                    `${data.reviewedTodayCount} reviewed today · Next card due in ${nextLabel}`,
-                    `راجعت ${data.reviewedTodayCount} اليوم · البطاقة التالية خلال ${nextLabel}`
+                    'Pick a weekly lesson or browse the dictionary to fill your queue.',
+                    'اختر درساً أسبوعياً أو تصفح القاموس لإضافة كلمات لمراجعتك.'
                   )
-                : tr(
-                    `${data.reviewedTodayCount} reviewed today`,
-                    `راجعت ${data.reviewedTodayCount} اليوم`
-                  )}
+                : nextLabel
+                  ? tr(
+                      `${data.reviewedTodayCount} done · Next in ${nextLabel}`,
+                      `${data.reviewedTodayCount} منجزة · التالية خلال ${nextLabel}`
+                    )
+                  : tr(
+                      `${data.reviewedTodayCount} done today`,
+                      `${data.reviewedTodayCount} منجزة اليوم`
+                    )}
           </span>
         </div>
 
@@ -119,31 +129,50 @@ export const DailySrsSummaryCard: React.FC<DailySrsSummaryCardProps> = ({
           onClick={() => (onStartReview ? onStartReview() : navigate('cards'))}
         >
           {hasDue
-            ? tr('🃏 Review Due Now', '🃏 ابدأ المراجعة الآن')
-            : tr('🃏 Open Flashcards', '🃏 فتح البطاقات')}
+            ? tr('🃏 Review Now', '🃏 راجع الآن')
+            : tr('🃏 Flashcards', '🃏 البطاقات')}
         </button>
       </div>
 
-      <div className="row-wrap srs-daily-summary-metrics" style={{ gap: 8 }}>
-        <span className="srs-summary-chip tabular-nums">
-          <strong dir="ltr">{data.weeklyLearnedDue}</strong>{' '}
-          {tr('weekly due', 'من الأسبوعي')}
-        </span>
-        <span className="srs-summary-chip tabular-nums">
-          <strong dir="ltr">{data.mistakesDue}</strong>{' '}
-          {tr('mistake bank', 'من الأخطاء')}
-        </span>
-        <span className="srs-summary-chip tabular-nums">
-          <strong dir="ltr">{data.reviewedTodayCount}</strong>{' '}
-          {tr('reviewed today', 'راجعت اليوم')}
-        </span>
-        {data.dueLaterTodayCount > 0 ? (
+      {isFreshStart ? (
+        <div className="row-wrap" style={{ gap: 8 }}>
+          <button
+            type="button"
+            className={`btn btn-sm btn-primary ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => navigate('curriculum')}
+          >
+            {tr('Weekly 200 Words', 'كلمات الأسبوع')}
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm btn-outline ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => navigate('dictionary')}
+          >
+            {tr('Dictionary', 'القاموس')}
+          </button>
+        </div>
+      ) : (
+        <div className="row-wrap srs-daily-summary-metrics" style={{ gap: 8 }}>
           <span className="srs-summary-chip tabular-nums">
-            <strong dir="ltr">{data.dueLaterTodayCount}</strong>{' '}
-            {tr('later today', 'لاحقاً اليوم')}
+            <strong dir="ltr">{data.weeklyLearnedDue}</strong>{' '}
+            {tr('weekly due', 'أسبوعي مستحق')}
           </span>
-        ) : null}
-      </div>
+          <span className="srs-summary-chip tabular-nums">
+            <strong dir="ltr">{data.mistakesDue}</strong>{' '}
+            {tr('mistakes', 'الأخطاء')}
+          </span>
+          <span className="srs-summary-chip tabular-nums">
+            <strong dir="ltr">{data.reviewedTodayCount}</strong>{' '}
+            {tr('done today', 'منجز اليوم')}
+          </span>
+          {data.dueLaterTodayCount > 0 ? (
+            <span className="srs-summary-chip tabular-nums">
+              <strong dir="ltr">{data.dueLaterTodayCount}</strong>{' '}
+              {tr('later today', 'لاحقاً اليوم')}
+            </span>
+          ) : null}
+        </div>
+      )}
     </section>
   );
 };

@@ -189,7 +189,7 @@ export const PuzzlesView: React.FC = () => {
 
   if (showRecap) {
     return (
-      <div className="stack-lg" data-testid="puzzles-recap">
+      <div className="stack-lg stage-enter" dir={isArabic ? 'rtl' : 'ltr'} data-testid="puzzles-recap">
         <RoundRecapCard
           gameTitle={isArabic ? 'ألغاز الكلمات والجمل' : 'Word Forge Puzzles'}
           stats={recapStats}
@@ -208,7 +208,7 @@ export const PuzzlesView: React.FC = () => {
           onPlayAgain={reshuffleAllPuzzles}
           playAgainLabel={isArabic ? '🔀 جولة ألغاز جديدة' : '🔀 New Shuffled Run'}
           onBack={() => setShowRecap(false)}
-          backLabel={isArabic ? '← مواصلة اللعب' : '← Keep Solving'}
+          backLabel={isArabic ? '→ مواصلة اللعب' : '← Keep Solving'}
           testId="puzzles-recap-card"
         />
       </div>
@@ -287,9 +287,11 @@ export const PuzzlesView: React.FC = () => {
         </div>
       </div>
 
-      <div className="scroll-x">
+      <div className="scroll-x" role="tablist" aria-label={isArabic ? 'أنواع الألغاز' : 'Puzzle types'}>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'SENTENCE'}
           className={`chip ${tab === 'SENTENCE' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
           onClick={() => {
             sfx.playClick();
@@ -302,6 +304,8 @@ export const PuzzlesView: React.FC = () => {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'MATCH'}
           className={`chip ${tab === 'MATCH' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
           onClick={() => {
             sfx.playClick();
@@ -314,6 +318,8 @@ export const PuzzlesView: React.FC = () => {
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'CLOZE'}
           className={`chip ${tab === 'CLOZE' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
           onClick={() => {
             sfx.playClick();
@@ -327,7 +333,7 @@ export const PuzzlesView: React.FC = () => {
       </div>
 
       {tab === 'SENTENCE' ? (
-        <section className="card stack-md">
+        <section key="puzzle-tab-sentence" className="card stack-md stage-enter">
           <div className="row-between">
             <span className={`badge-pill card-soft-primary ${isArabic ? 'arabic-text' : ''}`}>
               {isArabic
@@ -337,6 +343,7 @@ export const PuzzlesView: React.FC = () => {
             <div className="row" style={{ gap: 6 }}>
               <button
                 type="button"
+                aria-pressed={showSentenceHint}
                 className={`chip ${showSentenceHint ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => setShowSentenceHint((v) => !v)}
               >
@@ -362,9 +369,13 @@ export const PuzzlesView: React.FC = () => {
           </p>
 
           {showSentenceHint ? (
-            <div className="card card-soft-amber small" dir="ltr">
-              {isArabic ? 'أول كلمتين: ' : 'Starts with: '}
-              <strong>{curSentence.tokens.slice(0, 2).join(' ')} ...</strong>
+            <div className="card card-soft-amber small stage-enter" dir={isArabic ? 'rtl' : 'ltr'}>
+              <span className={isArabic ? 'arabic-text' : ''}>
+                {isArabic ? 'أول كلمتين: ' : 'Starts with: '}
+              </span>
+              <bdi dir="ltr" className="ltr-text">
+                <strong>{curSentence.tokens.slice(0, 2).join(' ')} …</strong>
+              </bdi>
             </div>
           ) : null}
 
@@ -425,7 +436,7 @@ export const PuzzlesView: React.FC = () => {
               </span>
               <button
                 type="button"
-                className="btn btn-soft btn-sm"
+                className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => void ttsSpeaker.speak(curSentence.tokens.join(' '))}
               >
                 🔊 {isArabic ? 'استمع' : 'Listen'}
@@ -547,7 +558,7 @@ export const PuzzlesView: React.FC = () => {
       ) : null}
 
       {tab === 'MATCH' ? (
-        <section className="card stack-md">
+        <section key="puzzle-tab-match" className="card stack-md stage-enter">
           <div className="row-between">
             <h2 className="card-title" dir="auto" style={{ margin: 0 }}>
               {curMatch.title}
@@ -568,7 +579,8 @@ export const PuzzlesView: React.FC = () => {
                     key={p.left}
                     type="button"
                     disabled={done}
-                    className={`btn btn-outline ${selLeft === p.left ? 'chip selected' : ''} ${
+                    aria-pressed={selLeft === p.left}
+                    className={`btn btn-outline ltr-text ${selLeft === p.left ? 'chip selected' : ''} ${
                       done ? 'card-soft-mint' : ''
                     }`}
                     onClick={() => {
@@ -690,7 +702,7 @@ export const PuzzlesView: React.FC = () => {
       ) : null}
 
       {tab === 'CLOZE' ? (
-        <section className="card stack-md">
+        <section key="puzzle-tab-cloze" className="card stack-md stage-enter">
           <div className="row-between">
             <span className={`badge-pill card-soft-primary ${isArabic ? 'arabic-text' : ''}`}>
               {isArabic
@@ -700,6 +712,7 @@ export const PuzzlesView: React.FC = () => {
             <div className="row" style={{ gap: 6 }}>
               <button
                 type="button"
+                aria-pressed={showClozeHint}
                 className={`chip ${showClozeHint ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => setShowClozeHint((v) => !v)}
               >
@@ -714,7 +727,7 @@ export const PuzzlesView: React.FC = () => {
               <CefrBadge level={curCloze.cefrLevel} />
             </div>
           </div>
-          <div className="card card-soft-primary" dir="ltr" style={{ fontSize: '1.15rem', lineHeight: 1.65 }}>
+          <div className="card card-soft-primary ltr-text" dir="ltr" style={{ fontSize: '1.15rem', lineHeight: 1.65 }}>
             {curCloze.before || curCloze.beforeBlank || ''}{' '}
             <strong style={{ color: 'var(--primary)', textDecoration: 'underline' }}>
               {clozePick || '_____'}
@@ -722,9 +735,13 @@ export const PuzzlesView: React.FC = () => {
             {curCloze.after || curCloze.afterBlank || ''}
           </div>
           {showClozeHint ? (
-            <div className="card card-soft-amber small" dir="ltr">
-              {isArabic ? 'أول حرف: ' : 'First letter: '}
-              <strong>{(curCloze.answer || curCloze.correctWord || '').slice(0, 1).toUpperCase()}...</strong>
+            <div className="card card-soft-amber small stage-enter" dir={isArabic ? 'rtl' : 'ltr'}>
+              <span className={isArabic ? 'arabic-text' : ''}>
+                {isArabic ? 'أول حرف: ' : 'First letter: '}
+              </span>
+              <bdi dir="ltr" className="ltr-text">
+                <strong>{(curCloze.answer || curCloze.correctWord || '').slice(0, 1).toUpperCase()}…</strong>
+              </bdi>
             </div>
           ) : null}
           <div className="grid-2" dir="ltr" key={`cloze-grid-${clozeIdx}`}>

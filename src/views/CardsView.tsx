@@ -434,7 +434,7 @@ export const CardsView: React.FC = () => {
   const maxBoxCount = Math.max(1, ...summary.boxCounts);
 
   return (
-    <div className="stack-lg" data-testid="cards-view">
+    <div className="stack-lg" dir={isArabic ? 'rtl' : 'ltr'} data-testid="cards-view">
       {/* Header */}
       <div className="row-between row-wrap">
         <div className="stack-xs" style={{ gap: 2 }}>
@@ -471,7 +471,7 @@ export const CardsView: React.FC = () => {
 
       {/* Create custom deck form */}
       {creating ? (
-        <form onSubmit={handleCreateDeck} className="card card-soft-primary stack-sm">
+        <form onSubmit={handleCreateDeck} className="card card-soft-primary stack-sm stage-enter">
           <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
             {copy.createDeckTitle}
           </h2>
@@ -516,6 +516,7 @@ export const CardsView: React.FC = () => {
           <button
             key={lvl}
             type="button"
+            aria-pressed={deckLevelFilter === lvl}
             data-testid={`cards-level-${lvl}`}
             className={`chip ${deckLevelFilter === lvl ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => {
@@ -540,6 +541,7 @@ export const CardsView: React.FC = () => {
           <button
             key={opt.id}
             type="button"
+            aria-pressed={scope === opt.id}
             className={`chip ${scope === opt.id ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => handleSelectScope(opt.id)}
           >
@@ -605,7 +607,7 @@ export const CardsView: React.FC = () => {
         </div>
 
         <div className="row-between row-wrap">
-          <div className="row-wrap">
+          <div className="row-wrap" role="tablist" aria-label={isArabic ? 'أوضاع المراجعة' : 'Study modes'}>
             {([
               ['FLIP', copy.modeFlip],
               ['TYPE', copy.modeType],
@@ -615,6 +617,8 @@ export const CardsView: React.FC = () => {
               <button
                 key={m}
                 type="button"
+                role="tab"
+                aria-selected={studyMode === m}
                 data-testid={`cards-mode-${m.toLowerCase()}`}
                 className={`chip ${studyMode === m ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => {
@@ -634,6 +638,7 @@ export const CardsView: React.FC = () => {
               <>
                 <button
                   type="button"
+                  aria-pressed={dueOnly}
                   className={`chip ${dueOnly ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                   onClick={() => {
                     setDueOnly((v) => !v);
@@ -645,6 +650,7 @@ export const CardsView: React.FC = () => {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={reverseDir}
                   className={`chip ${reverseDir ? 'selected' : ''}`}
                   dir="ltr"
                   onClick={() => {
@@ -664,7 +670,8 @@ export const CardsView: React.FC = () => {
       {/* SPEED MATCH SPRINT */}
       {studyMode === 'MATCH' ? (
         <section
-          className="card stack-md"
+          key="cards-mode-match"
+          className="card stack-md stage-enter"
           style={{ maxWidth: 740, margin: '0 auto', width: '100%' }}
           data-testid="speed-match-stage"
         >
@@ -753,7 +760,12 @@ export const CardsView: React.FC = () => {
         </section>
       ) : curItem && curCard ? (
         /* FLIP / TYPE / AUDIO STAGE */
-        <div ref={stageRef} className="stack-md" style={{ maxWidth: 640, margin: '0 auto', width: '100%' }}>
+        <div
+          key={`cards-stage-${studyMode}`}
+          ref={stageRef}
+          className="stack-md stage-enter"
+          style={{ maxWidth: 640, margin: '0 auto', width: '100%' }}
+        >
           <div className="row-between row-wrap">
             <div className="row-wrap">
               <CefrBadge level={curItem.cefrLevel} />
@@ -966,14 +978,15 @@ export const CardsView: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="card card-soft-mint stack-sm" style={{ textAlign: 'center', alignItems: 'center' }}>
+        <div className="card card-soft-mint stack-sm stage-enter" style={{ textAlign: 'center', alignItems: 'center', padding: '28px 18px' }}>
+          <span aria-hidden="true" style={{ fontSize: '1.9rem' }}>✨</span>
           <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
             {copy.emptyQueueTitle}
           </h2>
           <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
             {copy.emptyQueueHint}
           </p>
-          <div className="row-wrap">
+          <div className="row-wrap" style={{ justifyContent: 'center' }}>
             <button
               type="button"
               className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
@@ -993,6 +1006,13 @@ export const CardsView: React.FC = () => {
               }}
             >
               {copy.modeMatch}
+            </button>
+            <button
+              type="button"
+              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => navigate('dictionary')}
+            >
+              {isArabic ? 'القاموس' : 'Dictionary'}
             </button>
           </div>
         </div>

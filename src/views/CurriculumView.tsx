@@ -253,7 +253,7 @@ export const CurriculumView: React.FC = () => {
             className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => navigate('cards')}
           >
-            {tr('🃏 Flashcards', '🃏 البطاقات التعليمية')}
+            {tr('🃏 Cards', '🃏 البطاقات')}
           </button>
           <button
             type="button"
@@ -322,6 +322,7 @@ export const CurriculumView: React.FC = () => {
               <button
                 key={wk.weekNumber}
                 type="button"
+                aria-pressed={idx === weekIdx}
                 className={`chip ${idx === weekIdx ? 'selected' : ''}`}
                 onClick={() => {
                   sfx.playClick();
@@ -386,7 +387,7 @@ export const CurriculumView: React.FC = () => {
 
       {/* Session Story & Teacher Actions Card */}
       {activeSessionInfo ? (
-        <section className="card card-soft-primary stack-sm">
+        <section key={`sess-${week.weekNumber}-${sessionNum}`} className="card card-soft-primary stack-sm stage-enter">
           <div className="row-between row-wrap">
             <div>
               <span className="xs muted">
@@ -420,7 +421,7 @@ export const CurriculumView: React.FC = () => {
                   setQuickSummaryOpen(false);
                 }}
               >
-                {tr('⚡ Quick 5-Word Check', '⚡ اختبار سريع (5 كلمات)')}
+                {tr('⚡ Quick Check (5)', '⚡ اختبار سريع (5)')}
               </button>
               <button
                 type="button"
@@ -431,7 +432,7 @@ export const CurriculumView: React.FC = () => {
               >
                 {savingQuiz
                   ? tr('Creating…', 'جارٍ الإنشاء…')
-                  : tr('🎯 Turn into Live Quiz', '🎯 تحويل إلى اختبار مباشر')}
+                  : tr('🎯 Live Quiz', '🎯 اختبار مباشر')}
               </button>
               <button
                 type="button"
@@ -464,7 +465,7 @@ export const CurriculumView: React.FC = () => {
           {activeSessionInfo.teachingTip ? (
             <div className="card curriculum-tip-card" style={{ padding: 12 }}>
               <span className="xs muted" style={{ fontWeight: 800 }}>
-                {tr('💡 TEACHING & USAGE FOCUS · ', '💡 ملاحظة تعليمية واستخدام · ')}
+                {tr('💡 TIP · ', '💡 ملاحظة · ')}
               </span>
               <span className="small" dir={resolveTextDirection(activeSessionInfo.teachingTip)}>
                 {activeSessionInfo.teachingTip}
@@ -476,7 +477,7 @@ export const CurriculumView: React.FC = () => {
 
       {/* Inline Quick 5-Word Check */}
       {quickQuizIdx !== null && practiceQuestions[quickQuizIdx] ? (
-        <section className="card card-soft-amber stack-sm" data-testid="curriculum-quick-check">
+        <section className="card card-soft-amber stack-sm stage-enter" data-testid="curriculum-quick-check">
           <div className="row-between">
             <span className="badge-pill card-soft-primary tabular-nums">
               {tr(
@@ -558,7 +559,7 @@ export const CurriculumView: React.FC = () => {
 
       {/* Quick Check Summary Card */}
       {quickSummaryOpen ? (
-        <section className="card card-soft-mint stack-sm" data-testid="curriculum-quick-summary">
+        <section className="card card-soft-mint stack-sm stage-enter" data-testid="curriculum-quick-summary">
           <div className="row-between row-wrap">
             <div>
               <h3 className="card-title" style={{ margin: 0 }}>
@@ -658,6 +659,7 @@ export const CurriculumView: React.FC = () => {
             <button
               key={dom}
               type="button"
+              aria-pressed={domainFilter === dom}
               className={`chip ${domainFilter === dom ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
               onClick={() => {
                 setDomainFilter(dom);
@@ -675,16 +677,33 @@ export const CurriculumView: React.FC = () => {
 
       {/* Classroom Drill Spotlight Card OR Lesson Words Grid */}
       {filteredWords.length === 0 ? (
-        <div className="card">
-          <p className="small muted" style={{ margin: 0 }}>
-            {tr(
-              'No vocabulary words match your current filter. Try clearing the search box.',
-              'لا توجد كلمات مطابقة للبحث الحالي. جرّب مسح حقل البحث.'
-            )}
-          </p>
+        <div className="card stack-sm stage-enter" style={{ textAlign: 'center', alignItems: 'center', padding: '28px 18px' }}>
+          <span aria-hidden="true" style={{ fontSize: '1.8rem' }}>🔍</span>
+          <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+            {tr('No matching words.', 'لا توجد كلمات مطابقة.')}
+          </strong>
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+            {tr('Try another term or clear active filters.', 'جرّب كلمة أخرى أو أعد ضبط الفلاتر.')}
+          </span>
+          {(search || domainFilter !== 'ALL') ? (
+            <button
+              type="button"
+              data-testid="curriculum-reset-filters-btn"
+              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => {
+                sfx.playClick();
+                setSearch('');
+                setDomainFilter('ALL');
+                setDrillIdx(0);
+                setDrillRevealed(false);
+              }}
+            >
+              {tr('Reset Filters', 'إعادة ضبط الفلاتر')}
+            </button>
+          ) : null}
         </div>
       ) : lessonMode === 'DRILL' && activeDrillWord ? (
-        <section className="card curriculum-drill-card stack-md" data-testid="curriculum-drill-stage">
+        <section key="curriculum-drill-mode" className="card curriculum-drill-card stack-md stage-enter" data-testid="curriculum-drill-stage">
           {(() => {
             const term = String(activeDrillWord.word || activeDrillWord.english || '');
             const isMastered = masteredSet.has(activeDrillWord.id);
@@ -728,7 +747,7 @@ export const CurriculumView: React.FC = () => {
                     >
                       {isMastered
                         ? tr('✓ Mastered', '✓ متقَنة')
-                        : tr('Mark Mastered', 'تحديد كمتقَنة')}
+                        : tr('Master', 'إتقان')}
                     </button>
                   </div>
                 </div>
@@ -783,7 +802,7 @@ export const CurriculumView: React.FC = () => {
                       setDrillRevealed(true);
                     }}
                   >
-                    {tr('👀 Reveal Arabic Meaning & Example', '👀 إظهار المعنى العربي والمثال')}
+                    {tr('👀 Reveal Meaning', '👀 إظهار المعنى')}
                   </button>
                 )}
 
@@ -818,7 +837,7 @@ export const CurriculumView: React.FC = () => {
           })()}
         </section>
       ) : (
-        <div className="grid-2">
+        <div key="curriculum-lesson-grid" className="grid-2 stage-enter">
           {filteredWords.map((w: WeeklyWord) => {
             const term = String(w.word || w.english || '');
             const mastered = masteredSet.has(w.id);
@@ -863,6 +882,7 @@ export const CurriculumView: React.FC = () => {
                 <div className="row-between row-wrap curriculum-word-actions" style={{ gap: 8, paddingTop: 6, marginTop: 'auto' }}>
                   <button
                     type="button"
+                    aria-pressed={mastered}
                     className={`chip ${mastered ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                     onClick={() => void toggleWeeklyWordMastered(week.weekNumber, w.id)}
                   >
@@ -870,6 +890,7 @@ export const CurriculumView: React.FC = () => {
                   </button>
                   <button
                     type="button"
+                    aria-pressed={isPracticing}
                     data-testid={`curriculum-practice-${w.id}`}
                     className={`chip ${isPracticing ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
                     onClick={() => {

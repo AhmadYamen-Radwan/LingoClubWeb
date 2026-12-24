@@ -258,7 +258,7 @@ img {
   max-width: 980px;
   margin: 0 auto;
   padding: calc(12px + var(--safe-top)) calc(14px + var(--safe-right)) calc(var(--bottom-nav-h) + 18px + var(--safe-bottom)) calc(14px + var(--safe-left));
-  animation: fadeSlideIn 0.2s ease-out;
+  animation: fadeSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .app-root.no-nav {
@@ -279,8 +279,40 @@ img {
 }
 
 @keyframes fadeSlideIn {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes stagePopIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.988);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes syncPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.stage-enter {
+  animation: stagePopIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -895,7 +927,7 @@ bdi[dir="rtl"] {
   padding: 16px;
   border: 1.5px solid rgba(255, 255, 255, 0.35);
   box-shadow: 0 5px 0 rgba(23, 22, 37, 0.14), var(--shadow-sm);
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease;
   cursor: pointer;
   text-align: start;
   width: 100%;
@@ -952,7 +984,7 @@ bdi[dir="rtl"] {
   font-weight: 700;
   font-size: clamp(0.86rem, 0.35vw + 0.8rem, 0.96rem);
   cursor: pointer;
-  transition: transform 0.1s ease, filter 0.14s ease, background 0.14s ease, opacity 0.14s ease;
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), filter 0.14s ease, background 0.16s ease, border-color 0.16s ease, opacity 0.14s ease;
   text-decoration: none;
   white-space: nowrap;
   flex-shrink: 0;
@@ -3730,6 +3762,8 @@ textarea.field {
   z-index: 80;
   box-shadow: 0 18px 42px rgba(17, 17, 28, 0.22);
   border: 1.5px solid var(--outline);
+  animation: syncPopoverIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: top center;
 }
 
 @media (min-width: 600px) {
@@ -7538,4 +7572,318 @@ html.reduce-effects .shimmer-surface::after,
   .speaking-starters-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ================= TABLETOP GAMES: CHESS, SOLITAIRE, CARDS, TEAMS ================= */
+.chess-board-wrap {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+.chess-board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  width: min(100%, 440px);
+  aspect-ratio: 1 / 1;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 3px solid var(--border);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14);
+}
+.chess-sq {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  aspect-ratio: 1 / 1;
+  transition: filter 0.12s ease;
+}
+.chess-sq.is-light {
+  background: #f0d9b5;
+}
+.chess-sq.is-dark {
+  background: #b58863;
+}
+[data-theme='dark'] .chess-sq.is-light {
+  background: #cbb69a;
+}
+[data-theme='dark'] .chess-sq.is-dark {
+  background: #7c5c42;
+}
+.chess-sq.is-last {
+  box-shadow: inset 0 0 0 999px rgba(250, 204, 21, 0.28);
+}
+.chess-sq.is-selected {
+  box-shadow: inset 0 0 0 999px rgba(86, 58, 228, 0.36);
+}
+.chess-sq.is-check {
+  box-shadow: inset 0 0 0 999px rgba(225, 29, 72, 0.55);
+}
+.chess-sq:active {
+  filter: brightness(0.92);
+}
+.chess-piece {
+  font-size: clamp(1.5rem, 6.2vw, 2.55rem);
+  line-height: 1;
+  user-select: none;
+  z-index: 2;
+}
+.chess-piece.is-white {
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(15, 23, 42, 0.85), 0 0 1px #0f172a;
+}
+.chess-piece.is-black {
+  color: #111827;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.chess-move-dot {
+  position: absolute;
+  width: 28%;
+  height: 28%;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.34);
+  z-index: 3;
+  pointer-events: none;
+}
+.chess-capture-ring {
+  position: absolute;
+  inset: 10%;
+  border-radius: 50%;
+  border: 3px solid rgba(15, 23, 42, 0.38);
+  z-index: 3;
+  pointer-events: none;
+}
+.chess-coord-rank {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  font-size: 0.58rem;
+  font-weight: 800;
+  opacity: 0.65;
+  color: #1e293b;
+  pointer-events: none;
+}
+.chess-coord-file {
+  position: absolute;
+  bottom: 1px;
+  right: 3px;
+  font-size: 0.58rem;
+  font-weight: 800;
+  opacity: 0.65;
+  color: #1e293b;
+  pointer-events: none;
+}
+.chess-capture-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 2px 6px;
+}
+.chess-captured-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  font-size: 1.15rem;
+}
+
+/* Solitaire */
+.sol-table {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px;
+  border-radius: 16px;
+  background: linear-gradient(155deg, #0b5d44 0%, #064e3b 100%);
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 2px 14px rgba(0, 0, 0, 0.25);
+  overflow-x: auto;
+}
+.sol-top-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 310px;
+}
+.sol-stock-group,
+.sol-foundations-group {
+  display: flex;
+  gap: 6px;
+}
+.sol-slot {
+  position: relative;
+  width: clamp(42px, 11.8vw, 68px);
+  height: clamp(60px, 16.5vw, 94px);
+  border-radius: 8px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.35);
+  background: rgba(0, 0, 0, 0.16);
+  color: #ffffff;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.sol-slot-hint {
+  font-weight: 800;
+  font-size: 0.9rem;
+  opacity: 0.55;
+}
+.sol-card-face {
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+  border-radius: 7px;
+  border: 1.5px solid #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 3px 4px;
+  box-sizing: border-box;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+}
+.sol-card-face.is-red {
+  color: #dc2626;
+}
+.sol-card-face.is-black {
+  color: #0f172a;
+}
+.sol-card-face.is-selected {
+  border: 2.5px solid #facc15;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.55), 0 6px 14px rgba(0, 0, 0, 0.32);
+}
+.sol-card-corner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: clamp(0.7rem, 2.5vw, 0.92rem);
+  line-height: 1;
+}
+.sol-card-center {
+  font-size: clamp(1rem, 4vw, 1.5rem);
+  line-height: 1;
+  text-align: center;
+  margin-bottom: 4px;
+}
+.sol-card-back {
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
+  background: repeating-linear-gradient(
+    45deg,
+    #4f46e5,
+    #4f46e5 5px,
+    #3730a3 5px,
+    #3730a3 10px
+  );
+  display: grid;
+  place-items: center;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+.sol-tableau {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  min-width: 310px;
+  min-height: 270px;
+}
+.sol-col {
+  position: relative;
+  min-height: 240px;
+}
+.sol-tableau-card {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: clamp(60px, 16.5vw, 94px);
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* Card Table (Crazy Eights & Blackjack) */
+.tbl-center-area {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 20px;
+  padding: 18px 12px;
+  border-radius: 16px;
+  background: linear-gradient(155deg, #1e3a5f 0%, #0f172a 100%);
+  border: 2px solid rgba(255, 255, 255, 0.14);
+}
+.tbl-hand {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+.tbl-card {
+  width: 58px;
+  height: 84px;
+  border-radius: 10px;
+  border: 2px solid #cbd5e1;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-weight: 900;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.22);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  padding: 0;
+}
+.tbl-card.is-red {
+  color: #dc2626;
+}
+.tbl-card.is-black {
+  color: #0f172a;
+}
+.tbl-card.is-playable {
+  border-color: #10b981;
+  cursor: pointer;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.45), 0 6px 14px rgba(15, 23, 42, 0.25);
+}
+.tbl-card.is-playable:hover {
+  transform: translateY(-6px);
+}
+.tbl-card:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.tbl-card.is-back {
+  background: repeating-linear-gradient(
+    45deg,
+    #563ae4,
+    #563ae4 6px,
+    #4338ca 6px,
+    #4338ca 12px
+  );
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.7);
+}
+.tbl-card.is-draw {
+  cursor: pointer;
+}
+.tbl-card-rank {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+.tbl-card-suit {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+/* Team Formation Grid */
+.team-formation-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
 }
