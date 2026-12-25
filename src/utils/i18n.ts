@@ -483,7 +483,7 @@ const EN_STRINGS: UiStrings = {
       {
         id: 'arcade',
         image: '/assets/img_party_cards.jpg',
-        tag: '21 GAMES',
+        tag: '22 GAMES',
         title: 'Arcade & Roblox',
         desc: 'Crime clues, team battles & obbies',
       },
@@ -620,7 +620,7 @@ const EN_STRINGS: UiStrings = {
   home: {
     streakBadge: (days) => `🔥 ${days} day streak`,
     greeting: (name) => `Hey ${name}!`,
-    heroSubtitle: 'Host live rooms, play 21 games, or practice daily.',
+    heroSubtitle: 'Host live rooms, play 22 games, or practice daily.',
     startQuizCta: '⚡ Quiz Clash',
     openArcadeCta: '🎮 Arcade',
     cloudRoomBadge: '☁️ Cloud Room',
@@ -670,7 +670,7 @@ const EN_STRINGS: UiStrings = {
     modesCountLabel: '11 interactive modes',
     modeTiles: {
       quiz: { title: 'Live Quiz Clash', subtitle: 'Host PIN rooms, Solo Blitz & CSV' },
-      arcade: { title: 'Interactive Arcade', subtitle: '21 EN, AR & Roblox games + Host Rooms' },
+      arcade: { title: 'Interactive Arcade', subtitle: '22 EN, AR & Roblox games + Host Rooms' },
       guessing: { title: 'Taboo & Charades', subtitle: 'Hilarious party word guessing' },
       puzzles: { title: 'Word Forge', subtitle: 'Brain-teaser puzzles & matches' },
       roleplay: { title: 'Roleplay Stage', subtitle: 'Act out plots & voice coach' },
@@ -942,7 +942,7 @@ const AR_STRINGS: UiStrings = {
       {
         id: 'arcade',
         image: '/assets/img_party_cards.jpg',
-        tag: '21 لعبة',
+        tag: '22 لعبة',
         title: 'الأركيد وعوالم روبلكس',
         desc: 'ألغاز تحرّي وتحديات فرق جماعية',
       },
@@ -1079,7 +1079,7 @@ const AR_STRINGS: UiStrings = {
   home: {
     streakBadge: (days) => `🔥 سلسلة ${days} يوم`,
     greeting: (name) => `مرحباً، ${name}!`,
-    heroSubtitle: 'استضف غرفاً مباشرة، العب 21 لعبة، أو تدرّب يومياً.',
+    heroSubtitle: 'استضف غرفاً مباشرة، العب 22 لعبة، أو تدرّب يومياً.',
     startQuizCta: '⚡ المسابقات',
     openArcadeCta: '🎮 الأركيد',
     cloudRoomBadge: '☁️ سحابية',
@@ -1129,7 +1129,7 @@ const AR_STRINGS: UiStrings = {
     modesCountLabel: '11 وضعاً تفاعلياً',
     modeTiles: {
       quiz: { title: 'ساحة المسابقات', subtitle: 'استضافة غرف PIN وتحدٍ فردي سريع' },
-      arcade: { title: 'الأركيد التفاعلي', subtitle: '21 لعبة عربية وإنجليزية وروبلكس' },
+      arcade: { title: 'الأركيد التفاعلي', subtitle: '22 لعبة عربية وإنجليزية وروبلكس' },
       guessing: { title: 'التابو والتمثيل', subtitle: 'تخمين كلمات جماعي ممتع' },
       puzzles: { title: 'ورشة الكلمات', subtitle: 'ترتيب جمل وتوصيل وملء فراغات' },
       roleplay: { title: 'مسرح المحادثة', subtitle: 'تمثيل حوارات ومدرّب نطق' },

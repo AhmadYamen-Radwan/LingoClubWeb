@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import { getStudioCopy } from '../utils/studioStrings';
 import { firebaseClient } from '../services/firebaseClient';
@@ -174,7 +175,7 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
     }
   };
 
-  return (
+  const modalNode = (
     <div
       className="popover-root"
       role="dialog"
@@ -362,4 +363,7 @@ export const RequestAccessModal: React.FC<RequestAccessModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return modalNode;
+  return createPortal(modalNode, document.body);
 };

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useApp } from '../context/AppContext';
 import { VisitorDigestRecord, VisitorDigestTriggerMode, VisitorLogRecord } from '../types';
 import {
@@ -683,9 +684,11 @@ export const OwnerVisitorsView: React.FC = () => {
       </section>
 
       {/* Mandatory Confirmation Modal before sending email via Gmail */}
-      {confirmMode ? (
-        <div
-          className="modal-root"
+      {confirmMode
+        ? (() => {
+            const modalNode = (
+              <div
+                className="modal-root"
           role="dialog"
           aria-modal="true"
           aria-labelledby="owner-email-confirm-title"
@@ -755,9 +758,14 @@ export const OwnerVisitorsView: React.FC = () => {
                 {sendingEmail ? copy.sendingBtn : copy.confirmBtn}
               </button>
             </div>
-          </div>
-        </div>
-      ) : null}
+                </div>
+              </div>
+            );
+            return typeof document === 'undefined'
+              ? modalNode
+              : createPortal(modalNode, document.body);
+          })()
+        : null}
     </div>
   );
 };

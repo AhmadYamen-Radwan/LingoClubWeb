@@ -13,6 +13,7 @@ import { stripRichTextFormatting } from '../../utils/richText';
 import { CefrBadge } from '../CefrBadge';
 import { TrophyCanvas } from '../Canvas3D';
 import { PostQuestionLeaderboardPanel } from '../PostQuestionLeaderboardPanel';
+import { computeSoloQuizGrade } from '../../utils/quizArenaInsights';
 
 const KAHOOT_SHAPES = ['▲', '◆', '●', '■'];
 
@@ -34,6 +35,7 @@ export interface SoloBlitzRunState {
   index: number;
   score: number;
   streak: number;
+  bestStreak?: number;
   correctCount: number;
   selectedOption: number | null;
   revealed: boolean;
@@ -43,6 +45,11 @@ export interface SoloBlitzRunState {
   activeLimitSec: number;
   paused?: boolean;
   finished: boolean;
+  missedIndices?: number[];
+  eliminatedOptions?: number[];
+  fiftyFiftyLeft?: number;
+  hintsLeft?: number;
+  hintVisible?: boolean;
 }
 
 export interface SoloBlitzStageProps {
@@ -57,6 +64,9 @@ export interface SoloBlitzStageProps {
   onResume: () => void;
   onQuit: () => void;
   onPlayAgain: (quiz: QuizPack) => void;
+  onRetryMissed?: () => void;
+  onUseFiftyFifty?: () => void;
+  onUseHint?: () => void;
   onSelectOption: (idx: number) => void;
   onTypeSubmit: (e: React.FormEvent) => void;
   onNext: () => void;
@@ -86,6 +96,9 @@ export const SoloBlitzStage: React.FC<SoloBlitzStageProps> = ({
   onResume,
   onQuit,
   onPlayAgain,
+  onRetryMissed,
+  onUseFiftyFifty,
+  onUseHint,
   onSelectOption,
   onTypeSubmit,
   onNext,
@@ -111,10 +124,28 @@ export const SoloBlitzStage: React.FC<SoloBlitzStageProps> = ({
       compSummary.total === compSummary.slides
         ? 100
         : Math.min(100, Math.round((soloRun.correctCount / nonSlideTotal) * 100));
+    const bestStreak = Math.max(soloRun.bestStreak || 0, soloRun.streak || 0);
+    const missedCount = soloRun.missedIndices?.length || 0;
+    const gradeInfo = computeSoloQuizGrade(accuracy, bestStreak);
     return (
       <div className="stack-lg" dir={isArabic ? 'rtl' : 'ltr'}>
         <div className="card stack-md" style={{ alignItems: 'center', textAlign: 'center' }}>
           <TrophyCanvas size={110} />
+          <div className="row-wrap" style={{ justifyContent: 'center', gap: 8 }}>
+            <span
+              className={`badge-pill ${gradeInfo.badgeClass} ${isArabic ? 'arabic-text' : ''}`}
+              data-testid="solo-grade-badge"
+            >
+              <bdi dir="ltr" className="mono">{gradeInfo.grade}</bdi> ·{' '}
+              {isArabic ? gradeInfo.labelAr : gradeInfo.labelEn}
+            </span>
+            {bestStreak >= 2 ? (
+              <span className={`badge-pill card-soft-amber ${isArabic ? 'arabic-text' : ''}`}>
+                🔥 {tr('Best Streak:', 'أفضل سلسلة:')}{' '}
+                <bdi dir="ltr" className="mono tabular-nums">{bestStreak}×</bdi>
+              </span>
+            ) : null}
+          </div>
           <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
             {tr('Blitz Complete!', 'انتهى التحدي!')}
           </h1>
@@ -126,9 +157,14 @@ export const SoloBlitzStage: React.FC<SoloBlitzStageProps> = ({
               {soloRun.quiz.title}
             </bdi>{' '}
             ·{' '}
-            {isArabic
-              ? `${soloRun.correctCount}/${nonSlideTotal} إجابة صحيحة (${accuracy}%)`
-              : `${soloRun.correctCount}/${nonSlideTotal} scored (${accuracy}%)`}
+            {isArabic ? (
+              <>
+                <bdi dir="ltr" className="mono tabular-nums">{soloRun.correctCount}/{nonSlideTotal}</bdi> إجابة صحيحة (
+                <bdi dir="ltr" className="mono tabular-nums">{accuracy}%</bdi>)
+              </>
+            ) : (
+              `${soloRun.correctCount}/${nonSlideTotal} scored (${accuracy}%)`
+            )}
             {compSummary.slides > 0
               ? isArabic
                 ? ` · ${compSummary.slides} شريحة تمت مراجعتها`
@@ -137,7 +173,7 @@ export const SoloBlitzStage: React.FC<SoloBlitzStageProps> = ({
           </p>
           <div className={`badge-pill ${isArabic ? 'arabic-text' : ''}`} style={{ fontSize: '1.1rem', padding: '10px 18px' }}>
             {tr('Final Score:', 'النتيجة النهائية:')}{' '}
-            <span className="mono tabular-nums" dir="ltr">{soloRun.score.toLocaleString()}</span>{' '}
+            <bdi className="mono tabular-nums" dir="ltr">{soloRun.score.toLocaleString()}</bdi>{' '}
             {tr('pts', 'نقطة')}
           </div>
           <div style={{ width: '100%', textAlign: isArabic ? 'right' : 'left' }}>
@@ -177,7 +213,21 @@ export const SoloBlitzStage: React.FC<SoloBlitzStageProps> = ({
               {tr('⬇️ Download CSV', '⬇️ تصدير CSV')}
             </button>
           </div>
-          <div className="row-wrap">
+          <div className="row-wrap" style={{ justifyContent: 'center' }}>
+            {missedCount > 0 && onRetryMissed ? (
+              <button
+                type="button"
+                className={`btn btn-mint ${isArabic ? 'arabic-text' : ''}`}
+                data-testid="solo-retry-missed-btn"
+                onClick={onRetryMissed}
+              >
+                {isArabic ? (
+                  <>↻ أعد الأخطاء (<bdi dir="ltr" className="mono">{missedCount}</bdi>)</>
+                ) : (
+                  `↻ Retry Missed (${missedCount})`
+                )}
+              </button>
+            ) : null}
             <button
               type="button"
               className={`btn btn-primary ${isArabic ? 'arabic-text' : ''}`}
@@ -406,6 +456,59 @@ export const SoloBlitzStage: React.FC<SoloBlitzStageProps> = ({
 
           {renderQuestionMedia(q)}
 
+          {!soloRun.revealed && !isPoll && (onUseFiftyFifty || onUseHint) ? (
+            <div className="row-wrap" style={{ gap: 8 }}>
+              {qType === 'MULTIPLE_CHOICE' && q.options.length >= 4 && onUseFiftyFifty ? (
+                <button
+                  type="button"
+                  disabled={
+                    soloRun.paused ||
+                    (soloRun.fiftyFiftyLeft ?? 0) <= 0 ||
+                    (soloRun.eliminatedOptions?.length || 0) > 0
+                  }
+                  className={`chip ${(soloRun.fiftyFiftyLeft ?? 0) > 0 && !(soloRun.eliminatedOptions?.length) ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                  data-testid="solo-lifeline-fifty"
+                  onClick={() => {
+                    onClickSound();
+                    onUseFiftyFifty();
+                  }}
+                >
+                  ✂️ <bdi dir="ltr" className="mono">50/50</bdi> (<bdi dir="ltr" className="mono">{soloRun.fiftyFiftyLeft ?? 0}</bdi>)
+                </button>
+              ) : null}
+              {q.tip && onUseHint ? (
+                <button
+                  type="button"
+                  disabled={soloRun.paused || (soloRun.hintsLeft ?? 0) <= 0 || Boolean(soloRun.hintVisible)}
+                  className={`chip ${(soloRun.hintsLeft ?? 0) > 0 && !soloRun.hintVisible ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+                  data-testid="solo-lifeline-hint"
+                  onClick={() => {
+                    onClickSound();
+                    onUseHint();
+                  }}
+                >
+                  💡 {tr('Hint', 'تلميح')} (<bdi dir="ltr" className="mono">{soloRun.hintsLeft ?? 0}</bdi>)
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {!soloRun.revealed && soloRun.hintVisible && q.tip ? (
+            <div
+              className="card card-soft-amber"
+              style={{ padding: 12 }}
+              data-testid="solo-hint-box"
+            >
+              <p
+                dir={resolveTextDirection(q.tip)}
+                className={`small bidi-auto ${hasArabicChars(q.tip) ? 'arabic-text' : ''}`}
+                style={{ margin: 0, fontWeight: 700 }}
+              >
+                💡 <bdi dir={resolveTextDirection(q.tip)}><FormattedText text={q.tip} /></bdi>
+              </p>
+            </div>
+          ) : null}
+
           {isTypeQ ? (
             <form onSubmit={onTypeSubmit} className="type-answer-stage" key={`solo-type-${soloRun.index}`}>
               <label
@@ -490,22 +593,24 @@ export const SoloBlitzStage: React.FC<SoloBlitzStageProps> = ({
               {q.options.map((opt, idx) => {
                 const isCorrectOption = isPoll || idx === Number(q.correctIndex);
                 const isSelected = idx === soloRun.selectedOption;
+                const isEliminated = (soloRun.eliminatedOptions || []).includes(idx);
                 return (
                   <button
                     key={`solo-${soloRun.index}-${idx}`}
                     type="button"
                     dir={resolveTextDirection(opt)}
-                    disabled={soloRun.revealed || soloRun.paused}
+                    disabled={soloRun.revealed || soloRun.paused || isEliminated}
                     onClick={(e) => {
                       e.currentTarget.blur();
                       onSelectOption(idx);
                     }}
                     className={`kahoot-tile c-${idx % 4} ${hasArabicChars(opt) ? 'arabic-text' : 'bidi-auto'} ${
-                      (soloRun.revealed && !isCorrectOption) || soloRun.paused ? 'dimmed' : ''
+                      (soloRun.revealed && !isCorrectOption) || soloRun.paused || isEliminated ? 'dimmed' : ''
                     } ${isSelected ? 'selected-ring' : ''}`}
+                    style={isEliminated ? { opacity: 0.35, textDecoration: 'line-through' } : undefined}
                   >
                     <span className="kahoot-shape-badge" aria-hidden="true">
-                      {KAHOOT_SHAPES[idx % 4]}
+                      {isEliminated ? '✕' : KAHOOT_SHAPES[idx % 4]}
                     </span>
                     <span>{opt}</span>
                   </button>

@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { SpeakingMilestoneSummary } from '../utils/speakingCompetition';
 
 interface SpeakingMilestoneModalProps {
@@ -50,7 +51,7 @@ export const SpeakingMilestoneModal: React.FC<SpeakingMilestoneModalProps> = ({
 
   if (!open || !summary) return null;
 
-  return (
+  const modalNode = (
     <div
       className="modal-root"
       role="dialog"
@@ -210,4 +211,7 @@ export const SpeakingMilestoneModal: React.FC<SpeakingMilestoneModalProps> = ({
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return modalNode;
+  return createPortal(modalNode, document.body);
 };

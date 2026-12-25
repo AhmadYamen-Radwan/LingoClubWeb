@@ -117,7 +117,7 @@ export const ArcadeActiveHud: React.FC<ArcadeActiveHudProps> = ({
           </span>
           <div className="row" style={{ gap: 6 }}>
             {isFrozen ? (
-              <span className="arcade-frozen-tag mono" dir="ltr">
+              <span className={`arcade-frozen-tag ${isArabic ? 'arabic-text' : 'mono'}`} dir={isArabic ? 'rtl' : 'ltr'}>
                 ❄️ {isArabic ? 'مجمّد' : 'FROZEN'}
               </span>
             ) : null}

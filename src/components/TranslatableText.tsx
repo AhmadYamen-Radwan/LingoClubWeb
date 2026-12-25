@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { GlossaryMatch, lookupGlossaryWord } from '../data/dictionary';
 import { ttsSpeaker } from '../services/speechMedia';
 import { useApp } from '../context/AppContext';
@@ -66,9 +67,11 @@ export const TranslatableText: React.FC<{
         })}
       </span>
 
-      {selected ? (
-        <div
-          className="popover-root"
+      {selected
+        ? (() => {
+            const popoverNode = (
+              <div
+                className="popover-root"
           role="dialog"
           aria-modal="true"
           aria-label={copy.definitionAria(selected.word)}
@@ -148,9 +151,14 @@ export const TranslatableText: React.FC<{
                 {copy.doneBtn}
               </button>
             </div>
-          </div>
-        </div>
-      ) : null}
+                </div>
+              </div>
+            );
+            return typeof document === 'undefined'
+              ? popoverNode
+              : createPortal(popoverNode, document.body);
+          })()
+        : null}
     </>
   );
 };

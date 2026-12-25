@@ -1,15 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { CEFR_LEVELS, computePlayerRank, LINGO_BADGES } from '../utils/constants';
+import { CEFR_LEVELS, LINGO_BADGES, computePlayerRank } from '../utils/constants';
 import { CefrBadge } from '../components/CefrBadge';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { LanguageToggle } from '../components/LanguageToggle';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { UserProgressCard } from '../components/UserProgressCard';
 import { AchievementSystem } from '../components/AchievementSystem';
+import { ProfilePersonalBestsCard } from '../components/profile/ProfilePersonalBestsCard';
+import { ProfileBadgesSection } from '../components/profile/ProfileBadgesSection';
+import { ProfileActivitySection } from '../components/profile/ProfileActivitySection';
 import { useTheme } from '../hooks/useTheme';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
-import { formatRelTimeLocalized } from '../utils/i18n';
 import { AuthPopupBlockedError, isEmbeddedIframe } from '../services/firebaseClient';
 
 export const ProfileView: React.FC = () => {
@@ -18,6 +20,7 @@ export const ProfileView: React.FC = () => {
     isOfflineMode,
     user,
     sessions,
+    mistakes,
     updateDisplayName,
     setLearningLevel,
     signInWithGoogle,
@@ -55,8 +58,6 @@ export const ProfileView: React.FC = () => {
       : profile.displayName;
 
   const [nameInput, setNameInput] = useState(profile.displayName);
-  const [badgeFilter, setBadgeFilter] = useState<'ALL' | 'EARNED' | 'LOCKED'>('ALL');
-  const [activityFilter, setActivityFilter] = useState<string>('ALL');
   useEffect(() => {
     setNameInput(profile.displayName);
   }, [profile.displayName]);
@@ -65,32 +66,6 @@ export const ProfileView: React.FC = () => {
   const localizedRankTitle = p.rankTitles[rank.level] || rank.title;
   const initials = (displayNameForUI || 'EX').trim().slice(0, 2).toUpperCase();
   const canSaveName = nameInput.trim().length > 0 && nameInput.trim() !== profile.displayName.trim();
-
-  const earnedBadgesCount = profile.earnedBadges.length;
-  const lockedBadgesCount = Math.max(0, LINGO_BADGES.length - earnedBadgesCount);
-  const filteredBadges = useMemo(() => {
-    if (badgeFilter === 'EARNED') {
-      return LINGO_BADGES.filter((b) => profile.earnedBadges.includes(b.id));
-    }
-    if (badgeFilter === 'LOCKED') {
-      return LINGO_BADGES.filter((b) => !profile.earnedBadges.includes(b.id));
-    }
-    return LINGO_BADGES;
-  }, [badgeFilter, profile.earnedBadges]);
-
-  const activityTypes = useMemo(() => {
-    const counts = new Map<string, number>();
-    sessions.forEach((s) => {
-      const key = String(s.activityType || '').toUpperCase() || 'OTHER';
-      counts.set(key, (counts.get(key) || 0) + 1);
-    });
-    return Array.from(counts.entries());
-  }, [sessions]);
-
-  const filteredSessions = useMemo(() => {
-    if (activityFilter === 'ALL') return sessions;
-    return sessions.filter((s) => (String(s.activityType || '').toUpperCase() || 'OTHER') === activityFilter);
-  }, [activityFilter, sessions]);
 
   const handleSaveName = (e: React.FormEvent) => {
     e.preventDefault();
@@ -411,41 +386,48 @@ export const ProfileView: React.FC = () => {
           <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
             {p.statTotalXp}
           </span>
-          <span className="stat-num mono tabular-nums">{profile.xp.toLocaleString()}</span>
+          <span className="stat-num tabular-nums"><bdi dir="ltr" className="mono">{profile.xp.toLocaleString()}</bdi></span>
         </div>
         <div className="stat-box card-soft-mint">
           <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
             {p.statWeeklyWords}
           </span>
-          <span className="stat-num mono tabular-nums">{profile.weeklyWordsMastered}</span>
+          <span className="stat-num tabular-nums"><bdi dir="ltr" className="mono">{profile.weeklyWordsMastered}</bdi></span>
         </div>
         <div className="stat-box card-soft-amber">
           <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
             {p.statQuizzesPlayed}
           </span>
-          <span className="stat-num mono tabular-nums">{profile.quizzesPlayed}</span>
+          <span className="stat-num tabular-nums"><bdi dir="ltr" className="mono">{profile.quizzesPlayed}</bdi></span>
         </div>
         <div className="stat-box card-soft-secondary">
           <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
             {p.statBestQuizScore}
           </span>
-          <span className="stat-num mono tabular-nums">{profile.bestLiveQuizScore.toLocaleString()}</span>
+          <span className="stat-num tabular-nums"><bdi dir="ltr" className="mono">{profile.bestLiveQuizScore.toLocaleString()}</bdi></span>
         </div>
         <div className="stat-box card-soft-amber">
           <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
             {p.statPronunciationStreak}
           </span>
-          <span className="stat-num mono tabular-nums" data-testid="stat-pronunciation-streak">
-            {profile.pronunciationStreak || 0}
+          <span className="stat-num tabular-nums" data-testid="stat-pronunciation-streak">
+            <bdi dir="ltr" className="mono">{profile.pronunciationStreak || 0}</bdi>
           </span>
         </div>
         <div className="stat-box card-soft-primary">
           <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
             {p.statSessionsCompleted}
           </span>
-          <span className="stat-num mono tabular-nums">{sessions.length}</span>
+          <span className="stat-num tabular-nums"><bdi dir="ltr" className="mono">{sessions.length}</bdi></span>
         </div>
       </section>
+
+      {/* Personal Bests & Study Recap */}
+      <ProfilePersonalBestsCard
+        mistakesCount={mistakes.length}
+        isArabic={isArabic}
+        onNavigate={navigate}
+      />
 
       {/* Recharts Proficiency & Activity Visualization */}
       <UserProgressCard />
@@ -454,209 +436,31 @@ export const ProfileView: React.FC = () => {
       <AchievementSystem />
 
       {/* Badges Grid */}
-      <section className="card stack-sm" data-testid="profile-badges-section">
-        <div className="row-between row-wrap">
-          <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-            {p.badgesHeading(earnedBadgesCount, LINGO_BADGES.length)}
-          </h2>
-          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>{p.badgesSubtitle}</span>
-        </div>
-        <div className="row-wrap" role="group" aria-label={isArabic ? 'تصفية الأوسمة' : 'Filter badges'}>
-          {(
-            [
-              ['ALL', isArabic ? `الكل (${LINGO_BADGES.length})` : `All (${LINGO_BADGES.length})`],
-              ['EARNED', isArabic ? `مكتسبة (${earnedBadgesCount})` : `Earned (${earnedBadgesCount})`],
-              ['LOCKED', isArabic ? `مقفلة (${lockedBadgesCount})` : `Locked (${lockedBadgesCount})`],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={badgeFilter === key}
-              data-testid={`profile-badge-filter-${key.toLowerCase()}`}
-              className={`chip ${badgeFilter === key ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => {
-                sfx.playClick();
-                setBadgeFilter(key);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {filteredBadges.length === 0 ? (
-          <div className="card card-soft-primary stack-sm" style={{ padding: 16 }}>
-            <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
-              {badgeFilter === 'EARNED'
-                ? isArabic ? 'لم تكسب أي وسام بعد' : 'No badges earned yet'
-                : isArabic ? 'أحسنت! فتحت كل الأوسمة' : 'Nice! You unlocked every badge'}
-            </strong>
-            <p className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-              {badgeFilter === 'EARNED'
-                ? isArabic
-                  ? 'أكمل مسابقة أو جولة أركيد لفتح أول وسام لك.'
-                  : 'Finish a quiz or Arcade round to unlock your first badge.'
-                : isArabic
-                  ? 'كل أوسمة النادي مكتملة الآن.'
-                  : 'All club badges are now unlocked.'}
-            </p>
-            <div className="row-wrap">
-              <button
-                type="button"
-                className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => navigate('quiz')}
-              >
-                {isArabic ? 'ابدأ مسابقة' : 'Start a Quiz'}
-              </button>
-              <button
-                type="button"
-                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => setBadgeFilter('ALL')}
-              >
-                {isArabic ? 'عرض كل الأوسمة' : 'Show All Badges'}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="grid-3">
-            {filteredBadges.map((badge) => {
-              const earned = profile.earnedBadges.includes(badge.id);
-              const copy = p.badgeCopy[badge.id];
-              return (
-                <div
-                  key={badge.id}
-                  className={`card stack-xs ${earned ? 'card-soft-amber' : ''}`}
-                  style={{ opacity: earned ? 1 : 0.62, padding: 14 }}
-                >
-                  <div className="row-between">
-                    <span style={{ fontSize: '1.55rem' }} aria-hidden="true">{badge.icon}</span>
-                    <span
-                      className={`badge-pill ${isArabic ? 'arabic-text' : ''}`}
-                      style={{
-                        background: earned ? 'var(--accent)' : 'var(--surface-variant)',
-                        color: earned ? '#171625' : 'var(--muted)',
-                      }}
-                    >
-                      {earned ? p.badgeUnlocked : p.badgeLocked}
-                    </span>
-                  </div>
-                  <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
-                    {copy?.title || badge.title}
-                  </strong>
-                  <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                    {copy?.criteria || badge.criteria}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+      <ProfileBadgesSection
+        earnedBadges={profile.earnedBadges}
+        isArabic={isArabic}
+        heading={p.badgesHeading(profile.earnedBadges.length, LINGO_BADGES.length)}
+        subtitle={p.badgesSubtitle}
+        badgeUnlockedLabel={p.badgeUnlocked}
+        badgeLockedLabel={p.badgeLocked}
+        badgeCopy={p.badgeCopy}
+        onNavigate={navigate}
+        onPlayClick={() => sfx.playClick()}
+      />
 
       {/* Activity Log */}
-      <section className="card stack-sm" data-testid="profile-activity-section">
-        <div className="row-between row-wrap">
-          <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-            {p.activityHeading}
-          </h2>
-          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-            {p.activityCount(filteredSessions.length)}
-          </span>
-        </div>
-        {activityTypes.length > 1 ? (
-          <div className="row-wrap" role="group" aria-label={isArabic ? 'تصفية سجل النشاط' : 'Filter activity log'}>
-            <button
-              type="button"
-              aria-pressed={activityFilter === 'ALL'}
-              data-testid="profile-activity-filter-all"
-              className={`chip ${activityFilter === 'ALL' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => {
-                sfx.playClick();
-                setActivityFilter('ALL');
-              }}
-            >
-              {isArabic ? `الكل (${sessions.length})` : `All (${sessions.length})`}
-            </button>
-            {activityTypes.map(([typeKey, count]) => (
-              <button
-                key={typeKey}
-                type="button"
-                aria-pressed={activityFilter === typeKey}
-                data-testid={`profile-activity-filter-${typeKey.toLowerCase()}`}
-                className={`chip ${activityFilter === typeKey ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => {
-                  sfx.playClick();
-                  setActivityFilter(typeKey);
-                }}
-              >
-                {p.activityLabels[typeKey] || typeKey} ({count})
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {sessions.length === 0 ? (
-          <div className="card card-soft-primary stack-sm" style={{ padding: 16 }}>
-            <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-              {p.activityEmpty}
-            </p>
-            <div className="row-wrap">
-              <button
-                type="button"
-                className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => navigate('quiz')}
-              >
-                {isArabic ? 'ابدأ مسابقة سريعة' : 'Start a Quick Quiz'}
-              </button>
-              <button
-                type="button"
-                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => navigate('arcade')}
-              >
-                {isArabic ? 'العب في الأركيد' : 'Play Arcade'}
-              </button>
-            </div>
-          </div>
-        ) : filteredSessions.length === 0 ? (
-          <div className="card card-soft-primary row-between row-wrap" style={{ padding: 14 }}>
-            <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
-              {isArabic ? 'لا توجد جلسات ضمن هذا التصنيف.' : 'No sessions match this filter.'}
-            </span>
-            <button
-              type="button"
-              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => setActivityFilter('ALL')}
-            >
-              {isArabic ? 'إظهار الكل' : 'Show All'}
-            </button>
-          </div>
-        ) : (
-          <div className="stack-xs">
-            {filteredSessions.slice(0, 12).map((s, idx) => (
-              <div key={s.id || idx} className="row-between row-wrap card" style={{ padding: 12 }}>
-                <div className="stack-xs" style={{ gap: 2, minWidth: 0, flex: 1 }}>
-                  <strong
-                    dir={resolveTextDirection(s.title)}
-                    className={`small bidi-auto ${hasArabicChars(s.title) ? 'arabic-text' : ''}`}
-                    style={{ overflowWrap: 'anywhere' }}
-                  >
-                    {s.title}
-                  </strong>
-                  <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                    {p.activityLabels[String(s.activityType || '').toUpperCase()] || s.activityType} ·{' '}
-                    {formatRelTimeLocalized(s.createdAtMs, language)}
-                  </span>
-                </div>
-                <div className="row" style={{ flexShrink: 0 }}>
-                  <CefrBadge level={s.cefrLevel} />
-                  <span className={`mono small tabular-nums ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
-                    {s.score} {p.ptsUnit}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      <ProfileActivitySection
+        sessions={sessions}
+        language={language}
+        isArabic={isArabic}
+        heading={p.activityHeading}
+        countLabel={p.activityCount}
+        emptyText={p.activityEmpty}
+        ptsUnit={p.ptsUnit}
+        activityLabels={p.activityLabels}
+        onNavigate={navigate}
+        onPlayClick={() => sfx.playClick()}
+      />
     </div>
   );
 };

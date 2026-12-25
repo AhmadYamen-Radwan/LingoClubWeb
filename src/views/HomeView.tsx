@@ -7,7 +7,8 @@ import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 import { DAILY_XP_TARGET, epochDayNow } from '../utils/constants';
 import { DailyQuestsCard } from '../components/DailyQuestsCard';
 import { DailySrsSummaryCard } from '../components/DailySrsSummaryCard';
-import { ttsSpeaker } from '../services/speechMedia';
+import { HomeMistakesModal } from '../components/home/HomeMistakesModal';
+import { HomeRoomBanners } from '../components/home/HomeRoomBanners';
 import { useSound } from '../hooks/useSound';
 import { SPEAKING_COMPETITION_CHALLENGES } from '../utils/speakingCompetition';
 import {
@@ -386,167 +387,33 @@ export const HomeView: React.FC = () => {
       {/* Daily Spaced-Repetition Due Card */}
       <DailySrsSummaryCard compact />
 
-      {/* Rejoin Bookmarked Room Banner */}
-      {showBookmarkBanner && activeRoomBookmark ? (
-        <div className="rejoin-banner stage-enter" data-testid="rejoin-room-banner">
-          <div className="stack-xs" style={{ gap: 2 }}>
-            <div className="row-wrap" style={{ gap: 6 }}>
-              <span dir="ltr" className="badge-pill card-soft-primary mono">
-                {activeRoomBookmark.kind} · {activeRoomBookmark.roomCode}
-              </span>
-              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                {activeRoomBookmark.mode === 'CLOUD' ? h.cloudRoomBadge : h.localRoomBadge}
-              </span>
-            </div>
-            <strong className={isArabic ? 'arabic-text' : ''}>
-              {isArabic ? 'العودة إلى غرفة: ' : 'Rejoin: '}
-              <bdi dir={resolveTextDirection(activeRoomBookmark.title)}>
-                {activeRoomBookmark.title}
-              </bdi>
-            </strong>
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            <button
-              type="button"
-              className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => void rejoinBookmarkedRoom()}
-            >
-              {h.rejoinRoomBtn}
-            </button>
-            <button
-              type="button"
-              className="btn-icon"
-              aria-label={h.dismissBookmarkAria}
-              onClick={() => setRoomBookmark(null)}
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Owner-Only Pending Daily Visitor Digest Reminder (never rendered for non-owners) */}
-      {isSiteOwner && dailyDigestPending && !dailyNoticeDismissed ? (
-        <div
-          className="card card-soft-mint row-between row-wrap"
-          data-testid="owner-daily-digest-banner"
-        >
-          <div className="stack-xs" style={{ gap: 2 }}>
-            <strong className={isArabic ? 'arabic-text' : ''}>
-              {isArabic
-                ? 'ملخص زوار اليوم جاهز للمراجعة والإرسال'
-                : 'Daily Visitor Summary Ready for Review'}
-            </strong>
-            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-              {isArabic
-                ? 'اضغط لمراجعة زوار اليوم وتأكيد إرسال التقرير بالبريد.'
-                : 'Open the private summary view to review today’s visitors and confirm sending your daily email report.'}
-            </span>
-          </div>
-          <div className="row" style={{ gap: 8 }}>
-            <button
-              type="button"
-              className={`btn btn-mint btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => navigate('owner_visits')}
-            >
-              {isArabic ? 'مراجعة وإرسال التقرير' : 'Review & Send Digest'}
-            </button>
-            <button
-              type="button"
-              className="btn-icon"
-              aria-label={isArabic ? 'إخفاء التذكير' : 'Dismiss reminder'}
-              onClick={() => setDailyNoticeDismissed(true)}
-            >
-              ✕
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {/* Active Live Room Banners if inside a hosted room */}
-      {roomSession?.room ? (
-        <div className="card card-soft-primary row-between row-wrap stage-enter">
-          <div>
-            <strong className={isArabic ? 'arabic-text' : ''}>
-              ⚡ <bdi dir="ltr" className="mono">{roomSession.roomCode}</bdi> ·{' '}
-              <bdi dir={resolveTextDirection(roomSession.room.quizTitle)}>
-                {roomSession.room.quizTitle}
-              </bdi>
-            </strong>
-            <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-              {h.liveQuizBannerSub(roomSession.room.status, roomSession.players.length)}
-            </div>
-          </div>
-          <button
-            type="button"
-            className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-            onClick={() => navigate('quiz')}
-          >
-            {h.returnToRoomBtn}
-          </button>
-        </div>
-      ) : null}
-
-      {hostArcadeRoom ? (
-        <div className="card card-soft-mint row-between row-wrap stage-enter">
-          <div>
-            <strong className={isArabic ? 'arabic-text' : ''}>
-              🎮 <bdi dir="ltr" className="mono">{hostArcadeRoom.roomCode}</bdi> ·{' '}
-              <bdi dir={resolveTextDirection(hostArcadeRoom.gameTitle)}>
-                {hostArcadeRoom.gameTitle}
-              </bdi>
-            </strong>
-            <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-              {h.hostArcadeBannerSub(
-                hostArcadeRoom.status,
-                Object.keys(hostArcadeRoom.players || {}).length
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            className={`btn btn-mint btn-sm ${isArabic ? 'arabic-text' : ''}`}
-            onClick={() => navigate('arcade')}
-          >
-            {h.returnToArcadeBtn}
-          </button>
-        </div>
-      ) : null}
-
-      {speakingRoom ? (
-        <div className="card card-soft-amber row-between row-wrap stage-enter">
-          <div>
-            <strong className={isArabic ? 'arabic-text' : ''}>
-              🎙️ <bdi dir="ltr" className="mono">{speakingRoom.roomCode}</bdi> ·{' '}
-              <bdi
-                dir={resolveTextDirection(
-                  SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === speakingRoom.challengeId)?.title || ''
-                )}
-              >
-                {SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === speakingRoom.challengeId)?.title ||
-                  (isArabic ? 'غرفة التحدث' : 'Speaking Room')}
-              </bdi>
-            </strong>
-            <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-              {isArabic ? (
-                <>
-                  الجولة <bdi dir="ltr" className="mono tabular-nums">{speakingRoom.roundNumber}/{speakingRoom.totalRounds}</bdi> ·{' '}
-                  {Object.keys(speakingRoom.players || {}).length} لاعب
-                </>
-              ) : (
-                `Round ${speakingRoom.roundNumber}/${speakingRoom.totalRounds} · ${Object.keys(speakingRoom.players || {}).length} player(s)`
-              )}
-            </div>
-          </div>
-          <button
-            type="button"
-            className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-            onClick={() => navigate('speaking')}
-          >
-            {h.returnToRoomBtn}
-          </button>
-        </div>
-      ) : null}
+      {/* Room & Owner Banners */}
+      <HomeRoomBanners
+        isArabic={isArabic}
+        isSiteOwner={isSiteOwner}
+        dailyDigestPending={dailyDigestPending}
+        dailyNoticeDismissed={dailyNoticeDismissed}
+        showBookmarkBanner={showBookmarkBanner}
+        activeRoomBookmark={activeRoomBookmark}
+        roomSessionCode={roomSession?.room ? roomSession.roomCode : undefined}
+        roomSessionTitle={roomSession?.room?.quizTitle}
+        roomSessionStatus={roomSession?.room?.status}
+        roomSessionPlayersCount={roomSession?.players.length || 0}
+        hostArcadeRoom={hostArcadeRoom}
+        speakingRoom={speakingRoom}
+        cloudRoomBadge={h.cloudRoomBadge}
+        localRoomBadge={h.localRoomBadge}
+        rejoinRoomBtn={h.rejoinRoomBtn}
+        dismissBookmarkAria={h.dismissBookmarkAria}
+        returnToRoomBtn={h.returnToRoomBtn}
+        returnToArcadeBtn={h.returnToArcadeBtn}
+        liveQuizBannerSub={h.liveQuizBannerSub}
+        hostArcadeBannerSub={h.hostArcadeBannerSub}
+        onRejoinBookmark={() => void rejoinBookmarkedRoom()}
+        onDismissBookmark={() => setRoomBookmark(null)}
+        onDismissDailyNotice={() => setDailyNoticeDismissed(true)}
+        onNavigate={navigate}
+      />
 
       {/* Daily Progress Ring & Quick Room PIN Join */}
       <div className="grid-2 home-top-grid">
@@ -757,111 +624,21 @@ export const HomeView: React.FC = () => {
 
       {/* Mistakes & Review Queue Modal */}
       {mistakesOpen ? (
-        <div
-          className="modal-root"
-          role="dialog"
-          aria-modal="true"
-          aria-label={h.mistakesModalAria}
-          onClick={() => setMistakesOpen(false)}
-          data-testid="mistakes-modal"
-        >
-          <div
-            dir={isArabic ? 'rtl' : 'ltr'}
-            className="modal-card stack-md stage-enter"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="row-between row-wrap">
-              <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-                {h.mistakesModalTitle(mistakes.length)}
-              </h2>
-              <div className="row" style={{ gap: 6 }}>
-                {mistakes.length > 0 ? (
-                  <button
-                    type="button"
-                    className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                    onClick={() => clearMistakes()}
-                  >
-                    {h.clearAllBtn}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="btn-icon"
-                  aria-label={h.closeMistakesAria}
-                  onClick={() => setMistakesOpen(false)}
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-
-            {mistakes.length === 0 ? (
-              <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-                {h.mistakesEmptyText}
-              </p>
-            ) : (
-              <div className="stack-sm" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
-                {mistakes.map((m) => (
-                  <div key={m.id} className="mistake-row">
-                    <div className="row-between row-wrap">
-                      <div className="row" style={{ gap: 6 }}>
-                        <span dir="ltr" className="badge-pill card-soft-secondary mono">{m.source}</span>
-                        <CefrBadge level={m.cefrLevel} />
-                      </div>
-                      <button
-                        type="button"
-                        className={`btn btn-mint btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                        onClick={() => resolveMistake(m.id)}
-                      >
-                        {h.markReviewedBtn}
-                      </button>
-                    </div>
-                    <div
-                      dir={resolveTextDirection(m.prompt)}
-                      className={`small ${hasArabicChars(m.prompt) ? 'arabic-text' : ''}`}
-                      style={{ fontWeight: 700 }}
-                    >
-                      {m.prompt}
-                    </div>
-                    <div className="row-between row-wrap">
-                      <div className="row-wrap" style={{ gap: 8 }}>
-                        <span
-                          dir={resolveTextDirection(m.correctAnswer)}
-                          className={`small ${hasArabicChars(m.correctAnswer) ? 'arabic-text' : ''}`}
-                          style={{ color: 'var(--tertiary)', fontWeight: 800 }}
-                        >
-                          ✓ <bdi dir={resolveTextDirection(m.correctAnswer)}>{m.correctAnswer}</bdi>
-                        </span>
-                        {m.userAnswer ? (
-                          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                            {isArabic ? 'إجابتك: ' : 'You picked: '}
-                            <bdi dir={resolveTextDirection(m.userAnswer)}>{m.userAnswer}</bdi>
-                          </span>
-                        ) : null}
-                      </div>
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        aria-label={h.speakAnswerAria(m.correctAnswer)}
-                        onClick={() => ttsSpeaker.speak(m.correctAnswer)}
-                      >
-                        🔊
-                      </button>
-                    </div>
-                    {m.explanation ? (
-                      <div
-                        dir={resolveTextDirection(m.explanation)}
-                        className={`xs muted ${hasArabicChars(m.explanation) ? 'arabic-text' : ''}`}
-                      >
-                        {m.explanation}
-                      </div>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
+        <HomeMistakesModal
+          mistakes={mistakes}
+          isArabic={isArabic}
+          modalTitle={h.mistakesModalTitle(mistakes.length)}
+          modalAria={h.mistakesModalAria}
+          clearAllLabel={h.clearAllBtn}
+          closeAria={h.closeMistakesAria}
+          emptyText={h.mistakesEmptyText}
+          markReviewedLabel={h.markReviewedBtn}
+          speakAnswerAria={h.speakAnswerAria}
+          onResolve={resolveMistake}
+          onClearAll={clearMistakes}
+          onClose={() => setMistakesOpen(false)}
+          onNavigate={navigate}
+        />
       ) : null}
     </div>
   );

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CefrLevel } from '../types';
 import { useApp } from '../context/AppContext';
 import { useSound } from '../hooks/useSound';
@@ -108,7 +109,7 @@ export const InGameChatModal: React.FC<{
     }
   };
 
-  return (
+  const modalNode = (
     <div
       className="modal-root"
       role="dialog"
@@ -285,4 +286,7 @@ export const InGameChatModal: React.FC<{
       </div>
     </div>
   );
+
+  if (typeof document === 'undefined') return modalNode;
+  return createPortal(modalNode, document.body);
 };

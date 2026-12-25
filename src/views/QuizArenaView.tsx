@@ -40,6 +40,10 @@ import { extractRoomCodeFromError, isPermissionDeniedError } from '../utils/stud
 import { RequestAccessModal } from '../components/RequestAccessModal';
 import { QuizHubControls } from '../components/quiz/QuizHubControls';
 import { SoloBlitzStage, type SoloBlitzRunState } from '../components/quiz/SoloBlitzStage';
+import {
+  buildMissedQuestionsQuizPack,
+  pickSmartFiftyFiftyIndices,
+} from '../utils/quizArenaInsights';
 import { isGenericVisitorName } from '../utils/visitorTracking';
 import { resolveTextDirection } from '../utils/gameLogic';
 import {
@@ -284,6 +288,7 @@ export const QuizArenaView: React.FC = () => {
             lastPointsEarned: 0,
             lastCorrect: false,
             streak: 0,
+            missedIndices: Array.from(new Set([...(prev.missedIndices || []), prev.index])),
           };
         }
         if (prev.timeRemaining <= 5) {
@@ -650,6 +655,7 @@ export const QuizArenaView: React.FC = () => {
       index: 0,
       score: 0,
       streak: 0,
+      bestStreak: 0,
       correctCount: 0,
       selectedOption: null,
       revealed: false,
@@ -659,6 +665,11 @@ export const QuizArenaView: React.FC = () => {
       activeLimitSec: firstLimit,
       paused: false,
       finished: false,
+      missedIndices: [],
+      eliminatedOptions: [],
+      fiftyFiftyLeft: 2,
+      hintsLeft: 2,
+      hintVisible: false,
     });
   };
 
@@ -708,7 +719,11 @@ export const QuizArenaView: React.FC = () => {
       lastPointsEarned: finalEarned,
       score: soloRun.score + finalEarned,
       streak: nextStreak,
+      bestStreak: Math.max(soloRun.bestStreak || 0, nextStreak),
       correctCount: soloRun.correctCount + (isCorrect ? 1 : 0),
+      missedIndices: isCorrect
+        ? soloRun.missedIndices || []
+        : Array.from(new Set([...(soloRun.missedIndices || []), soloRun.index])),
     });
   };
 
@@ -763,7 +778,11 @@ export const QuizArenaView: React.FC = () => {
       lastPointsEarned: finalEarned,
       score: soloRun.score + finalEarned,
       streak: nextStreak,
+      bestStreak: Math.max(soloRun.bestStreak || 0, nextStreak),
       correctCount: soloRun.correctCount + (isCorrect ? 1 : 0),
+      missedIndices: isCorrect
+        ? soloRun.missedIndices || []
+        : Array.from(new Set([...(soloRun.missedIndices || []), soloRun.index])),
     });
   };
 
@@ -818,6 +837,8 @@ export const QuizArenaView: React.FC = () => {
       timeRemaining: nextLimit,
       activeLimitSec: nextLimit,
       paused: false,
+      eliminatedOptions: [],
+      hintVisible: false,
     });
   };
 
@@ -1396,6 +1417,38 @@ export const QuizArenaView: React.FC = () => {
         }}
         onQuit={() => setSoloRun(null)}
         onPlayAgain={startSoloBlitz}
+        onRetryMissed={() => {
+          const retryPack = buildMissedQuestionsQuizPack(
+            soloRun.quiz,
+            soloRun.missedIndices || [],
+            isArabic
+          );
+          if (retryPack) startSoloBlitz(retryPack);
+        }}
+        onUseFiftyFifty={() => {
+          setSoloRun((prev) => {
+            if (!prev || prev.revealed || prev.paused || (prev.fiftyFiftyLeft ?? 0) <= 0) return prev;
+            if ((prev.eliminatedOptions?.length || 0) > 0) return prev;
+            const curQ = prev.quiz.questions[prev.index];
+            const picks = pickSmartFiftyFiftyIndices(curQ.options.length, Number(curQ.correctIndex));
+            if (picks.length === 0) return prev;
+            return {
+              ...prev,
+              eliminatedOptions: picks,
+              fiftyFiftyLeft: Math.max(0, (prev.fiftyFiftyLeft ?? 0) - 1),
+            };
+          });
+        }}
+        onUseHint={() => {
+          setSoloRun((prev) => {
+            if (!prev || prev.revealed || prev.paused || prev.hintVisible || (prev.hintsLeft ?? 0) <= 0) return prev;
+            return {
+              ...prev,
+              hintVisible: true,
+              hintsLeft: Math.max(0, (prev.hintsLeft ?? 0) - 1),
+            };
+          });
+        }}
         onSelectOption={handleSoloSelect}
         onTypeSubmit={handleSoloTypeSubmit}
         onNext={handleSoloNext}

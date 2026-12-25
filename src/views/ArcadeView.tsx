@@ -39,8 +39,9 @@ import { ArcadeTeamProgress } from '../components/ArcadeTeamProgress';
 import { AnimatedArcadeCanvas, type CanvasWave } from '../components/arcade/AnimatedArcadeCanvas';
 import { ArcadeCatalogSection } from '../components/arcade/ArcadeCatalogSection';
 import { ArcadeHostLobbySection } from '../components/arcade/ArcadeHostLobbySection';
-import { RoundRecapCard } from '../components/RoundRecapCard';
-import { computeRoundRecapStats } from '../utils/gameRecap';
+import { ArcadeRoundRecapSection } from '../components/arcade/ArcadeRoundRecapSection';
+import { ArcadeStageHeader } from '../components/arcade/ArcadeStageHeader';
+import { computeNextArcadeModeSuggestion } from '../utils/quizArenaInsights';
 import { RobloxArcadeStage, RobloxModeId } from '../components/RobloxArcadeStages';
 import { ArcadeHostChatCard } from '../components/arcade/ArcadeHostChatCard';
 import { ArcadeCrimeStage } from '../components/arcade/ArcadeCrimeStage';
@@ -1318,7 +1319,7 @@ export const ArcadeView: React.FC = () => {
     );
   };
 
-  // Finish Banner using shared bilingual RoundRecapCard
+  // Finish Banner using extracted ArcadeRoundRecapSection
   const renderFinishScreen = (subtitle: string) => {
     const activeDef = cards.find((c) => c.id === activeMode);
     const displayGameTitle = activeDef
@@ -1330,102 +1331,36 @@ export const ArcadeView: React.FC = () => {
       : isArabic
       ? 'جولة الأركيد'
       : 'Arcade Round';
-    const estimatedXp = Math.max(20, Math.round((correctCount * 14 + bestCombo * 5) * diffCfg.xpMultiplier));
-    const stats = computeRoundRecapStats({
-      score,
-      correct: correctCount,
-      total: Math.max(1, totalAnswered),
-      bestStreak: bestCombo,
-      xpEarned: estimatedXp,
-    });
+    const nextModeId = computeNextArcadeModeSuggestion(
+      cards.map((c) => c.id),
+      activeMode,
+      gamification.modeStats
+    );
+    const nextSuggestedCard = nextModeId
+      ? cards.find((c) => c.id === nextModeId) || null
+      : null;
+
     return (
-      <RoundRecapCard
-        gameTitle={displayGameTitle}
-        stats={stats}
+      <ArcadeRoundRecapSection
+        activeMode={activeMode}
+        displayGameTitle={displayGameTitle}
         subtitle={subtitle}
+        score={score}
+        correctCount={correctCount}
+        totalAnswered={totalAnswered}
+        bestCombo={bestCombo}
+        xpMultiplier={diffCfg.xpMultiplier}
         isArabic={isArabic}
+        lastRewardSummary={lastRewardSummary}
+        nextSuggestedCard={nextSuggestedCard}
+        hostArcadeRoom={hostArcadeRoom}
+        myRoomTeamId={myRoomTeamId || ''}
         onCopySuccess={(msg) => toast(msg, 'info')}
         onPlayAgain={() => activeMode && startMode(activeMode)}
-        playAgainLabel={isArabic ? '▶ العب مجدداً' : '▶ Play Again'}
+        onPlayNext={(id) => startMode(id as ArcadeModeId)}
+        onSurpriseMe={handleSurpriseMe}
         onBack={() => setActiveMode(null)}
-        backLabel={isArabic ? '← العودة للأركيد' : '← Back to Arcade'}
-        testId="arcade-round-recap"
-      >
-        {lastRewardSummary ? (
-          <div
-            className="arcade-recap-rewards stack-xs"
-            dir={isArabic ? 'rtl' : 'ltr'}
-            data-testid="arcade-recap-rewards"
-          >
-            <div className="arcade-recap-reward-row">
-              <span className="arcade-reward-chip is-coins">
-                🪙 <bdi dir="ltr">+{lastRewardSummary.coinsEarned}</bdi>{' '}
-                {isArabic ? 'عملة' : 'Coins'}
-              </span>
-              <span className="arcade-reward-chip is-stars" aria-label={`${lastRewardSummary.starsEarned} stars`}>
-                {[0, 1, 2].map((i) => (
-                  <span key={i} className={i < lastRewardSummary.starsEarned ? 'is-lit' : 'is-dim'}>
-                    ★
-                  </span>
-                ))}
-              </span>
-              {lastRewardSummary.isNewBest ? (
-                <span className="arcade-reward-chip is-best">
-                  🏅 {isArabic ? 'رقم قياسي جديد!' : 'NEW BEST!'}
-                </span>
-              ) : null}
-              {lastRewardSummary.featuredBonusCoins > 0 ? (
-                <span className="arcade-reward-chip is-featured">
-                  ✨ {isArabic ? 'مضاعفة اليوم 2×' : '2× Daily Bonus'}
-                </span>
-              ) : null}
-              {lastRewardSummary.rankedUp ? (
-                <span className="arcade-reward-chip is-rankup">
-                  {lastRewardSummary.newRank.icon}{' '}
-                  {isArabic
-                    ? `ترقية إلى ${lastRewardSummary.newRank.nameAr}!`
-                    : `Rank Up: ${lastRewardSummary.newRank.nameEn}!`}
-                </span>
-              ) : null}
-            </div>
-            {lastRewardSummary.newlyUnlockedAchievements.length > 0 ? (
-              <div className={`xs ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700, color: 'var(--primary)' }}>
-                🏆{' '}
-                {isArabic ? 'كؤوس جديدة: ' : 'Trophies Unlocked: '}
-                {lastRewardSummary.newlyUnlockedAchievements
-                  .map((a) => `${a.icon} ${isArabic ? a.titleAr : a.titleEn}`)
-                  .join(' · ')}
-              </div>
-            ) : null}
-            {lastRewardSummary.claimableMissionsCount > 0 ? (
-              <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
-                🎯{' '}
-                {isArabic
-                  ? `لديك ${lastRewardSummary.claimableMissionsCount} مهمة جاهزة للاستلام في الأركيد!`
-                  : `${lastRewardSummary.claimableMissionsCount} daily mission(s) ready to claim in the Arcade Hub!`}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-        {hostArcadeRoom ? (
-          <div style={{ textAlign: isArabic ? 'right' : 'left' }}>
-            <ArcadeTeamProgress
-              title={
-                isArabic
-                  ? 'الترتيب النهائي لغرفة اللاعبين'
-                  : 'Host Multiplayer Final Standings'
-              }
-              roomCode={hostArcadeRoom.roomCode}
-              hostName={hostArcadeRoom.hostName}
-              status="FINISHED"
-              teams={hostArcadeRoom.teams}
-              teamMetrics={hostArcadeRoom.teamMetrics}
-              myTeamId={myRoomTeamId}
-              isArabic={isArabic}
-            />
-          </div>
-        ) : null}
-      </RoundRecapCard>
+      />
     );
   };
 
@@ -1438,7 +1373,11 @@ export const ArcadeView: React.FC = () => {
       if (finished) {
         return renderFinishScreen(
           rocketWinner
-            ? `Winner: ${rocketWinner}! Best Streak: ${bestCombo}x`
+            ? isArabic
+              ? `الفائز: ${rocketWinner}! أفضل سلسلة: ${bestCombo}×`
+              : `Winner: ${rocketWinner}! Best Streak: ${bestCombo}x`
+            : isArabic
+            ? `${correctCount}/${Math.max(1, totalAnswered)} إجابة صحيحة · أفضل سلسلة: ${bestCombo}×`
             : `${correctCount}/${Math.max(1, totalAnswered)} hits · Best Streak: ${bestCombo}x`
         );
       }
@@ -2285,53 +2224,14 @@ export const ArcadeView: React.FC = () => {
 
     return (
       <div className="stack-lg" data-testid="arcade-stage">
-        <div className="row-between row-wrap">
-          <h1
-            dir={resolveTextDirection(
-              activeDef?.lang === 'AR'
-                ? activeDef.title
-                : isArabic && activeDef?.titleAr
-                ? activeDef.titleAr
-                : activeDef?.title
-            )}
-            className={`display-title ${
-              activeDef?.lang === 'AR' || isArabic ? 'arabic-text' : 'ltr-text'
-            }`}
-            style={{ margin: 0, fontSize: '1.4rem' }}
-          >
-            {activeDef?.icon}{' '}
-            {activeDef?.lang === 'AR'
-              ? activeDef.title
-              : isArabic && activeDef?.titleAr
-              ? activeDef.titleAr
-              : activeDef?.title}
-          </h1>
-          <div className="row-wrap" style={{ gap: 6 }}>
-            <button
-              type="button"
-              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => startMode(activeMode)}
-              data-testid="arcade-reroll-btn"
-            >
-              {isArabic ? '🎲 جولة جديدة' : '🎲 New Round'}
-            </button>
-            <button
-              type="button"
-              className="btn-icon"
-              aria-label={isArabic ? 'فتح المحادثة' : 'Open Club Lounge'}
-              onClick={() => setChatOpen(true)}
-            >
-              💬
-            </button>
-            <button
-              type="button"
-              className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => setActiveMode(null)}
-            >
-              {isArabic ? '← الأركيد' : '← Arcade'}
-            </button>
-          </div>
-        </div>
+        <ArcadeStageHeader
+          activeDef={activeDef}
+          modeStats={gamification.modeStats[activeMode]}
+          isArabic={isArabic}
+          onNewRound={() => startMode(activeMode)}
+          onOpenChat={() => setChatOpen(true)}
+          onBack={() => setActiveMode(null)}
+        />
 
         {renderHostLiveHud()}
         {!finished && activeMode !== 'WHEEL' && !SELF_PACED_MODES.has(activeMode) ? (
