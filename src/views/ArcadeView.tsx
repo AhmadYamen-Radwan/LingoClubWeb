@@ -91,13 +91,10 @@ type ArcadeModeId =
   | 'AR_DETECTIVE'
   | 'AR_VAULT'
   | 'AR_DUEL'
-  | 'CHESS'
-  | 'TARNEEB'
-  | 'UNO'
   | 'TEAM_BUILDER'
   | RobloxModeId;
 
-const SELF_PACED_MODES = new Set<ArcadeModeId>(['CHESS', 'TARNEEB', 'UNO', 'TEAM_BUILDER']);
+const SELF_PACED_MODES = new Set<ArcadeModeId>(['TEAM_BUILDER']);
 
 interface PoolWord {
   english: string;
@@ -375,9 +372,6 @@ export const ArcadeView: React.FC = () => {
 
   const cards = useMemo<ArcadeCardDef[]>(
     () => [
-      { id: 'CHESS', lang: 'TABLETOP', cat: 'TABLETOP', icon: '♟️', title: 'Chess Club (Teams)', titleAr: 'الشطرنج والفرق', desc: 'Join White or Black teams, rotate turns across teammates, or play Bots', descAr: 'انضم لفريق الأبيض أو الأسود، تبادل الأدوار أو العب ضد الحاسوب', bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
-      { id: 'TARNEEB', lang: 'TABLETOP', cat: 'TABLETOP', icon: '🂡', title: 'Tarneeb (2v2 Teams)', titleAr: 'طرنيب (فريقان)', desc: 'Classic 4-player bidding & trump trick-taking game with bilingual guide', descAr: 'لعبة الطرنيب الكلاسيكية (4 لاعبين، فريقان) مع مزايدة ودليل لعب', bg: 'var(--tertiary-soft)', ink: 'var(--on-tertiary-soft)' },
-      { id: 'UNO', lang: 'TABLETOP', cat: 'TABLETOP', icon: '🎴', title: 'UNO Color Cards', titleAr: 'أونو مع دليل اللعب', desc: 'Match colors & numbers with Skip, Reverse, +2, Wild & built-in rules guide', descAr: 'طابق الألوان والأرقام مع بطاقات التخطي والعكس والتغيير ودليل شرح', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
       { id: 'TEAM_BUILDER', lang: 'TABLETOP', cat: 'TABLETOP', icon: '👥', title: 'Teams Formation', titleAr: 'تشكيل الفرق', desc: 'Balanced or random snake draft, captains, swap tool & live scoreboard', descAr: 'توزيع متوازن أو عشوائي، اختيار قادة، نقل اللاعبين ولوحة نقاط', bg: 'var(--accent-soft)', ink: 'var(--on-accent-soft)' },
       { id: 'ROBLOX_OBBY', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🧱', title: 'Roblox Tower Obby', titleAr: 'برج روبلوكس التفاعلي', desc: 'Animated neon obby tower — answer clues to leap across 8 blocky stages!', descAr: 'أجب على الأسئلة لتقفز عبر 8 مراحل في برج النيون!', bg: 'var(--primary-soft)', ink: 'var(--on-primary-soft)' },
       { id: 'ROBLOX_MM2', lang: 'ROBLOX', cat: 'ROBLOX', icon: '🗡️', title: 'Roblox Murder Mystery 2', titleAr: 'غموض روبلوكس MM2', desc: 'Grab gold coins on map scenarios, scan clues & make the Sheriff shot!', descAr: 'اجمع العملات وافحص الأدلة لكشف المشتبه به!', bg: 'var(--secondary-soft)', ink: 'var(--on-secondary-soft)' },
@@ -1449,12 +1443,7 @@ export const ArcadeView: React.FC = () => {
         );
       }
 
-      if (
-        activeMode === 'CHESS' ||
-        activeMode === 'TARNEEB' ||
-        activeMode === 'UNO' ||
-        activeMode === 'TEAM_BUILDER'
-      ) {
+      if (activeMode === 'TEAM_BUILDER') {
         return (
           <ArcadeTabletopSection
             mode={activeMode}
@@ -1463,7 +1452,6 @@ export const ArcadeView: React.FC = () => {
             isArabic={isArabic}
             onSoundClick={() => sfx.playClick()}
             onSoundSuccess={() => sfx.playSuccess()}
-            onSoundError={() => sfx.playError()}
             onToast={toast}
           />
         );

@@ -43,7 +43,7 @@ export interface ArcadeCatalogSectionProps {
 
 const CAT_ITEMS: Array<{ id: 'ALL' | 'TABLETOP' | 'ROBLOX' | 'BLITZ' | 'DETECTIVE' | 'MEMORY'; en: string; ar: string }> = [
   { id: 'ALL', en: 'All Types', ar: 'جميع الأنواع' },
-  { id: 'TABLETOP', en: 'Board, Cards & Teams', ar: 'لوحية وورق وفرق' },
+  { id: 'TABLETOP', en: 'Teams', ar: 'الفرق' },
   { id: 'ROBLOX', en: 'Roblox Worlds', ar: 'عوالم روبلوكس' },
   { id: 'BLITZ', en: 'Fast Blitz', ar: 'تحدي سريع' },
   { id: 'DETECTIVE', en: 'Detective & Crime', ar: 'تحقيق وغموض' },
@@ -150,7 +150,7 @@ export const ArcadeCatalogSection: React.FC<ArcadeCatalogSectionProps> = ({
             className={`chip ${hubLang === 'TABLETOP' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
             onClick={() => onSetHubLang('TABLETOP')}
           >
-            {isArabic ? `♟️ كلاسيك وفرق (${tabletopCount})` : `♟️ Classic & Teams (${tabletopCount})`}
+            {isArabic ? `👥 الفرق (${tabletopCount})` : `👥 Teams (${tabletopCount})`}
           </button>
           <button
             type="button"
@@ -259,7 +259,7 @@ export const ArcadeCatalogSection: React.FC<ArcadeCatalogSectionProps> = ({
                     ) : g.lang === 'ROBLOX' ? (
                       isArabic ? '🧱 روبلوكس' : '🧱 ROBLOX'
                     ) : g.lang === 'TABLETOP' ? (
-                      isArabic ? '♟️ كلاسيك' : '♟️ CLASSIC'
+                      isArabic ? '👥 فرق' : '👥 TEAMS'
                     ) : (
                       isArabic ? '🇬🇧 EN' : '🇬🇧 EN'
                     )}

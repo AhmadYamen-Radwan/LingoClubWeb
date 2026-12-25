@@ -1,4 +1,4 @@
-export type TabletopGameId = 'CHESS' | 'TARNEEB' | 'UNO' | 'TEAM_BUILDER';
+export type TabletopGameId = 'TEAM_BUILDER';
 
 export interface TabletopGameStats {
   gameId: TabletopGameId;
@@ -30,12 +30,7 @@ export interface TabletopRosterPreset {
 const STATS_STORAGE_KEY = 'lingoclub_tabletop_stats_v1';
 const ROSTER_PRESETS_KEY = 'lingoclub_team_presets_v1';
 
-export const TABLETOP_GAME_IDS: readonly TabletopGameId[] = [
-  'CHESS',
-  'TARNEEB',
-  'UNO',
-  'TEAM_BUILDER',
-];
+export const TABLETOP_GAME_IDS: readonly TabletopGameId[] = ['TEAM_BUILDER'];
 
 export function createEmptyTabletopStats(gameId: TabletopGameId): TabletopGameStats {
   return {
@@ -57,9 +52,6 @@ export function computeTabletopXp(
   difficultyBonus = 0
 ): number {
   const baseByGame: Record<TabletopGameId, number> = {
-    CHESS: 55,
-    TARNEEB: 50,
-    UNO: 40,
     TEAM_BUILDER: 25,
   };
   const base = baseByGame[gameId];
@@ -115,9 +107,6 @@ export function getTabletopRank(totalXp: number): {
 
 export function loadAllTabletopStats(): Record<TabletopGameId, TabletopGameStats> {
   const empty: Record<TabletopGameId, TabletopGameStats> = {
-    CHESS: createEmptyTabletopStats('CHESS'),
-    TARNEEB: createEmptyTabletopStats('TARNEEB'),
-    UNO: createEmptyTabletopStats('UNO'),
     TEAM_BUILDER: createEmptyTabletopStats('TEAM_BUILDER'),
   };
   try {

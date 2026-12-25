@@ -1,9 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityType, HostArcadeRoom } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { ChessGame } from './games/ChessGame';
-import { TarneebGame } from './games/TarneebGame';
-import { UnoGame } from './games/UnoGame';
 import { TeamFormationGame } from './games/TeamFormationGame';
 import {
   TABLETOP_GAME_IDS,
@@ -29,7 +26,6 @@ interface ArcadeTabletopSectionProps {
   isArabic: boolean;
   onSoundClick: () => void;
   onSoundSuccess: () => void;
-  onSoundError: () => void;
   onToast: (msg: string, kind?: 'info' | 'error') => void;
 }
 
@@ -40,11 +36,9 @@ export const ArcadeTabletopSection: React.FC<ArcadeTabletopSectionProps> = ({
   isArabic,
   onSoundClick,
   onSoundSuccess,
-  onSoundError,
   onToast,
 }) => {
-  const { profile, currentUid, isOfflineMode, awardActivity, triggerConfetti, signInWithGoogle } =
-    useApp();
+  const { profile, currentUid, isOfflineMode, awardActivity, triggerConfetti } = useApp();
   const isSignedIn = Boolean(currentUid) && !isOfflineMode;
 
   const [statsMap, setStatsMap] = useState<Record<TabletopGameId, TabletopGameStats>>(() =>
@@ -142,99 +136,6 @@ export const ArcadeTabletopSection: React.FC<ArcadeTabletopSectionProps> = ({
       </span>
     </div>
   );
-
-  if (mode === 'CHESS') {
-    const team0Id = hostArcadeRoom?.teams?.[0]?.id;
-    const chessSeeds = hostArcadeRoom
-      ? Object.values(hostArcadeRoom.players || {})
-          .filter((p) => p.nickname)
-          .map((p) => ({
-            name: p.nickname,
-            teamSide: (p.teamId === team0Id ? 'w' : 'b') as 'w' | 'b',
-          }))
-      : [];
-    return (
-      <div className="stack-sm">
-        {statsHud}
-        <ChessGame
-          key={`chess-${resetKey}`}
-          isArabic={isArabic}
-          isSignedIn={isSignedIn}
-          defaultPlayerName={profile.displayName || ''}
-          roomPlayers={chessSeeds}
-          stats={curStats}
-          onRecordOutcome={(outcome, bonus) =>
-            handleRecordOutcome('CHESS', outcome, bonus, tr('Chess Match', 'مباراة شطرنج'))
-          }
-          onSoundClick={onSoundClick}
-          onSoundSuccess={onSoundSuccess}
-          onSoundError={onSoundError}
-          onToast={onToast}
-          onSignIn={signInWithGoogle}
-        />
-      </div>
-    );
-  }
-
-  if (mode === 'TARNEEB') {
-    const otherNames = hostArcadeRoom
-      ? Object.values(hostArcadeRoom.players || {})
-          .map((p) => p.nickname)
-          .filter((n) => n && n !== profile.displayName)
-      : [];
-    return (
-      <div className="stack-sm">
-        {statsHud}
-        <TarneebGame
-          key={`tarneeb-${resetKey}`}
-          playerName={profile.displayName || 'You'}
-          partnerName={otherNames[0]}
-          eastName={otherNames[1]}
-          westName={otherNames[2]}
-          isArabic={isArabic}
-          isSignedIn={isSignedIn}
-          stats={curStats}
-          onRecordOutcome={(outcome, bonus) =>
-            handleRecordOutcome('TARNEEB', outcome, bonus, tr('Tarneeb Match', 'مباراة طرنيب'))
-          }
-          onSoundClick={onSoundClick}
-          onSoundSuccess={onSoundSuccess}
-          onSoundError={onSoundError}
-          onToast={onToast}
-          onSignIn={signInWithGoogle}
-        />
-      </div>
-    );
-  }
-
-  if (mode === 'UNO') {
-    const otherNames = hostArcadeRoom
-      ? Object.values(hostArcadeRoom.players || {})
-          .map((p) => p.nickname)
-          .filter((n) => n && n !== profile.displayName)
-      : [];
-    return (
-      <div className="stack-sm">
-        {statsHud}
-        <UnoGame
-          key={`uno-${resetKey}`}
-          playerName={profile.displayName || 'You'}
-          botNames={otherNames}
-          isArabic={isArabic}
-          isSignedIn={isSignedIn}
-          stats={curStats}
-          onRecordOutcome={(outcome, bonus) =>
-            handleRecordOutcome('UNO', outcome, bonus, tr('UNO Match', 'مباراة أونو'))
-          }
-          onSoundClick={onSoundClick}
-          onSoundSuccess={onSoundSuccess}
-          onSoundError={onSoundError}
-          onToast={onToast}
-          onSignIn={signInWithGoogle}
-        />
-      </div>
-    );
-  }
 
   const roomNames = hostArcadeRoom
     ? Object.values(hostArcadeRoom.players || {})
