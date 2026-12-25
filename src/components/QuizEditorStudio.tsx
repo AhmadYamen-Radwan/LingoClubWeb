@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CefrLevel, QuizPack, QuizQuestion, QuizQuestionType } from '../types';
 import { useApp } from '../context/AppContext';
 import { getQuestionType, sanitizeMediaUrl, summarizeQuizComposition } from '../utils/quizLogic';
-import { stripRichTextFormatting } from '../utils/richText';
 import { QuizStudioOutlineRail } from './quiz/QuizStudioOutlineRail';
 import { QuizStudioPreviewPane } from './quiz/QuizStudioPreviewPane';
 import { QuizStudioHeaderAndSettings } from './quiz/QuizStudioHeaderAndSettings';

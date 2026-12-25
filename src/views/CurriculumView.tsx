@@ -16,6 +16,8 @@ import { TranslatableText } from '../components/TranslatableText';
 import { AmericanPronunciationControls } from '../components/AmericanPronunciationControls';
 import { DictionaryPronunciationPractice } from '../components/DictionaryPronunciationPractice';
 import { DailySrsSummaryCard } from '../components/DailySrsSummaryCard';
+import { CurriculumWordCard } from '../components/curriculum/CurriculumWordCard';
+import { isStreakMilestone } from '../utils/coreLearningStats';
 import {
   buildDictionaryIpaMap,
   clampFirestoreCefrLevel,
@@ -36,6 +38,7 @@ export const CurriculumView: React.FC = () => {
     recordWeeklyGamePlayed,
     saveCustomQuiz,
     awardActivity,
+    triggerConfetti,
     sfx,
     toast,
     navigate,
@@ -55,8 +58,11 @@ export const CurriculumView: React.FC = () => {
   const [readingStory, setReadingStory] = useState(false);
   const [quickQuizIdx, setQuickQuizIdx] = useState<number | null>(null);
   const [quickScore, setQuickScore] = useState(0);
+  const [quickStreak, setQuickStreak] = useState(0);
+  const [quickBestStreak, setQuickBestStreak] = useState(0);
   const [quickXpEarned, setQuickXpEarned] = useState(0);
   const [quickMissed, setQuickMissed] = useState<Array<{ word: string; answer: string }>>([]);
+  const [quickRetryList, setQuickRetryList] = useState<Array<{ word: string; answer: string; opts: string[] }> | null>(null);
   const [quickSummaryOpen, setQuickSummaryOpen] = useState(false);
   const [savingQuiz, setSavingQuiz] = useState(false);
   const [practicingWordId, setPracticingWordId] = useState<string | null>(null);
@@ -148,6 +154,8 @@ export const CurriculumView: React.FC = () => {
       return { word: label, answer: w.arabic, opts };
     });
   }, [sessionWords, week.words]);
+
+  const activeQuickQuestions = quickRetryList ?? practiceQuestions;
 
   const handleReadStory = () => {
     if (!activeSessionInfo) return;
@@ -278,24 +286,20 @@ export const CurriculumView: React.FC = () => {
           <span className="xs muted" style={{ fontWeight: 700 }}>
             {tr(`Week ${week.weekNumber} Mastery`, `إتقان الأسبوع ${week.weekNumber}`)}
           </span>
-          <span className="stat-num tabular-nums">{weekPct}%</span>
+          <span className="stat-num tabular-nums"><bdi dir="ltr">{weekPct}%</bdi></span>
           <span className="xs muted tabular-nums">
-            {tr(
-              `${weekMasteredCount}/${week.words.length} words mastered`,
-              `${weekMasteredCount}/${week.words.length} كلمة متقَنة`
-            )}
+            <bdi dir="ltr">{weekMasteredCount}/{week.words.length}</bdi>{' '}
+            {tr('words mastered', 'كلمة متقَنة')}
           </span>
         </div>
         <div className="stat-box card-soft-mint">
           <span className="xs muted" style={{ fontWeight: 700 }}>
             {tr(`Session ${sessionNum} Progress`, `تقدّم الجلسة ${sessionNum}`)}
           </span>
-          <span className="stat-num tabular-nums">{sessionPct}%</span>
+          <span className="stat-num tabular-nums"><bdi dir="ltr">{sessionPct}%</bdi></span>
           <span className="xs muted tabular-nums">
-            {tr(
-              `${sessionMasteredCount}/${sessionWords.length} ready`,
-              `${sessionMasteredCount}/${sessionWords.length} جاهزة`
-            )}
+            <bdi dir="ltr">{sessionMasteredCount}/{sessionWords.length}</bdi>{' '}
+            {tr('ready', 'جاهزة')}
           </span>
         </div>
         <div className="stat-box card-soft-amber">
@@ -303,10 +307,10 @@ export const CurriculumView: React.FC = () => {
             {tr('Completed Sessions', 'الجلسات المكتملة')}
           </span>
           <span className="stat-num tabular-nums">
-            {progress.completedSessions.length}/{week.sessions.length}
+            <bdi dir="ltr">{progress.completedSessions.length}/{week.sessions.length}</bdi>
           </span>
           <span className="xs muted">
-            {tr(`Level ${week.cefrLevel || 'B1'} track`, `مسار مستوى ${week.cefrLevel || 'B1'}`)}
+            {tr(`Level ${week.cefrLevel || 'B1'} track`, 'مسار مستوى ')}{isArabic ? <bdi dir="ltr">{week.cefrLevel || 'B1'}</bdi> : null}
           </span>
         </div>
       </div>
@@ -343,10 +347,9 @@ export const CurriculumView: React.FC = () => {
             ))}
           </div>
           <span className="badge-pill card-soft-mint mono tabular-nums">
-            {tr(
-              `${weekMasteredCount}/${week.words.length} Mastered (${weekPct}%)`,
-              `${weekMasteredCount}/${week.words.length} متقَنة (${weekPct}%)`
-            )}
+            <bdi dir="ltr">{weekMasteredCount}/{week.words.length}</bdi>{' '}
+            {tr('Mastered', 'متقَنة')}{' '}
+            (<bdi dir="ltr">{weekPct}%</bdi>)
           </span>
         </div>
         <div className="progress-track">
@@ -414,8 +417,11 @@ export const CurriculumView: React.FC = () => {
                 data-testid="curriculum-quick-check-btn"
                 onClick={() => {
                   sfx.playClick();
+                  setQuickRetryList(null);
                   setQuickQuizIdx(0);
                   setQuickScore(0);
+                  setQuickStreak(0);
+                  setQuickBestStreak(0);
                   setQuickXpEarned(0);
                   setQuickMissed([]);
                   setQuickSummaryOpen(false);
@@ -476,36 +482,55 @@ export const CurriculumView: React.FC = () => {
       ) : null}
 
       {/* Inline Quick 5-Word Check */}
-      {quickQuizIdx !== null && practiceQuestions[quickQuizIdx] ? (
+      {quickQuizIdx !== null && activeQuickQuestions[quickQuizIdx] ? (
         <section className="card card-soft-amber stack-sm stage-enter" data-testid="curriculum-quick-check">
-          <div className="row-between">
-            <span className="badge-pill card-soft-primary tabular-nums">
-              {tr(
-                `Quick Check ${quickQuizIdx + 1}/${practiceQuestions.length}`,
-                `اختبار سريع ${quickQuizIdx + 1}/${practiceQuestions.length}`
-              )}
-            </span>
+          <div className="row-between row-wrap" style={{ gap: 8 }}>
+            <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+              <span className="badge-pill card-soft-primary tabular-nums">
+                {tr('Quick Check ', 'اختبار سريع ')}
+                <bdi dir="ltr">{quickQuizIdx + 1}/{activeQuickQuestions.length}</bdi>
+              </span>
+              {quickRetryList ? (
+                <span className="badge-pill card-soft-coral xs">
+                  {tr('Missed Review', 'مراجعة الأخطاء')}
+                </span>
+              ) : null}
+              {quickStreak >= 2 ? (
+                <span className="badge-pill card-soft-mint xs" data-testid="curriculum-quick-streak">
+                  🔥 {tr(`${quickStreak} streak`, `سلسلة ${quickStreak}`)}
+                </span>
+              ) : null}
+            </div>
             <button
               type="button"
               className={`chip ${isArabic ? 'arabic-text' : ''}`}
-              onClick={() => setQuickQuizIdx(null)}
+              onClick={() => {
+                setQuickQuizIdx(null);
+                setQuickRetryList(null);
+              }}
             >
               {tr('Close', 'إغلاق')}
             </button>
           </div>
+          <div className="progress-track" aria-hidden="true" style={{ height: 6 }}>
+            <div
+              className="progress-fill"
+              style={{ width: `${Math.round((quickQuizIdx / Math.max(1, activeQuickQuestions.length)) * 100)}%` }}
+            />
+          </div>
           <div className="display-title" style={{ fontSize: '1.35rem' }}>
             {isArabic ? (
               <>
-                ما معنى كلمة <bdi dir="ltr" className="ltr-text">&ldquo;{practiceQuestions[quickQuizIdx].word}&rdquo;</bdi> بالعربية؟
+                ما معنى كلمة <bdi dir="ltr" className="ltr-text">&ldquo;{activeQuickQuestions[quickQuizIdx].word}&rdquo;</bdi> بالعربية؟
               </>
             ) : (
               <span dir="ltr" className="ltr-text">
-                What does &ldquo;{practiceQuestions[quickQuizIdx].word}&rdquo; mean in Arabic?
+                What does &ldquo;{activeQuickQuestions[quickQuizIdx].word}&rdquo; mean in Arabic?
               </span>
             )}
           </div>
           <div className="grid-2" dir="rtl" key={`quick-grid-${quickQuizIdx}`}>
-            {practiceQuestions[quickQuizIdx].opts.map((opt, idx) => (
+            {activeQuickQuestions[quickQuizIdx].opts.map((opt, idx) => (
               <button
                 key={`quick-${quickQuizIdx}-${idx}`}
                 type="button"
@@ -513,27 +538,40 @@ export const CurriculumView: React.FC = () => {
                 className="btn btn-outline arabic-text"
                 onClick={(e) => {
                   e.currentTarget.blur();
-                  const curQ = practiceQuestions[quickQuizIdx];
+                  const curQ = activeQuickQuestions[quickQuizIdx];
                   const isRight = opt === curQ.answer;
                   const nextCorrect =
                     quickQuizIdx - quickMissed.length + (isRight ? 1 : 0);
+                  const nextStreak = isRight ? quickStreak + 1 : 0;
+                  const nextBest = Math.max(quickBestStreak, nextStreak);
+                  setQuickStreak(nextStreak);
+                  setQuickBestStreak(nextBest);
                   const nextMissed = isRight
                     ? quickMissed
                     : [...quickMissed, { word: curQ.word, answer: curQ.answer }];
                   if (isRight) {
-                    sfx.playSuccess();
-                    setQuickScore(nextCorrect * 20);
+                    if (isStreakMilestone(nextStreak) && quickQuizIdx + 1 < activeQuickQuestions.length) {
+                      triggerConfetti('STREAK');
+                    } else {
+                      sfx.playSuccess();
+                    }
+                    setQuickScore(Math.round((nextCorrect / Math.max(1, activeQuickQuestions.length)) * 100));
                   } else {
                     sfx.playError();
                     setQuickMissed(nextMissed);
                     toast(tr(`Answer: ${curQ.answer}`, `الإجابة الصحيحة: ${curQ.answer}`), 'error');
                   }
-                  if (quickQuizIdx + 1 >= practiceQuestions.length) {
-                    const reward = computeQuickCheckReward(nextCorrect, practiceQuestions.length);
+                  if (quickQuizIdx + 1 >= activeQuickQuestions.length) {
+                    const reward = computeQuickCheckReward(nextCorrect, activeQuickQuestions.length);
                     setQuickScore(reward.score);
                     setQuickXpEarned(reward.xpDelta);
                     setQuickQuizIdx(null);
                     setQuickSummaryOpen(true);
+                    if (reward.score >= 80) {
+                      triggerConfetti(reward.score === 100 ? 'MILESTONE' : 'QUIZ_WIN');
+                    } else {
+                      sfx.playFanfare();
+                    }
                     void recordWeeklyGamePlayed(week.weekNumber);
                     void awardActivity({
                       activityType: 'WEEKLY_SESSION',
@@ -542,9 +580,8 @@ export const CurriculumView: React.FC = () => {
                       score: reward.score,
                       xpDelta: reward.xpDelta,
                       accuracyPct: reward.accuracyPct,
-                      wordsPracticed: practiceQuestions.length,
+                      wordsPracticed: activeQuickQuestions.length,
                     });
-                    sfx.playFanfare();
                   } else {
                     setQuickQuizIdx(quickQuizIdx + 1);
                   }
@@ -560,29 +597,60 @@ export const CurriculumView: React.FC = () => {
       {/* Quick Check Summary Card */}
       {quickSummaryOpen ? (
         <section className="card card-soft-mint stack-sm stage-enter" data-testid="curriculum-quick-summary">
-          <div className="row-between row-wrap">
-            <div>
+          <div className="row-between row-wrap" style={{ gap: 10 }}>
+            <div className="stack-xs" style={{ gap: 4 }}>
               <h3 className="card-title" style={{ margin: 0 }}>
                 {tr(
                   `🎉 Quick Check Complete — ${quickScore}/100 pts!`,
                   `🎉 اكتمل الاختبار السريع — ${quickScore}/100 نقطة!`
                 )}
               </h3>
-              <span className="xs muted tabular-nums">
-                {tr(
-                  `${practiceQuestions.length - quickMissed.length}/${practiceQuestions.length} correct (+${quickXpEarned} XP earned)`,
-                  `${practiceQuestions.length - quickMissed.length}/${practiceQuestions.length} إجابات صحيحة (+${quickXpEarned} XP)`
-                )}
-              </span>
+              <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+                <span className="xs muted tabular-nums">
+                  <bdi dir="ltr">{activeQuickQuestions.length - quickMissed.length}/{activeQuickQuestions.length}</bdi>{' '}
+                  {tr(`correct (+${quickXpEarned} XP earned)`, `إجابات صحيحة (+${quickXpEarned} XP)`)}
+                </span>
+                {quickBestStreak >= 2 ? (
+                  <span className="badge-pill card-soft-amber xs">
+                    🔥 {tr(`Best streak: ${quickBestStreak}`, `أفضل سلسلة: ${quickBestStreak}`)}
+                  </span>
+                ) : null}
+              </div>
             </div>
             <div className="row-wrap" style={{ gap: 8 }}>
+              {quickMissed.length > 0 ? (
+                <button
+                  type="button"
+                  data-testid="curriculum-quick-retry-missed-btn"
+                  className={`btn btn-secondary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                  onClick={() => {
+                    const missedWords = new Set(quickMissed.map((m) => m.word));
+                    const subset = practiceQuestions.filter((q) => missedWords.has(q.word));
+                    if (subset.length === 0) return;
+                    sfx.playClick();
+                    setQuickRetryList(subset);
+                    setQuickSummaryOpen(false);
+                    setQuickQuizIdx(0);
+                    setQuickScore(0);
+                    setQuickStreak(0);
+                    setQuickBestStreak(0);
+                    setQuickXpEarned(0);
+                    setQuickMissed([]);
+                  }}
+                >
+                  {tr(`↻ Practice Missed (${quickMissed.length})`, `↻ راجع الكلمات الفائتة (${quickMissed.length})`)}
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => {
+                  setQuickRetryList(null);
                   setQuickSummaryOpen(false);
                   setQuickQuizIdx(0);
                   setQuickScore(0);
+                  setQuickStreak(0);
+                  setQuickBestStreak(0);
                   setQuickXpEarned(0);
                   setQuickMissed([]);
                 }}
@@ -592,7 +660,10 @@ export const CurriculumView: React.FC = () => {
               <button
                 type="button"
                 className={`btn btn-ghost btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => setQuickSummaryOpen(false)}
+                onClick={() => {
+                  setQuickSummaryOpen(false);
+                  setQuickRetryList(null);
+                }}
               >
                 {tr('Dismiss', 'إغلاق')}
               </button>
@@ -838,72 +909,22 @@ export const CurriculumView: React.FC = () => {
         </section>
       ) : (
         <div key="curriculum-lesson-grid" className="grid-2 stage-enter">
-          {filteredWords.map((w: WeeklyWord) => {
-            const term = String(w.word || w.english || '');
-            const mastered = masteredSet.has(w.id);
-            const wordIpa = getWordIpa(w);
-            const isPracticing = practicingWordId === w.id;
-            return (
-              <div
-                key={w.id}
-                className={`card bilingual-pair curriculum-word-card ${mastered ? 'card-soft-mint' : ''}`}
-              >
-                <div className="row-between row-wrap" dir="ltr" style={{ gap: 8, alignItems: 'flex-start' }}>
-                  <div className="stack-xs" style={{ gap: 3, minWidth: 0, flex: '1 1 180px' }}>
-                    <strong className="card-title" style={{ margin: 0 }}>
-                      {term}
-                    </strong>
-                    <AmericanPronunciationControls
-                      text={term}
-                      phonetic={wordIpa}
-                      isArabic={isArabic}
-                      compact
-                    />
-                  </div>
-                  <CefrBadge level={w.cefrLevel || 'B1'} />
-                </div>
-                <div className="small arabic-text" style={{ fontWeight: 700 }} dir="rtl">
-                  {w.arabic}
-                </div>
-                {w.storyLine || w.exampleSentence ? (
-                  <div className="xs muted ltr-text" dir="ltr" style={{ flex: 1 }}>
-                    {w.storyLine || w.exampleSentence}
-                  </div>
-                ) : null}
-                {isPracticing ? (
-                  <div style={{ marginTop: 4 }}>
-                    <DictionaryPronunciationPractice
-                      word={term}
-                      isArabic={isArabic}
-                      onClose={() => setPracticingWordId(null)}
-                    />
-                  </div>
-                ) : null}
-                <div className="row-between row-wrap curriculum-word-actions" style={{ gap: 8, paddingTop: 6, marginTop: 'auto' }}>
-                  <button
-                    type="button"
-                    aria-pressed={mastered}
-                    className={`chip ${mastered ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-                    onClick={() => void toggleWeeklyWordMastered(week.weekNumber, w.id)}
-                  >
-                    {mastered ? tr('✓ Mastered', '✓ متقَنة') : tr('Master', 'إتقان')}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={isPracticing}
-                    data-testid={`curriculum-practice-${w.id}`}
-                    className={`chip ${isPracticing ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
-                    onClick={() => {
-                      sfx.playClick();
-                      setPracticingWordId((cur) => (cur === w.id ? null : w.id));
-                    }}
-                  >
-                    {isPracticing ? tr('✕ Close', '✕ إغلاق') : tr('🎤 Say it', '🎤 انطقها')}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+          {filteredWords.map((w: WeeklyWord) => (
+            <CurriculumWordCard
+              key={w.id}
+              word={w}
+              wordIpa={getWordIpa(w)}
+              mastered={masteredSet.has(w.id)}
+              isPracticing={practicingWordId === w.id}
+              isArabic={isArabic}
+              onToggleMastered={() => void toggleWeeklyWordMastered(week.weekNumber, w.id)}
+              onTogglePractice={() => {
+                sfx.playClick();
+                setPracticingWordId((cur) => (cur === w.id ? null : w.id));
+              }}
+              onClosePractice={() => setPracticingWordId(null)}
+            />
+          ))}
         </div>
       )}
     </div>

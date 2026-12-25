@@ -6,9 +6,11 @@ import { lookupGlossaryWord } from '../data/dictionary';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { TranslatableText } from '../components/TranslatableText';
+import { AudiobookChallengePanel } from '../components/audiobooks/AudiobookChallengePanel';
 import { CEFR_LEVELS } from '../utils/constants';
 import { buildChapterComprehensionQuestions } from '../utils/studyChallenges';
 import { computeChallengeXp } from '../utils/activityRewards';
+import { isStreakMilestone } from '../utils/coreLearningStats';
 import { getStudioCopy } from '../utils/studioStrings';
 import { clampFirestoreCefrLevel } from '../utils/weeklyIpa';
 import {
@@ -71,6 +73,8 @@ export const AudiobooksView: React.FC = () => {
   const [qIdx, setQIdx] = useState(0);
   const [selectedOpt, setSelectedOpt] = useState<number | null>(null);
   const [challengeScore, setChallengeScore] = useState(0);
+  const [challengeStreak, setChallengeStreak] = useState(0);
+  const [challengeBestStreak, setChallengeBestStreak] = useState(0);
   const [challengeDone, setChallengeDone] = useState(false);
   const [completedChallenges, setCompletedChallenges] = useState<string[]>([]);
 
@@ -158,6 +162,8 @@ export const AudiobooksView: React.FC = () => {
     setQIdx(0);
     setSelectedOpt(null);
     setChallengeScore(0);
+    setChallengeStreak(0);
+    setChallengeBestStreak(0);
     setChallengeDone(false);
   };
 
@@ -321,9 +327,17 @@ export const AudiobooksView: React.FC = () => {
     if (!curQ) return;
     setSelectedOpt(idx);
     if (idx === curQ.correctIndex) {
+      const nextStreak = challengeStreak + 1;
       setChallengeScore((s) => s + 1);
-      sfx.playSuccess();
+      setChallengeStreak(nextStreak);
+      setChallengeBestStreak((b) => Math.max(b, nextStreak));
+      if (isStreakMilestone(nextStreak) && qIdx + 1 < challengeQuestions.length) {
+        triggerConfetti('STREAK');
+      } else {
+        sfx.playSuccess();
+      }
     } else {
+      setChallengeStreak(0);
       sfx.playIncorrect();
     }
   };
@@ -378,7 +392,6 @@ export const AudiobooksView: React.FC = () => {
     toast(copy.finishedToast, 'info');
   };
 
-  const currentQuestion = challengeQuestions[qIdx];
   const progressPct =
     paragraphs.length > 0
       ? Math.round((((activeParaIdx ?? 0) + (isPlaying ? 1 : 0)) / paragraphs.length) * 100)
@@ -844,150 +857,39 @@ export const AudiobooksView: React.FC = () => {
           })}
 
           {/* Interactive Comprehension Challenge */}
-          {challengeQuestions.length > 0 ? (
-            <section className="card card-soft-primary stack-sm" data-testid="audiobook-challenge-panel">
-              <div className="row-between row-wrap">
-                <div className="stack-xs" style={{ gap: 2 }}>
-                  <div className="row-wrap" style={{ gap: 8, alignItems: 'center' }}>
-                    <h3 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-                      {copy.challengeTitle}
-                    </h3>
-                    {bestQuizForChap ? (
-                      <span className="badge-pill card-soft-mint xs" data-testid="audiobook-best-score">
-                        ⭐ {tr('Best', 'الأفضل')}:{' '}
-                        <bdi dir="ltr" className="mono">
-                          {bestQuizForChap.score}/{bestQuizForChap.total}
-                        </bdi>
-                      </span>
-                    ) : null}
-                  </div>
-                  <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                    {copy.challengeSubtitle}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  data-testid="toggle-chapter-challenge"
-                  className={`btn btn-sm ${challengeOpen ? 'btn-outline' : 'btn-secondary'} ${isArabic ? 'arabic-text' : ''}`}
-                  onClick={() => {
-                    sfx.playClick();
-                    if (!challengeOpen) resetChallenge();
-                    setChallengeOpen((v) => !v);
-                  }}
-                >
-                  {challengeOpen ? copy.hideChallengeBtn : copy.startChallengeBtn}
-                </button>
-              </div>
-
-              {challengeOpen ? (
-                challengeDone ? (
-                  <div className="card card-soft-mint stack-xs stage-enter" style={{ alignItems: 'center', textAlign: 'center' }}>
-                    <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
-                      {copy.challengeScore(challengeScore, challengeQuestions.length)}
-                    </strong>
-                    <div className="row-wrap" style={{ gap: 8, justifyContent: 'center' }}>
-                      <button
-                        type="button"
-                        className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                        onClick={resetChallenge}
-                      >
-                        {copy.challengeRetryBtn}
-                      </button>
-                      {safeChapIdx < book.chapters.length - 1 ? (
-                        <button
-                          type="button"
-                          className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                          onClick={() => selectChapter(safeChapIdx + 1, 0)}
-                        >
-                          {copy.nextChapterBtn} {isArabic ? '←' : '→'}
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                ) : currentQuestion ? (
-                  <div key={`ch-q-${qIdx}`} className="stack-sm stage-enter">
-                    <div className="row-between">
-                      <span className="xs muted mono tabular-nums" dir="ltr">
-                        {qIdx + 1} / {challengeQuestions.length}
-                      </span>
-                      <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                        {copy.challengeScore(challengeScore, challengeQuestions.length)}
-                      </span>
-                    </div>
-                    <p className="small ltr-text" dir="ltr" style={{ margin: 0, fontWeight: 700, whiteSpace: 'pre-line' }}>
-                      {currentQuestion.prompt}
-                    </p>
-                    {showArabic && currentQuestion.promptArabic ? (
-                      <p className="xs muted arabic-text" dir="rtl" style={{ margin: 0 }}>
-                        {currentQuestion.promptArabic}
-                      </p>
-                    ) : null}
-                    <div className="grid-2" style={{ gap: 8 }}>
-                      {currentQuestion.options.map((opt, idx) => {
-                        const isPicked = selectedOpt === idx;
-                        const isCorrect = idx === currentQuestion.correctIndex;
-                        const reveal = selectedOpt !== null;
-                        return (
-                          <button
-                            key={idx}
-                            type="button"
-                            dir={currentQuestion.kind === 'MEANING' ? 'rtl' : 'ltr'}
-                            onClick={() => handleAnswerChallenge(idx)}
-                            className={`card small ${
-                              reveal && isCorrect
-                                ? 'card-soft-mint'
-                                : reveal && isPicked && !isCorrect
-                                ? 'card-soft-coral'
-                                : ''
-                            } ${currentQuestion.kind === 'MEANING' ? 'arabic-text' : 'ltr-text'}`}
-                            style={{
-                              minHeight: 52,
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'flex-start',
-                              textAlign: 'start',
-                              padding: '12px 14px',
-                              lineHeight: 1.4,
-                              fontWeight: 700,
-                              cursor: selectedOpt === null ? 'pointer' : 'default',
-                              borderColor:
-                                reveal && isCorrect
-                                  ? 'var(--tertiary)'
-                                  : reveal && isPicked
-                                  ? 'var(--secondary)'
-                                  : 'var(--outline)',
-                            }}
-                          >
-                            {opt}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {selectedOpt !== null ? (
-                      <div className="row-between row-wrap">
-                        <span
-                          className={`small ${isArabic ? 'arabic-text' : ''}`}
-                          style={{
-                            fontWeight: 700,
-                            color: selectedOpt === currentQuestion.correctIndex ? 'var(--tertiary)' : 'var(--secondary)',
-                          }}
-                        >
-                          {selectedOpt === currentQuestion.correctIndex ? copy.correctTag : copy.wrongTag}
-                        </span>
-                        <button
-                          type="button"
-                          className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                          onClick={handleNextChallengeStep}
-                        >
-                          {qIdx + 1 < challengeQuestions.length ? copy.nextQuestionBtn : copy.finishChallengeBtn}
-                        </button>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null
-              ) : null}
-            </section>
-          ) : null}
+          <AudiobookChallengePanel
+            questions={challengeQuestions}
+            qIdx={qIdx}
+            selectedOpt={selectedOpt}
+            challengeStreak={challengeStreak}
+            challengeBestStreak={challengeBestStreak}
+            challengeOpen={challengeOpen}
+            challengeDone={challengeDone}
+            showArabic={showArabic}
+            isArabic={isArabic}
+            hasNextChapter={safeChapIdx < book.chapters.length - 1}
+            bestQuizForChap={bestQuizForChap}
+            title={copy.challengeTitle}
+            subtitle={copy.challengeSubtitle}
+            startBtnLabel={copy.startChallengeBtn}
+            hideBtnLabel={copy.hideChallengeBtn}
+            retryBtnLabel={copy.challengeRetryBtn}
+            nextChapterBtnLabel={copy.nextChapterBtn}
+            scoreLabel={copy.challengeScore(challengeScore, challengeQuestions.length)}
+            correctTag={copy.correctTag}
+            wrongTag={copy.wrongTag}
+            nextQuestionBtnLabel={copy.nextQuestionBtn}
+            finishChallengeBtnLabel={copy.finishChallengeBtn}
+            onToggleOpen={() => {
+              sfx.playClick();
+              if (!challengeOpen) resetChallenge();
+              setChallengeOpen((v) => !v);
+            }}
+            onAnswer={handleAnswerChallenge}
+            onNextStep={handleNextChallengeStep}
+            onRetry={resetChallenge}
+            onNextChapter={() => selectChapter(safeChapIdx + 1, 0)}
+          />
 
           {chapter.reflectionPrompt ? (
             <div className="card card-soft-amber stack-xs">

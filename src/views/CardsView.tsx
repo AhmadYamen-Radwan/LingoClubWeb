@@ -17,10 +17,17 @@ import {
   summarizeSrsProgress,
 } from '../utils/srsFlashcards';
 import { buildSpeedMatchPairs, SpeedMatchTile } from '../utils/studyChallenges';
+import {
+  isStreakMilestone,
+  loadSpeedMatchStats,
+  saveSpeedMatchStats,
+  updateSpeedMatchRecord,
+} from '../utils/coreLearningStats';
 import { getStudioCopy } from '../utils/studioStrings';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { DailySrsSummaryCard } from '../components/DailySrsSummaryCard';
+import { CardsSpeedMatchPanel } from '../components/cards/CardsSpeedMatchPanel';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 import { clampFirestoreCefrLevel } from '../utils/weeklyIpa';
 
@@ -85,6 +92,9 @@ export const CardsView: React.FC = () => {
   const [matchedPairs, setMatchedPairs] = useState<string[]>([]);
   const [wrongPairIds, setWrongPairIds] = useState<string[]>([]);
   const [matchMisses, setMatchMisses] = useState<number>(0);
+  const [matchCombo, setMatchCombo] = useState<number>(0);
+  const [matchStats, setMatchStats] = useState(() => loadSpeedMatchStats());
+  const [matchIsNewBest, setMatchIsNewBest] = useState<boolean>(false);
   const [matchStartedAtMs, setMatchStartedAtMs] = useState<number>(() => Date.now());
   const [matchElapsedSec, setMatchElapsedSec] = useState<number>(0);
   const [matchFinished, setMatchFinished] = useState<boolean>(false);
@@ -167,6 +177,8 @@ export const CardsView: React.FC = () => {
     setMatchedPairs([]);
     setSelectedTileId(null);
     setMatchMisses(0);
+    setMatchCombo(0);
+    setMatchIsNewBest(false);
     setMatchFinished(false);
     setMatchStartedAtMs(Date.now());
     setMatchElapsedSec(0);
@@ -297,6 +309,8 @@ export const CardsView: React.FC = () => {
     setMatchedPairs([]);
     setWrongPairIds([]);
     setMatchMisses(0);
+    setMatchCombo(0);
+    setMatchIsNewBest(false);
     setMatchStartedAtMs(Date.now());
     setMatchElapsedSec(0);
     setMatchFinished(false);
@@ -320,14 +334,19 @@ export const CardsView: React.FC = () => {
     }
     if (first.pairId === tile.pairId && first.side !== tile.side) {
       const nextMatched = [...matchedPairs, tile.pairId];
+      const nextCombo = matchCombo + 1;
       setMatchedPairs(nextMatched);
+      setMatchCombo(nextCombo);
       setSelectedTileId(null);
-      sfx.playSuccess();
       if (nextMatched.length >= matchBoard.pairCount) {
         const finalSec = Math.max(1, Math.floor((Date.now() - matchStartedAtMs) / 1000));
         setMatchElapsedSec(finalSec);
         setMatchFinished(true);
-        triggerConfetti('QUIZ_WIN');
+        const updated = updateSpeedMatchRecord(matchStats, scope, finalSec, matchMisses);
+        setMatchStats(updated.next);
+        setMatchIsNewBest(updated.isNewBest);
+        saveSpeedMatchStats(updated.next);
+        triggerConfetti(updated.isNewBest && updated.record.wins > 1 ? 'MILESTONE' : 'QUIZ_WIN');
         if (matchRewardedRef.current !== matchSeed) {
           matchRewardedRef.current = matchSeed;
           void awardActivity({
@@ -340,9 +359,14 @@ export const CardsView: React.FC = () => {
           });
         }
         toast(copy.speedMatchDone(finalSec, matchMisses), 'info');
+      } else if (isStreakMilestone(nextCombo)) {
+        triggerConfetti('STREAK');
+      } else {
+        sfx.playSuccess();
       }
     } else {
       setMatchMisses((m) => m + 1);
+      setMatchCombo(0);
       setWrongPairIds([first.id, tile.id]);
       setSelectedTileId(null);
       sfx.playIncorrect();
@@ -668,95 +692,30 @@ export const CardsView: React.FC = () => {
 
       {/* SPEED MATCH SPRINT */}
       {studyMode === 'MATCH' ? (
-        <section
-          key="cards-mode-match"
-          className="card stack-md stage-enter"
-          style={{ maxWidth: 740, margin: '0 auto', width: '100%' }}
-          data-testid="speed-match-stage"
-        >
-          <div className="row-between row-wrap">
-            <div className="stack-xs" style={{ gap: 2 }}>
-              <h2 className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
-                {copy.speedMatchTitle}
-              </h2>
-              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                {copy.speedMatchSubtitle}
-              </span>
-            </div>
-            <div className="row-wrap" style={{ gap: 12 }}>
-              <span className="small mono tabular-nums">
-                {copy.speedMatchTime}: <strong>{matchElapsedSec}s</strong>
-              </span>
-              <span className="small mono tabular-nums">
-                {copy.speedMatchPairs}: <strong>{matchedPairs.length}/{matchBoard.pairCount}</strong>
-              </span>
-              <span className="small mono tabular-nums">
-                {copy.speedMatchMisses}: <strong>{matchMisses}</strong>
-              </span>
-            </div>
-          </div>
-
-          {matchFinished ? (
-            <div className="card card-soft-mint stack-sm" style={{ alignItems: 'center', textAlign: 'center' }}>
-              <p className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0, fontWeight: 700 }}>
-                {copy.speedMatchDone(matchElapsedSec, matchMisses)}
-              </p>
-              <button
-                type="button"
-                className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                onClick={handleRestartMatch}
-              >
-                {copy.speedMatchReplay}
-              </button>
-            </div>
-          ) : (
-            <div className="grid-2" style={{ gap: 10 }}>
-              {matchBoard.tiles.map((tile) => {
-                const isMatched = matchedPairs.includes(tile.pairId);
-                const isSelected = selectedTileId === tile.id;
-                const isWrong = wrongPairIds.includes(tile.id);
-                return (
-                  <button
-                    key={tile.id}
-                    type="button"
-                    disabled={isMatched}
-                    dir={tile.dir}
-                    onClick={() => handleTileClick(tile)}
-                    className={`card ${
-                      isMatched
-                        ? 'card-soft-mint'
-                        : isWrong
-                          ? 'card-soft-coral'
-                          : isSelected
-                            ? 'card-soft-primary'
-                            : ''
-                    } ${tile.dir === 'rtl' ? 'arabic-text' : 'ltr-text'}`}
-                    style={{
-                      minHeight: 64,
-                      padding: '12px 14px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      textAlign: 'center',
-                      lineHeight: 1.35,
-                      fontWeight: 700,
-                      opacity: isMatched ? 0.55 : 1,
-                      borderColor: isSelected
-                        ? 'var(--primary)'
-                        : isWrong
-                          ? 'var(--secondary)'
-                          : isMatched
-                            ? 'var(--tertiary)'
-                            : 'var(--outline)',
-                    }}
-                  >
-                    {tile.text}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
+        <CardsSpeedMatchPanel
+          title={copy.speedMatchTitle}
+          subtitle={copy.speedMatchSubtitle}
+          timeLabel={copy.speedMatchTime}
+          pairsLabel={copy.speedMatchPairs}
+          missesLabel={copy.speedMatchMisses}
+          replayLabel={copy.speedMatchReplay}
+          doneText={copy.speedMatchDone(matchElapsedSec, matchMisses)}
+          isArabic={isArabic}
+          elapsedSec={matchElapsedSec}
+          pairCount={matchBoard.pairCount}
+          matchedPairs={matchedPairs}
+          selectedTileId={selectedTileId}
+          wrongPairIds={wrongPairIds}
+          misses={matchMisses}
+          matchCombo={matchCombo}
+          finished={matchFinished}
+          isNewBest={matchIsNewBest}
+          bestRecord={matchStats.byScope[scope]}
+          winStreak={matchStats.currentWinStreak}
+          tiles={matchBoard.tiles}
+          onTileClick={handleTileClick}
+          onRestart={handleRestartMatch}
+        />
       ) : curItem && curCard ? (
         /* FLIP / TYPE / AUDIO STAGE */
         <div
