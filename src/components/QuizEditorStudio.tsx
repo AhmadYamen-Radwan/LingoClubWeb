@@ -130,7 +130,8 @@ export const QuizEditorStudio: React.FC<{
   onClose: () => void;
   onPlaySolo?: (pack: QuizPack) => void;
   onHostLive?: (pack: QuizPack) => void;
-}> = ({ initialPack, onClose, onPlaySolo, onHostLive }) => {
+  onSaved?: (pack: QuizPack) => void | Promise<void>;
+}> = ({ initialPack, onClose, onPlaySolo, onHostLive, onSaved }) => {
   const { profile, customQuizzes, saveCustomQuiz, updateCustomQuiz, toast, sfx, isArabic } = useApp();
 
   const isEditingExistingCustom = Boolean(
@@ -654,6 +655,7 @@ export const QuizEditorStudio: React.FC<{
         await saveCustomQuiz(copyPack);
         clearSavedDraft(draftKey);
         sfx.playSuccess();
+        await onSaved?.(copyPack);
         onClose();
         return;
       }
@@ -665,6 +667,7 @@ export const QuizEditorStudio: React.FC<{
       }
       clearSavedDraft(draftKey);
       sfx.playSuccess();
+      await onSaved?.(pack);
       onClose();
       if (action === 'SOLO') onPlaySolo?.(pack);
       else if (action === 'HOST') onHostLive?.(pack);

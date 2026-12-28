@@ -1,0 +1,185 @@
+import type { CefrLevel, QuizQuestion } from '../types';
+
+export type TutorLanguageMode = 'EN' | 'AR' | 'BILINGUAL';
+export type TutorMemberRole = 'TUTOR' | 'CO_HOST' | 'STUDENT';
+export type TutorEnrollmentStatus = 'PENDING' | 'APPROVED' | 'DECLINED' | 'REMOVED';
+export type TutorContentStatus = 'DRAFT' | 'PUBLISHED';
+export type TutorSessionStatus = 'ACTIVE' | 'ENDED';
+
+export interface TutorJoinCodePreview {
+  joinCode: string;
+  chamberId: string;
+  ownerUid: string;
+  title: string;
+  cefrLevel: CefrLevel | string;
+  languageMode: TutorLanguageMode;
+  tutorName: string;
+  createdAtMs?: number;
+}
+
+export interface TutorChamber {
+  id: string;
+  ownerUid: string;
+  ownerName: string;
+  title: string;
+  description: string;
+  cefrLevel: CefrLevel | string;
+  languageMode: TutorLanguageMode;
+  scheduleNote: string;
+  joinCode: string;
+  activeSessionId: string;
+  activeSessionTitle: string;
+  studentWriteDefault: boolean;
+  memberCount: number;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface TutorMembershipPointer {
+  chamberId: string;
+  title: string;
+  tutorName: string;
+  cefrLevel: CefrLevel | string;
+  languageMode: TutorLanguageMode;
+  joinCode: string;
+  role: TutorMemberRole;
+  status: TutorEnrollmentStatus;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface TutorEnrollment {
+  chamberId: string;
+  memberUid: string;
+  displayName: string;
+  role: TutorMemberRole;
+  status: TutorEnrollmentStatus;
+  note: string;
+  completedLessonIds: string[];
+  joinedAtMs: number;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface TutorVocabItem {
+  term: string;
+  meaningAr: string;
+  example?: string;
+}
+
+export interface TutorLesson {
+  id: string;
+  chamberId: string;
+  authorUid: string;
+  title: string;
+  summary: string;
+  bodyEn: string;
+  bodyAr: string;
+  vocab: TutorVocabItem[];
+  resourceUrl: string;
+  boardSnapshotJson: string;
+  status: TutorContentStatus;
+  orderIndex: number;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface TutorQuiz {
+  id: string;
+  chamberId: string;
+  authorUid: string;
+  title: string;
+  topic: string;
+  cefrLevel: CefrLevel | string;
+  language: 'EN' | 'AR';
+  dueDateKey: string;
+  maxAttempts: number;
+  linkedLessonId: string;
+  status: TutorContentStatus;
+  questions: QuizQuestion[];
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface TutorQuizSubmission {
+  id: string;
+  chamberId: string;
+  quizId: string;
+  quizTitle: string;
+  studentUid: string;
+  studentName: string;
+  attemptNumber: number;
+  score: number;
+  correctCount: number;
+  totalQuestions: number;
+  accuracyPct: number;
+  answers: Array<string | number>;
+  submittedAtMs: number;
+  createdAtMs?: number;
+}
+
+export interface TutorLiveSession {
+  id: string;
+  chamberId: string;
+  hostUid: string;
+  hostName: string;
+  title: string;
+  status: TutorSessionStatus;
+  sharedNotes: string;
+  boardSnapshotJson: string;
+  studentCanWrite: boolean;
+  openMic: boolean;
+  activeQuizId: string;
+  attendeeNames: string[];
+  startedAtMs: number;
+  endedAtMs: number;
+  createdAtMs?: number;
+}
+
+export type BoardTool = 'pen' | 'highlighter' | 'eraser';
+
+export interface BoardStroke {
+  id: string;
+  authorUid: string;
+  authorName: string;
+  tool: BoardTool;
+  color: string;
+  width: number;
+  /** Flat normalized/virtual coordinates: [x0, y0, x1, y1, ...] in 1200x700 canvas space */
+  points: number[];
+  createdAtMs: number;
+}
+
+export interface ClassroomPresenceUser {
+  uid: string;
+  displayName: string;
+  role: TutorMemberRole;
+  handRaised: boolean;
+  handRaisedAtMs: number;
+  canSpeak: boolean;
+  muted: boolean;
+  speaking: boolean;
+}
+
+export interface ClassroomChatEntry {
+  id: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: TutorMemberRole;
+  text: string;
+  createdAtMs: number;
+}
+
+export interface ClassroomSnapshot {
+  chamberId: string;
+  sessionId: string;
+  sharedNotes: string;
+  strokes: BoardStroke[];
+  studentCanWrite: boolean;
+  openMic: boolean;
+  activeQuizId: string;
+  raisedHands: Record<string, { displayName: string; atMs: number }>;
+  allowedSpeakers: string[];
+  chat: ClassroomChatEntry[];
+  updatedAtMs: number;
+}

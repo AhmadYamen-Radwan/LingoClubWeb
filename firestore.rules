@@ -5,6 +5,168 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    function isValidTutorId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isTutorChamberOwner(chamberId) {
+      return request.auth != null &&
+             exists(/databases/$(database)/documents/tutor_chambers/$(chamberId)) &&
+             get(/databases/$(database)/documents/tutor_chambers/$(chamberId)).data.ownerUid == request.auth.uid;
+    }
+
+    function isTutorEnrollmentApproved(chamberId, uid) {
+      return exists(/databases/$(database)/documents/tutor_chambers/$(chamberId)/enrollments/$(uid)) &&
+             get(/databases/$(database)/documents/tutor_chambers/$(chamberId)/enrollments/$(uid)).data.status == 'APPROVED';
+    }
+
+    function isTutorChamberManager(chamberId) {
+      return request.auth != null && (
+        isTutorChamberOwner(chamberId) || (
+          exists(/databases/$(database)/documents/tutor_chambers/$(chamberId)/enrollments/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/tutor_chambers/$(chamberId)/enrollments/$(request.auth.uid)).data.status == 'APPROVED' &&
+          get(/databases/$(database)/documents/tutor_chambers/$(chamberId)/enrollments/$(request.auth.uid)).data.role in ['TUTOR', 'CO_HOST']
+        )
+      );
+    }
+
+    function isApprovedTutorMember(chamberId) {
+      return request.auth != null && (
+        isTutorChamberOwner(chamberId) ||
+        isTutorEnrollmentApproved(chamberId, request.auth.uid)
+      );
+    }
+
+    function isValidTutorJoinCode(data, joinCode) {
+      return data.joinCode is string && data.joinCode == joinCode && data.joinCode.size() == 6 && data.joinCode.matches('^[A-Z0-9]{6}$') &&
+             isValidTutorId(data.chamberId) &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+             data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+             data.languageMode in ['EN', 'AR', 'BILINGUAL'] &&
+             data.tutorName is string && data.tutorName.size() >= 1 && data.tutorName.size() <= 50 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTutorChamber(data) {
+      return data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 50 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+             data.description is string && data.description.size() <= 400 &&
+             data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+             data.languageMode in ['EN', 'AR', 'BILINGUAL'] &&
+             data.scheduleNote is string && data.scheduleNote.size() <= 120 &&
+             data.joinCode is string && data.joinCode.size() == 6 && data.joinCode.matches('^[A-Z0-9]{6}$') &&
+             data.activeSessionId is string && data.activeSessionId.size() <= 128 &&
+             data.activeSessionTitle is string && data.activeSessionTitle.size() <= 80 &&
+             data.studentWriteDefault is bool &&
+             data.memberCount is int && data.memberCount >= 1 && data.memberCount <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTutorMembershipPointer(data, chamberId) {
+      return isValidTutorId(chamberId) &&
+             data.chamberId is string && data.chamberId == chamberId &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+             data.tutorName is string && data.tutorName.size() >= 1 && data.tutorName.size() <= 50 &&
+             data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+             data.languageMode in ['EN', 'AR', 'BILINGUAL'] &&
+             data.joinCode is string && data.joinCode.size() == 6 && data.joinCode.matches('^[A-Z0-9]{6}$') &&
+             data.role in ['TUTOR', 'CO_HOST', 'STUDENT'] &&
+             data.status in ['PENDING', 'APPROVED', 'DECLINED', 'REMOVED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTutorEnrollment(data, chamberId, memberUid) {
+      return isValidTutorId(chamberId) &&
+             data.chamberId is string && data.chamberId == chamberId &&
+             data.memberUid is string && data.memberUid == memberUid && data.memberUid.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+             data.role in ['TUTOR', 'CO_HOST', 'STUDENT'] &&
+             data.status in ['PENDING', 'APPROVED', 'DECLINED', 'REMOVED'] &&
+             data.note is string && data.note.size() <= 200 &&
+             data.completedLessonIds is list && data.completedLessonIds.size() <= 100 &&
+             (data.completedLessonIds.size() == 0 || data.completedLessonIds[0] is string) &&
+             data.joinedAtMs is int && data.joinedAtMs >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTutorLesson(data, chamberId) {
+      return isValidTutorId(chamberId) &&
+             data.chamberId is string && data.chamberId == chamberId &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.summary is string && data.summary.size() <= 300 &&
+             data.bodyEn is string && data.bodyEn.size() <= 8000 &&
+             data.bodyAr is string && data.bodyAr.size() <= 8000 &&
+             data.vocab is list && data.vocab.size() <= 40 &&
+             data.resourceUrl is string && data.resourceUrl.size() <= 500 &&
+             data.boardSnapshotJson is string && data.boardSnapshotJson.size() <= 120000 &&
+             data.status in ['DRAFT', 'PUBLISHED'] &&
+             data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 500 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTutorQuiz(data, chamberId) {
+      return isValidTutorId(chamberId) &&
+             data.chamberId is string && data.chamberId == chamberId &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.topic is string && data.topic.size() <= 60 &&
+             data.cefrLevel in ['A1', 'A2', 'B1', 'B2'] &&
+             data.language in ['EN', 'AR'] &&
+             data.dueDateKey is string && data.dueDateKey.size() <= 10 &&
+             data.maxAttempts is int && data.maxAttempts >= 1 && data.maxAttempts <= 20 &&
+             data.linkedLessonId is string && data.linkedLessonId.size() <= 128 &&
+             data.status in ['DRAFT', 'PUBLISHED'] &&
+             data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 60 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTutorQuizSubmission(data, chamberId) {
+      return isValidTutorId(chamberId) &&
+             data.chamberId is string && data.chamberId == chamberId &&
+             isValidTutorId(data.quizId) &&
+             data.quizTitle is string && data.quizTitle.size() >= 1 && data.quizTitle.size() <= 80 &&
+             data.studentUid is string && data.studentUid.size() >= 1 && data.studentUid.size() <= 128 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 50 &&
+             data.attemptNumber is int && data.attemptNumber >= 1 && data.attemptNumber <= 20 &&
+             data.score is int && data.score >= 0 && data.score <= 100000 &&
+             data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 100 &&
+             data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 100 &&
+             data.accuracyPct is int && data.accuracyPct >= 0 && data.accuracyPct <= 100 &&
+             data.answers is list && data.answers.size() <= 100 &&
+             data.submittedAtMs is int && data.submittedAtMs >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTutorLiveSession(data, chamberId) {
+      return isValidTutorId(chamberId) &&
+             data.chamberId is string && data.chamberId == chamberId &&
+             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 50 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.status in ['ACTIVE', 'ENDED'] &&
+             data.sharedNotes is string && data.sharedNotes.size() <= 12000 &&
+             data.boardSnapshotJson is string && data.boardSnapshotJson.size() <= 120000 &&
+             data.studentCanWrite is bool &&
+             data.openMic is bool &&
+             data.activeQuizId is string && data.activeQuizId.size() <= 128 &&
+             data.attendeeNames is list && data.attendeeNames.size() <= 100 &&
+             (data.attendeeNames.size() == 0 || data.attendeeNames[0] is string) &&
+             data.startedAtMs is int && data.startedAtMs >= 0 &&
+             data.endedAtMs is int && data.endedAtMs >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId} {
       allow get, list, delete: if request.auth != null && request.auth.uid == userId;
 
@@ -259,6 +421,35 @@ service cloud.firestore {
                          request.resource.data.bestQuizScoresJson is string && request.resource.data.bestQuizScoresJson.size() <= 4000 &&
                          request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bookmarkedParagraphIds', 'lastChapterIdx', 'lastParagraphIdx', 'bestQuizScoresJson', 'updatedAt']);
+      }
+
+      match /tutor_memberships/{chamberId} {
+        allow get: if request.auth != null && isValidTutorId(chamberId) && (request.auth.uid == userId || isTutorChamberManager(chamberId));
+        allow list: if request.auth != null && request.auth.uid == userId;
+        allow delete: if request.auth != null && isValidTutorId(chamberId) && (request.auth.uid == userId || isTutorChamberOwner(chamberId));
+
+        allow create: if request.auth != null && isValidTutorId(chamberId) &&
+                         request.auth.uid == userId &&
+                         request.resource.data.keys().hasAll(['chamberId', 'title', 'tutorName', 'cefrLevel', 'languageMode', 'joinCode', 'role', 'status', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'title', 'tutorName', 'cefrLevel', 'languageMode', 'joinCode', 'role', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidTutorMembershipPointer(request.resource.data, chamberId) &&
+                         (
+                           (request.resource.data.role == 'STUDENT' && request.resource.data.status == 'PENDING') ||
+                           (request.resource.data.role == 'TUTOR' && request.resource.data.status == 'APPROVED' &&
+                             existsAfter(/databases/$(database)/documents/tutor_chambers/$(chamberId)) &&
+                             getAfter(/databases/$(database)/documents/tutor_chambers/$(chamberId)).data.ownerUid == request.auth.uid)
+                         );
+
+        allow update: if request.auth != null && isValidTutorId(chamberId) &&
+                         isValidTutorMembershipPointer(request.resource.data, chamberId) &&
+                         request.resource.data.chamberId == resource.data.chamberId &&
+                         request.resource.data.joinCode == resource.data.joinCode &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'tutorName', 'cefrLevel', 'languageMode', 'role', 'status', 'updatedAt']) &&
+                         (
+                           (isTutorChamberManager(chamberId) && resource.data.role != 'TUTOR') ||
+                           (request.auth.uid == userId && resource.data.role == 'TUTOR')
+                         );
       }
     }
 
@@ -765,6 +956,213 @@ service cloud.firestore {
                        );
 
       allow delete: if request.auth != null && resource.data.hostUid == request.auth.uid;
+    }
+
+    match /tutor_join_codes/{joinCode} {
+      allow get: if request.auth != null && joinCode.size() == 6 && joinCode.matches('^[A-Z0-9]{6}$');
+      allow list: if request.auth != null && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if request.auth != null &&
+                       joinCode.size() == 6 && joinCode.matches('^[A-Z0-9]{6}$') &&
+                       request.resource.data.ownerUid == request.auth.uid &&
+                       request.resource.data.keys().hasAll(['joinCode', 'chamberId', 'ownerUid', 'title', 'cefrLevel', 'languageMode', 'tutorName', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['joinCode', 'chamberId', 'ownerUid', 'title', 'cefrLevel', 'languageMode', 'tutorName', 'createdAt', 'updatedAt']) &&
+                       isValidTutorJoinCode(request.resource.data, joinCode) &&
+                       existsAfter(/databases/$(database)/documents/tutor_chambers/$(request.resource.data.chamberId)) &&
+                       getAfter(/databases/$(database)/documents/tutor_chambers/$(request.resource.data.chamberId)).data.ownerUid == request.auth.uid;
+
+      allow update: if request.auth != null &&
+                       joinCode.size() == 6 && joinCode.matches('^[A-Z0-9]{6}$') &&
+                       isValidTutorJoinCode(request.resource.data, joinCode) &&
+                       resource.data.ownerUid == request.auth.uid &&
+                       request.resource.data.ownerUid == resource.data.ownerUid &&
+                       request.resource.data.chamberId == resource.data.chamberId &&
+                       request.resource.data.joinCode == resource.data.joinCode &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'cefrLevel', 'languageMode', 'tutorName', 'updatedAt']);
+
+      allow delete: if request.auth != null &&
+                       joinCode.size() == 6 && joinCode.matches('^[A-Z0-9]{6}$') &&
+                       resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /tutor_chambers/{chamberId} {
+      allow get: if request.auth != null && isValidTutorId(chamberId) && (
+        resource == null ||
+        resource.data.ownerUid == request.auth.uid ||
+        isTutorEnrollmentApproved(chamberId, request.auth.uid)
+      );
+      allow list: if request.auth != null && resource.data.ownerUid == request.auth.uid;
+
+      allow create: if request.auth != null && isValidTutorId(chamberId) &&
+                       request.resource.data.ownerUid == request.auth.uid &&
+                       request.resource.data.keys().hasAll(['ownerUid', 'ownerName', 'title', 'description', 'cefrLevel', 'languageMode', 'scheduleNote', 'joinCode', 'activeSessionId', 'activeSessionTitle', 'studentWriteDefault', 'memberCount', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['ownerUid', 'ownerName', 'title', 'description', 'cefrLevel', 'languageMode', 'scheduleNote', 'joinCode', 'activeSessionId', 'activeSessionTitle', 'studentWriteDefault', 'memberCount', 'createdAt', 'updatedAt']) &&
+                       isValidTutorChamber(request.resource.data) &&
+                       request.resource.data.memberCount == 1;
+
+      allow update: if request.auth != null && isValidTutorId(chamberId) &&
+                       isValidTutorChamber(request.resource.data) &&
+                       request.resource.data.ownerUid == resource.data.ownerUid &&
+                       request.resource.data.joinCode == resource.data.joinCode &&
+                       request.resource.data.createdAt == resource.data.createdAt &&
+                       (
+                         (resource.data.ownerUid == request.auth.uid &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerName', 'title', 'description', 'cefrLevel', 'languageMode', 'scheduleNote', 'activeSessionId', 'activeSessionTitle', 'studentWriteDefault', 'memberCount', 'updatedAt'])) ||
+                         (isTutorChamberManager(chamberId) &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['activeSessionId', 'activeSessionTitle', 'memberCount', 'updatedAt']))
+                       );
+
+      allow delete: if request.auth != null && isValidTutorId(chamberId) && resource.data.ownerUid == request.auth.uid;
+
+      match /enrollments/{memberUid} {
+        allow get: if request.auth != null && isValidTutorId(chamberId) && memberUid.size() <= 128 &&
+                      (request.auth.uid == memberUid || isTutorChamberManager(chamberId));
+        allow list: if request.auth != null && isTutorChamberManager(chamberId);
+
+        allow create: if request.auth != null && isValidTutorId(chamberId) &&
+                         request.auth.uid == memberUid &&
+                         request.resource.data.keys().hasAll(['chamberId', 'memberUid', 'displayName', 'role', 'status', 'note', 'completedLessonIds', 'joinedAtMs', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'memberUid', 'displayName', 'role', 'status', 'note', 'completedLessonIds', 'joinedAtMs', 'createdAt', 'updatedAt']) &&
+                         isValidTutorEnrollment(request.resource.data, chamberId, memberUid) &&
+                         exists(/databases/$(database)/documents/tutor_chambers/$(chamberId)) &&
+                         (
+                           (request.resource.data.role == 'TUTOR' && request.resource.data.status == 'APPROVED' &&
+                             get(/databases/$(database)/documents/tutor_chambers/$(chamberId)).data.ownerUid == request.auth.uid) ||
+                           (request.resource.data.role == 'STUDENT' && request.resource.data.status == 'PENDING' &&
+                             request.resource.data.completedLessonIds.size() == 0)
+                         );
+
+        allow update: if request.auth != null && isValidTutorId(chamberId) &&
+                         isValidTutorEnrollment(request.resource.data, chamberId, memberUid) &&
+                         request.resource.data.chamberId == resource.data.chamberId &&
+                         request.resource.data.memberUid == resource.data.memberUid &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         (
+                           (isTutorChamberManager(chamberId) &&
+                             resource.data.role != 'TUTOR' &&
+                             request.resource.data.role in ['STUDENT', 'CO_HOST'] &&
+                             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'role', 'updatedAt'])) ||
+                           (request.auth.uid == memberUid &&
+                             resource.data.status == 'APPROVED' &&
+                             request.resource.data.role == resource.data.role &&
+                             request.resource.data.status == resource.data.status &&
+                             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'completedLessonIds', 'updatedAt'])) ||
+                           (request.auth.uid == memberUid &&
+                             resource.data.role == 'STUDENT' &&
+                             resource.data.status in ['DECLINED', 'REMOVED'] &&
+                             request.resource.data.status == 'PENDING' &&
+                             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'note', 'status', 'updatedAt']))
+                         );
+
+        allow delete: if request.auth != null && isValidTutorId(chamberId) && (
+          isTutorChamberOwner(chamberId) ||
+          (request.auth.uid == memberUid && resource.data.role != 'TUTOR')
+        );
+      }
+
+      match /lessons/{lessonId} {
+        allow get: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(lessonId) && (
+          isTutorChamberManager(chamberId) ||
+          (isApprovedTutorMember(chamberId) && resource.data.status == 'PUBLISHED')
+        );
+        allow list: if request.auth != null && (
+          isTutorChamberManager(chamberId) ||
+          (isApprovedTutorMember(chamberId) && resource.data.status == 'PUBLISHED')
+        );
+
+        allow create: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(lessonId) &&
+                         request.resource.data.authorUid == request.auth.uid &&
+                         request.resource.data.keys().hasAll(['chamberId', 'authorUid', 'title', 'summary', 'bodyEn', 'bodyAr', 'vocab', 'resourceUrl', 'boardSnapshotJson', 'status', 'orderIndex', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'authorUid', 'title', 'summary', 'bodyEn', 'bodyAr', 'vocab', 'resourceUrl', 'boardSnapshotJson', 'status', 'orderIndex', 'createdAt', 'updatedAt']) &&
+                         isValidTutorLesson(request.resource.data, chamberId) &&
+                         isTutorChamberManager(chamberId);
+
+        allow update: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(lessonId) &&
+                         isValidTutorLesson(request.resource.data, chamberId) &&
+                         isTutorChamberManager(chamberId) &&
+                         request.resource.data.chamberId == resource.data.chamberId &&
+                         request.resource.data.authorUid == resource.data.authorUid &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'summary', 'bodyEn', 'bodyAr', 'vocab', 'resourceUrl', 'boardSnapshotJson', 'status', 'orderIndex', 'updatedAt']);
+
+        allow delete: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(lessonId) && isTutorChamberManager(chamberId);
+      }
+
+      match /quizzes/{quizId} {
+        allow get: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(quizId) && (
+          isTutorChamberManager(chamberId) ||
+          (isApprovedTutorMember(chamberId) && resource.data.status == 'PUBLISHED')
+        );
+        allow list: if request.auth != null && (
+          isTutorChamberManager(chamberId) ||
+          (isApprovedTutorMember(chamberId) && resource.data.status == 'PUBLISHED')
+        );
+
+        allow create: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(quizId) &&
+                         request.resource.data.authorUid == request.auth.uid &&
+                         request.resource.data.keys().hasAll(['chamberId', 'authorUid', 'title', 'topic', 'cefrLevel', 'language', 'dueDateKey', 'maxAttempts', 'linkedLessonId', 'status', 'questions', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'authorUid', 'title', 'topic', 'cefrLevel', 'language', 'dueDateKey', 'maxAttempts', 'linkedLessonId', 'status', 'questions', 'createdAt', 'updatedAt']) &&
+                         isValidTutorQuiz(request.resource.data, chamberId) &&
+                         isTutorChamberManager(chamberId);
+
+        allow update: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(quizId) &&
+                         isValidTutorQuiz(request.resource.data, chamberId) &&
+                         isTutorChamberManager(chamberId) &&
+                         request.resource.data.chamberId == resource.data.chamberId &&
+                         request.resource.data.authorUid == resource.data.authorUid &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'topic', 'cefrLevel', 'language', 'dueDateKey', 'maxAttempts', 'linkedLessonId', 'status', 'questions', 'updatedAt']);
+
+        allow delete: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(quizId) && isTutorChamberManager(chamberId);
+      }
+
+      match /quiz_submissions/{submissionId} {
+        allow get: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(submissionId) && (
+          isTutorChamberManager(chamberId) ||
+          resource.data.studentUid == request.auth.uid
+        );
+        allow list: if request.auth != null && (
+          isTutorChamberManager(chamberId) ||
+          resource.data.studentUid == request.auth.uid
+        );
+
+        allow create: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(submissionId) &&
+                         request.resource.data.studentUid == request.auth.uid &&
+                         request.resource.data.keys().hasAll(['chamberId', 'quizId', 'quizTitle', 'studentUid', 'studentName', 'attemptNumber', 'score', 'correctCount', 'totalQuestions', 'accuracyPct', 'answers', 'submittedAtMs', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'quizId', 'quizTitle', 'studentUid', 'studentName', 'attemptNumber', 'score', 'correctCount', 'totalQuestions', 'accuracyPct', 'answers', 'submittedAtMs', 'createdAt', 'updatedAt']) &&
+                         isValidTutorQuizSubmission(request.resource.data, chamberId) &&
+                         isApprovedTutorMember(chamberId) &&
+                         exists(/databases/$(database)/documents/tutor_chambers/$(chamberId)/quizzes/$(request.resource.data.quizId));
+
+        allow update: if false;
+        allow delete: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(submissionId) && isTutorChamberOwner(chamberId);
+      }
+
+      match /live_sessions/{sessionId} {
+        allow get: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(sessionId) && isApprovedTutorMember(chamberId);
+        allow list: if request.auth != null && isApprovedTutorMember(chamberId);
+
+        allow create: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(sessionId) &&
+                         request.resource.data.hostUid == request.auth.uid &&
+                         request.resource.data.status == 'ACTIVE' &&
+                         request.resource.data.keys().hasAll(['chamberId', 'hostUid', 'hostName', 'title', 'status', 'sharedNotes', 'boardSnapshotJson', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'startedAtMs', 'endedAtMs', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'hostUid', 'hostName', 'title', 'status', 'sharedNotes', 'boardSnapshotJson', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'startedAtMs', 'endedAtMs', 'createdAt', 'updatedAt']) &&
+                         isValidTutorLiveSession(request.resource.data, chamberId) &&
+                         isTutorChamberManager(chamberId);
+
+        allow update: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(sessionId) &&
+                         isValidTutorLiveSession(request.resource.data, chamberId) &&
+                         isTutorChamberManager(chamberId) &&
+                         resource.data.status != 'ENDED' &&
+                         request.resource.data.chamberId == resource.data.chamberId &&
+                         request.resource.data.hostUid == resource.data.hostUid &&
+                         request.resource.data.startedAtMs == resource.data.startedAtMs &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'status', 'sharedNotes', 'boardSnapshotJson', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'endedAtMs', 'updatedAt']);
+
+        allow delete: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(sessionId) && isTutorChamberOwner(chamberId);
+      }
     }
   }
 }

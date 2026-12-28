@@ -9,12 +9,12 @@ import { ConfettiOverlay } from './ConfettiOverlay';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 interface RailItem {
-  id: 'home' | 'quiz' | 'arcade' | 'curriculum' | 'chat' | 'profile';
+  id: 'home' | 'quiz' | 'arcade' | 'curriculum' | 'tutor' | 'chat' | 'profile';
   icon: string;
 }
 
 interface MobileTabItem {
-  id: 'home' | 'quiz' | 'arcade' | 'chat' | 'profile';
+  id: 'home' | 'quiz' | 'arcade' | 'tutor' | 'chat' | 'profile';
   icon: string;
 }
 
@@ -23,6 +23,7 @@ const RAIL_ITEMS: RailItem[] = [
   { id: 'quiz', icon: '⚡' },
   { id: 'arcade', icon: '🎮' },
   { id: 'curriculum', icon: '📅' },
+  { id: 'tutor', icon: '🎓' },
   { id: 'chat', icon: '💬' },
   { id: 'profile', icon: '👤' },
 ];
@@ -31,6 +32,7 @@ const MOBILE_TABS: MobileTabItem[] = [
   { id: 'home', icon: '🏠' },
   { id: 'quiz', icon: '⚡' },
   { id: 'arcade', icon: '🎮' },
+  { id: 'tutor', icon: '🎓' },
   { id: 'chat', icon: '💬' },
   { id: 'profile', icon: '👤' },
 ];

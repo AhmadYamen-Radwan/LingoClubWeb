@@ -647,6 +647,168 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["bookId", "bookmarkedParagraphIds", "lastChapterIdx", "lastParagraphIdx", "bestQuizScoresJson", "createdAt", "updatedAt"]
+    },
+    "TutorJoinCode": {
+      "title": "TutorJoinCode",
+      "description": "Maps a normalized 6-character join code to a Tutor Chamber ID and safe preview metadata.",
+      "type": "object",
+      "properties": {
+        "joinCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "chamberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "cefrLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2"] },
+        "languageMode": { "type": "string", "enum": ["EN", "AR", "BILINGUAL"] },
+        "tutorName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["joinCode", "chamberId", "ownerUid", "title", "cefrLevel", "languageMode", "tutorName", "createdAt", "updatedAt"]
+    },
+    "TutorChamber": {
+      "title": "TutorChamber",
+      "description": "Tutor-led classroom cohort supporting approval-gated enrollment, custom lessons, quizzes, and live audio sessions.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "cefrLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2"] },
+        "languageMode": { "type": "string", "enum": ["EN", "AR", "BILINGUAL"] },
+        "scheduleNote": { "type": "string", "maxLength": 120 },
+        "joinCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "activeSessionId": { "type": "string", "maxLength": 128 },
+        "activeSessionTitle": { "type": "string", "maxLength": 80 },
+        "studentWriteDefault": { "type": "boolean" },
+        "memberCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "ownerName", "title", "description", "cefrLevel", "languageMode", "scheduleNote", "joinCode", "activeSessionId", "activeSessionTitle", "studentWriteDefault", "memberCount", "createdAt", "updatedAt"]
+    },
+    "TutorMembershipPointer": {
+      "title": "TutorMembershipPointer",
+      "description": "Per-user index pointer to Tutor Chambers the user owns, is enrolled in, or requested to join.",
+      "type": "object",
+      "properties": {
+        "chamberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "tutorName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "cefrLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2"] },
+        "languageMode": { "type": "string", "enum": ["EN", "AR", "BILINGUAL"] },
+        "joinCode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[A-Z0-9]{6}$" },
+        "role": { "type": "string", "enum": ["TUTOR", "CO_HOST", "STUDENT"] },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "DECLINED", "REMOVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chamberId", "title", "tutorName", "cefrLevel", "languageMode", "joinCode", "role", "status", "createdAt", "updatedAt"]
+    },
+    "TutorEnrollment": {
+      "title": "TutorEnrollment",
+      "description": "Chamber roster entry tracking approval status, role, and completed lesson IDs without exposing email PII.",
+      "type": "object",
+      "properties": {
+        "chamberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberUid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "role": { "type": "string", "enum": ["TUTOR", "CO_HOST", "STUDENT"] },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "DECLINED", "REMOVED"] },
+        "note": { "type": "string", "maxLength": 200 },
+        "completedLessonIds": { "type": "array" },
+        "joinedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chamberId", "memberUid", "displayName", "role", "status", "note", "completedLessonIds", "joinedAtMs", "createdAt", "updatedAt"]
+    },
+    "TutorLesson": {
+      "title": "TutorLesson",
+      "description": "Custom bilingual lesson inside a Tutor Chamber with vocabulary items and optional saved whiteboard snapshot.",
+      "type": "object",
+      "properties": {
+        "chamberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "summary": { "type": "string", "maxLength": 300 },
+        "bodyEn": { "type": "string", "maxLength": 8000 },
+        "bodyAr": { "type": "string", "maxLength": 8000 },
+        "vocab": { "type": "array" },
+        "resourceUrl": { "type": "string", "maxLength": 500 },
+        "boardSnapshotJson": { "type": "string", "maxLength": 120000 },
+        "status": { "type": "string", "enum": ["DRAFT", "PUBLISHED"] },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chamberId", "authorUid", "title", "summary", "bodyEn", "bodyAr", "vocab", "resourceUrl", "boardSnapshotJson", "status", "orderIndex", "createdAt", "updatedAt"]
+    },
+    "TutorQuiz": {
+      "title": "TutorQuiz",
+      "description": "Custom quiz attached to a Tutor Chamber reusing LingoClub QuizQuestion structure.",
+      "type": "object",
+      "properties": {
+        "chamberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "topic": { "type": "string", "maxLength": 60 },
+        "cefrLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2"] },
+        "language": { "type": "string", "enum": ["EN", "AR"] },
+        "dueDateKey": { "type": "string", "maxLength": 10 },
+        "maxAttempts": { "type": "integer" },
+        "linkedLessonId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["DRAFT", "PUBLISHED"] },
+        "questions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chamberId", "authorUid", "title", "topic", "cefrLevel", "language", "dueDateKey", "maxAttempts", "linkedLessonId", "status", "questions", "createdAt", "updatedAt"]
+    },
+    "TutorQuizSubmission": {
+      "title": "TutorQuizSubmission",
+      "description": "Immutable student attempt and computed accuracy score for a Tutor Chamber quiz.",
+      "type": "object",
+      "properties": {
+        "chamberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quizId": { "type": "string", "maxLength": 128 },
+        "quizTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "attemptNumber": { "type": "integer" },
+        "score": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "accuracyPct": { "type": "integer" },
+        "answers": { "type": "array" },
+        "submittedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chamberId", "quizId", "quizTitle", "studentUid", "studentName", "attemptNumber", "score", "correctCount", "totalQuestions", "accuracyPct", "answers", "submittedAtMs", "createdAt", "updatedAt"]
+    },
+    "TutorLiveSession": {
+      "title": "TutorLiveSession",
+      "description": "Saved record and recap of a live Tutor Chamber audio session with shared notes and whiteboard snapshot.",
+      "type": "object",
+      "properties": {
+        "chamberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostUid": { "type": "string", "maxLength": 128 },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "status": { "type": "string", "enum": ["ACTIVE", "ENDED"] },
+        "sharedNotes": { "type": "string", "maxLength": 12000 },
+        "boardSnapshotJson": { "type": "string", "maxLength": 120000 },
+        "studentCanWrite": { "type": "boolean" },
+        "openMic": { "type": "boolean" },
+        "activeQuizId": { "type": "string", "maxLength": 128 },
+        "attendeeNames": { "type": "array" },
+        "startedAtMs": { "type": "integer" },
+        "endedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chamberId", "hostUid", "hostName", "title", "status", "sharedNotes", "boardSnapshotJson", "studentCanWrite", "openMic", "activeQuizId", "attendeeNames", "startedAtMs", "endedAtMs", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -753,6 +915,38 @@
     "/users/{userId}/audiobook_progress/{bookId}": {
       "schema": { "$ref": "#/entities/AudiobookProgress" },
       "description": "Owner-only audiobook bookmarks, continue-reading cursor, and best chapter quiz scores."
+    },
+    "/tutor_join_codes/{joinCode}": {
+      "schema": { "$ref": "#/entities/TutorJoinCode" },
+      "description": "Normalized 6-char join code preview index pointing to Tutor Chambers."
+    },
+    "/tutor_chambers/{chamberId}": {
+      "schema": { "$ref": "#/entities/TutorChamber" },
+      "description": "Tutor-owned classroom chambers with invite codes and live session pointers."
+    },
+    "/users/{userId}/tutor_memberships/{chamberId}": {
+      "schema": { "$ref": "#/entities/TutorMembershipPointer" },
+      "description": "Per-user list of owned, pending, or approved Tutor Chambers."
+    },
+    "/tutor_chambers/{chamberId}/enrollments/{memberUid}": {
+      "schema": { "$ref": "#/entities/TutorEnrollment" },
+      "description": "Approval-gated chamber member roster and completed lesson IDs."
+    },
+    "/tutor_chambers/{chamberId}/lessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/TutorLesson" },
+      "description": "Custom bilingual lessons and optional saved whiteboard snapshots."
+    },
+    "/tutor_chambers/{chamberId}/quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/TutorQuiz" },
+      "description": "Chamber-assigned quizzes using LingoClub QuizQuestion structure."
+    },
+    "/tutor_chambers/{chamberId}/quiz_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/TutorQuizSubmission" },
+      "description": "Immutable student quiz attempt submissions and accuracy scores."
+    },
+    "/tutor_chambers/{chamberId}/live_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/TutorLiveSession" },
+      "description": "Active and archived live audio classroom sessions, notes, and whiteboard snapshots."
     }
   }
 }

@@ -55,6 +55,7 @@ export type AppRoute =
   | 'roleplay'
   | 'speaking'
   | 'dictionary'
+  | 'tutor'
   | 'owner_visits';
 
 export type VisitorAuthMode = 'GOOGLE' | 'LOCAL';

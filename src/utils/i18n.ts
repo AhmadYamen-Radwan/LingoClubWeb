@@ -149,8 +149,8 @@ export interface UiStrings {
     offlineExplorerStatus: string;
     cloudSyncedStatus: string;
     xpSuffix: string;
-    railLabels: Record<'home' | 'quiz' | 'arcade' | 'curriculum' | 'chat' | 'profile', string>;
-    mobileLabels: Record<'home' | 'quiz' | 'arcade' | 'chat' | 'profile', string>;
+    railLabels: Record<'home' | 'quiz' | 'arcade' | 'curriculum' | 'tutor' | 'chat' | 'profile', string>;
+    mobileLabels: Record<'home' | 'quiz' | 'arcade' | 'tutor' | 'chat' | 'profile', string>;
     routeTitles: Record<AppRoute, string>;
   };
   sync: {
@@ -520,6 +520,7 @@ const EN_STRINGS: UiStrings = {
       quiz: 'Quiz',
       arcade: 'Arcade',
       curriculum: '200 Words',
+      tutor: 'Tutor',
       chat: 'Lounge',
       profile: 'Profile',
     },
@@ -527,6 +528,7 @@ const EN_STRINGS: UiStrings = {
       home: 'Home',
       quiz: 'Quiz',
       arcade: 'Arcade',
+      tutor: 'Tutor',
       chat: 'Lounge',
       profile: 'Profile',
     },
@@ -545,6 +547,7 @@ const EN_STRINGS: UiStrings = {
       roleplay: 'Roleplay Stage',
       speaking: 'Speaking Clash Arena',
       dictionary: '18.5K Bilingual Dictionary',
+      tutor: 'Tutor Chamber',
       owner_visits: 'Owner Visitor Digest',
     },
   },
@@ -979,6 +982,7 @@ const AR_STRINGS: UiStrings = {
       quiz: 'المسابقة',
       arcade: 'الأركيد',
       curriculum: '200 كلمة',
+      tutor: 'المعلم',
       chat: 'الاستراحة',
       profile: 'الملف',
     },
@@ -986,6 +990,7 @@ const AR_STRINGS: UiStrings = {
       home: 'الرئيسية',
       quiz: 'المسابقة',
       arcade: 'الأركيد',
+      tutor: 'المعلم',
       chat: 'الاستراحة',
       profile: 'الملف',
     },
@@ -1004,6 +1009,7 @@ const AR_STRINGS: UiStrings = {
       roleplay: 'مسرح المحادثة والتمثيل',
       speaking: 'حلبة منافسات التحدّث',
       dictionary: 'القاموس الثنائي 18.5 ألف كلمة',
+      tutor: 'قاعة المعلم',
       owner_visits: 'سجل زوّار الموقع (للمالك)',
     },
   },

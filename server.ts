@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import http from 'node:http';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +11,10 @@ import {
   mergeUniqueGeneratedQuestions,
   normalizeGeneratedQuizQuestion,
 } from './src/utils/quizGeneratorHelpers.ts';
+import {
+  attachTutorWebSocketServer,
+  registerTutorClassroomRoutes,
+} from './server/tutorClassroom.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -129,15 +134,33 @@ async function startServer() {
   app.use(express.json({ limit: '1mb' }));
 
   app.use('/api', (req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    const isTutorRoute = req.path.startsWith('/tutor');
+    if (isTutorRoute) {
+      const origin = String(req.headers.origin || '');
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+      if (origin && host) {
+        try {
+          if (new URL(origin).host === host) {
+            res.setHeader('Access-Control-Allow-Origin', origin);
+            res.setHeader('Vary', 'Origin');
+          }
+        } catch {
+          // Ignore malformed Origin header
+        }
+      }
+    } else {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     if (req.method === 'OPTIONS') {
       res.status(204).end();
       return;
     }
     next();
   });
+
+  registerTutorClassroomRoutes(app, __dirname);
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -683,7 +706,10 @@ export class ErrorOverlay extends BaseOverlay {}
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = http.createServer(app);
+  attachTutorWebSocketServer(server, __dirname);
+
+  server.listen(PORT, '0.0.0.0', () => {
     console.log(`[LingoClub] Server listening on http://0.0.0.0:${PORT} (${IS_PROD ? 'production' : 'development'})`);
   });
 }

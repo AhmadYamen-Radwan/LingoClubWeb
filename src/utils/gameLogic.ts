@@ -690,6 +690,7 @@ const VALID_APP_ROUTES = new Set<AppRoute>([
   'roleplay',
   'speaking',
   'dictionary',
+  'tutor',
   'owner_visits',
 ]);
 
