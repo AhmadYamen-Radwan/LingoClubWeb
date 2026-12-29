@@ -158,18 +158,14 @@ export function isRoomNotFoundLikeError(err: unknown): boolean {
 
 export function formatRoomErrorMessage(
   err: unknown,
-  fallback: string = 'Could not complete room request. Please try again.',
-  lang: 'en' | 'ar' = 'en'
+  fallback: string = 'Could not complete room request. Please try again.'
 ): string {
-  const isAr = lang === 'ar';
   const raw = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
   const trimmed = raw.trim();
   if (!trimmed) return fallback;
 
   if (trimmed === 'CLOUD_SIGN_IN_REQUIRED') {
-    return isAr
-      ? 'سجّل الدخول بحساب Google لاستضافة غرف سحابية عبر الأجهزة.'
-      : 'Sign in with Google to host Cloud rooms across devices.';
+    return 'Sign in with Google to host Cloud rooms across devices.';
   }
 
   let extracted = trimmed;
@@ -189,15 +185,11 @@ export function formatRoomErrorMessage(
       `${trimmed} ${extracted}`
     )
   ) {
-    return isAr
-      ? 'تعذّر الوصول للغرفة أو أن هذه الغرفة السحابية أُغلقت. تحقّق من الرمز المكوّن من 6 خانات أو اطلب رمزاً جديداً من المضيف.'
-      : 'Room access was denied or this Cloud room has closed. Check the 6-character PIN or ask the host for a fresh PIN.';
+    return 'Room access was denied or this Cloud room has closed. Check the 6-character PIN or ask the host for a fresh PIN.';
   }
 
   if (/client is offline|unavailable|network|failed to get document from server/i.test(extracted)) {
-    return isAr
-      ? 'يلزم اتصال بالإنترنت للانضمام للغرف السحابية. تحقّق من الشبكة ثم حاول مجدداً.'
-      : CLOUD_JOIN_OFFLINE_ERROR;
+    return CLOUD_JOIN_OFFLINE_ERROR;
   }
 
   return extracted || fallback;

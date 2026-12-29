@@ -70,8 +70,8 @@ export const DailySrsSummaryCard: React.FC<DailySrsSummaryCardProps> = ({
       data-testid="daily-srs-summary-card"
       aria-label={tr('Daily review summary', 'ملخص مراجعة اليوم')}
     >
-      <div className="row-between row-wrap" style={{ gap: 10, alignItems: 'center' }}>
-        <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: '1 1 150px' }}>
+      <div className="row-between row-wrap" style={{ gap: 10 }}>
+        <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: '1 1 200px' }}>
           <div className="row-wrap" style={{ gap: 8, alignItems: 'center' }}>
             <span className="badge-pill card-soft-primary">
               {tr('Daily SRS', 'مراجعة اليوم')}

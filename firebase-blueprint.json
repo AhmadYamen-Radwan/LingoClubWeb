@@ -809,46 +809,6 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["chamberId", "hostUid", "hostName", "title", "status", "sharedNotes", "boardSnapshotJson", "studentCanWrite", "openMic", "activeQuizId", "attendeeNames", "startedAtMs", "endedAtMs", "createdAt", "updatedAt"]
-    },
-    "TutorGame": {
-      "title": "TutorGame",
-      "description": "Custom vocabulary mini-game packs created inside a Tutor Chamber.",
-      "type": "object",
-      "properties": {
-        "chamberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "authorUid": { "type": "string", "maxLength": 128 },
-        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
-        "gameKind": { "type": "string", "enum": ["VOCAB_MATCH", "WORD_SCRAMBLE", "SPEED_BLITZ", "MISSING_WORD"] },
-        "language": { "type": "string", "enum": ["EN", "AR", "BILINGUAL"] },
-        "linkedLessonId": { "type": "string", "maxLength": 128 },
-        "pairs": { "type": "array" },
-        "timeLimitSec": { "type": "integer", "minimum": 30, "maximum": 300 },
-        "status": { "type": "string", "enum": ["DRAFT", "PUBLISHED"] },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["chamberId", "authorUid", "title", "gameKind", "language", "linkedLessonId", "pairs", "timeLimitSec", "status", "createdAt", "updatedAt"]
-    },
-    "TutorGameScore": {
-      "title": "TutorGameScore",
-      "description": "Immutable student score records for Tutor Chamber mini-games and leaderboard.",
-      "type": "object",
-      "properties": {
-        "chamberId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "gameId": { "type": "string", "maxLength": 128 },
-        "gameTitle": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "gameKind": { "type": "string", "enum": ["VOCAB_MATCH", "WORD_SCRAMBLE", "SPEED_BLITZ", "MISSING_WORD"] },
-        "studentUid": { "type": "string", "maxLength": 128 },
-        "studentName": { "type": "string", "minLength": 1, "maxLength": 50 },
-        "score": { "type": "integer", "minimum": 0, "maximum": 100000 },
-        "bestStreak": { "type": "integer", "minimum": 0, "maximum": 100 },
-        "accuracyPct": { "type": "integer", "minimum": 0, "maximum": 100 },
-        "timeTakenSec": { "type": "integer", "minimum": 0, "maximum": 3600 },
-        "playedAtMs": { "type": "integer" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["chamberId", "gameId", "gameTitle", "gameKind", "studentUid", "studentName", "score", "bestStreak", "accuracyPct", "timeTakenSec", "playedAtMs", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -987,14 +947,6 @@
     "/tutor_chambers/{chamberId}/live_sessions/{sessionId}": {
       "schema": { "$ref": "#/entities/TutorLiveSession" },
       "description": "Active and archived live audio classroom sessions, notes, and whiteboard snapshots."
-    },
-    "/tutor_chambers/{chamberId}/games/{gameId}": {
-      "schema": { "$ref": "#/entities/TutorGame" },
-      "description": "Chamber-scoped vocabulary mini-game packs authored by tutors or co-hosts."
-    },
-    "/tutor_chambers/{chamberId}/game_scores/{scoreId}": {
-      "schema": { "$ref": "#/entities/TutorGameScore" },
-      "description": "Immutable chamber game score entries powering the chamber leaderboard."
     }
   }
 }

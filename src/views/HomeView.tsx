@@ -29,78 +29,49 @@ interface ModeTileConfig {
     | 'cards'
     | 'audiobooks'
     | 'dictionary'
-    | 'chat'
-    | 'tutor';
+    | 'chat';
   icon: string;
   accentBg: string;
 }
 
-interface ModeGroupConfig {
-  id: 'social' | 'practice' | 'library';
-  tiles: ModeTileConfig[];
-}
-
-const MODE_GROUPS: ModeGroupConfig[] = [
-  {
-    id: 'social',
-    tiles: [
-      { route: 'quiz', icon: '⚡', accentBg: 'var(--primary-soft)' },
-      { route: 'arcade', icon: '🎮', accentBg: 'var(--secondary-soft)' },
-      { route: 'guessing', icon: '🎭', accentBg: 'var(--purple-soft)' },
-      { route: 'speaking', icon: '🗣️', accentBg: 'var(--accent-soft)' },
-      { route: 'chat', icon: '💬', accentBg: 'var(--sky-soft)' },
-    ],
-  },
-  {
-    id: 'practice',
-    tiles: [
-      { route: 'cards', icon: '🃏', accentBg: 'var(--accent-soft)' },
-      { route: 'curriculum', icon: '📅', accentBg: 'var(--tertiary-soft)' },
-      { route: 'puzzles', icon: '🧩', accentBg: 'var(--sky-soft)' },
-      { route: 'roleplay', icon: '🎙️', accentBg: 'var(--blue-soft)' },
-    ],
-  },
-  {
-    id: 'library',
-    tiles: [
-      { route: 'audiobooks', icon: '🎧', accentBg: 'var(--tertiary-soft)' },
-      { route: 'dictionary', icon: '📖', accentBg: 'var(--primary-soft)' },
-      { route: 'tutor', icon: '🎓', accentBg: 'var(--purple-soft)' },
-    ],
-  },
+const MODE_TILE_CONFIGS: ModeTileConfig[] = [
+  { route: 'quiz', icon: '⚡', accentBg: 'var(--primary-soft)' },
+  { route: 'arcade', icon: '🎮', accentBg: 'var(--secondary-soft)' },
+  { route: 'guessing', icon: '🎭', accentBg: 'var(--purple-soft)' },
+  { route: 'puzzles', icon: '🧩', accentBg: 'var(--sky-soft)' },
+  { route: 'roleplay', icon: '🎙️', accentBg: 'var(--blue-soft)' },
+  { route: 'speaking', icon: '🗣️', accentBg: 'var(--accent-soft)' },
+  { route: 'curriculum', icon: '📅', accentBg: 'var(--tertiary-soft)' },
+  { route: 'cards', icon: '🃏', accentBg: 'var(--accent-soft)' },
+  { route: 'audiobooks', icon: '🎧', accentBg: 'var(--tertiary-soft)' },
+  { route: 'dictionary', icon: '📖', accentBg: 'var(--primary-soft)' },
+  { route: 'chat', icon: '💬', accentBg: 'var(--sky-soft)' },
 ];
 
-const HOME_SECTIONS_STORAGE_KEY = 'lingoclub_home_sections_v2';
+const HOME_SECTIONS_STORAGE_KEY = 'lingoclub_home_sections_v1';
 
 interface HomeSectionsState {
   quests: boolean;
   studios: boolean;
 }
 
-function getDefaultHomeSections(): HomeSectionsState {
-  const isCompactMobile =
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(max-width: 767px)').matches
-      : false;
-  return {
-    quests: !isCompactMobile,
-    studios: true,
-  };
-}
+const DEFAULT_HOME_SECTIONS: HomeSectionsState = {
+  quests: true,
+  studios: true,
+};
 
 function loadHomeSectionsState(): HomeSectionsState {
-  const fallback = getDefaultHomeSections();
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return fallback;
+    if (typeof window === 'undefined' || !window.localStorage) return DEFAULT_HOME_SECTIONS;
     const raw = window.localStorage.getItem(HOME_SECTIONS_STORAGE_KEY);
-    if (!raw) return fallback;
+    if (!raw) return DEFAULT_HOME_SECTIONS;
     const parsed = JSON.parse(raw) as Partial<HomeSectionsState>;
     return {
-      quests: typeof parsed.quests === 'boolean' ? parsed.quests : fallback.quests,
-      studios: typeof parsed.studios === 'boolean' ? parsed.studios : fallback.studios,
+      quests: typeof parsed.quests === 'boolean' ? parsed.quests : DEFAULT_HOME_SECTIONS.quests,
+      studios: typeof parsed.studios === 'boolean' ? parsed.studios : DEFAULT_HOME_SECTIONS.studios,
     };
   } catch {
-    return fallback;
+    return DEFAULT_HOME_SECTIONS;
   }
 }
 
@@ -124,7 +95,6 @@ export const HomeView: React.FC = () => {
     roomSession,
     hostArcadeRoom,
     speakingRoom,
-    language,
     isArabic,
     uiStrings,
     isSiteOwner,
@@ -275,7 +245,7 @@ export const HomeView: React.FC = () => {
       await tryJoinSpeakingByPin(clean);
     } catch (err) {
       playGameSound('answer-wrong');
-      toast(formatRoomErrorMessage(err, h.pinNotFoundToast, language), 'error');
+      toast(formatRoomErrorMessage(err, h.pinNotFoundToast), 'error');
     } finally {
       setJoining(false);
     }
@@ -289,8 +259,6 @@ export const HomeView: React.FC = () => {
           <img
             src="/assets/img_hero_studio.jpg"
             alt={isArabic ? 'مساحة استوديو LingoClub' : 'LingoClub studio workspace'}
-            decoding="async"
-            fetchPriority="high"
           />
           <div className="hero-banner-overlay row-between row-wrap">
             <div className="stack-xs" style={{ flex: 1, minWidth: 200 }}>
@@ -369,11 +337,32 @@ export const HomeView: React.FC = () => {
         <button
           type="button"
           className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
+          data-testid="quick-action-host-quiz"
+          onClick={() => navigate('quiz')}
+        >
+          <span className="home-quick-action-icon" aria-hidden="true">⚡</span>
+          <span>{isArabic ? 'استضافة اختبار' : 'Host Quiz'}</span>
+        </button>
+        <button
+          type="button"
+          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
           data-testid="quick-action-join-pin"
           onClick={focusJoinPinInput}
         >
           <span className="home-quick-action-icon" aria-hidden="true">🔑</span>
           <span>{isArabic ? 'دخول بالرمز' : 'Join PIN'}</span>
+        </button>
+        <button
+          type="button"
+          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
+          data-testid="quick-action-mistakes"
+          onClick={() => setMistakesOpen(true)}
+        >
+          <span className="home-quick-action-icon" aria-hidden="true">📝</span>
+          <span>{isArabic ? 'الأخطاء' : 'Mistakes'}</span>
+          {mistakes.length > 0 ? (
+            <span dir="ltr" className="home-quick-action-badge tabular-nums">{mistakes.length}</span>
+          ) : null}
         </button>
         <button
           type="button"
@@ -390,27 +379,6 @@ export const HomeView: React.FC = () => {
         >
           <span className="home-quick-action-icon" aria-hidden="true">✨</span>
           <span>{isArabic ? 'إنشاء اختبار' : 'Create Quiz'}</span>
-        </button>
-        <button
-          type="button"
-          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
-          data-testid="quick-action-dictionary"
-          onClick={() => navigate('dictionary')}
-        >
-          <span className="home-quick-action-icon" aria-hidden="true">📖</span>
-          <span>{isArabic ? 'القاموس' : 'Dictionary'}</span>
-        </button>
-        <button
-          type="button"
-          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
-          data-testid="quick-action-mistakes"
-          onClick={() => setMistakesOpen(true)}
-        >
-          <span className="home-quick-action-icon" aria-hidden="true">📝</span>
-          <span>{isArabic ? 'الأخطاء' : 'Mistakes'}</span>
-          {mistakes.length > 0 ? (
-            <span dir="ltr" className="home-quick-action-badge tabular-nums">{mistakes.length}</span>
-          ) : null}
         </button>
       </nav>
 
@@ -483,11 +451,11 @@ export const HomeView: React.FC = () => {
               </button>
               <button
                 type="button"
-                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => navigate('curriculum')}
-                data-testid="open-curriculum-btn"
+                className={`btn btn-sm ${mistakes.length > 0 ? 'btn-secondary' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => setMistakesOpen(true)}
+                data-testid="open-mistakes-btn"
               >
-                {isArabic ? '📅 كلمات الأسبوع' : '📅 200 Words'}
+                {h.mistakesBtn(mistakes.length)}
               </button>
             </div>
           </div>
@@ -562,7 +530,7 @@ export const HomeView: React.FC = () => {
                           await tryJoinSpeakingByPin(rm.roomCode);
                         }
                       } catch (err) {
-                        toast(formatRoomErrorMessage(err, h.pinNotFoundToast, language), 'error');
+                        toast(formatRoomErrorMessage(err, h.pinNotFoundToast), 'error');
                       } finally {
                         setJoining(false);
                       }
@@ -613,51 +581,42 @@ export const HomeView: React.FC = () => {
         </button>
 
         {openSections.studios ? (
-          <div className="home-collapsible-body stack-md stage-enter mobile-defer-render">
-            {MODE_GROUPS.map((group) => (
-              <div key={group.id} className="home-studio-group stack-xs">
-                <h3 className={`home-studio-group-label ${isArabic ? 'arabic-text' : ''}`}>
-                  {h.studioGroups[group.id]}
-                </h3>
-                <div className="grid-modes">
-                  {group.tiles.map((tile) => {
-                    const tileCopy = h.modeTiles[tile.route];
-                    return (
-                      <button
-                        key={tile.route}
-                        type="button"
-                        className={`card tactile-card row home-mode-tile ${isArabic ? 'arabic-text' : ''}`}
-                        style={{ textAlign: 'start', gap: 12, padding: 14, width: '100%' }}
-                        onClick={() => navigate(tile.route as AppRoute)}
-                      >
-                        <div
-                          className="home-mode-tile-icon"
-                          style={{
-                            width: 46,
-                            height: 46,
-                            borderRadius: 14,
-                            background: tile.accentBg,
-                            display: 'grid',
-                            placeItems: 'center',
-                            fontSize: '1.45rem',
-                            flexShrink: 0,
-                          }}
-                          aria-hidden="true"
-                        >
-                          {tile.icon}
-                        </div>
-                        <div className="stack-xs flex-1" style={{ gap: 2, minWidth: 0 }}>
-                          <strong className="home-mode-tile-title" style={{ fontSize: '0.96rem' }}>
-                            {tileCopy.title}
-                          </strong>
-                          <span className="xs muted home-mode-tile-sub">{tileCopy.subtitle}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
+          <div className="home-collapsible-body stage-enter mobile-defer-render">
+            <div className="grid-modes">
+              {MODE_TILE_CONFIGS.map((tile) => {
+                const tileCopy = h.modeTiles[tile.route];
+                return (
+                  <button
+                    key={tile.route}
+                    type="button"
+                    className={`card tactile-card row home-mode-tile ${isArabic ? 'arabic-text' : ''}`}
+                    style={{ textAlign: 'start', gap: 12, padding: 14, width: '100%' }}
+                    onClick={() => navigate(tile.route as AppRoute)}
+                  >
+                    <div
+                      className="home-mode-tile-icon"
+                      style={{
+                        width: 46,
+                        height: 46,
+                        borderRadius: 14,
+                        background: tile.accentBg,
+                        display: 'grid',
+                        placeItems: 'center',
+                        fontSize: '1.45rem',
+                        flexShrink: 0,
+                      }}
+                      aria-hidden="true"
+                    >
+                      {tile.icon}
+                    </div>
+                    <div className="stack-xs flex-1" style={{ gap: 2, minWidth: 0 }}>
+                      <strong className="home-mode-tile-title" style={{ fontSize: '0.96rem' }}>{tileCopy.title}</strong>
+                      <span className="xs muted home-mode-tile-sub">{tileCopy.subtitle}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         ) : null}
       </section>

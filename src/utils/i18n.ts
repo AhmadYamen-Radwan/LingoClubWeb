@@ -253,11 +253,6 @@ export interface UiStrings {
     questsCopy: Record<'quest_daily_xp' | 'quest_speaking_turn' | 'quest_brain_mix', { title: string; description: string }>;
     exploreStudiosHeading: string;
     modesCountLabel: string;
-    studioGroups: {
-      social: string;
-      practice: string;
-      library: string;
-    };
     modeTiles: Record<
       | 'quiz'
       | 'arcade'
@@ -269,8 +264,7 @@ export interface UiStrings {
       | 'cards'
       | 'audiobooks'
       | 'dictionary'
-      | 'chat'
-      | 'tutor',
+      | 'chat',
       StudioTileStrings
     >;
     mistakesModalTitle: (count: number) => string;
@@ -653,9 +647,9 @@ const EN_STRINGS: UiStrings = {
     pinInputLabel: '6-character Room PIN',
     pinPlaceholder: '6-CHAR PIN',
     joinBtn: 'Join',
-    joinPinHint: 'Quiz, Arcade & Speaking room PINs.',
+    joinPinHint: 'Quiz Clash & Arcade room PINs.',
     invalidPinToast: 'Enter a 6-character Room PIN.',
-    pinNotFoundToast: 'Room PIN not found in Quiz, Arcade, or Speaking.',
+    pinNotFoundToast: 'Room PIN not found in Quiz or Arcade.',
     todaysQuestsHeading: "Today's Quests",
     questsDoneBadge: (done, total) => `${done}/${total} done`,
     questDoneBadge: '✓ Done',
@@ -676,12 +670,7 @@ const EN_STRINGS: UiStrings = {
       },
     },
     exploreStudiosHeading: 'Explore All Studios',
-    modesCountLabel: '12 interactive modes',
-    studioGroups: {
-      social: 'Play Together',
-      practice: 'Daily Practice',
-      library: 'Stories, Tools & Classroom',
-    },
+    modesCountLabel: '11 interactive modes',
     modeTiles: {
       quiz: { title: 'Live Quiz Clash', subtitle: 'Host PIN rooms, Solo Blitz & CSV' },
       arcade: { title: 'Interactive Arcade', subtitle: '22 EN, AR & Roblox games + Host Rooms' },
@@ -694,7 +683,6 @@ const EN_STRINGS: UiStrings = {
       audiobooks: { title: 'Bilingual Stories', subtitle: '12 EN + AR stories · 36 chapters' },
       dictionary: { title: '18.5K Dictionary', subtitle: 'Categorized EN ↔ AR & US audio' },
       chat: { title: 'Club Lounge', subtitle: 'WhatsApp stickers & tap-to-translate' },
-      tutor: { title: 'Tutor Chamber', subtitle: 'Live classes, whiteboard & lessons' },
     },
     mistakesModalTitle: (count) => `📝 Mistakes & Review (${count})`,
     mistakesModalAria: 'Mistake review queue',
@@ -1121,9 +1109,9 @@ const AR_STRINGS: UiStrings = {
     pinInputLabel: 'رمز الغرفة من 6 خانات',
     pinPlaceholder: 'رمز من 6 خانات',
     joinBtn: 'دخول',
-    joinPinHint: 'رموز غرف المسابقات والأركيد والتحدّث.',
+    joinPinHint: 'رموز غرف المسابقات والأركيد.',
     invalidPinToast: 'أدخل رمز غرفة مكوّناً من 6 أحرف أو أرقام.',
-    pinNotFoundToast: 'لم يُعثر على غرفة بهذا الرمز في المسابقات أو الأركيد أو التحدّث.',
+    pinNotFoundToast: 'لم يُعثر على غرفة بهذا الرمز في المسابقات أو الأركيد.',
     todaysQuestsHeading: 'مهام اليوم',
     questsDoneBadge: (done, total) => `مكتمل ${done}/${total}`,
     questDoneBadge: '✓ مكتملة',
@@ -1144,12 +1132,7 @@ const AR_STRINGS: UiStrings = {
       },
     },
     exploreStudiosHeading: 'استكشف الأقسام',
-    modesCountLabel: '12 وضعاً تفاعلياً',
-    studioGroups: {
-      social: 'العب مع الأصدقاء',
-      practice: 'تدرّب يومياً',
-      library: 'القصص والأدوات وقاعة المعلم',
-    },
+    modesCountLabel: '11 وضعاً تفاعلياً',
     modeTiles: {
       quiz: { title: 'ساحة المسابقات', subtitle: 'استضافة غرف PIN وتحدٍ فردي سريع' },
       arcade: { title: 'الأركيد التفاعلي', subtitle: '22 لعبة عربية وإنجليزية وروبلكس' },
@@ -1162,7 +1145,6 @@ const AR_STRINGS: UiStrings = {
       audiobooks: { title: 'القصص المسموعة', subtitle: '12 قصة · 36 فصلاً ثنائي اللغة' },
       dictionary: { title: 'القاموس 18.5 ألف', subtitle: 'تصنيفات ونطق أمريكي وفلترة سريعة' },
       chat: { title: 'استراحة النادي', subtitle: 'دردشة النادي وملصقات وترجمة فورية' },
-      tutor: { title: 'قاعة المعلم', subtitle: 'دروس مباشرة وسبورة تفاعلية واختبارات' },
     },
     mistakesModalTitle: (count) => `📝 الأخطاء والمراجعة (${count})`,
     mistakesModalAria: 'قائمة مراجعة الأخطاء',

@@ -384,7 +384,7 @@ export const QuizStudioEditorCanvas: React.FC<QuizStudioEditorCanvasProps> = ({
                   })
                 }
               >
-                <img src={art.url} alt={artLabel} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+                <img src={art.url} alt={artLabel} referrerPolicy="no-referrer" />
                 <span>{artLabel}</span>
               </button>
             );

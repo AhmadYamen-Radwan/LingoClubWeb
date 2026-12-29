@@ -422,7 +422,6 @@ export const OwnerVisitorsView: React.FC = () => {
               <input
                 id="owner-visitor-date"
                 type="date"
-                dir="ltr"
                 className="field field-compact"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value || todayDateKey)}
@@ -463,9 +462,8 @@ export const OwnerVisitorsView: React.FC = () => {
               {copy.gmailSectionTitle}
             </h2>
             <div className="row-wrap" style={{ gap: 8 }}>
-              <span className="badge-pill" style={{ background: 'var(--surface)' }}>
-                {copy.recipientLabel}:{' '}
-                <bdi dir="ltr" className="mono">{OWNER_DIGEST_EMAIL}</bdi>
+              <span className="badge-pill mono" style={{ background: 'var(--surface)' }}>
+                {copy.recipientLabel}: {OWNER_DIGEST_EMAIL}
               </span>
               <span
                 className={`badge-pill ${gmailConnected ? 'card-soft-mint' : 'card-soft-amber'} ${isArabic ? 'arabic-text' : ''}`}
@@ -564,20 +562,20 @@ export const OwnerVisitorsView: React.FC = () => {
                 {summary.googleVisitors.map((row) => (
                   <tr key={row.id || row.visitorId} style={{ borderBottom: '1px solid var(--outline-soft)' }}>
                     <td style={{ padding: '10px' }}>
-                      <strong className="small"><bdi dir="ltr">{row.email || 'Google user'}</bdi></strong>
-                      <div className="xs muted"><bdi>{row.displayName}</bdi></div>
+                      <strong className="small">{row.email || 'Google user'}</strong>
+                      <div className="xs muted">{row.displayName}</div>
                     </td>
                     <td style={{ padding: '10px' }}>
-                      <span dir="ltr" className="badge-pill card-soft-primary mono">{row.cefrLevel}</span>
+                      <span className="badge-pill card-soft-primary mono">{row.cefrLevel}</span>
                     </td>
                     <td style={{ padding: '10px' }} className="small mono">
-                      <bdi dir="ltr">{row.lastRoute}</bdi>
+                      {row.lastRoute}
                     </td>
-                    <td style={{ padding: '10px' }} className="small tabular-nums">
-                      <bdi dir="ltr">{row.visitCount}</bdi>
+                    <td style={{ padding: '10px' }} className="small">
+                      {row.visitCount}
                     </td>
                     <td style={{ padding: '10px' }} className="xs muted mono">
-                      <bdi dir="ltr">{formatTimeUtc(row.lastSeenAtMs)}</bdi>
+                      {formatTimeUtc(row.lastSeenAtMs)}
                     </td>
                   </tr>
                 ))}
@@ -615,20 +613,20 @@ export const OwnerVisitorsView: React.FC = () => {
                 {summary.localVisitors.map((row) => (
                   <tr key={row.id || row.visitorId} style={{ borderBottom: '1px solid var(--outline-soft)' }}>
                     <td style={{ padding: '10px' }}>
-                      <strong className="small"><bdi>{row.displayName}</bdi></strong>
-                      <div className="xs muted mono"><bdi dir="ltr">{row.visitorId}</bdi></div>
+                      <strong className="small">{row.displayName}</strong>
+                      <div className="xs muted mono">{row.visitorId}</div>
                     </td>
                     <td style={{ padding: '10px' }}>
-                      <span dir="ltr" className="badge-pill card-soft-amber mono">{row.cefrLevel}</span>
+                      <span className="badge-pill card-soft-amber mono">{row.cefrLevel}</span>
                     </td>
                     <td style={{ padding: '10px' }} className="small mono">
-                      <bdi dir="ltr">{row.lastRoute}</bdi>
+                      {row.lastRoute}
                     </td>
-                    <td style={{ padding: '10px' }} className="small tabular-nums">
-                      <bdi dir="ltr">{row.visitCount}</bdi>
+                    <td style={{ padding: '10px' }} className="small">
+                      {row.visitCount}
                     </td>
                     <td style={{ padding: '10px' }} className="xs muted mono">
-                      <bdi dir="ltr">{formatTimeUtc(row.lastSeenAtMs)}</bdi>
+                      {formatTimeUtc(row.lastSeenAtMs)}
                     </td>
                   </tr>
                 ))}
@@ -663,19 +661,19 @@ export const OwnerVisitorsView: React.FC = () => {
                 {digests.map((d) => (
                   <tr key={d.id || `${d.dateKey}_${d.sentAtMs}`} style={{ borderBottom: '1px solid var(--outline-soft)' }}>
                     <td style={{ padding: '10px' }} className="small mono">
-                      <bdi dir="ltr">{d.dateKey}</bdi>
+                      {d.dateKey}
                     </td>
                     <td style={{ padding: '10px' }}>
-                      <span dir="ltr" className="badge-pill card-soft-primary mono">{d.triggerMode}</span>
+                      <span className="badge-pill card-soft-primary mono">{d.triggerMode}</span>
                     </td>
-                    <td style={{ padding: '10px' }} className="small tabular-nums">
-                      <bdi dir="ltr">{d.totalVisitors} ({d.googleCount} Google / {d.localCount} Local)</bdi>
+                    <td style={{ padding: '10px' }} className="small">
+                      {d.totalVisitors} ({d.googleCount} Google / {d.localCount} Local)
                     </td>
                     <td style={{ padding: '10px' }} className="xs muted mono">
-                      <bdi dir="ltr">{formatTimeUtc(d.sentAtMs)}</bdi>
+                      {formatTimeUtc(d.sentAtMs)}
                     </td>
                     <td style={{ padding: '10px' }}>
-                      <span dir="ltr" className="badge-pill card-soft-mint mono">{d.status}</span>
+                      <span className="badge-pill card-soft-mint mono">{d.status}</span>
                     </td>
                   </tr>
                 ))}

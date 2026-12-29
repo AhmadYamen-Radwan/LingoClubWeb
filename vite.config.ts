@@ -47,13 +47,6 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png'],
-        globIgnores: [
-          '**/vendor-agora-*.js',
-          '**/AgoraRTC_N-*.js',
-          '**/WhiteboardCanvas-*.js',
-          '**/vendor-konva-*.js',
-          '**/vendor-charts-*.js',
-        ],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api\//],
@@ -101,20 +94,6 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /\/assets\/.*\.js$/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'lingoclub-lazy-chunks',
-              expiration: {
-                maxEntries: 30,
-                maxAgeSeconds: 60 * 60 * 24 * 30,
-              },
-              cacheableResponse: {
-                statuses: [0, 200],
-              },
-            },
-          },
-          {
             urlPattern: /\/api\/.*/i,
             handler: 'NetworkOnly',
           },
@@ -147,23 +126,8 @@ export default defineConfig({
             ) {
               return 'vendor-react';
             }
-            if (id.includes('/node_modules/agora-rtc-sdk-ng/')) {
-              return 'vendor-agora';
-            }
-            if (id.includes('/node_modules/konva/') || id.includes('/node_modules/react-konva/')) {
-              return 'vendor-konva';
-            }
-            if (id.includes('/node_modules/@firebase/auth/') || id.includes('/node_modules/firebase/auth/')) {
-              return 'vendor-firebase-auth';
-            }
-            if (
-              id.includes('/node_modules/@firebase/firestore/') ||
-              id.includes('/node_modules/firebase/firestore/')
-            ) {
-              return 'vendor-firebase-firestore';
-            }
             if (id.includes('/node_modules/firebase/') || id.includes('/node_modules/@firebase/')) {
-              return 'vendor-firebase-core';
+              return 'vendor-firebase';
             }
             if (
               id.includes('/node_modules/recharts/') ||

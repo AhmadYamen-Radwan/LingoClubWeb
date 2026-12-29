@@ -4,25 +4,6 @@ import type { LocalSpeakingRoom } from '../../services/nearbySync';
 import { resolveTextDirection } from '../../utils/gameLogic';
 import { SPEAKING_COMPETITION_CHALLENGES } from '../../utils/speakingCompetition';
 
-const AR_ROOM_STATUS_LABELS: Record<string, string> = {
-  LOBBY: 'صالة الانتظار',
-  WAITING: 'بانتظار اللاعبين',
-  QUESTION: 'سؤال نشط',
-  ACTIVE: 'جولة نشطة',
-  PLAYING: 'قيد اللعب',
-  REVEAL: 'عرض الإجابة',
-  INTERMISSION: 'استراحة',
-  RESULTS: 'النتائج',
-  LEADERBOARD: 'لوحة المتصدرين',
-  PODIUM: 'منصة التتويج',
-  FINISHED: 'انتهت',
-};
-
-function localizeRoomStatus(status: string, isArabic: boolean): string {
-  if (!isArabic) return status;
-  return AR_ROOM_STATUS_LABELS[String(status || '').trim().toUpperCase()] || status;
-}
-
 interface HomeRoomBannersProps {
   isArabic: boolean;
   isSiteOwner: boolean;
@@ -162,7 +143,7 @@ export const HomeRoomBanners: React.FC<HomeRoomBannersProps> = ({
             </bdi>
           </strong>
           <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-            {liveQuizBannerSub(localizeRoomStatus(roomSessionStatus, isArabic), roomSessionPlayersCount)}
+            {liveQuizBannerSub(roomSessionStatus, roomSessionPlayersCount)}
           </div>
         </div>
         <button
@@ -186,7 +167,7 @@ export const HomeRoomBanners: React.FC<HomeRoomBannersProps> = ({
           </strong>
           <div className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
             {hostArcadeBannerSub(
-              localizeRoomStatus(hostArcadeRoom.status, isArabic),
+              hostArcadeRoom.status,
               Object.keys(hostArcadeRoom.players || {}).length
             )}
           </div>

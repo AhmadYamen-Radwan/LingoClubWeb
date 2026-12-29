@@ -68,7 +68,7 @@ export const QuizRoomBanner: React.FC<QuizRoomBannerProps> = ({
                 : isArabic ? '🙋 منصة اللاعب' : '🙋 PLAYER STAGE'}
             </span>
             <span className="badge-pill" style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}>
-              {hasArabicChars(room.quizTitle) ? mode : `${room.cefrLevel} · ${mode}`}
+              {room.cefrLevel} · {mode}
             </span>
             {room.isStoryline ? (
               <span className="badge-pill" style={{ background: 'rgba(251,191,36,0.28)', color: '#FFFFFF' }}>

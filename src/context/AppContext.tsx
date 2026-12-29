@@ -4410,11 +4410,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   ) {
                     setRoomBookmarkRef.current(null);
                   }
-                  const msg =
-                    err instanceof RoomClosedError && /removed/i.test(err.message)
-                      ? err.message
-                      : `Room ${code} ended or is no longer active.`;
-                  toastRef.current(msg, 'info');
+                  if (err instanceof RoomClosedError && /removed/i.test(err.message)) {
+                    toastRef.current(err.message, 'info');
+                  }
                 }
               })
           );

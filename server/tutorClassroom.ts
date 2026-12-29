@@ -10,9 +10,7 @@ import type {
   ClassroomChatEntry,
   ClassroomPoll,
   ClassroomPresenceUser,
-  ClassroomQuizState,
   ClassroomReaction,
-  ClassroomRoleplayState,
   ClassroomSnapshot,
   ClassroomTimer,
   TutorMemberRole,
@@ -21,27 +19,17 @@ import {
   DEFAULT_BOARD_PAGE_ID,
   MAX_BOARD_PAGES,
   MAX_BOARD_STROKES,
-  advanceQuizTurn,
-  advanceRoleplayTurn,
   applyStrokeAdd,
   applyStrokeRemove,
-  assignRoleplaySlot,
   clampTimerDurationSec,
   createDefaultBoardPages,
-  enqueueQuizTurnParticipant,
-  enqueueRoleplayParticipant,
   getRemainingTimerMs,
-  removeQuizTurnParticipant,
-  removeRoleplayQueueEntry,
-  reorderRoleplayQueue,
-  rotateRoleplayCast,
   sanitizeBoardImageUrl,
   sanitizeBoardLessonCard,
   sanitizeBoardPageId,
   sanitizeBoardStroke,
   sanitizeClassroomReaction,
   sanitizePollDraft,
-  sanitizeTutorRoleplayDraft,
 } from '../src/utils/tutorChamber.ts';
 import {
   buildAgoraRtcToken006,
@@ -89,8 +77,6 @@ interface LiveRoomState {
   studentCanWrite: boolean;
   openMic: boolean;
   activeQuizId: string;
-  liveQuiz: ClassroomQuizState | null;
-  liveRoleplay: ClassroomRoleplayState | null;
   activePoll: ClassroomPoll | null;
   timer: ClassroomTimer | null;
   raisedHands: Record<string, { displayName: string; atMs: number }>;
@@ -290,8 +276,6 @@ function getOrCreateRoom(chamberId: string, sessionId: string): LiveRoomState {
     studentCanWrite: false,
     openMic: false,
     activeQuizId: '',
-    liveQuiz: null,
-    liveRoleplay: null,
     activePoll: null,
     timer: null,
     raisedHands: {},
@@ -317,8 +301,6 @@ function buildSnapshot(room: LiveRoomState): ClassroomSnapshot {
     studentCanWrite: room.studentCanWrite,
     openMic: room.openMic,
     activeQuizId: room.activeQuizId,
-    liveQuiz: room.liveQuiz,
-    liveRoleplay: room.liveRoleplay,
     activePoll: room.activePoll,
     timer: room.timer,
     raisedHands: { ...room.raisedHands },
@@ -920,244 +902,6 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
         room.activeQuizId = String(msg.quizId || '').slice(0, 128);
         room.updatedAtMs = Date.now();
         broadcast(room, { type: 'quiz:push', quizId: room.activeQuizId });
-        return;
-      }
-
-      if (type === 'quiz:turn:start' && isManager) {
-        const quizId = String(msg.quizId || '').trim().slice(0, 128);
-        const title = String(msg.title || 'Live Quiz').trim().slice(0, 90);
-        const language: 'EN' | 'AR' = msg.language === 'AR' ? 'AR' : 'EN';
-        const totalQuestions = Math.max(1, Math.min(100, Math.round(Number(msg.totalQuestions) || 1)));
-        const seedQueue = Array.isArray(msg.queue)
-          ? msg.queue
-              .slice(0, 60)
-              .map((q: { uid?: unknown; displayName?: unknown }) => ({
-                uid: String(q?.uid || '').trim().slice(0, 128),
-                displayName: String(q?.displayName || 'Student').trim().slice(0, 50) || 'Student',
-              }))
-              .filter((q: { uid: string }) => Boolean(q.uid))
-          : [];
-        room.liveQuiz = {
-          quizId,
-          title,
-          language,
-          questionIndex: 0,
-          totalQuestions,
-          queue: seedQueue,
-          activeTurnUid: seedQueue[0]?.uid || '',
-          turnStartedAtMs: Date.now(),
-          revealed: false,
-          status: 'ACTIVE',
-        };
-        if (room.liveQuiz.activeTurnUid) {
-          room.allowedSpeakers.add(room.liveQuiz.activeTurnUid);
-        }
-        room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'quiz:turn:update', liveQuiz: room.liveQuiz, allowedSpeakers: Array.from(room.allowedSpeakers), users: buildPresence(room) });
-        return;
-      }
-
-      if (type === 'quiz:turn:queue' && room.liveQuiz) {
-        const action = String(msg.action || 'JOIN').toUpperCase();
-        const targetUid = isManager && msg.uid ? String(msg.uid).trim().slice(0, 128) : clientMeta.uid;
-        const targetName =
-          isManager && msg.displayName
-            ? String(msg.displayName).trim().slice(0, 50)
-            : clientMeta.displayName;
-        if (action === 'REMOVE' || action === 'LEAVE') {
-          if (action === 'REMOVE' && !isManager && targetUid !== clientMeta.uid) return;
-          room.liveQuiz = removeQuizTurnParticipant(room.liveQuiz, targetUid);
-        } else {
-          room.liveQuiz = enqueueQuizTurnParticipant(room.liveQuiz, { uid: targetUid, displayName: targetName });
-        }
-        room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'quiz:turn:update', liveQuiz: room.liveQuiz });
-        return;
-      }
-
-      if ((type === 'quiz:turn:next' || type === 'quiz:turn:skip') && isManager && room.liveQuiz) {
-        const advanceQuestion = Boolean(msg.advanceQuestion);
-        room.liveQuiz = advanceQuizTurn(room.liveQuiz, { advanceQuestion });
-        if (room.liveQuiz.activeTurnUid) {
-          room.allowedSpeakers.add(room.liveQuiz.activeTurnUid);
-        }
-        room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'quiz:turn:update', liveQuiz: room.liveQuiz, allowedSpeakers: Array.from(room.allowedSpeakers), users: buildPresence(room) });
-        return;
-      }
-
-      if (type === 'quiz:turn:reveal' && isManager && room.liveQuiz) {
-        room.liveQuiz = { ...room.liveQuiz, revealed: Boolean(msg.revealed ?? true) };
-        room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'quiz:turn:update', liveQuiz: room.liveQuiz });
-        return;
-      }
-
-      if (type === 'quiz:turn:end' && isManager) {
-        room.liveQuiz = null;
-        room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'quiz:turn:update', liveQuiz: null });
-        return;
-      }
-
-      if (type === 'roleplay:start' && isManager) {
-        const checked = sanitizeTutorRoleplayDraft({
-          id: msg.roleplayId,
-          title: msg.title,
-          goal: msg.goal,
-          language: msg.language,
-          roles: msg.roles,
-          lines: msg.lines,
-          plotTwists: msg.plotTwists,
-        });
-        if (!checked.ok) {
-          sendError('INVALID_ROLEPLAY', checked.error);
-          return;
-        }
-        const rp = checked.roleplay;
-        const initialAssignments: Record<string, string> = {};
-        if (msg.assignments && typeof msg.assignments === 'object' && !Array.isArray(msg.assignments)) {
-          const validRoleIds = new Set(rp.roles.map((r) => r.id));
-          const usedUids = new Set<string>();
-          for (const [rk, rv] of Object.entries(msg.assignments as Record<string, unknown>)) {
-            const uid = String(rv || '').trim().slice(0, 128);
-            if (!validRoleIds.has(rk) || !uid || usedUids.has(uid)) continue;
-            usedUids.add(uid);
-            initialAssignments[rk] = uid;
-            room.allowedSpeakers.add(uid);
-          }
-        }
-        const firstRoleId = rp.lines[0]?.roleId || rp.roles[0]?.id || '';
-        room.liveRoleplay = {
-          roleplayId: rp.id,
-          title: rp.title,
-          goal: rp.goal,
-          language: rp.language,
-          roles: rp.roles,
-          lines: rp.lines,
-          plotTwists: rp.plotTwists,
-          assignments: initialAssignments,
-          activeLineIndex: 0,
-          activeTwist: '',
-          turnQueue: [],
-          activeTurnUid: initialAssignments[firstRoleId] || Object.values(initialAssignments)[0] || '',
-          status: 'LOBBY',
-          updatedAtMs: Date.now(),
-        };
-        room.updatedAtMs = Date.now();
-        broadcast(room, {
-          type: 'roleplay:update',
-          liveRoleplay: room.liveRoleplay,
-          allowedSpeakers: Array.from(room.allowedSpeakers),
-          users: buildPresence(room),
-        });
-        return;
-      }
-
-      if (type === 'roleplay:assign' && isManager && room.liveRoleplay) {
-        const roleId = String(msg.roleId || '').trim().slice(0, 48);
-        const studentUid = String(msg.studentUid || '').trim().slice(0, 128);
-        room.liveRoleplay = assignRoleplaySlot(room.liveRoleplay, roleId, studentUid);
-        if (studentUid) {
-          room.allowedSpeakers.add(studentUid);
-        }
-        room.updatedAtMs = Date.now();
-        broadcast(room, {
-          type: 'roleplay:update',
-          liveRoleplay: room.liveRoleplay,
-          allowedSpeakers: Array.from(room.allowedSpeakers),
-          users: buildPresence(room),
-        });
-        return;
-      }
-
-      if (type === 'roleplay:queue:join' && room.liveRoleplay) {
-        const targetUid = isManager && msg.uid ? String(msg.uid).trim().slice(0, 128) : clientMeta.uid;
-        const targetName =
-          isManager && msg.displayName
-            ? String(msg.displayName).trim().slice(0, 50)
-            : clientMeta.displayName;
-        const roleId = typeof msg.roleId === 'string' ? msg.roleId : undefined;
-        room.liveRoleplay = enqueueRoleplayParticipant(room.liveRoleplay, {
-          uid: targetUid,
-          displayName: targetName,
-          roleId,
-        });
-        room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'roleplay:update', liveRoleplay: room.liveRoleplay });
-        return;
-      }
-
-      if (type === 'roleplay:queue:remove' && room.liveRoleplay) {
-        const targetUid = isManager && msg.uid ? String(msg.uid).trim().slice(0, 128) : clientMeta.uid;
-        if (!isManager && targetUid !== clientMeta.uid) return;
-        room.liveRoleplay = removeRoleplayQueueEntry(room.liveRoleplay, targetUid);
-        room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'roleplay:update', liveRoleplay: room.liveRoleplay });
-        return;
-      }
-
-      if (type === 'roleplay:queue:reorder' && isManager && room.liveRoleplay) {
-        const targetUid = String(msg.uid || '').trim().slice(0, 128);
-        const dir = msg.direction === 'UP' ? 'UP' : 'DOWN';
-        room.liveRoleplay = reorderRoleplayQueue(room.liveRoleplay, targetUid, dir);
-        room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'roleplay:update', liveRoleplay: room.liveRoleplay });
-        return;
-      }
-
-      if ((type === 'roleplay:turn:next' || type === 'roleplay:turn:skip') && isManager && room.liveRoleplay) {
-        room.liveRoleplay = advanceRoleplayTurn(room.liveRoleplay, { skip: type === 'roleplay:turn:skip' });
-        if (room.liveRoleplay.activeTurnUid) {
-          room.allowedSpeakers.add(room.liveRoleplay.activeTurnUid);
-        }
-        room.updatedAtMs = Date.now();
-        broadcast(room, {
-          type: 'roleplay:update',
-          liveRoleplay: room.liveRoleplay,
-          allowedSpeakers: Array.from(room.allowedSpeakers),
-          users: buildPresence(room),
-        });
-        return;
-      }
-
-      if (type === 'roleplay:rotate' && isManager && room.liveRoleplay) {
-        const lookup: Record<string, string> = {};
-        for (const c of room.clients.values()) lookup[c.uid] = c.displayName;
-        room.liveRoleplay = rotateRoleplayCast(room.liveRoleplay, lookup);
-        for (const uid of Object.values(room.liveRoleplay.assignments)) {
-          if (uid) room.allowedSpeakers.add(uid);
-        }
-        room.updatedAtMs = Date.now();
-        broadcast(room, {
-          type: 'roleplay:update',
-          liveRoleplay: room.liveRoleplay,
-          allowedSpeakers: Array.from(room.allowedSpeakers),
-          users: buildPresence(room),
-        });
-        return;
-      }
-
-      if (type === 'roleplay:twist' && isManager && room.liveRoleplay) {
-        const twistText = String(msg.twist || '').trim().slice(0, 180);
-        room.liveRoleplay = { ...room.liveRoleplay, activeTwist: twistText, updatedAtMs: Date.now() };
-        room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'roleplay:update', liveRoleplay: room.liveRoleplay });
-        return;
-      }
-
-      if (type === 'roleplay:pause' && isManager && room.liveRoleplay) {
-        const nextStatus = room.liveRoleplay.status === 'PAUSED' ? 'ACTIVE' : 'PAUSED';
-        room.liveRoleplay = { ...room.liveRoleplay, status: nextStatus, updatedAtMs: Date.now() };
-        room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'roleplay:update', liveRoleplay: room.liveRoleplay });
-        return;
-      }
-
-      if (type === 'roleplay:end' && isManager) {
-        room.liveRoleplay = null;
-        room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'roleplay:update', liveRoleplay: null });
         return;
       }
 

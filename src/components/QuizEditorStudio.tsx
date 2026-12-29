@@ -36,7 +36,7 @@ function readSavedDraft(key: string): QuizDraftPayload | null {
     if (!parsed || !Array.isArray(parsed.items) || parsed.items.length === 0) return null;
     return {
       title: String(parsed.title || ''),
-      topic: String(parsed.topic || ''),
+      topic: String(parsed.topic || 'Custom Studio'),
       language: parsed.language === 'AR' ? 'AR' : 'EN',
       cefrLevel: normalizeEditableCefr(parsed.cefrLevel),
       isStoryline: Boolean(parsed.isStoryline),
@@ -68,23 +68,25 @@ function normalizeEditableCefr(raw?: string): string {
 function makeEmptyItem(type: QuizQuestionType, isArabic = false): QuizQuestion {
   if (type === 'SLIDE') {
     return {
-      prompt: '',
+      prompt: isArabic ? '**شريحة معرفية جديدة**' : '**Key Lesson Spotlight**',
       type: 'SLIDE',
       options: [],
       correctIndex: 0,
       timeLimitSec: 0,
       slideLayout: 'KEY_TAKEAWAY',
       slideAccent: 'INDIGO',
-      slideEmoji: '📖',
-      slideSubtitle: '',
-      bullets: [],
-      slideArabicNote: '',
-      tip: '',
+      slideEmoji: '✨',
+      slideSubtitle: isArabic ? 'ملخص سريع قبل الأسئلة التفاعلية' : 'Quick visual takeaway before the next question',
+      bullets: isArabic
+        ? ['**الفكرة الأولى**: اشرح القاعدة بوضوح', 'مثال عملي سريع للفريق ==مهم==']
+        : ['Highlight the ==key rule== or concept clearly', 'Give one memorable *real-life* example'],
+      slideArabicNote: isArabic ? 'ملاحظة مساعدة للمشاركين قبل بدء التحدي.' : 'ملاحظة عربية مساعدة لتثبيت المعنى.',
+      tip: isArabic ? 'اضغط متابعة للانتقال!' : 'Press **Continue** when everyone is ready!',
     };
   }
   if (type === 'TRUE_FALSE') {
     return {
-      prompt: '',
+      prompt: isArabic ? '**صح أم خطأ:** اكتب العبارة هنا' : '**True or False:** Write your statement here',
       type: 'TRUE_FALSE',
       options: isArabic ? ['صحيح', 'خطأ'] : ['True', 'False'],
       correctIndex: 0,
@@ -94,7 +96,7 @@ function makeEmptyItem(type: QuizQuestionType, isArabic = false): QuizQuestion {
   }
   if (type === 'TYPE_ANSWER') {
     return {
-      prompt: '',
+      prompt: isArabic ? 'اكتب الإجابة القصيرة الصحيحة: ____' : 'Type the missing keyword: ____',
       type: 'TYPE_ANSWER',
       options: [''],
       acceptedAnswers: [],
@@ -105,16 +107,16 @@ function makeEmptyItem(type: QuizQuestionType, isArabic = false): QuizQuestion {
   }
   if (type === 'POLL') {
     return {
-      prompt: '',
+      prompt: isArabic ? 'تصويت الفريق: ما رأيك في...؟' : 'Quick Poll: ==What is your pick?==',
       type: 'POLL',
       options: ['', '', '', ''],
       correctIndex: 0,
       timeLimitSec: 18,
-      tip: '',
+      tip: isArabic ? 'جولة تصويت مفتوحة بلا خصم نقاط!' : 'Open vote — no wrong answers!',
     };
   }
   return {
-    prompt: '',
+    prompt: isArabic ? 'اكتب سؤال الاختيار من متعدد هنا' : 'Write your **multiple-choice** question here',
     type: 'MULTIPLE_CHOICE',
     options: ['', '', '', ''],
     correctIndex: 0,
@@ -142,9 +144,9 @@ export const QuizEditorStudio: React.FC<{
   const [title, setTitle] = useState(
     initialPack?.title
       ? `${initialPack.title}${!isEditingExistingCustom && initialPack.source !== 'AI' && initialPack.source !== 'OFFLINE' && initialPack.source !== 'NOTES' ? ' (Remix)' : ''}`
-      : ''
+      : 'My Interactive Slide & Quiz Deck'
   );
-  const [topic, setTopic] = useState(initialPack?.topic || '');
+  const [topic, setTopic] = useState(initialPack?.topic || 'Custom Studio');
   const [language, setLanguage] = useState<'EN' | 'AR'>(initialLang);
   const [isStoryline, setIsStoryline] = useState<boolean>(Boolean(initialPack?.isStoryline));
   const [cefrLevel, setCefrLevel] = useState<string>(
@@ -159,7 +161,7 @@ export const QuizEditorStudio: React.FC<{
           bullets: q.bullets ? [...q.bullets] : undefined,
           acceptedAnswers: q.acceptedAnswers ? [...q.acceptedAnswers] : undefined,
         }))
-      : [makeEmptyItem('MULTIPLE_CHOICE', initialLang === 'AR' || isArabic)]
+      : [makeEmptyItem('SLIDE', false), makeEmptyItem('MULTIPLE_CHOICE', false)]
   );
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -171,14 +173,9 @@ export const QuizEditorStudio: React.FC<{
     if (!found) return null;
     const baseItemsJson = JSON.stringify(initialPack?.questions || []);
     const draftItemsJson = JSON.stringify(found.items || []);
-    const hasDraftContent =
-      Boolean(found.title.trim()) ||
-      Boolean(found.topic.trim()) ||
-      found.items.some((q) => Boolean(q.prompt?.trim()) || (q.options || []).some((o) => Boolean(o?.trim())));
-    if (!hasDraftContent && !initialPack) return null;
     const matchesInitial =
-      found.title === (initialPack?.title || '') &&
-      found.topic === (initialPack?.topic || '') &&
+      found.title === (initialPack?.title || 'My Interactive Slide & Quiz Deck') &&
+      found.topic === (initialPack?.topic || 'Custom Studio') &&
       found.language === initialLang &&
       found.isStoryline === Boolean(initialPack?.isStoryline) &&
       baseItemsJson === draftItemsJson;
@@ -194,20 +191,6 @@ export const QuizEditorStudio: React.FC<{
       return;
     }
     if (pendingDraft) return;
-    const hasAnyContent =
-      Boolean(title.trim()) ||
-      Boolean(topic.trim()) ||
-      items.some(
-        (q) =>
-          Boolean(q.prompt?.trim()) ||
-          Boolean(q.imageUrl?.trim()) ||
-          Boolean(q.tip?.trim()) ||
-          (q.options || []).some((o) => {
-            const clean = String(o || '').trim();
-            return clean && clean !== 'True' && clean !== 'False' && clean !== 'صحيح' && clean !== 'خطأ';
-          })
-      );
-    if (!initialPack && !hasAnyContent) return;
     const timer = window.setTimeout(() => {
       try {
         const now = Date.now();
@@ -298,20 +281,7 @@ export const QuizEditorStudio: React.FC<{
     const isAr = language === 'AR';
     const deck: QuizQuestion[] = isAr
       ? [
-          {
-            prompt: '**شريحة معرفية جديدة**',
-            type: 'SLIDE',
-            options: [],
-            correctIndex: 0,
-            timeLimitSec: 0,
-            slideLayout: 'KEY_TAKEAWAY',
-            slideAccent: 'INDIGO',
-            slideEmoji: '✨',
-            slideSubtitle: 'ملخص سريع قبل الأسئلة التفاعلية',
-            bullets: ['**الفكرة الأولى**: اشرح القاعدة بوضوح', 'مثال عملي سريع للفريق ==مهم=='],
-            slideArabicNote: 'ملاحظة مساعدة للمشاركين قبل بدء التحدي.',
-            tip: 'اضغط متابعة للانتقال!',
-          },
+          makeEmptyItem('SLIDE', true),
           {
             prompt: '**صح أم خطأ:** البدء بشريحة تمهيدية يرفع تركيز الفريق في الجولات السريعة.',
             type: 'TRUE_FALSE',
@@ -329,38 +299,11 @@ export const QuizEditorStudio: React.FC<{
             timeLimitSec: 25,
             tip: 'أحسنت! يقبل النظام التطابق المرن للهجات والهمزات.',
           },
-          {
-            prompt: 'تصويت الفريق: ما رأيك في...؟',
-            type: 'POLL',
-            options: ['ممتاز', 'جيد', 'سهل', 'يحتاج مراجعة'],
-            correctIndex: 0,
-            timeLimitSec: 18,
-            tip: 'جولة تصويت مفتوحة بلا خصم نقاط!',
-          },
-          {
-            prompt: 'اكتب سؤال الاختيار من متعدد هنا',
-            type: 'MULTIPLE_CHOICE',
-            options: ['', '', '', ''],
-            correctIndex: 0,
-            timeLimitSec: 20,
-            tip: '',
-          },
+          makeEmptyItem('POLL', true),
+          makeEmptyItem('MULTIPLE_CHOICE', true),
         ]
       : [
-          {
-            prompt: '**Key Lesson Spotlight**',
-            type: 'SLIDE',
-            options: [],
-            correctIndex: 0,
-            timeLimitSec: 0,
-            slideLayout: 'KEY_TAKEAWAY',
-            slideAccent: 'INDIGO',
-            slideEmoji: '✨',
-            slideSubtitle: 'Quick visual takeaway before the next question',
-            bullets: ['Highlight the ==key rule== or concept clearly', 'Give one memorable *real-life* example'],
-            slideArabicNote: 'ملاحظة عربية مساعدة لتثبيت المعنى.',
-            tip: 'Press **Continue** when everyone is ready!',
-          },
+          makeEmptyItem('SLIDE', false),
           {
             prompt: '**True or False:** Adding a ==Teaching Slide== gives players helpful context before timed rounds.',
             type: 'TRUE_FALSE',
@@ -378,22 +321,8 @@ export const QuizEditorStudio: React.FC<{
             timeLimitSec: 24,
             tip: 'Accepts `figure`, `work`, or `sort`.',
           },
-          {
-            prompt: 'Quick Poll: ==What is your pick?==',
-            type: 'POLL',
-            options: ['Option A', 'Option B', 'Option C', 'Option D'],
-            correctIndex: 0,
-            timeLimitSec: 18,
-            tip: 'Open vote — no wrong answers!',
-          },
-          {
-            prompt: 'Write your **multiple-choice** question here',
-            type: 'MULTIPLE_CHOICE',
-            options: ['', '', '', ''],
-            correctIndex: 0,
-            timeLimitSec: 20,
-            tip: '',
-          },
+          makeEmptyItem('POLL', false),
+          makeEmptyItem('MULTIPLE_CHOICE', false),
         ];
     setItems(deck);
     setSelectedIdx(0);
@@ -701,7 +630,7 @@ export const QuizEditorStudio: React.FC<{
     return {
       id: isEditingExistingCustom && initialPack?.id ? initialPack.id : `custom_${Date.now()}`,
       title: cleanTitle.slice(0, 80),
-      topic: topic.trim().slice(0, 40),
+      topic: topic.trim().slice(0, 40) || 'Custom Studio',
       cefrLevel: normalizeEditableCefr(cefrLevel),
       language,
       isStoryline,

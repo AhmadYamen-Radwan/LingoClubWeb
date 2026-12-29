@@ -41,7 +41,7 @@ export const QuizPackCard: React.FC<QuizPackCardProps> = ({
     >
       <div className="row-between">
         <div className="row-wrap">
-          {pack.language !== 'AR' ? <CefrBadge level={pack.cefrLevel} /> : null}
+          <CefrBadge level={pack.cefrLevel} />
           <span className="badge-pill">{tr(`${comp.total} items`, `${comp.total} عنصر`)}</span>
           {pack.isStoryline ? (
             <span className="badge-pill card-soft-amber">{tr('📖 Storyline', '📖 قصة متسلسلة')}</span>

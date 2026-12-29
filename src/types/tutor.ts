@@ -247,109 +247,6 @@ export interface ClassroomReaction {
   createdAtMs: number;
 }
 
-export interface TutorRoleplayRole {
-  id: string;
-  name: string;
-  description?: string;
-}
-
-export interface TutorRoleplayLine {
-  roleId: string;
-  text: string;
-  hint?: string;
-}
-
-export type TutorStudentRecordStatus = 'NEW' | 'ON_TRACK' | 'STAR' | 'NEEDS_SUPPORT';
-
-export interface TutorRoleplayAssignmentEntry {
-  roleplayId: string;
-  roleplayTitle: string;
-  roleId: string;
-  roleName: string;
-  assignedAtMs: number;
-}
-
-export interface TutorStudentRecord {
-  id: string;
-  chamberId: string;
-  tutorUid: string;
-  studentUid: string;
-  studentName: string;
-  tutorNotes: string;
-  statusTag: TutorStudentRecordStatus;
-  attendanceCount: number;
-  completedLessonIds: string[];
-  quizAttemptsCount: number;
-  avgQuizAccuracyPct: number | null;
-  bestQuizAccuracyPct: number | null;
-  assignedRoleplayRoles: TutorRoleplayAssignmentEntry[];
-  lastSessionAtMs: number;
-  createdAtMs?: number;
-  updatedAtMs?: number;
-}
-
-export interface TutorRoleplay {
-  id: string;
-  chamberId: string;
-  authorUid: string;
-  title: string;
-  goal: string;
-  language: TutorLanguageMode;
-  roles: TutorRoleplayRole[];
-  lines: TutorRoleplayLine[];
-  plotTwists: string[];
-  /** Map of roleId -> studentUid for saved registered-student role assignments */
-  assignedStudents?: Record<string, string>;
-  status: TutorContentStatus;
-  createdAtMs?: number;
-  updatedAtMs?: number;
-}
-
-export interface ClassroomQuizTurnEntry {
-  uid: string;
-  displayName: string;
-}
-
-export interface ClassroomQuizState {
-  quizId: string;
-  title: string;
-  language: 'EN' | 'AR';
-  questionIndex: number;
-  totalQuestions: number;
-  queue: ClassroomQuizTurnEntry[];
-  activeTurnUid: string;
-  turnStartedAtMs: number;
-  revealed: boolean;
-  status: 'ACTIVE' | 'ENDED';
-}
-
-export interface ClassroomRoleplayQueueEntry {
-  id: string;
-  uid: string;
-  displayName: string;
-  roleId: string;
-}
-
-export type ClassroomRoleplayStatus = 'LOBBY' | 'ACTIVE' | 'PAUSED' | 'ENDED';
-
-export interface ClassroomRoleplayState {
-  roleplayId: string;
-  title: string;
-  goal: string;
-  language: TutorLanguageMode;
-  roles: TutorRoleplayRole[];
-  lines: TutorRoleplayLine[];
-  plotTwists: string[];
-  /** Map of roleId -> assigned student uid */
-  assignments: Record<string, string>;
-  activeLineIndex: number;
-  activeTwist: string;
-  turnQueue: ClassroomRoleplayQueueEntry[];
-  activeTurnUid: string;
-  status: ClassroomRoleplayStatus;
-  updatedAtMs: number;
-}
-
 export interface ClassroomSnapshot {
   chamberId: string;
   sessionId: string;
@@ -360,8 +257,6 @@ export interface ClassroomSnapshot {
   studentCanWrite: boolean;
   openMic: boolean;
   activeQuizId: string;
-  liveQuiz?: ClassroomQuizState | null;
-  liveRoleplay?: ClassroomRoleplayState | null;
   activePoll?: ClassroomPoll | null;
   timer?: ClassroomTimer | null;
   raisedHands: Record<string, { displayName: string; atMs: number }>;
@@ -370,48 +265,3 @@ export interface ClassroomSnapshot {
   chat: ClassroomChatEntry[];
   updatedAtMs: number;
 }
-
-export type TutorGameKind =
-  | 'VOCAB_MATCH'
-  | 'WORD_SCRAMBLE'
-  | 'SPEED_BLITZ'
-  | 'MISSING_WORD';
-
-export interface TutorGamePair {
-  term: string;
-  clue: string;
-  example?: string;
-}
-
-export interface TutorGamePack {
-  id: string;
-  chamberId: string;
-  authorUid: string;
-  title: string;
-  gameKind: TutorGameKind;
-  language: TutorLanguageMode;
-  linkedLessonId: string;
-  pairs: TutorGamePair[];
-  timeLimitSec: number;
-  status: TutorContentStatus;
-  createdAtMs?: number;
-  updatedAtMs?: number;
-}
-
-export interface TutorGameScore {
-  id: string;
-  chamberId: string;
-  gameId: string;
-  gameTitle: string;
-  gameKind: TutorGameKind;
-  studentUid: string;
-  studentName: string;
-  score: number;
-  bestStreak: number;
-  accuracyPct: number;
-  timeTakenSec: number;
-  playedAtMs: number;
-  createdAtMs?: number;
-}
-
-
