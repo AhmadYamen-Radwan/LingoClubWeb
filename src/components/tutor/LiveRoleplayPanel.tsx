@@ -156,13 +156,15 @@ export const LiveRoleplayPanel: React.FC<{
               </button>
               <button
                 type="button"
-                className="btn-icon"
-                style={{ minWidth: 38, minHeight: 38 }}
+                className="btn btn-outline"
+                style={{ minHeight: 38, color: 'var(--secondary)', borderColor: 'var(--secondary)' }}
                 aria-label={copy.endRoleplay}
                 title={copy.endRoleplay}
+                data-testid="roleplay-end-return-btn"
                 onClick={() => sendWs({ type: 'roleplay:end' })}
               >
-                <X size={16} />
+                <X size={14} />
+                <span>{isArabic ? 'إنهاء والعودة للسبورة' : 'Finish & Back to Board'}</span>
               </button>
             </>
           )}

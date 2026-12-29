@@ -37,7 +37,19 @@ import {
   WhiteboardSlideBar,
   WhiteboardToolbar,
   WhiteboardTypingBar,
+  WhiteboardOverlayBar,
 } from './WhiteboardToolbar';
+import { WhiteboardOverlayLayer } from './WhiteboardOverlayLayer';
+import {
+  MAX_OVERLAY_ITEMS_PER_SLIDE,
+  OVERLAY_COLORS,
+  filterOverlayByPage,
+  isValidOverlayAnnotation,
+  overlayHasPinnableItems,
+  overlayToBoardStroke,
+  type OverlayAnnotation,
+  type OverlayTool,
+} from '../../utils/whiteboardOverlay';
 import { getTutorCopy } from './tutorCopy';
 
 export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
@@ -90,9 +102,17 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   const [studentsOpen, setStudentsOpen] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [recognizedDraft, setRecognizedDraft] = useState<{ text: string; bounds: HandwritingBounds } | null>(null);
+  const [overlayActive, setOverlayActive] = useState(false);
+  const [overlayVisible, setOverlayVisible] = useState(true);
+  const [overlayTool, setOverlayTool] = useState<OverlayTool>('marker');
+  const [overlayColor, setOverlayColor] = useState<string>(OVERLAY_COLORS[0]);
+  const [overlayItems, setOverlayItems] = useState<OverlayAnnotation[]>([]);
+  const [overlayDraftPoints, setOverlayDraftPoints] = useState<number[] | null>(null);
 
   const drawingRef = useRef(false);
   const draftRef = useRef<number[]>([]);
+  const overlayDrawingRef = useRef(false);
+  const overlayDraftRef = useRef<number[]>([]);
   const lastLaserEmitRef = useRef(0);
   const laserFadeTimerRef = useRef<number | null>(null);
 
@@ -219,8 +239,10 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   useEffect(() => {
     setTextDraft(null);
     setDraftPoints(null);
+    setOverlayDraftPoints(null);
     setRecognizedDraft(null);
     drawingRef.current = false;
+    overlayDrawingRef.current = false;
   }, [activePageId, canWrite]);
 
   useEffect(() => {
@@ -315,6 +337,19 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     const pt = getVirtualPoint();
     if (!pt) return;
 
+    if (overlayActive) {
+      if (!overlayVisible) setOverlayVisible(true);
+      overlayDrawingRef.current = true;
+      if (overlayTool === 'marker') {
+        overlayDraftRef.current = [pt.x, pt.y];
+        setOverlayDraftPoints([pt.x, pt.y]);
+      } else {
+        overlayDraftRef.current = [pt.x, pt.y, pt.x, pt.y];
+        setOverlayDraftPoints([pt.x, pt.y, pt.x, pt.y]);
+      }
+      return;
+    }
+
     if (tool === 'laser') {
       drawingRef.current = true;
       emitLaser(pt, true);
@@ -341,6 +376,23 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     const pt = getVirtualPoint();
     if (!pt) return;
 
+    if (overlayActive) {
+      if (!overlayDrawingRef.current) return;
+      if (overlayTool === 'marker') {
+        if (overlayDraftRef.current.length >= MAX_STROKE_POINTS) return;
+        const lastX = overlayDraftRef.current[overlayDraftRef.current.length - 2];
+        const lastY = overlayDraftRef.current[overlayDraftRef.current.length - 1];
+        if (Math.hypot(pt.x - lastX, pt.y - lastY) < 2) return;
+        overlayDraftRef.current.push(pt.x, pt.y);
+        setOverlayDraftPoints([...overlayDraftRef.current]);
+      } else {
+        const next = [overlayDraftRef.current[0], overlayDraftRef.current[1], pt.x, pt.y];
+        overlayDraftRef.current = next;
+        setOverlayDraftPoints(next);
+      }
+      return;
+    }
+
     if (tool === 'laser') {
       if (drawingRef.current) {
         emitLaser(pt, true);
@@ -365,6 +417,37 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   };
 
   const finishStroke = () => {
+    if (overlayDrawingRef.current) {
+      overlayDrawingRef.current = false;
+      const pts = overlayDraftRef.current;
+      overlayDraftRef.current = [];
+      setOverlayDraftPoints(null);
+      if (!isValidOverlayAnnotation(overlayTool, pts)) return;
+      const pageKey = activePage?.id || activePageId;
+      const finalPts =
+        overlayTool === 'marker'
+          ? pts.length === 2
+            ? [pts[0], pts[1], pts[0] + 0.5, pts[1] + 0.5]
+            : pts
+          : pts.slice(0, 4);
+      const nextItem: OverlayAnnotation = {
+        id: `ov_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+        pageId: pageKey,
+        tool: overlayTool,
+        color: overlayColor,
+        width: overlayTool === 'marker' ? Math.max(14, width * 4) : 4,
+        points: finalPts,
+        createdAtMs: Date.now(),
+      };
+      setOverlayItems((prev) => {
+        const samePage = prev.filter((item) => item.pageId === pageKey);
+        const others = prev.filter((item) => item.pageId !== pageKey);
+        const capped = [...samePage, nextItem].slice(-MAX_OVERLAY_ITEMS_PER_SLIDE);
+        return [...others, ...capped];
+      });
+      return;
+    }
+
     if (tool === 'laser') {
       if (drawingRef.current) {
         drawingRef.current = false;
@@ -552,16 +635,79 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     [remoteLasers, activePage?.id, activePageId],
   );
 
+  const pageIdKey = activePage?.id || activePageId;
+  const pageOverlayItems = useMemo(
+    () => filterOverlayByPage(overlayItems, pageIdKey),
+    [overlayItems, pageIdKey],
+  );
+  const overlayDraftItem = useMemo<OverlayAnnotation | null>(() => {
+    if (!overlayDraftPoints || overlayDraftPoints.length < 2) return null;
+    return {
+      id: 'ov_draft',
+      pageId: pageIdKey,
+      tool: overlayTool,
+      color: overlayColor,
+      width: overlayTool === 'marker' ? Math.max(14, width * 4) : 4,
+      points: overlayDraftPoints,
+      createdAtMs: 0,
+    };
+  }, [overlayDraftPoints, pageIdKey, overlayTool, overlayColor, width]);
+
+  const handleUndoOverlay = () => {
+    setOverlayItems((prev) => {
+      for (let i = prev.length - 1; i >= 0; i--) {
+        if (prev[i].pageId === pageIdKey) {
+          return [...prev.slice(0, i), ...prev.slice(i + 1)];
+        }
+      }
+      return prev;
+    });
+  };
+
+  const handleClearOverlay = () => {
+    setOverlayItems((prev) => prev.filter((item) => item.pageId !== pageIdKey));
+    onNotify?.(isArabic ? 'تم مسح طبقة الإبراز.' : 'Highlight overlay cleared.', 'info');
+  };
+
+  const handlePinOverlayToBoard = () => {
+    let pinned = 0;
+    const remaining: OverlayAnnotation[] = [];
+    for (const item of overlayItems) {
+      if (item.pageId !== pageIdKey) {
+        remaining.push(item);
+        continue;
+      }
+      const stroke = overlayToBoardStroke(item, authorUid, authorName);
+      if (stroke) {
+        onCommitStroke(stroke);
+        pinned += 1;
+      } else {
+        remaining.push(item);
+      }
+    }
+    if (pinned > 0) {
+      setOverlayItems(remaining);
+      onNotify?.(
+        isArabic
+          ? `تم تثبيت ${pinned} علامة إبراز على السبورة!`
+          : `Pinned ${pinned} highlight(s) to the shared board!`,
+        'badge',
+      );
+    }
+  };
+
   const boardCursor =
     canWrite && !readOnly
-      ? tool === 'text'
+      ? overlayActive
+        ? 'crosshair'
+        : tool === 'text'
         ? 'text'
         : tool === 'laser'
         ? 'none'
         : 'crosshair'
       : 'default';
 
-  const showTypingBar = !readOnly && canWrite && (tool === 'text' || isFullscreen);
+  const showTypingBar = !readOnly && canWrite && !overlayActive && (tool === 'text' || isFullscreen);
 
   const boardContent = (
     <div
@@ -604,8 +750,20 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
           raisedCount={fullscreenRaisedCount}
           studentsOpen={studentsOpen}
           hasStudentsPopup={Boolean(fullscreenStudentsSlot)}
+          overlayActive={overlayActive}
+          overlayCount={pageOverlayItems.length}
+          onToggleOverlay={() => {
+            setOverlayActive((prev) => {
+              const next = !prev;
+              if (next) setOverlayVisible(true);
+              return next;
+            });
+          }}
           onToggleStudents={() => setStudentsOpen((prev) => !prev)}
-          onToolChange={setTool}
+          onToolChange={(nextTool) => {
+            setOverlayActive(false);
+            setTool(nextTool);
+          }}
           onColorChange={setColor}
           onWidthChange={setWidth}
           onConvertHandwriting={() => void handleConvertHandwriting()}
@@ -623,6 +781,27 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             onClear();
           }}
           onToggleFullscreen={toggleFullscreen}
+        />
+      ) : null}
+
+      {!readOnly && canWrite && overlayActive ? (
+        <WhiteboardOverlayBar
+          overlayTool={overlayTool}
+          overlayColor={overlayColor}
+          overlayVisible={overlayVisible}
+          overlayCount={pageOverlayItems.length}
+          hasPinnable={overlayHasPinnableItems(pageOverlayItems)}
+          isArabic={isArabic}
+          onToolChange={(nextTool) => {
+            setOverlayTool(nextTool);
+            setOverlayVisible(true);
+          }}
+          onColorChange={setOverlayColor}
+          onToggleVisible={() => setOverlayVisible((v) => !v)}
+          onUndo={handleUndoOverlay}
+          onPinToBoard={handlePinOverlayToBoard}
+          onClear={handleClearOverlay}
+          onClose={() => setOverlayActive(false)}
         />
       ) : null}
 
@@ -748,6 +927,11 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
               {strokes.map((s) => renderStrokeShape(s))}
               {draftPreviewStroke ? renderStrokeShape(draftPreviewStroke, 'draft_') : null}
             </Layer>
+            <WhiteboardOverlayLayer
+              items={pageOverlayItems}
+              draftItem={overlayDraftItem}
+              visible={overlayVisible}
+            />
             <WhiteboardLaserLayer
               localLaser={localLaser}
               visibleRemoteLasers={visibleRemoteLasers}

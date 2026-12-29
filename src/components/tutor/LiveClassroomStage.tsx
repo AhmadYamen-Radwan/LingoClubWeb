@@ -1979,73 +1979,77 @@ export const LiveClassroomStage: React.FC<{
         />
       ) : null}
 
-      {/* Desktop Two-Zone Studio Grid (>= 900px) */}
-      <div className="tutor-stage-desktop">
-        <div className="card stack-sm" style={{ flex: '1 1 65%', minWidth: 0 }}>
-          <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <div className="row" style={{ gap: 6 }}>
-              {(['SPLIT', 'BOARD', 'NOTES'] as DesktopSurface[]).map((mode) => (
+      {!liveRoleplay ? (
+        <>
+          {/* Desktop Two-Zone Studio Grid (>= 900px) */}
+          <div className="tutor-stage-desktop">
+            <div className="card stack-sm" style={{ flex: '1 1 65%', minWidth: 0 }}>
+              <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <div className="row" style={{ gap: 6 }}>
+                  {(['SPLIT', 'BOARD', 'NOTES'] as DesktopSurface[]).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      className={desktopSurface === mode ? 'btn btn-primary' : 'btn btn-outline'}
+                      style={{ minHeight: 36, padding: '4px 12px', fontSize: 13 }}
+                      onClick={() => setDesktopSurface(mode)}
+                    >
+                      {mode === 'SPLIT' ? copy.splitView : mode === 'BOARD' ? copy.boardView : copy.notesView}
+                    </button>
+                  ))}
+                </div>
+                <span className="xs muted row" style={{ gap: 4 }}>
+                  <PenTool size={13} />
+                  <span>{strokes.length} {isArabic ? 'خطوط' : 'strokes'}</span>
+                </span>
+              </div>
+
+              {desktopSurface === 'SPLIT' ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)', gap: 14, alignItems: 'stretch' }}>
+                  {boardPane}
+                  {notesPane}
+                </div>
+              ) : desktopSurface === 'BOARD' ? (
+                boardPane
+              ) : (
+                notesPane
+              )}
+            </div>
+
+            <aside className="card stack-md" style={{ width: 320, flexShrink: 0 }}>
+              {peoplePane}
+              <hr style={{ border: 'none', borderTop: '1px solid var(--outline-soft)', margin: 0 }} />
+              {chatPane}
+            </aside>
+          </div>
+
+          {/* Mobile Tabbed View (< 900px) */}
+          <div className="tutor-stage-mobile stack-sm">
+            <div className="row" style={{ gap: 6, overflowX: 'auto' }}>
+              {([
+                { id: 'BOARD', label: copy.boardView },
+                { id: 'NOTES', label: copy.notesView },
+                { id: 'PEOPLE', label: `${copy.peopleView} (${Math.max(1, presence.length)})` },
+                { id: 'CHAT', label: copy.chatView },
+              ] as Array<{ id: MobileTab; label: string }>).map((tab) => (
                 <button
-                  key={mode}
+                  key={tab.id}
                   type="button"
-                  className={desktopSurface === mode ? 'btn btn-primary' : 'btn btn-outline'}
-                  style={{ minHeight: 36, padding: '4px 12px', fontSize: 13 }}
-                  onClick={() => setDesktopSurface(mode)}
+                  className={mobileTab === tab.id ? 'btn btn-primary' : 'btn btn-outline'}
+                  style={{ flex: '1 0 auto', minHeight: 40, fontSize: 13 }}
+                  onClick={() => setMobileTab(tab.id)}
                 >
-                  {mode === 'SPLIT' ? copy.splitView : mode === 'BOARD' ? copy.boardView : copy.notesView}
+                  {tab.label}
                 </button>
               ))}
             </div>
-            <span className="xs muted row" style={{ gap: 4 }}>
-              <PenTool size={13} />
-              <span>{strokes.length} {isArabic ? 'خطوط' : 'strokes'}</span>
-            </span>
-          </div>
 
-          {desktopSurface === 'SPLIT' ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)', gap: 14, alignItems: 'stretch' }}>
-              {boardPane}
-              {notesPane}
+            <div className="card">
+              {mobileTab === 'BOARD' ? boardPane : mobileTab === 'NOTES' ? notesPane : mobileTab === 'PEOPLE' ? peoplePane : chatPane}
             </div>
-          ) : desktopSurface === 'BOARD' ? (
-            boardPane
-          ) : (
-            notesPane
-          )}
-        </div>
-
-        <aside className="card stack-md" style={{ width: 320, flexShrink: 0 }}>
-          {peoplePane}
-          <hr style={{ border: 'none', borderTop: '1px solid var(--outline-soft)', margin: 0 }} />
-          {chatPane}
-        </aside>
-      </div>
-
-      {/* Mobile Tabbed View (< 900px) */}
-      <div className="tutor-stage-mobile stack-sm">
-        <div className="row" style={{ gap: 6, overflowX: 'auto' }}>
-          {([
-            { id: 'BOARD', label: copy.boardView },
-            { id: 'NOTES', label: copy.notesView },
-            { id: 'PEOPLE', label: `${copy.peopleView} (${Math.max(1, presence.length)})` },
-            { id: 'CHAT', label: copy.chatView },
-          ] as Array<{ id: MobileTab; label: string }>).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              className={mobileTab === tab.id ? 'btn btn-primary' : 'btn btn-outline'}
-              style={{ flex: '1 0 auto', minHeight: 40, fontSize: 13 }}
-              onClick={() => setMobileTab(tab.id)}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="card">
-          {mobileTab === 'BOARD' ? boardPane : mobileTab === 'NOTES' ? notesPane : mobileTab === 'PEOPLE' ? peoplePane : chatPane}
-        </div>
-      </div>
+          </div>
+        </>
+      ) : null}
 
       {saveModalOpen ? (
         <SaveBoardToLessonModal

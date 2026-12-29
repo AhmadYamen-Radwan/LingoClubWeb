@@ -9,14 +9,19 @@ import {
   Crosshair,
   Download,
   Eraser,
+  Eye,
+  EyeOff,
+  Focus,
   Highlighter,
   ImagePlus,
+  Layers,
   Loader2,
   Lock,
   Maximize2,
   Minimize2,
   Minus,
   Pen,
+  Pin,
   Plus,
   Redo2,
   Square,
@@ -34,6 +39,7 @@ import {
   type HandwritingBounds,
 } from '../../utils/tutorChamber';
 import { SWATCHES, WHITEBOARD_TEXT_SIZES } from './whiteboardUtils';
+import { OVERLAY_COLORS, type OverlayTool } from '../../utils/whiteboardOverlay';
 import { getTutorCopy } from './tutorCopy';
 
 export const WhiteboardSlideBar: React.FC<{
@@ -197,6 +203,9 @@ export const WhiteboardToolbar: React.FC<{
   raisedCount?: number;
   studentsOpen?: boolean;
   hasStudentsPopup?: boolean;
+  overlayActive?: boolean;
+  overlayCount?: number;
+  onToggleOverlay?: () => void;
   onToggleStudents?: () => void;
   onToolChange: (tool: BoardTool) => void;
   onColorChange: (color: string) => void;
@@ -223,6 +232,9 @@ export const WhiteboardToolbar: React.FC<{
   raisedCount = 0,
   studentsOpen = false,
   hasStudentsPopup = false,
+  overlayActive = false,
+  overlayCount = 0,
+  onToggleOverlay,
   onToggleStudents,
   onToolChange,
   onColorChange,
@@ -389,18 +401,40 @@ export const WhiteboardToolbar: React.FC<{
               );
             })}
 
-            <input
-              type="range"
-              min={2}
-              max={10}
-              value={width}
-              aria-label={isArabic ? 'سُمك الخط' : 'Brush size'}
-              onChange={(e) => onWidthChange(Number(e.target.value))}
-              style={{ width: 58, accentColor: 'var(--primary)', marginInlineStart: 4 }}
+            <BrushThicknessControl
+              width={width}
+              color={color}
+              isEraser={tool === 'eraser'}
+              isArabic={isArabic}
+              onWidthChange={onWidthChange}
+              testId="wb-brush-size-slider"
             />
           </div>
 
           <div className="row" style={{ gap: 3 }}>
+            {onToggleOverlay ? (
+              <button
+                type="button"
+                className={`btn ${overlayActive ? 'btn-primary' : 'btn-outline'} wb-toolbar-btn`}
+                aria-pressed={overlayActive}
+                title={
+                  isArabic
+                    ? 'طبقة إبراز المفاهيم فوق السبورة'
+                    : 'Toggle concept highlight drawing overlay'
+                }
+                data-testid="wb-overlay-toggle-btn"
+                style={{ minHeight: 34, padding: '4px 9px', fontSize: 12, gap: 5, fontWeight: 700 }}
+                onClick={onToggleOverlay}
+              >
+                <Layers size={14} />
+                <span>{isArabic ? 'طبقة إبراز' : 'Overlay'}</span>
+                {overlayCount > 0 ? (
+                  <bdi dir="ltr" className="wb-overlay-badge mono tabular-nums">
+                    {overlayCount}
+                  </bdi>
+                ) : null}
+              </button>
+            ) : null}
             <button
               type="button"
               className="btn btn-outline wb-toolbar-btn"
@@ -472,6 +506,51 @@ export const WhiteboardToolbar: React.FC<{
   );
 };
 
+const BrushThicknessControl: React.FC<{
+  width: number;
+  color: string;
+  isEraser: boolean;
+  isArabic: boolean;
+  onWidthChange: (width: number) => void;
+  testId: string;
+  compact?: boolean;
+}> = ({ width, color, isEraser, isArabic, onWidthChange, testId, compact = false }) => {
+  const safeWidth = Math.max(2, Math.min(10, Math.round(width)));
+  const previewDotSize = Math.max(5, Math.min(16, safeWidth + 4));
+
+  return (
+    <label className={`wb-thickness-control ${compact ? 'is-compact' : ''}`}>
+      <span className="xs muted strong" style={{ whiteSpace: 'nowrap' }}>
+        {isArabic ? 'السُمك' : 'Stroke'}
+      </span>
+      <span className="wb-thickness-preview-slot" aria-hidden="true">
+        <span
+          className={`wb-thickness-dot ${isEraser ? 'is-eraser' : ''}`}
+          style={{
+            width: previewDotSize,
+            height: previewDotSize,
+            background: isEraser ? 'var(--surface)' : color,
+          }}
+        />
+      </span>
+      <input
+        type="range"
+        min={2}
+        max={10}
+        step={1}
+        value={safeWidth}
+        aria-label={isArabic ? 'سُمك الخط' : 'Brush stroke thickness'}
+        data-testid={testId}
+        onChange={(e) => onWidthChange(Number(e.target.value))}
+        className="wb-thickness-slider"
+      />
+      <bdi dir="ltr" className="xs mono tabular-nums strong wb-thickness-readout">
+        {safeWidth}px
+      </bdi>
+    </label>
+  );
+};
+
 export const WhiteboardTypingBar: React.FC<{
   draft: string;
   width: number;
@@ -536,6 +615,15 @@ export const WhiteboardTypingBar: React.FC<{
           className="wb-color-dot"
           style={{ background: color }}
         />
+        <BrushThicknessControl
+          width={width}
+          color={color}
+          isEraser={false}
+          isArabic={isArabic}
+          onWidthChange={onWidthChange}
+          testId="wb-typing-stroke-slider"
+          compact
+        />
       </div>
 
       <input
@@ -572,6 +660,163 @@ export const WhiteboardTypingBar: React.FC<{
         <span>{isArabic ? 'إضافة نص' : 'Add Text'}</span>
       </button>
     </form>
+  );
+};
+
+export const WhiteboardOverlayBar: React.FC<{
+  overlayTool: OverlayTool;
+  overlayColor: string;
+  overlayVisible: boolean;
+  overlayCount: number;
+  hasPinnable: boolean;
+  isArabic: boolean;
+  onToolChange: (tool: OverlayTool) => void;
+  onColorChange: (color: string) => void;
+  onToggleVisible: () => void;
+  onUndo: () => void;
+  onPinToBoard: () => void;
+  onClear: () => void;
+  onClose: () => void;
+}> = ({
+  overlayTool,
+  overlayColor,
+  overlayVisible,
+  overlayCount,
+  hasPinnable,
+  isArabic,
+  onToolChange,
+  onColorChange,
+  onToggleVisible,
+  onUndo,
+  onPinToBoard,
+  onClear,
+  onClose,
+}) => {
+  const tools: Array<{ id: OverlayTool; label: string; icon: React.ReactNode }> = [
+    { id: 'marker', label: isArabic ? 'قلم إبراز' : 'Glow Marker', icon: <Highlighter size={14} /> },
+    { id: 'box', label: isArabic ? 'مربع مفهوم' : 'Concept Box', icon: <Square size={14} /> },
+    { id: 'ring', label: isArabic ? 'دائرة تركيز' : 'Circle', icon: <Circle size={14} /> },
+    { id: 'spotlight', label: isArabic ? 'إضاءة تركيز' : 'Spotlight', icon: <Focus size={14} /> },
+  ];
+
+  return (
+    <div
+      className="wb-overlay-bar"
+      data-testid="wb-overlay-toolbar"
+      role="region"
+      aria-label={isArabic ? 'طبقة إبراز المفاهيم' : 'Concept highlight overlay'}
+    >
+      <div className="row" style={{ gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+        <span className="xs strong row" style={{ gap: 4, color: '#92400e', marginInlineEnd: 2 }}>
+          <Layers size={14} />
+          <span>{isArabic ? 'طبقة الإبراز:' : 'Highlight Overlay:'}</span>
+        </span>
+        {tools.map((item) => {
+          const active = overlayTool === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`wb-overlay-tool-btn ${active ? 'is-active' : ''}`}
+              aria-pressed={active}
+              data-testid={`wb-overlay-tool-${item.id}`}
+              onClick={() => onToolChange(item.id)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+
+        <span aria-hidden="true" style={{ width: 1, height: 20, background: 'var(--outline)', marginInline: 2 }} />
+
+        {OVERLAY_COLORS.map((sw) => {
+          const selected = overlayColor === sw;
+          return (
+            <button
+              key={sw}
+              type="button"
+              className={`wb-swatch-btn ${selected ? 'is-selected' : ''}`}
+              aria-label={`${isArabic ? 'لون الإبراز' : 'Highlight color'} ${sw}`}
+              aria-pressed={selected}
+              onClick={() => onColorChange(sw)}
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: '50%',
+                border: selected ? '2px solid var(--ink)' : '1px solid var(--outline)',
+                background: sw,
+                cursor: 'pointer',
+                padding: 0,
+              }}
+            />
+          );
+        })}
+      </div>
+
+      <div className="row" style={{ gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button
+          type="button"
+          className="btn btn-outline wb-toolbar-btn"
+          style={{ minHeight: 30, padding: '2px 8px', fontSize: 11, gap: 4 }}
+          aria-pressed={overlayVisible}
+          data-testid="wb-overlay-visibility-btn"
+          onClick={onToggleVisible}
+        >
+          {overlayVisible ? <Eye size={13} /> : <EyeOff size={13} />}
+          <span>{overlayVisible ? (isArabic ? 'إخفاء' : 'Hide') : (isArabic ? 'إظهار' : 'Show')}</span>
+        </button>
+        <button
+          type="button"
+          className="btn-icon wb-toolbar-btn"
+          style={{ width: 30, height: 30, minHeight: 30 }}
+          aria-label={isArabic ? 'تراجع عن الإبراز' : 'Undo highlight'}
+          title={isArabic ? 'تراجع عن الإبراز' : 'Undo highlight'}
+          disabled={overlayCount === 0}
+          data-testid="wb-overlay-undo-btn"
+          onClick={onUndo}
+        >
+          <Undo2 size={14} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline wb-toolbar-btn"
+          style={{ minHeight: 30, padding: '2px 8px', fontSize: 11, gap: 4 }}
+          disabled={!hasPinnable}
+          title={
+            isArabic
+              ? 'تثبيت علامات الإبراز على السبورة المشتركة لكل الطلاب'
+              : 'Pin marker, box & circle highlights permanently onto the shared board'
+          }
+          data-testid="wb-overlay-pin-btn"
+          onClick={onPinToBoard}
+        >
+          <Pin size={13} />
+          <span>{isArabic ? 'تثبيت للسبورة' : 'Pin to Board'}</span>
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline wb-toolbar-btn"
+          style={{ minHeight: 30, padding: '2px 8px', fontSize: 11, color: 'var(--secondary)' }}
+          disabled={overlayCount === 0}
+          data-testid="wb-overlay-clear-btn"
+          onClick={onClear}
+        >
+          <Trash2 size={13} />
+          <span>{isArabic ? 'مسح الطبقة' : 'Clear'}</span>
+        </button>
+        <button
+          type="button"
+          className="btn-icon wb-toolbar-btn"
+          style={{ width: 30, height: 30, minHeight: 30 }}
+          aria-label={isArabic ? 'إغلاق طبقة الإبراز' : 'Exit overlay mode'}
+          title={isArabic ? 'إغلاق طبقة الإبراز' : 'Exit overlay mode'}
+          onClick={onClose}
+        >
+          <X size={14} />
+        </button>
+      </div>
+    </div>
   );
 };
 

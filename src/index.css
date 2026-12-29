@@ -9381,3 +9381,120 @@ button.tutor-kpi-card {
   }
 }
 
+/* ==================== WHITEBOARD CONCEPT HIGHLIGHT OVERLAY ==================== */
+.wb-overlay-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.11);
+  flex-shrink: 0;
+}
+
+.wb-overlay-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 3px 9px;
+  border-radius: 9px;
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.wb-overlay-tool-btn.is-active {
+  background: #f59e0b;
+  color: #1f1300;
+  border-color: #d97706;
+  font-weight: 800;
+}
+
+.wb-overlay-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #f59e0b;
+  color: #1f1300;
+  font-size: 0.68rem;
+  font-weight: 900;
+}
+
+[data-theme='dark'] .wb-overlay-bar {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.5);
+}
+
+[data-theme='dark'] .wb-overlay-bar .xs.strong {
+  color: #fde68a !important;
+}
+
+/* ==================== WHITEBOARD BRUSH THICKNESS SLIDER ==================== */
+.wb-thickness-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 2px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--outline-soft);
+  background: var(--surface-variant);
+  margin-inline-start: 4px;
+  cursor: pointer;
+}
+
+.wb-thickness-control.is-compact {
+  min-height: 28px;
+  padding: 1px 7px;
+  margin-inline-start: 2px;
+  background: var(--surface);
+}
+
+.wb-thickness-preview-slot {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.wb-thickness-dot {
+  border-radius: 999px;
+  display: block;
+  transition: width 100ms ease, height 100ms ease, background 120ms ease;
+}
+
+.wb-thickness-dot.is-eraser {
+  border: 2px solid var(--ink);
+}
+
+.wb-thickness-slider {
+  width: 82px;
+  height: 20px;
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.wb-thickness-control.is-compact .wb-thickness-slider {
+  width: 68px;
+}
+
+.wb-thickness-readout {
+  min-width: 28px;
+  text-align: end;
+  color: var(--ink);
+}
