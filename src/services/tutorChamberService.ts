@@ -946,10 +946,10 @@ export async function countMyExistingAttempts(chamberId: string, quizId: string,
 export async function fetchTutorAudioStatus(): Promise<{ provider: string; configured: boolean }> {
   try {
     const res = await fetch('/api/tutor/audio-status', { cache: 'no-store' });
-    if (!res.ok) return { provider: 'p2p', configured: true };
+    if (!res.ok) return { provider: 'agora', configured: false };
     return (await res.json()) as { provider: string; configured: boolean };
   } catch {
-    return { provider: 'p2p', configured: true };
+    return { provider: 'agora', configured: false };
   }
 }
 
@@ -961,7 +961,10 @@ export async function startServerLiveSession(params: {
 }): Promise<{
   audioConfigured: boolean;
   provider?: string;
-  iceServers?: RTCIceServer[];
+  appId?: string;
+  channelName?: string;
+  uid?: string;
+  token?: string | null;
   message?: string;
   error?: string;
 }> {
@@ -977,7 +980,10 @@ export async function startServerLiveSession(params: {
   return (await res.json()) as {
     audioConfigured: boolean;
     provider?: string;
-    iceServers?: RTCIceServer[];
+    appId?: string;
+    channelName?: string;
+    uid?: string;
+    token?: string | null;
     message?: string;
     error?: string;
   };
@@ -989,7 +995,10 @@ export async function fetchAudioJoinToken(params: {
 }): Promise<{
   audioConfigured: boolean;
   provider?: string;
-  iceServers?: RTCIceServer[];
+  appId?: string;
+  channelName?: string;
+  uid?: string;
+  token?: string | null;
   code?: string;
   error?: string;
 }> {
@@ -1005,7 +1014,10 @@ export async function fetchAudioJoinToken(params: {
   return (await res.json()) as {
     audioConfigured: boolean;
     provider?: string;
-    iceServers?: RTCIceServer[];
+    appId?: string;
+    channelName?: string;
+    uid?: string;
+    token?: string | null;
     code?: string;
     error?: string;
   };

@@ -1,11 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  DEFAULT_P2P_ICE_SERVERS,
-  createP2PAudioClient,
-  isValidRtcSignalType,
-  type P2PAudioClient,
-} from '../../utils/p2pAudioClient';
+import AgoraRTC, {
+  type IAgoraRTCClient,
+  type IMicrophoneAudioTrack,
+} from 'agora-rtc-sdk-ng';
 import {
   Hand,
   Headphones,
@@ -104,9 +102,11 @@ export const LiveClassroomStage: React.FC<{
   const [ending, setEnding] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const audioClientRef = useRef<P2PAudioClient | null>(null);
-  const presenceRef = useRef<ClassroomPresenceUser[]>([]);
-  const audioElsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const agoraClientRef = useRef<IAgoraRTCClient | null>(null);
+  const localTrackRef = useRef<IMicrophoneAudioTrack | null>(null);
+  const mutedRef = useRef(!isManager);
+  const speakingRef = useRef(false);
+  const lastSpeakSentRef = useRef(0);
   const remoteUpdateRef = useRef(false);
   const notesTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
@@ -122,6 +122,10 @@ export const LiveClassroomStage: React.FC<{
   useEffect(() => {
     latestStateRef.current = { sharedNotes, strokes, studentCanWrite, openMic, activeQuizId };
   }, [sharedNotes, strokes, studentCanWrite, openMic, activeQuizId]);
+
+  useEffect(() => {
+    mutedRef.current = muted;
+  }, [muted]);
 
   const canWrite = isManager || studentCanWrite;
   const canSpeak = isManager || openMic || allowedSpeakers.includes(currentUid);
@@ -139,22 +143,16 @@ export const LiveClassroomStage: React.FC<{
     }
   }, []);
 
-  // Cleanup hidden audio elements
-  const clearAudioEls = useCallback(() => {
-    for (const el of audioElsRef.current.values()) {
-      try {
-        el.srcObject = null;
-        el.remove();
-      } catch {
-        // ignore
-      }
+  const setLocalMicMuted = useCallback((nextMuted: boolean) => {
+    mutedRef.current = nextMuted;
+    setMuted(nextMuted);
+    const track = localTrackRef.current;
+    if (track) {
+      void track.setEnabled(!nextMuted).catch(() => {});
     }
-    audioElsRef.current.clear();
-  }, []);
-
-  const syncAudioPeers = useCallback((users: ClassroomPresenceUser[]) => {
-    presenceRef.current = users;
-    audioClientRef.current?.syncPeers(users.map((u) => u.uid));
+    if (nextMuted && speakingRef.current) {
+      speakingRef.current = false;
+    }
   }, []);
 
   // WebSocket real-time relay for notes, whiteboard strokes, hands, presence, and chat
@@ -211,7 +209,6 @@ export const LiveClassroomStage: React.FC<{
             if (Array.isArray(msg.users)) {
               const nextUsers = msg.users as ClassroomPresenceUser[];
               setPresence(nextUsers);
-              syncAudioPeers(nextUsers);
               for (const u of nextUsers) {
                 attendeesRef.current.add(u.displayName);
               }
@@ -220,18 +217,10 @@ export const LiveClassroomStage: React.FC<{
             if (Array.isArray(msg.users)) {
               const nextUsers = msg.users as ClassroomPresenceUser[];
               setPresence(nextUsers);
-              syncAudioPeers(nextUsers);
               for (const u of nextUsers) {
                 attendeesRef.current.add(u.displayName);
               }
             }
-          } else if (t === 'rtc:signal' && isValidRtcSignalType(msg.signalType)) {
-            void audioClientRef.current?.handleSignal({
-              fromUid: String(msg.fromUid || ''),
-              signalType: msg.signalType,
-              sdp: msg.sdp,
-              candidate: msg.candidate,
-            });
           } else if (t === 'stroke:add' && msg.stroke) {
             setStrokes((prev) => applyStrokeAdd(prev, msg.stroke as BoardStroke));
             dirtyRef.current = true;
@@ -252,24 +241,18 @@ export const LiveClassroomStage: React.FC<{
           } else if (t === 'openMic:update') {
             setOpenMic(Boolean(msg.enabled));
             if (Array.isArray(msg.users)) {
-              const nextUsers = msg.users as ClassroomPresenceUser[];
-              setPresence(nextUsers);
-              syncAudioPeers(nextUsers);
+              setPresence(msg.users as ClassroomPresenceUser[]);
             }
           } else if (t === 'stage:update') {
             setAllowedSpeakers(Array.isArray(msg.allowedSpeakers) ? msg.allowedSpeakers : []);
             if (Array.isArray(msg.users)) {
-              const nextUsers = msg.users as ClassroomPresenceUser[];
-              setPresence(nextUsers);
-              syncAudioPeers(nextUsers);
+              setPresence(msg.users as ClassroomPresenceUser[]);
             }
           } else if (t === 'audio:mute-all' && !isManager) {
-            setMuted(true);
-            audioClientRef.current?.setMuted(true);
+            setLocalMicMuted(true);
             toast(isArabic ? 'كتم المعلم جميع المايكات.' : 'The tutor muted all microphones.', 'info');
           } else if (t === 'audio:force-mute' && msg.targetUid === currentUid) {
-            setMuted(true);
-            audioClientRef.current?.setMuted(true);
+            setLocalMicMuted(true);
           } else if (t === 'quiz:push') {
             setActiveQuizId(String(msg.quizId || ''));
           } else if (t === 'chat:message' && msg.entry) {
@@ -308,77 +291,98 @@ export const LiveClassroomStage: React.FC<{
       }
       wsRef.current = null;
     };
-  }, [chamber.id, session.id, displayName, currentUid, isManager, isArabic, onExit, toast, syncAudioPeers]);
+  }, [chamber.id, session.id, displayName, currentUid, isManager, isArabic, onExit, toast, setLocalMicMuted]);
 
-  // Built-in free peer-to-peer WebRTC audio (signaled via TutorRoomDO WebSocket)
+  // Agora RTC audio-only SFU (10,000 free min/month, no credit card required)
   useEffect(() => {
     let cancelled = false;
 
     const connectAudio = async () => {
       setAudioStatus('CONNECTING');
-      let iceServers: RTCIceServer[] = DEFAULT_P2P_ICE_SERVERS;
       try {
         const res = await fetchAudioJoinToken({ chamberId: chamber.id, sessionId: session.id });
         if (cancelled) return;
-        if (Array.isArray(res.iceServers) && res.iceServers.length > 0) {
-          iceServers = res.iceServers;
+        if (!res.audioConfigured || !res.appId || !res.channelName) {
+          setAudioStatus('UNCONFIGURED');
+          setAudioMessage(res.error || copy.audioSetupNote);
+          return;
         }
-      } catch {
-        // Fall back to default public STUN servers while WS auth enforces membership
-      }
-      if (cancelled) return;
 
-      const client = createP2PAudioClient({
-        selfUid: currentUid,
-        iceServers,
-        startAudioOff: !isManager,
-        sendSignal: (signal) => {
-          sendWs(signal as unknown as Record<string, unknown>);
-        },
-        onRemoteTrack: (peerUid, stream) => {
-          let el = audioElsRef.current.get(peerUid);
-          if (!el) {
-            el = document.createElement('audio');
-            el.autoplay = true;
-            el.setAttribute('playsinline', 'true');
-            document.body.appendChild(el);
-            audioElsRef.current.set(peerUid, el);
+        AgoraRTC.setLogLevel(3);
+        const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
+        agoraClientRef.current = client;
+
+        client.on('user-published', async (user, mediaType) => {
+          if (cancelled || mediaType !== 'audio') return;
+          try {
+            await client.subscribe(user, mediaType);
+            user.audioTrack?.play();
+          } catch {
+            // Remote user left before subscribe finished
           }
-          el.srcObject = stream;
-          el.play().catch(() => {});
-        },
-        onRemoteTrackEnded: (peerUid) => {
-          const el = audioElsRef.current.get(peerUid);
-          if (el) {
-            el.srcObject = null;
-            el.remove();
-            audioElsRef.current.delete(peerUid);
+        });
+
+        client.on('volume-indicator', (volumes) => {
+          if (cancelled) return;
+          const selfUid = String(res.uid || currentUid);
+          const mine = volumes.find((v) => String(v.uid) === selfUid);
+          const isSpeakingNow = !mutedRef.current && Boolean(mine && mine.level >= 8);
+          const now = Date.now();
+          if (isSpeakingNow !== speakingRef.current && now - lastSpeakSentRef.current >= 900) {
+            speakingRef.current = isSpeakingNow;
+            lastSpeakSentRef.current = now;
+            sendWs({ type: 'audio:state', muted: mutedRef.current, speaking: isSpeakingNow });
           }
-        },
-      });
+        });
 
-      audioClientRef.current = client;
-
-      const pubResult = await client.startLocalMic();
-      if (cancelled) {
-        client.destroy();
-        return;
-      }
-
-      // Connect to everyone already in the room
-      syncAudioPeers(presenceRef.current);
-
-      if (pubResult === 'published') {
-        setAudioStatus('CONNECTED');
-        setMuted(!isManager);
-      } else {
-        setAudioStatus('LISTEN_ONLY');
-        setMuted(true);
-        setAudioMessage(
-          isArabic
-            ? 'لم يتم منح إذن الميكروفون — أنت الآن في وضع الاستماع.'
-            : 'Mic permission unavailable — joined in Listen-Only mode.',
+        await client.join(
+          res.appId,
+          res.channelName,
+          res.token ?? null,
+          res.uid || currentUid,
         );
+        if (cancelled) {
+          await client.leave().catch(() => {});
+          return;
+        }
+
+        client.enableAudioVolumeIndicator();
+
+        try {
+          const micTrack = await AgoraRTC.createMicrophoneAudioTrack({
+            encoderConfig: 'speech_standard',
+            AEC: true,
+            ANS: true,
+            AGC: true,
+          });
+          if (cancelled) {
+            micTrack.stop();
+            micTrack.close();
+            await client.leave().catch(() => {});
+            return;
+          }
+          localTrackRef.current = micTrack;
+          await micTrack.setEnabled(isManager);
+          await client.publish([micTrack]);
+          setAudioStatus('CONNECTED');
+          setMuted(!isManager);
+          mutedRef.current = !isManager;
+        } catch {
+          // Graceful Listen-Only fallback when mic permission is denied or unavailable
+          setAudioStatus('LISTEN_ONLY');
+          setMuted(true);
+          mutedRef.current = true;
+          setAudioMessage(
+            isArabic
+              ? 'لم يتم منح إذن الميكروفون — أنت الآن في وضع الاستماع.'
+              : 'Mic permission unavailable — joined in Listen-Only mode.',
+          );
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setAudioStatus('ERROR');
+          setAudioMessage(err instanceof Error ? err.message : copy.audioSetupNote);
+        }
       }
     };
 
@@ -386,10 +390,22 @@ export const LiveClassroomStage: React.FC<{
 
     return () => {
       cancelled = true;
-      clearAudioEls();
-      const client = audioClientRef.current;
-      audioClientRef.current = null;
-      client?.destroy();
+      const track = localTrackRef.current;
+      localTrackRef.current = null;
+      if (track) {
+        try {
+          track.stop();
+          track.close();
+        } catch {
+          // ignore
+        }
+      }
+      const client = agoraClientRef.current;
+      agoraClientRef.current = null;
+      if (client) {
+        client.removeAllListeners();
+        client.leave().catch(() => {});
+      }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chamber.id, session.id]);
@@ -468,8 +484,7 @@ export const LiveClassroomStage: React.FC<{
       return;
     }
     const nextMuted = !muted;
-    setMuted(nextMuted);
-    audioClientRef.current?.setMuted(nextMuted);
+    setLocalMicMuted(nextMuted);
     sendWs({ type: 'audio:state', muted: nextMuted, speaking: false });
   };
 

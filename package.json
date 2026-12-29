@@ -13,6 +13,7 @@
     "@daily-co/daily-js": "^0.96.0",
     "@google/genai": "^3.6.1",
     "@types/ws": "^8.18.2",
+    "agora-rtc-sdk-ng": "^4.25.0",
     "express": "^5.1.0",
     "firebase": "^11.8.0",
     "konva": "^10.14.0",

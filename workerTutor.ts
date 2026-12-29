@@ -13,9 +13,11 @@ import {
 } from './src/utils/tutorChamber.ts';
 
 import {
-  DEFAULT_P2P_ICE_SERVERS,
-  isValidRtcSignalType,
-} from './src/utils/p2pAudioClient.ts';
+  buildAgoraRtcToken006,
+  sanitizeAgoraChannelName,
+} from './src/utils/agoraToken.ts';
+
+type SecretBinding = string | { get?: () => Promise<string | null> } | undefined;
 
 interface DurableObjectStubLike {
   fetch: (request: Request | string, init?: RequestInit) => Promise<Response>;
@@ -27,6 +29,8 @@ export interface DurableObjectNamespaceLike {
 }
 
 export interface TutorWorkerEnv {
+  AGORA_APP_ID?: SecretBinding;
+  AGORA_APP_CERTIFICATE?: SecretBinding;
   TUTOR_ROOM_DO?: DurableObjectNamespaceLike;
 }
 
@@ -107,7 +111,39 @@ const GOOGLE_JWKS_URL =
 
 let cachedJwks: { keys: GoogleJwk[]; expiresAtMs: number } | null = null;
 
-// Built-in WebRTC audio uses STUN servers and targeted rtc:signal relay via TutorRoomDO.
+async function resolveSecretValue(binding: SecretBinding): Promise<string> {
+  if (!binding) return '';
+  if (typeof binding === 'string') return binding.trim();
+  if (typeof binding === 'object' && typeof binding.get === 'function') {
+    try {
+      const val = await binding.get();
+      return String(val || '').trim();
+    } catch {
+      return '';
+    }
+  }
+  return '';
+}
+
+async function resolveEnvSecret(env: TutorWorkerEnv, key: keyof TutorWorkerEnv): Promise<string> {
+  const fromEnv = await resolveSecretValue(env?.[key] as SecretBinding);
+  if (fromEnv) return fromEnv;
+  const procEnv = (globalThis as any)?.process?.env;
+  if (procEnv?.[key]) {
+    return String(procEnv[key]).trim();
+  }
+  return '';
+}
+
+async function resolveAgoraCreds(
+  env: TutorWorkerEnv,
+): Promise<{ appId: string; appCertificate: string }> {
+  const [appId, appCertificate] = await Promise.all([
+    resolveEnvSecret(env, 'AGORA_APP_ID'),
+    resolveEnvSecret(env, 'AGORA_APP_CERTIFICATE'),
+  ]);
+  return { appId, appCertificate };
+}
 
 function isSameOriginHost(request: Request): boolean {
   const origin = request.headers.get('origin') || '';
@@ -256,9 +292,7 @@ function extractBearerToken(request: Request): string {
   return authHeader.slice(7).trim();
 }
 
-function defaultIceServers() {
-  return DEFAULT_P2P_ICE_SERVERS;
-}
+// Agora audio tokens are signed via Web Crypto HMAC-SHA256 (buildAgoraRtcToken006).
 
 function randomShortId(): string {
   const bytes = new Uint8Array(3);
@@ -336,7 +370,7 @@ async function verifyChamberAccessViaFirestore(
   }
 }
 
-// Built-in WebRTC signaling is relayed directly over TutorRoomDO WebSockets.
+// Agora audio joins directly via agora-rtc-sdk-ng; TutorRoomDO handles live classroom sync.
 
 async function parseJsonBody(request: Request): Promise<Record<string, any>> {
   try {
@@ -394,9 +428,11 @@ export async function handleTutorWorkerRequest(
   }
 
   if (url.pathname === '/api/tutor/audio-status' && request.method === 'GET') {
+    const creds = await resolveAgoraCreds(env);
     return tutorJsonResponse(request, {
-      provider: 'p2p',
-      configured: true,
+      provider: 'agora',
+      configured: Boolean(creds.appId),
+      tokenSecured: Boolean(creds.appId && creds.appCertificate),
       realtimeRelay: Boolean(env?.TUTOR_ROOM_DO),
     });
   }
@@ -449,10 +485,31 @@ export async function handleTutorWorkerRequest(
         .catch(() => {});
     }
 
+    const creds = await resolveAgoraCreds(env);
+    if (!creds.appId) {
+      return tutorJsonResponse(request, {
+        audioConfigured: false,
+        provider: 'agora',
+        code: 'AUDIO_NOT_CONFIGURED',
+        message:
+          'Live notes, whiteboard & chat are active. Add AGORA_APP_ID (and optional AGORA_APP_CERTIFICATE) in Worker Secrets to enable Agora audio (10,000 free min/month, no card).',
+      });
+    }
+
+    const channelName = sanitizeAgoraChannelName(chamberId, sessionId);
+    const token = await buildAgoraRtcToken006({
+      appId: creds.appId,
+      appCertificate: creds.appCertificate,
+      channelName,
+      uid: user.uid,
+    });
     return tutorJsonResponse(request, {
       audioConfigured: true,
-      provider: 'p2p',
-      iceServers: defaultIceServers(),
+      provider: 'agora',
+      appId: creds.appId,
+      channelName,
+      uid: user.uid,
+      token,
     });
   }
 
@@ -489,10 +546,34 @@ export async function handleTutorWorkerRequest(
       );
     }
 
+    const creds = await resolveAgoraCreds(env);
+    if (!creds.appId) {
+      return tutorJsonResponse(
+        request,
+        {
+          audioConfigured: false,
+          provider: 'agora',
+          code: 'AUDIO_NOT_CONFIGURED',
+          error: 'AGORA_APP_ID is not configured in Worker Secrets yet.',
+        },
+        503,
+      );
+    }
+
+    const channelName = sanitizeAgoraChannelName(chamberId, sessionId);
+    const token = await buildAgoraRtcToken006({
+      appId: creds.appId,
+      appCertificate: creds.appCertificate,
+      channelName,
+      uid: user.uid,
+    });
     return tutorJsonResponse(request, {
       audioConfigured: true,
-      provider: 'p2p',
-      iceServers: defaultIceServers(),
+      provider: 'agora',
+      appId: creds.appId,
+      channelName,
+      uid: user.uid,
+      token,
       role: access.role,
     });
   }
@@ -985,42 +1066,6 @@ export class TutorRoomDO {
       meta.speaking = !meta.muted && Boolean(msg.speaking);
       ws.serializeAttachment(meta);
       this.broadcast({ type: 'presence:update', users: this.buildPresence(room) });
-      return;
-    }
-
-    if (type === 'rtc:signal') {
-      const targetUid = String(msg.targetUid || '').trim();
-      if (!VALID_ID_RE.test(targetUid) || targetUid === meta.uid) return;
-      if (!isValidRtcSignalType(msg.signalType)) return;
-
-      const forwardPayload: Record<string, unknown> = {
-        type: 'rtc:signal',
-        fromUid: meta.uid,
-        signalType: msg.signalType,
-      };
-      if (msg.signalType === 'candidate' && msg.candidate && typeof msg.candidate === 'object') {
-        forwardPayload.candidate = msg.candidate;
-      } else if (
-        (msg.signalType === 'offer' || msg.signalType === 'answer') &&
-        msg.sdp &&
-        typeof msg.sdp === 'object'
-      ) {
-        forwardPayload.sdp = msg.sdp;
-      } else {
-        return;
-      }
-
-      const encoded = JSON.stringify(forwardPayload);
-      for (const clientWs of this.ctx.getWebSockets()) {
-        const cm = this.getMeta(clientWs);
-        if (cm && cm.uid === targetUid) {
-          try {
-            clientWs.send(encoded);
-          } catch {
-            // Socket closing
-          }
-        }
-      }
       return;
     }
 

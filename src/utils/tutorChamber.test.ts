@@ -16,7 +16,14 @@ import {
   serializeBoardSnapshot,
   validateChamberInput,
 } from './tutorChamber';
-import { isValidRtcSignalType, shouldInitiateOffer } from './p2pAudioClient';
+import {
+  AGORA_PRIVILEGE_JOIN_CHANNEL,
+  AGORA_PRIVILEGE_PUBLISH_AUDIO,
+  buildAgoraRtcToken006,
+  crc32Unsigned,
+  decodeAgoraToken006,
+  sanitizeAgoraChannelName,
+} from './agoraToken';
 import type { BoardStroke, TutorEnrollment, TutorLesson, TutorQuiz, TutorQuizSubmission } from '../types/tutor';
 
 test('join code generation, normalization, validation, and invite URLs work reliably', () => {
@@ -161,14 +168,39 @@ test('Cloudflare Worker serves /api/tutor/* with strict same-origin CORS and aut
     {},
   );
   assert.equal(statusOff.status, 200);
-  assert.deepEqual(await statusOff.json(), { provider: 'p2p', configured: true, realtimeRelay: false });
+  assert.deepEqual(await statusOff.json(), {
+    provider: 'agora',
+    configured: false,
+    tokenSecured: false,
+    realtimeRelay: false,
+  });
 
   const statusOn = await handleWorkerRequest(
     new Request('https://lingoclub.example/api/tutor/audio-status', { method: 'GET' }),
-    {},
+    { AGORA_APP_ID: '0123456789abcdef0123456789abcdef' },
   );
   assert.equal(statusOn.status, 200);
-  assert.deepEqual(await statusOn.json(), { provider: 'p2p', configured: true, realtimeRelay: false });
+  assert.deepEqual(await statusOn.json(), {
+    provider: 'agora',
+    configured: true,
+    tokenSecured: false,
+    realtimeRelay: false,
+  });
+
+  const statusSecured = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/tutor/audio-status', { method: 'GET' }),
+    {
+      AGORA_APP_ID: '0123456789abcdef0123456789abcdef',
+      AGORA_APP_CERTIFICATE: 'fedcba9876543210fedcba9876543210',
+    },
+  );
+  assert.equal(statusSecured.status, 200);
+  assert.deepEqual(await statusSecured.json(), {
+    provider: 'agora',
+    configured: true,
+    tokenSecured: true,
+    realtimeRelay: false,
+  });
 
   const badId = await handleWorkerRequest(
     new Request('https://lingoclub.example/api/tutor/session/token', {
@@ -191,16 +223,69 @@ test('Cloudflare Worker serves /api/tutor/* with strict same-origin CORS and aut
   assert.equal(unauth.status, 401);
 });
 
-test('P2P WebRTC helpers choose deterministic offer initiator and validate signal types', () => {
-  assert.equal(shouldInitiateOffer('alice', 'bob'), true);
-  assert.equal(shouldInitiateOffer('bob', 'alice'), false);
-  assert.equal(shouldInitiateOffer('alice', 'alice'), false);
-  assert.equal(shouldInitiateOffer('', 'bob'), false);
+test('Agora AccessToken v006 builder packs valid channel CRC, UID CRC, privileges, and HMAC-SHA256 signature', async () => {
+  const appId = '970CA35de60c44645bbae8a215061b33';
+  const appCertificate = '5CFd2fd1755d40ecb72977518be15d3b';
+  const channelName = sanitizeAgoraChannelName('ch_ABC', 'ses_123');
+  assert.equal(channelName, 'lc-ch_abc-ses_123');
+  assert.ok(sanitizeAgoraChannelName('a'.repeat(50), 'b'.repeat(50)).length <= 64);
 
-  assert.equal(isValidRtcSignalType('offer'), true);
-  assert.equal(isValidRtcSignalType('answer'), true);
-  assert.equal(isValidRtcSignalType('candidate'), true);
-  assert.equal(isValidRtcSignalType('evil'), false);
+  // Testing mode (no certificate) returns null so SDK joins with token=null
+  assert.equal(
+    await buildAgoraRtcToken006({ appId, appCertificate: '', channelName, uid: 'u1' }),
+    null,
+  );
+
+  const token = await buildAgoraRtcToken006({
+    appId,
+    appCertificate,
+    channelName,
+    uid: 'user_firebase_42',
+    expireSeconds: 3600,
+    salt: 123456,
+    nowSec: 1_700_000_000,
+  });
+  assert.ok(token && token.startsWith(`006${appId}`));
+
+  const decoded = decodeAgoraToken006(token);
+  const enc = new TextEncoder();
+  assert.equal(decoded.version, '006');
+  assert.equal(decoded.appId, appId);
+  assert.equal(decoded.salt, 123456);
+  assert.equal(decoded.ts, 1_700_086_400);
+  assert.equal(decoded.crcChannel, crc32Unsigned(enc.encode(channelName)));
+  assert.equal(decoded.crcUid, crc32Unsigned(enc.encode('user_firebase_42')));
+  assert.equal(decoded.privileges[AGORA_PRIVILEGE_JOIN_CHANNEL], 1_700_003_600);
+  assert.equal(decoded.privileges[AGORA_PRIVILEGE_PUBLISH_AUDIO], 1_700_003_600);
+
+  // Verify HMAC-SHA256 signature round-trip matches Agora v006 signing order
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(appCertificate),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['verify'],
+  );
+  const appBytes = enc.encode(appId);
+  const chBytes = enc.encode(channelName);
+  const uidBytes = enc.encode('user_firebase_42');
+  const toSign = new Uint8Array(
+    appBytes.length + chBytes.length + uidBytes.length + decoded.rawMessage.length,
+  );
+  let off = 0;
+  toSign.set(appBytes, off);
+  off += appBytes.length;
+  toSign.set(chBytes, off);
+  off += chBytes.length;
+  toSign.set(uidBytes, off);
+  off += uidBytes.length;
+  toSign.set(decoded.rawMessage, off);
+  const sigBuf = decoded.signature.buffer.slice(
+    decoded.signature.byteOffset,
+    decoded.signature.byteOffset + decoded.signature.byteLength,
+  ) as ArrayBuffer;
+  const sigValid = await crypto.subtle.verify('HMAC', key, sigBuf, toSign);
+  assert.equal(sigValid, true);
 });
 
 test('Cloudflare Worker /ws/tutor enforces upgrade/origin/ID guards and TutorRoomDO relays authorized events', async () => {
@@ -342,31 +427,6 @@ test('Cloudflare Worker /ws/tutor enforces upgrade/origin/ID guards and TutorRoo
   await roomDo.webSocketMessage(tutorWs, JSON.stringify({ type: 'studentWrite:toggle', enabled: true }));
   await roomDo.webSocketMessage(studentWs, JSON.stringify({ type: 'note:patch', sharedNotes: 'Hi!' }));
   assert.ok(tutorWs.sent.some((m) => m.includes('Hi!')));
-
-  // Targeted rtc:signal relays ONLY to targetUid (never to sender or bystanders)
-  const bystanderWs = makeSocket({
-    chamberId: 'ch_1',
-    sessionId: 'ses_1',
-    uid: 's2',
-    displayName: 'Omar',
-    role: 'STUDENT',
-    muted: true,
-    speaking: false,
-  });
-  await roomDo.webSocketMessage(
-    tutorWs,
-    JSON.stringify({
-      type: 'rtc:signal',
-      targetUid: 's1',
-      signalType: 'offer',
-      sdp: { type: 'offer', sdp: 'v=0-fake-offer' },
-    }),
-  );
-  assert.ok(
-    studentWs.sent.some((m) => m.includes('rtc:signal') && m.includes('v=0-fake-offer') && m.includes('"fromUid":"t1"')),
-  );
-  assert.equal(bystanderWs.sent.length, 0);
-  assert.equal(tutorWs.sent.some((m) => m.includes('v=0-fake-offer')), false);
 
   // End broadcasts session:ended and closes sockets
   const endRes = await roomDo.fetch(new Request('https://do.internal/end', { method: 'POST' }));
