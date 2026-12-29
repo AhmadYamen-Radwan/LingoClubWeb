@@ -131,3 +131,211 @@ test('validateChamberInput enforces minimum title length', () => {
     assert.equal(valid.title, 'Evening B1 Club');
   }
 });
+
+test('Cloudflare Worker serves /api/tutor/* with strict same-origin CORS and auth checks', async () => {
+  const { handleWorkerRequest } = await import('../../worker.ts');
+
+  const preflightEvil = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/tutor/session/start', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example', Host: 'lingoclub.example' },
+    }),
+    {},
+  );
+  assert.equal(preflightEvil.status, 204);
+  assert.equal(preflightEvil.headers.get('Access-Control-Allow-Origin'), null);
+  assert.match(String(preflightEvil.headers.get('Access-Control-Allow-Headers')), /Authorization/i);
+
+  const preflightSame = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/tutor/session/start', {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://lingoclub.example', Host: 'lingoclub.example' },
+    }),
+    {},
+  );
+  assert.equal(preflightSame.headers.get('Access-Control-Allow-Origin'), 'https://lingoclub.example');
+
+  const statusOff = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/tutor/audio-status', { method: 'GET' }),
+    {},
+  );
+  assert.equal(statusOff.status, 200);
+  assert.deepEqual(await statusOff.json(), { provider: 'daily', configured: false, realtimeRelay: false });
+
+  const statusOn = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/tutor/audio-status', { method: 'GET' }),
+    { DAILY_API_KEY: 'test-key-present' },
+  );
+  assert.equal(statusOn.status, 200);
+  assert.deepEqual(await statusOn.json(), { provider: 'daily', configured: true, realtimeRelay: false });
+
+  const badId = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/tutor/session/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chamberId: 'bad/id', sessionId: 'ses_1' }),
+    }),
+    {},
+  );
+  assert.equal(badId.status, 400);
+
+  const unauth = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/tutor/session/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chamberId: 'ch_123', sessionId: 'ses_123' }),
+    }),
+    {},
+  );
+  assert.equal(unauth.status, 401);
+});
+
+test('Cloudflare Worker /ws/tutor enforces upgrade/origin/ID guards and TutorRoomDO relays authorized events', async () => {
+  const { handleWorkerRequest, TutorRoomDO } = await import('../../worker.ts');
+
+  const noUpgrade = await handleWorkerRequest(
+    new Request('https://lingoclub.example/ws/tutor?chamberId=ch_1&sessionId=ses_1'),
+    {},
+  );
+  assert.equal(noUpgrade.status, 426);
+
+  const badOrigin = await handleWorkerRequest(
+    new Request('https://lingoclub.example/ws/tutor?chamberId=ch_1&sessionId=ses_1', {
+      headers: { Upgrade: 'websocket', Origin: 'https://evil.example', Host: 'lingoclub.example' },
+    }),
+    {},
+  );
+  assert.equal(badOrigin.status, 403);
+
+  const badRoom = await handleWorkerRequest(
+    new Request('https://lingoclub.example/ws/tutor?chamberId=bad/id&sessionId=ses_1', {
+      headers: { Upgrade: 'websocket', Origin: 'https://lingoclub.example', Host: 'lingoclub.example' },
+    }),
+    {},
+  );
+  assert.equal(badRoom.status, 400);
+
+  const noBinding = await handleWorkerRequest(
+    new Request('https://lingoclub.example/ws/tutor?chamberId=ch_1&sessionId=ses_1', {
+      headers: { Upgrade: 'websocket', Origin: 'https://lingoclub.example', Host: 'lingoclub.example' },
+    }),
+    {},
+  );
+  assert.equal(noBinding.status, 503);
+
+  // Exercise TutorRoomDO directly with in-memory storage & mock WebSockets
+  const kv = new Map<string, unknown>();
+  const sockets: Array<{
+    sent: string[];
+    closed: boolean;
+    attachment: unknown;
+    send: (d: string) => void;
+    close: () => void;
+    serializeAttachment: (v: unknown) => void;
+    deserializeAttachment: () => unknown;
+  }> = [];
+  const makeSocket = (attachment: unknown) => {
+    const s = {
+      sent: [] as string[],
+      closed: false,
+      attachment,
+      send(d: string) {
+        s.sent.push(d);
+      },
+      close() {
+        s.closed = true;
+      },
+      serializeAttachment(v: unknown) {
+        s.attachment = v;
+      },
+      deserializeAttachment() {
+        return s.attachment;
+      },
+    };
+    sockets.push(s);
+    return s;
+  };
+
+  const roomDo = new TutorRoomDO(
+    {
+      acceptWebSocket: () => {},
+      getWebSockets: () => sockets,
+      storage: {
+        get: async <T = unknown>(k: string) => kv.get(k) as T | undefined,
+        put: async (k: string, v: unknown) => {
+          kv.set(k, v);
+        },
+        delete: async (k: string) => kv.delete(k),
+      },
+    },
+    {},
+  );
+
+  const initRes = await roomDo.fetch(
+    new Request('https://do.internal/init', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chamberId: 'ch_1',
+        sessionId: 'ses_1',
+        initialNotes: 'Welcome class!',
+        studentCanWrite: false,
+      }),
+    }),
+  );
+  assert.equal(initRes.status, 200);
+
+  const tutorWs = makeSocket({
+    chamberId: 'ch_1',
+    sessionId: 'ses_1',
+    uid: 't1',
+    displayName: 'Tutor',
+    role: 'TUTOR',
+    muted: false,
+    speaking: false,
+  });
+  const studentWs = makeSocket({
+    chamberId: 'ch_1',
+    sessionId: 'ses_1',
+    uid: 's1',
+    displayName: 'Amina',
+    role: 'STUDENT',
+    muted: true,
+    speaking: false,
+  });
+
+  // Student blocked when studentCanWrite is false
+  await roomDo.webSocketMessage(
+    studentWs,
+    JSON.stringify({
+      type: 'stroke:add',
+      stroke: { id: 'st_s', tool: 'pen', color: '#563AE4', width: 4, points: [1, 2, 3, 4] },
+    }),
+  );
+  assert.match(studentWs.sent[0], /WRITE_LOCKED/);
+  assert.equal(tutorWs.sent.length, 0);
+
+  // Tutor stroke broadcasts to student
+  await roomDo.webSocketMessage(
+    tutorWs,
+    JSON.stringify({
+      type: 'stroke:add',
+      stroke: { id: 'st_t', tool: 'pen', color: '#563AE4', width: 4, points: [10, 20, 30, 40] },
+    }),
+  );
+  assert.match(studentWs.sent[1], /st_t/);
+
+  // Tutor unlocks student writing -> student notes broadcast to tutor
+  await roomDo.webSocketMessage(tutorWs, JSON.stringify({ type: 'studentWrite:toggle', enabled: true }));
+  await roomDo.webSocketMessage(studentWs, JSON.stringify({ type: 'note:patch', sharedNotes: 'Hi!' }));
+  assert.ok(tutorWs.sent.some((m) => m.includes('Hi!')));
+
+  // End broadcasts session:ended and closes sockets
+  const endRes = await roomDo.fetch(new Request('https://do.internal/end', { method: 'POST' }));
+  assert.equal(endRes.status, 200);
+  assert.ok(studentWs.sent.some((m) => m.includes('session:ended')));
+  assert.equal(studentWs.closed, true);
+  assert.equal(kv.size, 0);
+});
+
+

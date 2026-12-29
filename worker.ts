@@ -6,6 +6,14 @@ import {
   mergeUniqueGeneratedQuestions,
   normalizeGeneratedQuizQuestion,
 } from './src/utils/quizGeneratorHelpers.ts';
+import {
+  TutorRoomDO,
+  handleTutorWebSocketUpgrade,
+  handleTutorWorkerRequest,
+  type DurableObjectNamespaceLike,
+} from './workerTutor.ts';
+
+export { TutorRoomDO };
 
 type SecretBinding = string | { get?: () => Promise<string | null> } | undefined;
 
@@ -14,6 +22,8 @@ export interface CloudflareWorkerEnv {
   GOOGLE_GEMINI_API_KEY?: SecretBinding;
   GOOGLE_API_KEY?: SecretBinding;
   API_KEY?: SecretBinding;
+  DAILY_API_KEY?: SecretBinding;
+  TUTOR_ROOM_DO?: DurableObjectNamespaceLike;
   ASSETS?: {
     fetch: (request: Request) => Promise<Response>;
   };
@@ -526,6 +536,23 @@ export async function handleWorkerRequest(
   env: CloudflareWorkerEnv
 ): Promise<Response> {
   const url = new URL(request.url);
+
+  if (url.pathname === '/ws/tutor') {
+    return handleTutorWebSocketUpgrade(request, env || {});
+  }
+
+  if (url.pathname.startsWith('/api/tutor')) {
+    const tutorRes = await handleTutorWorkerRequest(
+      request,
+      env || {},
+      firebaseConfig as {
+        projectId?: string;
+        apiKey?: string;
+        firestoreDatabaseId?: string;
+      },
+    );
+    if (tutorRes) return tutorRes;
+  }
 
   if (url.pathname.startsWith('/api/') && request.method === 'OPTIONS') {
     return new Response(null, {

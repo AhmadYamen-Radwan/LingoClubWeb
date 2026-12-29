@@ -158,7 +158,8 @@ export const LiveClassroomStage: React.FC<{
         const idToken = await getCurrentIdToken();
         if (cancelled) return;
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const ws = new WebSocket(`${proto}//${window.location.host}/ws/tutor`);
+        const wsQuery = new URLSearchParams({ chamberId: chamber.id, sessionId: session.id }).toString();
+        const ws = new WebSocket(`${proto}//${window.location.host}/ws/tutor?${wsQuery}`);
         wsRef.current = ws;
 
         ws.onopen = () => {
