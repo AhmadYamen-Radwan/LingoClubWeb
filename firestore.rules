@@ -1025,10 +1025,10 @@ service cloud.firestore {
                          request.resource.data.keys().hasAll(['chamberId', 'memberUid', 'displayName', 'role', 'status', 'note', 'completedLessonIds', 'joinedAtMs', 'createdAt', 'updatedAt']) &&
                          request.resource.data.keys().hasOnly(['chamberId', 'memberUid', 'displayName', 'role', 'status', 'note', 'completedLessonIds', 'joinedAtMs', 'createdAt', 'updatedAt']) &&
                          isValidTutorEnrollment(request.resource.data, chamberId, memberUid) &&
-                         exists(/databases/$(database)/documents/tutor_chambers/$(chamberId)) &&
+                         existsAfter(/databases/$(database)/documents/tutor_chambers/$(chamberId)) &&
                          (
                            (request.resource.data.role == 'TUTOR' && request.resource.data.status == 'APPROVED' &&
-                             get(/databases/$(database)/documents/tutor_chambers/$(chamberId)).data.ownerUid == request.auth.uid) ||
+                             getAfter(/databases/$(database)/documents/tutor_chambers/$(chamberId)).data.ownerUid == request.auth.uid) ||
                            (request.resource.data.role == 'STUDENT' && request.resource.data.status == 'PENDING' &&
                              request.resource.data.completedLessonIds.size() == 0)
                          );
