@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Express, Request, Response } from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import type {
+  BoardPage,
   BoardStroke,
   ClassroomChatEntry,
   ClassroomPresenceUser,
@@ -12,9 +13,16 @@ import type {
   TutorMemberRole,
 } from '../src/types/tutor.ts';
 import {
+  DEFAULT_BOARD_PAGE_ID,
+  MAX_BOARD_PAGES,
   MAX_BOARD_STROKES,
   applyStrokeAdd,
   applyStrokeRemove,
+  createDefaultBoardPages,
+  sanitizeBoardImageUrl,
+  sanitizeBoardLessonCard,
+  sanitizeBoardPageId,
+  sanitizeBoardStroke,
 } from '../src/utils/tutorChamber.ts';
 import {
   buildAgoraRtcToken006,
@@ -57,11 +65,14 @@ interface LiveRoomState {
   sessionId: string;
   sharedNotes: string;
   strokes: BoardStroke[];
+  pages: BoardPage[];
+  activePageId: string;
   studentCanWrite: boolean;
   openMic: boolean;
   activeQuizId: string;
   raisedHands: Record<string, { displayName: string; atMs: number }>;
   allowedSpeakers: Set<string>;
+  allowedWriters: Set<string>;
   chat: ClassroomChatEntry[];
   clients: Map<string, SocketClientMeta>;
   updatedAtMs: number;
@@ -250,11 +261,14 @@ function getOrCreateRoom(chamberId: string, sessionId: string): LiveRoomState {
     sessionId,
     sharedNotes: '',
     strokes: [],
+    pages: createDefaultBoardPages(),
+    activePageId: DEFAULT_BOARD_PAGE_ID,
     studentCanWrite: false,
     openMic: false,
     activeQuizId: '',
     raisedHands: {},
     allowedSpeakers: new Set(),
+    allowedWriters: new Set(),
     chat: [],
     clients: new Map(),
     updatedAtMs: Date.now(),
@@ -269,11 +283,14 @@ function buildSnapshot(room: LiveRoomState): ClassroomSnapshot {
     sessionId: room.sessionId,
     sharedNotes: room.sharedNotes,
     strokes: room.strokes,
+    pages: room.pages,
+    activePageId: room.activePageId,
     studentCanWrite: room.studentCanWrite,
     openMic: room.openMic,
     activeQuizId: room.activeQuizId,
     raisedHands: { ...room.raisedHands },
     allowedSpeakers: Array.from(room.allowedSpeakers),
+    allowedWriters: Array.from(room.allowedWriters),
     chat: room.chat.slice(-MAX_CHAT_HISTORY),
     updatedAtMs: room.updatedAtMs,
   };
@@ -290,6 +307,7 @@ function buildPresence(room: LiveRoomState): ClassroomPresenceUser[] {
       handRaised: Boolean(hand),
       handRaisedAtMs: hand?.atMs || 0,
       canSpeak: isManager || room.openMic || room.allowedSpeakers.has(c.uid),
+      canWrite: isManager || room.studentCanWrite || room.allowedWriters.has(c.uid),
       muted: c.muted,
       speaking: c.speaking,
     };
@@ -586,7 +604,7 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
       }
 
       const isManager = isManagerRole(clientMeta.role);
-      const canWrite = isManager || room.studentCanWrite;
+      const canWrite = isManager || room.studentCanWrite || room.allowedWriters.has(clientMeta.uid);
 
       if (type === 'sync:request') {
         ws.send(
@@ -605,25 +623,8 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
           sendError('WRITE_LOCKED', 'The tutor has locked whiteboard drawing for students.');
           return;
         }
-        const s = msg.stroke as Partial<BoardStroke> | undefined;
-        if (!s || typeof s.id !== 'string' || !Array.isArray(s.points) || s.points.length < 2) {
-          return;
-        }
-        const safeStroke: BoardStroke = {
-          id: s.id.slice(0, 80),
-          authorUid: clientMeta.uid,
-          authorName: clientMeta.displayName,
-          tool: s.tool === 'highlighter' || s.tool === 'eraser' ? s.tool : 'pen',
-          color:
-            typeof s.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(s.color)
-              ? s.color
-              : '#563AE4',
-          width: Math.max(1, Math.min(40, Number(s.width) || 4)),
-          points: s.points
-            .slice(0, 1200)
-            .map((n) => (Number.isFinite(Number(n)) ? Math.round(Number(n) * 10) / 10 : 0)),
-          createdAtMs: Date.now(),
-        };
+        const safeStroke = sanitizeBoardStroke(msg.stroke, clientMeta.uid, clientMeta.displayName, Date.now());
+        if (!safeStroke) return;
         const prevLen = room.strokes.length;
         room.strokes = applyStrokeAdd(room.strokes, safeStroke);
         if (room.strokes.length > prevLen || room.strokes.length === MAX_BOARD_STROKES) {
@@ -646,9 +647,110 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
 
       if (type === 'board:clear') {
         if (!isManager) return;
-        room.strokes = [];
+        const pageId = typeof msg.pageId === 'string' && msg.pageId.trim() ? sanitizeBoardPageId(msg.pageId) : '';
+        if (pageId) {
+          room.strokes = room.strokes.filter((s) => sanitizeBoardPageId(s.pageId) !== pageId);
+          room.updatedAtMs = Date.now();
+          broadcast(room, { type: 'board:cleared', pageId });
+        } else {
+          room.strokes = [];
+          room.updatedAtMs = Date.now();
+          broadcast(room, { type: 'board:cleared' });
+        }
+        return;
+      }
+
+      if (type === 'board:laser') {
+        if (!canWrite) return;
+        const x = Number(msg.x);
+        const y = Number(msg.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        broadcast(
+          room,
+          {
+            type: 'board:laser',
+            uid: clientMeta.uid,
+            authorName: clientMeta.displayName,
+            color: typeof msg.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(msg.color) ? msg.color : '#FF5A5F',
+            pageId: sanitizeBoardPageId(msg.pageId),
+            x: Math.round(x * 10) / 10,
+            y: Math.round(y * 10) / 10,
+            active: msg.active !== false,
+          },
+          clientMeta.uid,
+        );
+        return;
+      }
+
+      if (type === 'board:page-add' && isManager) {
+        if (room.pages.length >= MAX_BOARD_PAGES) {
+          sendError('MAX_PAGES', `Maximum of ${MAX_BOARD_PAGES} slides reached.`);
+          return;
+        }
+        const nextNum = room.pages.length + 1;
+        const pageId = sanitizeBoardPageId(msg.pageId || `page_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`);
+        if (!room.pages.some((p) => p.id === pageId)) {
+          const label = String(msg.label || `Slide ${nextNum}`).trim().slice(0, 40) || `Slide ${nextNum}`;
+          room.pages = [...room.pages, { id: pageId, label }];
+        }
+        room.activePageId = pageId;
         room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'board:cleared' });
+        broadcast(room, { type: 'board:pages', pages: room.pages, activePageId: room.activePageId });
+        return;
+      }
+
+      if (type === 'board:page-select' && isManager) {
+        const pageId = sanitizeBoardPageId(msg.pageId);
+        if (room.pages.some((p) => p.id === pageId)) {
+          room.activePageId = pageId;
+          room.updatedAtMs = Date.now();
+          broadcast(room, { type: 'board:page-select', activePageId: pageId });
+        }
+        return;
+      }
+
+      if (type === 'board:page-update' && isManager) {
+        const pageId = sanitizeBoardPageId(msg.pageId);
+        const idx = room.pages.findIndex((p) => p.id === pageId);
+        if (idx === -1) return;
+        const prev = room.pages[idx];
+        const nextPage: BoardPage = { ...prev };
+        if ('backgroundImageUrl' in msg) {
+          const cleanImg = sanitizeBoardImageUrl(msg.backgroundImageUrl);
+          if (cleanImg) nextPage.backgroundImageUrl = cleanImg;
+          else delete nextPage.backgroundImageUrl;
+        }
+        if ('lessonCard' in msg) {
+          const cleanCard = sanitizeBoardLessonCard(msg.lessonCard);
+          if (cleanCard) nextPage.lessonCard = cleanCard;
+          else delete nextPage.lessonCard;
+        }
+        if (typeof msg.label === 'string' && msg.label.trim()) {
+          nextPage.label = msg.label.trim().slice(0, 40);
+        }
+        room.pages = [...room.pages.slice(0, idx), nextPage, ...room.pages.slice(idx + 1)];
+        room.updatedAtMs = Date.now();
+        broadcast(room, { type: 'board:pages', pages: room.pages, activePageId: room.activePageId });
+        return;
+      }
+
+      if (type === 'board:page-delete' && isManager) {
+        if (room.pages.length <= 1) return;
+        const pageId = sanitizeBoardPageId(msg.pageId);
+        const remaining = room.pages.filter((p) => p.id !== pageId);
+        if (remaining.length === room.pages.length) return;
+        room.pages = remaining;
+        room.strokes = room.strokes.filter((s) => sanitizeBoardPageId(s.pageId) !== pageId);
+        if (room.activePageId === pageId) {
+          room.activePageId = remaining[0].id;
+        }
+        room.updatedAtMs = Date.now();
+        broadcast(room, {
+          type: 'board:pages',
+          pages: room.pages,
+          activePageId: room.activePageId,
+          deletedPageId: pageId,
+        });
         return;
       }
 
@@ -731,10 +833,42 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
         return;
       }
 
+      if (type === 'writer:allow' && isManager) {
+        const targetUid = String(msg.targetUid || '').trim();
+        if (targetUid && VALID_ID_RE.test(targetUid)) {
+          room.allowedWriters.add(targetUid);
+          room.updatedAtMs = Date.now();
+          broadcast(room, {
+            type: 'writers:update',
+            allowedWriters: Array.from(room.allowedWriters),
+            users: buildPresence(room),
+          });
+        }
+        return;
+      }
+
+      if (type === 'writer:revoke' && isManager) {
+        const targetUid = String(msg.targetUid || '').trim();
+        if (targetUid) {
+          room.allowedWriters.delete(targetUid);
+          room.updatedAtMs = Date.now();
+          broadcast(room, {
+            type: 'writers:update',
+            allowedWriters: Array.from(room.allowedWriters),
+            users: buildPresence(room),
+          });
+        }
+        return;
+      }
+
       if (type === 'studentWrite:toggle' && isManager) {
         room.studentCanWrite = Boolean(msg.enabled);
         room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'studentWrite:update', enabled: room.studentCanWrite });
+        broadcast(room, {
+          type: 'studentWrite:update',
+          enabled: room.studentCanWrite,
+          users: buildPresence(room),
+        });
         return;
       }
 

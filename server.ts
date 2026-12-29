@@ -610,6 +610,79 @@ async function startServer() {
     }
   });
 
+  app.post('/api/ai/recognize-handwriting', async (req, res) => {
+    const body = req.body || {};
+    const rawBase64 = String(body.imageBase64 || '').trim();
+    const mimeRaw = String(body.mimeType || 'image/png').trim().toLowerCase();
+    const mimeType =
+      mimeRaw === 'image/jpeg' || mimeRaw === 'image/webp' || mimeRaw === 'image/png'
+        ? mimeRaw
+        : 'image/png';
+    const langHint = clampString(body.languageHint || 'AUTO', 20).toUpperCase();
+
+    if (!rawBase64 || rawBase64.length > 700_000 || !/^[A-Za-z0-9+/=]+$/.test(rawBase64)) {
+      res.status(400).json({ code: 'INVALID_INPUT', error: 'A valid handwriting image is required.' });
+      return;
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      res.status(503).json({
+        code: 'AI_NOT_CONFIGURED',
+        error: 'Gemini AI key is not set on this server yet. Add GEMINI_API_KEY in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const languageNote =
+      langHint === 'AR'
+        ? 'The writing is likely in Arabic (or mixed Arabic/English).'
+        : langHint === 'EN'
+        ? 'The writing is likely in English.'
+        : 'The writing may be in English, Arabic, or both.';
+
+    try {
+      const interaction = await withGeminiRetry(() =>
+        ai.interactions.create({
+          model: 'gemini-helium',
+          system_instruction:
+            'You transcribe handwritten whiteboard text accurately with no commentary. Preserve line breaks. If nothing is readable, return an empty string.',
+          input: [
+            {
+              type: 'image',
+              mime_type: mimeType,
+              data: rawBase64,
+            },
+            {
+              type: 'text',
+              text: `Transcribe the handwritten words, phrases, or equations in this whiteboard image. ${languageNote}`,
+            },
+          ],
+          generation_config: { thinking_level: 'low' },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                text: { type: 'string', description: 'Exact transcribed handwritten text.' },
+              },
+              required: ['text'],
+            },
+          },
+          store: false,
+        })
+      );
+
+      const parsed = extractJsonPayload<{ text?: string }>(interaction.output_text || '');
+      const cleanText = String(parsed?.text ?? '').trim().slice(0, 240);
+      res.json({ text: cleanText });
+    } catch (err: any) {
+      const mapped = mapGeminiErrorResponse(err);
+      res.status(mapped.httpStatus).json({ code: mapped.code, error: mapped.message });
+    }
+  });
+
   let serveStaticDist = IS_PROD;
   if (!serveStaticDist) {
     try {

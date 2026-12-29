@@ -532,6 +532,74 @@ async function handleEvaluateSpeechPost(request: Request, apiKey: string): Promi
   }
 }
 
+async function handleRecognizeHandwritingPost(request: Request, apiKey: string): Promise<Response> {
+  const body = ((await request.json().catch(() => ({}))) || {}) as Record<string, unknown>;
+  const rawBase64 = String(body.imageBase64 || '').trim();
+  const mimeRaw = String(body.mimeType || 'image/png').trim().toLowerCase();
+  const mimeType =
+    mimeRaw === 'image/jpeg' || mimeRaw === 'image/webp' || mimeRaw === 'image/png'
+      ? mimeRaw
+      : 'image/png';
+  const langHint = clampString(body.languageHint || 'AUTO', 20).toUpperCase();
+
+  if (!rawBase64 || rawBase64.length > 700_000 || !/^[A-Za-z0-9+/=]+$/.test(rawBase64)) {
+    return jsonResponse(
+      { code: 'INVALID_INPUT', error: 'A valid handwriting image is required.' },
+      400
+    );
+  }
+
+  if (!apiKey) {
+    return jsonResponse(
+      {
+        code: 'AI_NOT_CONFIGURED',
+        error:
+          'Gemini AI key is not available in Worker runtime yet. Add GEMINI_API_KEY under Worker Settings > Variables and Secrets and redeploy.',
+      },
+      503
+    );
+  }
+
+  const languageNote =
+    langHint === 'AR'
+      ? 'The writing is likely in Arabic (or mixed Arabic/English).'
+      : langHint === 'EN'
+      ? 'The writing is likely in English.'
+      : 'The writing may be in English, Arabic, or both.';
+
+  try {
+    const rawText = await callGeminiRest(
+      apiKey,
+      {
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { inlineData: { mimeType, data: rawBase64 } },
+              {
+                text: `Transcribe the handwritten words, phrases, or equations in this whiteboard image accurately. ${languageNote} Preserve line breaks if there are multiple lines. Return ONLY JSON matching {"text": "..."}. If there is no readable handwriting, return {"text": ""}. Do not add commentary or extra explanations.`,
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: 'LOW' },
+        },
+      },
+      2,
+      20_000
+    );
+
+    const parsed = extractJsonPayload<{ text?: string }>(rawText);
+    const cleanText = String(parsed?.text ?? '').trim().slice(0, 240);
+    return jsonResponse({ text: cleanText });
+  } catch (err: any) {
+    const mapped = mapGeminiErrorResponse(err);
+    return jsonResponse({ code: mapped.code, error: mapped.message }, mapped.httpStatus);
+  }
+}
+
 export async function handleWorkerRequest(
   request: Request,
   env: CloudflareWorkerEnv
@@ -674,6 +742,10 @@ export async function handleWorkerRequest(
 
   if (url.pathname === '/api/ai/evaluate-speech' && request.method === 'POST') {
     return handleEvaluateSpeechPost(request, apiKey);
+  }
+
+  if (url.pathname === '/api/ai/recognize-handwriting' && request.method === 'POST') {
+    return handleRecognizeHandwritingPost(request, apiKey);
   }
 
   if (url.pathname.startsWith('/api/')) {

@@ -6,6 +6,7 @@ import AgoraRTC, {
   type IMicrophoneAudioTrack,
 } from 'agora-rtc-sdk-ng';
 import {
+  BookOpen,
   Hand,
   Headphones,
   Mic,
@@ -22,10 +23,13 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  BoardLessonCard,
+  BoardPage,
   BoardStroke,
   ClassroomChatEntry,
   ClassroomPresenceUser,
   ClassroomSnapshot,
+  LaserPointerState,
   TutorChamber,
   TutorLesson,
   TutorLiveSession,
@@ -33,11 +37,18 @@ import type {
   TutorQuiz,
 } from '../../types/tutor';
 import {
+  DEFAULT_BOARD_PAGE_ID,
+  MAX_BOARD_PAGES,
   applyStrokeAdd,
   applyStrokeRemove,
+  buildRaisedHandQueue,
+  createDefaultBoardPages,
   findUndoTargetStroke,
+  getBoardStrokesForPage,
   isChamberManagerRole,
-  parseBoardSnapshot,
+  parseBoardState,
+  sanitizeBoardPageId,
+  sanitizeBoardPages,
   serializeBoardSnapshot,
 } from '../../utils/tutorChamber';
 import {
@@ -87,19 +98,29 @@ export const LiveClassroomStage: React.FC<{
   const [audioMessage, setAudioMessage] = useState('');
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [muted, setMuted] = useState(!isManager);
+  const initialBoardState = useMemo(() => parseBoardState(session.boardSnapshotJson), [session.boardSnapshotJson]);
   const [sharedNotes, setSharedNotes] = useState(session.sharedNotes || '');
-  const [strokes, setStrokes] = useState<BoardStroke[]>(() => parseBoardSnapshot(session.boardSnapshotJson));
+  const [strokes, setStrokes] = useState<BoardStroke[]>(() => initialBoardState.strokes);
+  const [pages, setPages] = useState<BoardPage[]>(() =>
+    initialBoardState.pages.length > 0 ? initialBoardState.pages : createDefaultBoardPages(),
+  );
+  const [activePageId, setActivePageId] = useState<string>(
+    () => initialBoardState.pages[0]?.id || DEFAULT_BOARD_PAGE_ID,
+  );
+  const [remoteLasers, setRemoteLasers] = useState<LaserPointerState[]>([]);
   const [redoStack, setRedoStack] = useState<BoardStroke[]>([]);
   const [studentCanWrite, setStudentCanWrite] = useState(session.studentCanWrite);
   const [openMic, setOpenMic] = useState(session.openMic);
   const [activeQuizId, setActiveQuizId] = useState(session.activeQuizId || '');
   const [presence, setPresence] = useState<ClassroomPresenceUser[]>([]);
   const [allowedSpeakers, setAllowedSpeakers] = useState<string[]>([]);
+  const [allowedWriters, setAllowedWriters] = useState<string[]>([]);
   const [chat, setChat] = useState<ClassroomChatEntry[]>([]);
   const [chatDraft, setChatDraft] = useState('');
   const [desktopSurface, setDesktopSurface] = useState<DesktopSurface>('SPLIT');
   const [mobileTab, setMobileTab] = useState<MobileTab>('BOARD');
   const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [lessonCardModalOpen, setLessonCardModalOpen] = useState(false);
   const [quizPickerOpen, setQuizPickerOpen] = useState(false);
   const [activeQuizModal, setActiveQuizModal] = useState<TutorQuiz | null>(null);
   const [ending, setEnding] = useState(false);
@@ -117,20 +138,30 @@ export const LiveClassroomStage: React.FC<{
   const latestStateRef = useRef({
     sharedNotes,
     strokes,
+    pages,
     studentCanWrite,
     openMic,
     activeQuizId,
   });
 
   useEffect(() => {
-    latestStateRef.current = { sharedNotes, strokes, studentCanWrite, openMic, activeQuizId };
-  }, [sharedNotes, strokes, studentCanWrite, openMic, activeQuizId]);
+    latestStateRef.current = { sharedNotes, strokes, pages, studentCanWrite, openMic, activeQuizId };
+  }, [sharedNotes, strokes, pages, studentCanWrite, openMic, activeQuizId]);
+
+  useEffect(() => {
+    if (remoteLasers.length === 0) return;
+    const timer = window.setInterval(() => {
+      const cutoff = Date.now() - 1600;
+      setRemoteLasers((prev) => prev.filter((l) => l.updatedAtMs >= cutoff));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [remoteLasers.length]);
 
   useEffect(() => {
     mutedRef.current = muted;
   }, [muted]);
 
-  const canWrite = isManager || studentCanWrite;
+  const canWrite = isManager || studentCanWrite || allowedWriters.includes(currentUid);
   const canSpeak = isManager || openMic || allowedSpeakers.includes(currentUid);
   const myPresence = presence.find((p) => p.uid === currentUid);
   const myHandRaised = Boolean(myPresence?.handRaised);
@@ -224,10 +255,17 @@ export const LiveClassroomStage: React.FC<{
               remoteUpdateRef.current = true;
               if (snap.sharedNotes || !dirtyRef.current) setSharedNotes(snap.sharedNotes || '');
               if (Array.isArray(snap.strokes) && snap.strokes.length > 0) setStrokes(snap.strokes);
+              if (Array.isArray(snap.pages) && snap.pages.length > 0) {
+                setPages(sanitizeBoardPages(snap.pages));
+              }
+              if (typeof snap.activePageId === 'string' && snap.activePageId.trim()) {
+                setActivePageId(sanitizeBoardPageId(snap.activePageId));
+              }
               setStudentCanWrite(Boolean(snap.studentCanWrite));
               setOpenMic(Boolean(snap.openMic));
               setActiveQuizId(String(snap.activeQuizId || ''));
               setAllowedSpeakers(Array.isArray(snap.allowedSpeakers) ? snap.allowedSpeakers : []);
+              setAllowedWriters(Array.isArray(snap.allowedWriters) ? snap.allowedWriters : []);
               setChat(Array.isArray(snap.chat) ? snap.chat : []);
               remoteUpdateRef.current = false;
             }
@@ -253,9 +291,42 @@ export const LiveClassroomStage: React.FC<{
             setStrokes((prev) => applyStrokeRemove(prev, String(msg.strokeId)));
             dirtyRef.current = true;
           } else if (t === 'board:cleared') {
-            setStrokes([]);
+            const targetPageId = typeof msg.pageId === 'string' && msg.pageId.trim() ? sanitizeBoardPageId(msg.pageId) : '';
+            if (targetPageId) {
+              setStrokes((prev) => prev.filter((s) => sanitizeBoardPageId(s.pageId) !== targetPageId));
+            } else {
+              setStrokes([]);
+            }
             setRedoStack([]);
             dirtyRef.current = true;
+          } else if (t === 'board:pages' && Array.isArray(msg.pages)) {
+            setPages(sanitizeBoardPages(msg.pages));
+            if (typeof msg.activePageId === 'string' && msg.activePageId.trim()) {
+              setActivePageId(sanitizeBoardPageId(msg.activePageId));
+            }
+            if (typeof msg.deletedPageId === 'string' && msg.deletedPageId.trim()) {
+              const delId = sanitizeBoardPageId(msg.deletedPageId);
+              setStrokes((prev) => prev.filter((s) => sanitizeBoardPageId(s.pageId) !== delId));
+            }
+            dirtyRef.current = true;
+          } else if (t === 'board:page-select' && typeof msg.activePageId === 'string') {
+            setActivePageId(sanitizeBoardPageId(msg.activePageId));
+          } else if (t === 'board:laser' && typeof msg.uid === 'string') {
+            const uid = msg.uid;
+            if (msg.active === false) {
+              setRemoteLasers((prev) => prev.filter((l) => l.uid !== uid));
+            } else {
+              const nextLaser: LaserPointerState = {
+                uid,
+                authorName: String(msg.authorName || 'Speaker').slice(0, 32),
+                color: typeof msg.color === 'string' ? msg.color : '#FF5A5F',
+                pageId: sanitizeBoardPageId(msg.pageId),
+                x: Number(msg.x) || 0,
+                y: Number(msg.y) || 0,
+                updatedAtMs: Date.now(),
+              };
+              setRemoteLasers((prev) => [...prev.filter((l) => l.uid !== uid), nextLaser]);
+            }
           } else if (t === 'note:patch') {
             remoteUpdateRef.current = true;
             setSharedNotes(String(msg.sharedNotes ?? ''));
@@ -263,6 +334,14 @@ export const LiveClassroomStage: React.FC<{
             dirtyRef.current = true;
           } else if (t === 'studentWrite:update') {
             setStudentCanWrite(Boolean(msg.enabled));
+            if (Array.isArray(msg.users)) {
+              setPresence(msg.users as ClassroomPresenceUser[]);
+            }
+          } else if (t === 'writers:update') {
+            setAllowedWriters(Array.isArray(msg.allowedWriters) ? msg.allowedWriters : []);
+            if (Array.isArray(msg.users)) {
+              setPresence(msg.users as ClassroomPresenceUser[]);
+            }
           } else if (t === 'openMic:update') {
             setOpenMic(Boolean(msg.enabled));
             if (Array.isArray(msg.users)) {
@@ -502,7 +581,7 @@ export const LiveClassroomStage: React.FC<{
         chamberId: chamber.id,
         sessionId: session.id,
         sharedNotes: st.sharedNotes,
-        boardSnapshotJson: serializeBoardSnapshot(st.strokes),
+        boardSnapshotJson: serializeBoardSnapshot(st.strokes, st.pages),
         studentCanWrite: st.studentCanWrite,
         openMic: st.openMic,
         activeQuizId: st.activeQuizId,
@@ -523,15 +602,37 @@ export const LiveClassroomStage: React.FC<{
     }, 120);
   };
 
+  const activePageStrokes = useMemo(
+    () => getBoardStrokesForPage(strokes, activePageId),
+    [strokes, activePageId],
+  );
+
   const handleCommitStroke = (stroke: BoardStroke) => {
-    setStrokes((prev) => applyStrokeAdd(prev, stroke));
+    const withPage: BoardStroke = { ...stroke, pageId: stroke.pageId || activePageId };
+    setStrokes((prev) => applyStrokeAdd(prev, withPage));
     setRedoStack([]);
     dirtyRef.current = true;
-    sendWs({ type: 'stroke:add', stroke });
+    sendWs({ type: 'stroke:add', stroke: withPage });
+  };
+
+  const handleReplaceStrokesWithText = (strokeIds: string[], textStroke: BoardStroke) => {
+    const idSet = new Set(strokeIds);
+    const removableIds = isManager
+      ? strokeIds
+      : strokes.filter((s) => idSet.has(s.id) && s.authorUid === currentUid).map((s) => s.id);
+    const removableSet = new Set(removableIds);
+    const withPage: BoardStroke = { ...textStroke, pageId: textStroke.pageId || activePageId };
+    setStrokes((prev) => applyStrokeAdd(prev.filter((s) => !removableSet.has(s.id)), withPage));
+    setRedoStack([]);
+    dirtyRef.current = true;
+    for (const id of removableIds) {
+      sendWs({ type: 'stroke:undo', strokeId: id });
+    }
+    sendWs({ type: 'stroke:add', stroke: withPage });
   };
 
   const handleUndo = () => {
-    const target = findUndoTargetStroke(strokes, currentUid, isManager);
+    const target = findUndoTargetStroke(activePageStrokes, currentUid, isManager);
     if (!target) return;
     setStrokes((prev) => applyStrokeRemove(prev, target.id));
     setRedoStack((prev) => [...prev.slice(-30), target]);
@@ -550,11 +651,98 @@ export const LiveClassroomStage: React.FC<{
 
   const handleClearBoard = () => {
     if (!isManager) return;
-    setStrokes([]);
-    setRedoStack([]);
+    setStrokes((prev) => prev.filter((s) => sanitizeBoardPageId(s.pageId) !== activePageId));
+    setRedoStack((prev) => prev.filter((s) => sanitizeBoardPageId(s.pageId) !== activePageId));
     dirtyRef.current = true;
-    sendWs({ type: 'board:clear' });
+    sendWs({ type: 'board:clear', pageId: activePageId });
   };
+
+  const handleSelectPage = (pageId: string) => {
+    const cleanId = sanitizeBoardPageId(pageId);
+    setActivePageId(cleanId);
+    if (isManager) {
+      sendWs({ type: 'board:page-select', pageId: cleanId });
+    }
+  };
+
+  const handleAddPage = () => {
+    if (!isManager || pages.length >= MAX_BOARD_PAGES) return;
+    const nextNum = pages.length + 1;
+    const pageId = `page_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    const nextPage: BoardPage = { id: pageId, label: `Slide ${nextNum}` };
+    setPages((prev) => [...prev, nextPage]);
+    setActivePageId(pageId);
+    dirtyRef.current = true;
+    sendWs({ type: 'board:page-add', pageId, label: nextPage.label });
+  };
+
+  const handleDeletePage = (pageId: string) => {
+    if (!isManager || pages.length <= 1) return;
+    const cleanId = sanitizeBoardPageId(pageId);
+    const remaining = pages.filter((p) => p.id !== cleanId);
+    if (remaining.length === pages.length) return;
+    setPages(remaining);
+    setStrokes((prev) => prev.filter((s) => sanitizeBoardPageId(s.pageId) !== cleanId));
+    if (activePageId === cleanId) {
+      setActivePageId(remaining[0].id);
+    }
+    dirtyRef.current = true;
+    sendWs({ type: 'board:page-delete', pageId: cleanId });
+  };
+
+  const handleUpdatePageBackground = (pageId: string, backgroundImageUrl: string) => {
+    if (!isManager) return;
+    const cleanId = sanitizeBoardPageId(pageId);
+    setPages((prev) =>
+      prev.map((p) =>
+        p.id === cleanId ? { ...p, backgroundImageUrl, lessonCard: undefined } : p,
+      ),
+    );
+    dirtyRef.current = true;
+    sendWs({ type: 'board:page-update', pageId: cleanId, backgroundImageUrl, lessonCard: null });
+  };
+
+  const handlePlaceLessonCard = (lesson: TutorLesson) => {
+    if (!isManager) return;
+    const card: BoardLessonCard = {
+      title: lesson.title,
+      subtitle: lesson.summary || undefined,
+      body:
+        lesson.bodyEn ||
+        lesson.bodyAr ||
+        (lesson.vocab.length > 0
+          ? lesson.vocab.slice(0, 6).map((v) => `${v.term} — ${v.meaningAr}`).join('\n')
+          : undefined),
+    };
+    setPages((prev) =>
+      prev.map((p) =>
+        p.id === activePageId ? { ...p, backgroundImageUrl: undefined, lessonCard: card } : p,
+      ),
+    );
+    setLessonCardModalOpen(false);
+    dirtyRef.current = true;
+    sendWs({ type: 'board:page-update', pageId: activePageId, backgroundImageUrl: '', lessonCard: card });
+    toast(isArabic ? 'تم وضع بطاقة الدرس على الشريحة!' : 'Lesson card placed on slide!', 'badge');
+  };
+
+  const handleClearPageBackground = (pageId: string) => {
+    if (!isManager) return;
+    const cleanId = sanitizeBoardPageId(pageId);
+    setPages((prev) =>
+      prev.map((p) =>
+        p.id === cleanId ? { ...p, backgroundImageUrl: undefined, lessonCard: undefined } : p,
+      ),
+    );
+    dirtyRef.current = true;
+    sendWs({ type: 'board:page-update', pageId: cleanId, backgroundImageUrl: '', lessonCard: null });
+  };
+
+  const handleLaserMove = useCallback(
+    (point: { x: number; y: number; color: string; pageId: string; active: boolean }) => {
+      sendWs({ type: 'board:laser', ...point });
+    },
+    [sendWs],
+  );
 
   const handleToggleMute = () => {
     unlockRemoteAudio();
@@ -587,7 +775,7 @@ export const LiveClassroomStage: React.FC<{
         chamberId: chamber.id,
         sessionId: session.id,
         sharedNotes: st.sharedNotes,
-        boardSnapshotJson: serializeBoardSnapshot(st.strokes),
+        boardSnapshotJson: serializeBoardSnapshot(st.strokes, st.pages),
         studentCanWrite: st.studentCanWrite,
         openMic: st.openMic,
         attendeeNames: Array.from(attendeesRef.current),
@@ -601,13 +789,14 @@ export const LiveClassroomStage: React.FC<{
   };
 
   const handleSaveBoardToLesson = async (lessonId: string) => {
-    await attachSnapshotToLesson(chamber.id, lessonId, serializeBoardSnapshot(strokes));
+    await attachSnapshotToLesson(chamber.id, lessonId, serializeBoardSnapshot(strokes, pages));
     setSaveModalOpen(false);
     toast(isArabic ? 'تم حفظ لقطة السبورة في الدرس!' : 'Board snapshot saved to lesson!', 'badge');
   };
 
-  const raisedCount = presence.filter((p) => p.handRaised).length;
-  const canUndo = Boolean(findUndoTargetStroke(strokes, currentUid, isManager));
+  const raisedQueue = useMemo(() => buildRaisedHandQueue(presence), [presence]);
+  const raisedCount = raisedQueue.length;
+  const canUndo = Boolean(findUndoTargetStroke(activePageStrokes, currentUid, isManager));
 
   const notesPane = (
     <div className="stack-xs" style={{ height: '100%', minHeight: 260 }}>
@@ -643,7 +832,7 @@ export const LiveClassroomStage: React.FC<{
 
   const boardPane = (
     <WhiteboardCanvas
-      strokes={strokes}
+      strokes={activePageStrokes}
       canWrite={canWrite}
       canClear={isManager}
       isArabic={isArabic}
@@ -655,6 +844,19 @@ export const LiveClassroomStage: React.FC<{
       canUndo={canUndo}
       canRedo={redoStack.length > 0 && canWrite}
       onClear={handleClearBoard}
+      pages={pages}
+      activePageId={activePageId}
+      canManageSlides={isManager}
+      onSelectPage={handleSelectPage}
+      onAddPage={handleAddPage}
+      onDeletePage={handleDeletePage}
+      onUpdatePageBackground={handleUpdatePageBackground}
+      onClearPageBackground={handleClearPageBackground}
+      onOpenLessonCardPicker={() => setLessonCardModalOpen(true)}
+      remoteLasers={remoteLasers}
+      onLaserMove={handleLaserMove}
+      onReplaceStrokesWithText={handleReplaceStrokesWithText}
+      onNotify={toast}
     />
   );
 
@@ -706,9 +908,59 @@ export const LiveClassroomStage: React.FC<{
         </div>
       ) : null}
 
+      {raisedQueue.length > 0 ? (
+        <div
+          className="stack-xs"
+          data-testid="speaking-queue-card"
+          style={{
+            padding: '8px 10px',
+            borderRadius: 12,
+            border: '1px solid var(--accent)',
+            background: 'rgba(245, 158, 11, 0.08)',
+          }}
+        >
+          <div className="row-between" style={{ gap: 6 }}>
+            <span className="xs strong" style={{ color: 'var(--accent)' }}>
+              ✋ {copy.speakingQueue} · <span className="mono tabular-nums">{raisedQueue.length}</span>
+            </span>
+            {isManager ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ minHeight: 26, padding: '2px 8px', fontSize: 11 }}
+                onClick={() => sendWs({ type: 'speaker:promote', targetUid: raisedQueue[0].uid })}
+              >
+                {copy.callNext}
+              </button>
+            ) : null}
+          </div>
+          <div className="stack-xs" style={{ gap: 4 }}>
+            {raisedQueue.slice(0, 5).map((q, idx) => (
+              <div key={q.uid} className="row-between" style={{ gap: 6 }}>
+                <span className="xs strong" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} dir="auto">
+                  <span className="mono tabular-nums muted">{idx + 1}.</span> {q.displayName}
+                </span>
+                {isManager ? (
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ minHeight: 24, padding: '1px 7px', fontSize: 10 }}
+                    onClick={() => sendWs({ type: 'speaker:promote', targetUid: q.uid })}
+                  >
+                    {isArabic ? 'مايك' : 'Allow Mic'}
+                  </button>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <div className="stack-xs" style={{ maxHeight: 240, overflowY: 'auto' }}>
         {presence.map((u) => {
           const uIsMgr = isChamberManagerRole(u.role);
+          const uIndividuallyAllowedWrite = allowedWriters.includes(u.uid);
+          const uCanWrite = Boolean(u.canWrite ?? (uIsMgr || studentCanWrite || uIndividuallyAllowedWrite));
           return (
             <div
               key={u.uid}
@@ -718,9 +970,10 @@ export const LiveClassroomStage: React.FC<{
                 borderRadius: 10,
                 border: u.speaking ? '1px solid var(--tertiary)' : '1px solid var(--outline-soft)',
                 gap: 6,
+                flexWrap: 'wrap',
               }}
             >
-              <div className="stack-xs" style={{ gap: 1, minWidth: 0 }}>
+              <div className="stack-xs" style={{ gap: 1, minWidth: 0, flex: '1 1 120px' }}>
                 <span className="small strong" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} dir="auto">
                   {u.displayName} {u.uid === currentUid ? (isArabic ? '(أنت)' : '(You)') : ''}
                 </span>
@@ -728,11 +981,12 @@ export const LiveClassroomStage: React.FC<{
                   {copy.roles[u.role]}
                   {u.handRaised ? ` · ${isArabic ? 'يد مرفوعة' : 'Hand raised'}` : ''}
                   {u.speaking ? ` · ${isArabic ? 'يتحدث' : 'Speaking'}` : u.muted ? ` · ${isArabic ? 'مكتوم' : 'Muted'}` : ''}
+                  {!uIsMgr && !studentCanWrite && uCanWrite ? ` · ${copy.canWriteLabel}` : ''}
                 </span>
               </div>
 
               {isManager && !uIsMgr ? (
-                <div className="row" style={{ gap: 4 }}>
+                <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
                   {u.handRaised || !u.canSpeak ? (
                     <button
                       type="button"
@@ -752,6 +1006,37 @@ export const LiveClassroomStage: React.FC<{
                       {isArabic ? 'كتم' : 'Off Stage'}
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    className={uIndividuallyAllowedWrite && !studentCanWrite ? 'btn btn-primary' : 'btn btn-outline'}
+                    style={{ minHeight: 30, padding: '2px 8px', fontSize: 11 }}
+                    disabled={studentCanWrite}
+                    title={
+                      studentCanWrite
+                        ? isArabic
+                          ? 'الكتابة مفعّلة للجميع حالياً'
+                          : 'Global student drawing is currently enabled'
+                        : uIndividuallyAllowedWrite
+                        ? copy.lockWrite
+                        : copy.allowWrite
+                    }
+                    onClick={() =>
+                      sendWs({
+                        type: uIndividuallyAllowedWrite ? 'writer:revoke' : 'writer:allow',
+                        targetUid: u.uid,
+                      })
+                    }
+                  >
+                    <PenTool size={12} />
+                    <span>
+                      {studentCanWrite
+                        ? copy.canWriteLabel
+                        : uIndividuallyAllowedWrite
+                        ? copy.lockWrite
+                        : copy.allowWrite}
+                    </span>
+                  </button>
                 </div>
               ) : null}
             </div>
@@ -1034,6 +1319,39 @@ export const LiveClassroomStage: React.FC<{
                   >
                     <span dir="auto">{l.title}</span>
                     <Save size={15} />
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>,
+        document.body,
+      ) : null}
+
+      {/* Place Lesson Card on Slide Background Modal */}
+      {lessonCardModalOpen ? createPortal(
+        <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'}>
+          <div className="modal-card stack-md" style={{ maxWidth: 460, width: '100%' }}>
+            <div className="row-between">
+              <h3 className="card-title" style={{ margin: 0 }}>{copy.lessonCard}</h3>
+              <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={() => setLessonCardModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            {lessons.length === 0 ? (
+              <p className="small muted">{copy.noLessons}</p>
+            ) : (
+              <div className="stack-xs" style={{ maxHeight: 340, overflowY: 'auto' }}>
+                {lessons.map((l) => (
+                  <button
+                    key={l.id}
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ justifyContent: 'space-between' }}
+                    onClick={() => handlePlaceLessonCard(l)}
+                  >
+                    <span dir="auto">{l.title}</span>
+                    <BookOpen size={15} />
                   </button>
                 ))}
               </div>

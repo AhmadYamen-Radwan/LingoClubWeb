@@ -5,13 +5,19 @@ import {
   applyStrokeRemove,
   buildChamberInviteUrl,
   buildClassProgressRows,
+  buildRaisedHandQueue,
   canTransitionEnrollmentStatus,
   extractJoinCodeFromSearch,
   findUndoTargetStroke,
   generateJoinCode,
+  getBoardStrokesForPage,
+  getHandwritingStrokesBounds,
   isValidJoinCode,
   normalizeJoinCode,
   parseBoardSnapshot,
+  parseBoardState,
+  sanitizeBoardImageUrl,
+  sanitizeBoardStroke,
   sanitizeLessonResourceUrl,
   serializeBoardSnapshot,
   validateChamberInput,
@@ -423,10 +429,85 @@ test('Cloudflare Worker /ws/tutor enforces upgrade/origin/ID guards and TutorRoo
   );
   assert.match(studentWs.sent[1], /st_t/);
 
-  // Tutor unlocks student writing -> student notes broadcast to tutor
+  // Per-student whiteboard write permissions: grant s1 while s2 stays blocked
+  const student2Ws = makeSocket({
+    chamberId: 'ch_1',
+    sessionId: 'ses_1',
+    uid: 's2',
+    displayName: 'Youssef',
+    role: 'STUDENT',
+    muted: true,
+    speaking: false,
+  });
+  await roomDo.webSocketMessage(tutorWs, JSON.stringify({ type: 'writer:allow', targetUid: 's1' }));
+  assert.ok(studentWs.sent.some((m) => m.includes('writers:update') && m.includes('s1')));
+
+  await roomDo.webSocketMessage(
+    studentWs,
+    JSON.stringify({
+      type: 'stroke:add',
+      stroke: { id: 'st_s1_ok', tool: 'pen', color: '#0E9F6E', width: 4, points: [5, 6, 7, 8] },
+    }),
+  );
+  assert.ok(tutorWs.sent.some((m) => m.includes('st_s1_ok')));
+
+  await roomDo.webSocketMessage(
+    student2Ws,
+    JSON.stringify({
+      type: 'stroke:add',
+      stroke: { id: 'st_s2_blocked', tool: 'pen', color: '#0E9F6E', width: 4, points: [5, 6, 7, 8] },
+    }),
+  );
+  assert.ok(student2Ws.sent.some((m) => m.includes('WRITE_LOCKED')));
+
+  // Revoke s1 -> blocked again
+  await roomDo.webSocketMessage(tutorWs, JSON.stringify({ type: 'writer:revoke', targetUid: 's1' }));
+  const prevStudent1Count = studentWs.sent.length;
+  await roomDo.webSocketMessage(
+    studentWs,
+    JSON.stringify({
+      type: 'stroke:add',
+      stroke: { id: 'st_s1_revoked', tool: 'pen', color: '#0E9F6E', width: 4, points: [9, 9, 10, 10] },
+    }),
+  );
+  assert.ok(studentWs.sent.slice(prevStudent1Count).some((m) => m.includes('WRITE_LOCKED')));
+
+  // Tutor unlocks student writing globally -> student notes broadcast to tutor
   await roomDo.webSocketMessage(tutorWs, JSON.stringify({ type: 'studentWrite:toggle', enabled: true }));
-  await roomDo.webSocketMessage(studentWs, JSON.stringify({ type: 'note:patch', sharedNotes: 'Hi!' }));
+  await roomDo.webSocketMessage(student2Ws, JSON.stringify({ type: 'note:patch', sharedNotes: 'Hi!' }));
   assert.ok(tutorWs.sent.some((m) => m.includes('Hi!')));
+
+  // Multi-page slides, background lesson card, scoped clear, and ephemeral laser pointer relay
+  await roomDo.webSocketMessage(tutorWs, JSON.stringify({ type: 'board:page-add', pageId: 'page_2', label: 'Slide 2' }));
+  assert.ok(studentWs.sent.some((m) => m.includes('board:pages') && m.includes('page_2')));
+
+  await roomDo.webSocketMessage(
+    tutorWs,
+    JSON.stringify({
+      type: 'board:page-update',
+      pageId: 'page_2',
+      lessonCard: { title: 'Unit 3 Vocab', subtitle: 'Travel', body: 'airport, passport' },
+    }),
+  );
+  assert.ok(studentWs.sent.some((m) => m.includes('Unit 3 Vocab')));
+
+  await roomDo.webSocketMessage(
+    tutorWs,
+    JSON.stringify({
+      type: 'stroke:add',
+      stroke: { id: 'st_p2_rect', tool: 'rect', color: '#0EA5E9', width: 3, points: [10, 10, 100, 80], pageId: 'page_2' },
+    }),
+  );
+  assert.ok(studentWs.sent.some((m) => m.includes('st_p2_rect')));
+
+  await roomDo.webSocketMessage(
+    tutorWs,
+    JSON.stringify({ type: 'board:laser', x: 250, y: 180, pageId: 'page_2', color: '#FF5A5F', active: true }),
+  );
+  assert.ok(studentWs.sent.some((m) => m.includes('board:laser') && m.includes('250')));
+
+  await roomDo.webSocketMessage(tutorWs, JSON.stringify({ type: 'board:clear', pageId: 'page_2' }));
+  assert.ok(studentWs.sent.some((m) => m.includes('board:cleared') && m.includes('page_2')));
 
   // End broadcasts session:ended and closes sockets
   const endRes = await roomDo.fetch(new Request('https://do.internal/end', { method: 'POST' }));
@@ -436,4 +517,109 @@ test('Cloudflare Worker /ws/tutor enforces upgrade/origin/ID guards and TutorRoo
   assert.equal(kv.size, 0);
 });
 
+test('multi-page board state, shapes/text sanitization, image guard, and FIFO raised-hand queue work cleanly', () => {
+  // Reject unsafe SVG/HTML image URLs and allow valid JPEG data URLs
+  assert.equal(sanitizeBoardImageUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='), '');
+  assert.equal(sanitizeBoardImageUrl('https://evil.example/bg.png'), '');
+  const validImg = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  assert.equal(sanitizeBoardImageUrl(validImg), validImg);
 
+  // Text requires non-empty content; shapes keep tool & pageId
+  assert.equal(sanitizeBoardStroke({ id: 't_empty', tool: 'text', points: [10, 20], text: '   ' }, 'u1', 'Ali'), null);
+  const textStroke = sanitizeBoardStroke({ id: 't1', tool: 'text', points: [50, 80], text: 'Hello!', pageId: 'page_2' }, 'u1', 'Ali');
+  assert.equal(textStroke?.tool, 'text');
+  assert.equal(textStroke?.text, 'Hello!');
+  assert.equal(textStroke?.pageId, 'page_2');
+
+  const arrowStroke = sanitizeBoardStroke({ id: 'a1', tool: 'arrow', points: [10, 10, 90, 90], pageId: 'page_1' }, 'u1', 'Ali');
+  assert.ok(arrowStroke && textStroke);
+
+  // Serialize/parse v2 multi-page state round-trips pages, cards, and strokes
+  const json = serializeBoardSnapshot(
+    [arrowStroke, textStroke],
+    [
+      { id: 'page_1', label: 'Slide 1', backgroundImageUrl: validImg },
+      { id: 'page_2', label: 'Slide 2', lessonCard: { title: 'Grammar', subtitle: 'Past Simple' } },
+    ],
+  );
+  const restored = parseBoardState(json);
+  assert.equal(restored.pages.length, 2);
+  assert.equal(restored.pages[0].backgroundImageUrl, validImg);
+  assert.equal(restored.pages[1].lessonCard?.title, 'Grammar');
+  assert.equal(getBoardStrokesForPage(restored.strokes, 'page_1').length, 1);
+  assert.equal(getBoardStrokesForPage(restored.strokes, 'page_2').length, 1);
+
+  // Backward compatibility with legacy v1 snapshots (no pages key)
+  const v1 = parseBoardState(JSON.stringify({ v: 1, strokes: [{ id: 'old1', tool: 'pen', points: [1, 2, 3, 4], color: '#000', width: 3 }] }));
+  assert.equal(v1.pages.length, 1);
+  assert.equal(v1.strokes[0].pageId, 'page_1');
+
+  // FIFO raised-hand queue orders oldest raised hand first and excludes unraised users
+  const queue = buildRaisedHandQueue([
+    { uid: 'u3', displayName: 'Zaid', role: 'STUDENT', handRaised: false, handRaisedAtMs: 1, canSpeak: false, muted: true, speaking: false },
+    { uid: 'u2', displayName: 'Lina', role: 'STUDENT', handRaised: true, handRaisedAtMs: 200, canSpeak: false, muted: true, speaking: false },
+    { uid: 'u1', displayName: 'Omar', role: 'STUDENT', handRaised: true, handRaisedAtMs: 100, canSpeak: false, muted: true, speaking: false },
+  ]);
+  assert.deepEqual(queue.map((u) => u.uid), ['u1', 'u2']);
+});
+
+test('getHandwritingStrokesBounds computes padded bounds for pen/highlighter only and ignores shapes/text', () => {
+  assert.equal(getHandwritingStrokesBounds([]), null);
+
+  const nonHandwriting: BoardStroke[] = [
+    { id: 'r1', authorUid: 't1', authorName: 'T', tool: 'rect', color: '#000', width: 3, points: [20, 20, 80, 80], createdAtMs: 1 },
+    { id: 'tx1', authorUid: 't1', authorName: 'T', tool: 'text', color: '#000', width: 5, points: [10, 10], text: 'Hi', createdAtMs: 2 },
+    { id: 'e1', authorUid: 't1', authorName: 'T', tool: 'eraser', color: '#FFF', width: 12, points: [10, 10, 40, 40], createdAtMs: 3 },
+  ];
+  assert.equal(getHandwritingStrokesBounds(nonHandwriting), null);
+
+  const strokes: BoardStroke[] = [
+    ...nonHandwriting,
+    { id: 'p1', authorUid: 't1', authorName: 'T', tool: 'pen', color: '#1E293B', width: 4, points: [100, 120, 220, 160], createdAtMs: 4 },
+    { id: 'h1', authorUid: 't1', authorName: 'T', tool: 'highlighter', color: '#563AE4', width: 10, points: [150, 140, 260, 200], createdAtMs: 5 },
+  ];
+  const bounds = getHandwritingStrokesBounds(strokes);
+  assert.ok(bounds);
+  assert.deepEqual(bounds.strokeIds, ['p1', 'h1']);
+  assert.equal(bounds.color, '#563AE4');
+  assert.ok(bounds.x < 100 && bounds.x >= 0);
+  assert.ok(bounds.y < 120 && bounds.y >= 0);
+  assert.ok(bounds.x + bounds.width > 260);
+  assert.ok(bounds.y + bounds.height > 200);
+});
+
+test('Cloudflare Worker /api/ai/recognize-handwriting validates image payload and missing key honestly', async () => {
+  const { handleWorkerRequest } = await import('../../worker.ts');
+
+  const missing = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/ai/recognize-handwriting', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }),
+    {},
+  );
+  assert.equal(missing.status, 400);
+
+  const badBase64 = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/ai/recognize-handwriting', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageBase64: 'not valid base64!!!', mimeType: 'image/png' }),
+    }),
+    {},
+  );
+  assert.equal(badBase64.status, 400);
+
+  const noKey = await handleWorkerRequest(
+    new Request('https://lingoclub.example/api/ai/recognize-handwriting', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageBase64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB', mimeType: 'image/png', languageHint: 'EN' }),
+    }),
+    {},
+  );
+  assert.equal(noKey.status, 503);
+  const noKeyBody = (await noKey.json()) as { code?: string };
+  assert.equal(noKeyBody.code, 'AI_NOT_CONFIGURED');
+});

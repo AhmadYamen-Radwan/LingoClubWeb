@@ -136,7 +136,41 @@ export interface TutorLiveSession {
   createdAtMs?: number;
 }
 
-export type BoardTool = 'pen' | 'highlighter' | 'eraser';
+export type BoardTool =
+  | 'pen'
+  | 'highlighter'
+  | 'eraser'
+  | 'line'
+  | 'arrow'
+  | 'rect'
+  | 'ellipse'
+  | 'text'
+  | 'laser';
+
+export interface BoardLessonCard {
+  title: string;
+  subtitle?: string;
+  body?: string;
+}
+
+export interface BoardPage {
+  id: string;
+  label?: string;
+  /** Optional compressed JPEG/PNG/WebP data URL capped for zero-cost real-time sync */
+  backgroundImageUrl?: string;
+  /** Optional lesson card rendered on the slide background */
+  lessonCard?: BoardLessonCard;
+}
+
+export interface LaserPointerState {
+  uid: string;
+  authorName: string;
+  color: string;
+  pageId: string;
+  x: number;
+  y: number;
+  updatedAtMs: number;
+}
 
 export interface BoardStroke {
   id: string;
@@ -145,8 +179,13 @@ export interface BoardStroke {
   tool: BoardTool;
   color: string;
   width: number;
-  /** Flat normalized/virtual coordinates: [x0, y0, x1, y1, ...] in 1200x700 canvas space */
+  /** Flat virtual coordinates in 1200x700 canvas space:
+   *  freehand: [x0, y0, x1, y1, ...], shapes: [x1, y1, x2, y2], text: [x, y] */
   points: number[];
+  /** Text string when tool === 'text' */
+  text?: string;
+  /** Page ID for multi-page whiteboards (defaults to 'page_1') */
+  pageId?: string;
   createdAtMs: number;
 }
 
@@ -157,6 +196,7 @@ export interface ClassroomPresenceUser {
   handRaised: boolean;
   handRaisedAtMs: number;
   canSpeak: boolean;
+  canWrite?: boolean;
   muted: boolean;
   speaking: boolean;
 }
@@ -175,11 +215,14 @@ export interface ClassroomSnapshot {
   sessionId: string;
   sharedNotes: string;
   strokes: BoardStroke[];
+  pages?: BoardPage[];
+  activePageId?: string;
   studentCanWrite: boolean;
   openMic: boolean;
   activeQuizId: string;
   raisedHands: Record<string, { displayName: string; atMs: number }>;
   allowedSpeakers: string[];
+  allowedWriters?: string[];
   chat: ClassroomChatEntry[];
   updatedAtMs: number;
 }

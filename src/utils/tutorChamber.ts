@@ -1,5 +1,9 @@
 import type {
+  BoardLessonCard,
+  BoardPage,
   BoardStroke,
+  BoardTool,
+  ClassroomPresenceUser,
   TutorChamber,
   TutorEnrollment,
   TutorEnrollmentStatus,
@@ -14,6 +18,23 @@ export const BOARD_VIRTUAL_HEIGHT = 700;
 export const MAX_BOARD_STROKES = 400;
 export const MAX_STROKE_POINTS = 1200;
 export const MAX_BOARD_SNAPSHOT_BYTES = 110_000;
+export const DEFAULT_BOARD_PAGE_ID = 'page_1';
+export const MAX_BOARD_PAGES = 12;
+export const MAX_BOARD_TEXT_LENGTH = 240;
+export const MAX_BOARD_IMAGE_DATA_URL_LEN = 48_000;
+
+const VALID_PERSISTED_TOOLS = new Set<BoardTool>([
+  'pen',
+  'highlighter',
+  'eraser',
+  'line',
+  'arrow',
+  'rect',
+  'ellipse',
+  'text',
+]);
+
+const SAFE_DATA_IMAGE_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
 const JOIN_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -100,6 +121,163 @@ export function canTransitionEnrollmentStatus(
   return false;
 }
 
+/** Return default initial slide list for a whiteboard session. */
+export function createDefaultBoardPages(): BoardPage[] {
+  return [{ id: DEFAULT_BOARD_PAGE_ID, label: 'Slide 1' }];
+}
+
+/** Validate compressed slide background image data URLs (rejecting SVG/HTML/external URLs). */
+export function sanitizeBoardImageUrl(raw?: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_BOARD_IMAGE_DATA_URL_LEN) return '';
+  return SAFE_DATA_IMAGE_RE.test(trimmed) ? trimmed : '';
+}
+
+/** Sanitize a lesson card overlay placed onto a whiteboard slide background. */
+export function sanitizeBoardLessonCard(raw?: unknown): BoardLessonCard | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const c = raw as Partial<BoardLessonCard>;
+  const title = String(c.title || '').trim().slice(0, 100);
+  if (!title) return undefined;
+  const subtitle = String(c.subtitle || '').trim().slice(0, 160);
+  const body = String(c.body || '').trim().slice(0, 600);
+  return {
+    title,
+    ...(subtitle ? { subtitle } : {}),
+    ...(body ? { body } : {}),
+  };
+}
+
+/** Sanitize a single board page ID. */
+export function sanitizeBoardPageId(raw?: unknown): string {
+  const id = String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+  return id || DEFAULT_BOARD_PAGE_ID;
+}
+
+/** Sanitize an array of board pages, ensuring at least one page exists. */
+export function sanitizeBoardPages(raw?: unknown): BoardPage[] {
+  if (!Array.isArray(raw)) return createDefaultBoardPages();
+  const seen = new Set<string>();
+  const out: BoardPage[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as Partial<BoardPage>;
+    const id = sanitizeBoardPageId(p.id);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const label = String(p.label || '').trim().slice(0, 40);
+    const backgroundImageUrl = sanitizeBoardImageUrl(p.backgroundImageUrl);
+    const lessonCard = sanitizeBoardLessonCard(p.lessonCard);
+    out.push({
+      id,
+      ...(label ? { label } : {}),
+      ...(backgroundImageUrl ? { backgroundImageUrl } : {}),
+      ...(lessonCard ? { lessonCard } : {}),
+    });
+    if (out.length >= MAX_BOARD_PAGES) break;
+  }
+  return out.length > 0 ? out : createDefaultBoardPages();
+}
+
+/** Sanitize a persisted whiteboard stroke/shape/text entry. */
+export function sanitizeBoardStroke(
+  raw: unknown,
+  authorUid: string,
+  authorName: string,
+  createdAtMs = Date.now(),
+): BoardStroke | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const s = raw as Partial<BoardStroke>;
+  if (typeof s.id !== 'string' || !s.id || !Array.isArray(s.points) || s.points.length < 2) {
+    return null;
+  }
+  const rawTool = String(s.tool || 'pen') as BoardTool;
+  const tool: BoardTool = VALID_PERSISTED_TOOLS.has(rawTool) ? rawTool : 'pen';
+  const text = tool === 'text' ? String(s.text || '').trim().slice(0, MAX_BOARD_TEXT_LENGTH) : undefined;
+  if (tool === 'text' && !text) return null;
+  const pageId = sanitizeBoardPageId(s.pageId);
+  return {
+    id: s.id.slice(0, 80),
+    authorUid: String(authorUid || s.authorUid || '').slice(0, 128),
+    authorName: String(authorName || s.authorName || 'Member').slice(0, 50),
+    tool,
+    color: typeof s.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(s.color) ? s.color : '#563AE4',
+    width: Math.max(1, Math.min(40, Number(s.width) || 4)),
+    points: s.points
+      .slice(0, MAX_STROKE_POINTS)
+      .map((n) => (Number.isFinite(Number(n)) ? Math.round(Number(n) * 10) / 10 : 0)),
+    ...(text ? { text } : {}),
+    pageId,
+    createdAtMs: Number(createdAtMs) || 0,
+  };
+}
+
+/** Filter strokes belonging to a specific slide page (legacy strokes map to page_1). */
+export function getBoardStrokesForPage(strokes: BoardStroke[], pageId: string): BoardStroke[] {
+  const target = sanitizeBoardPageId(pageId);
+  return strokes.filter((s) => sanitizeBoardPageId(s.pageId) === target);
+}
+
+export interface HandwritingBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  strokeIds: string[];
+  color: string;
+}
+
+/** Compute a padded virtual-canvas bounding box around freehand pen/highlighter strokes. */
+export function getHandwritingStrokesBounds(strokes: BoardStroke[]): HandwritingBounds | null {
+  const handwritten = strokes.filter(
+    (s) => (s.tool === 'pen' || s.tool === 'highlighter') && Array.isArray(s.points) && s.points.length >= 2,
+  );
+  if (handwritten.length === 0) return null;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const s of handwritten) {
+    const padStroke = Math.max(4, (Number(s.width) || 4) / 2);
+    for (let i = 0; i + 1 < s.points.length; i += 2) {
+      const px = s.points[i];
+      const py = s.points[i + 1];
+      if (!Number.isFinite(px) || !Number.isFinite(py)) continue;
+      if (px - padStroke < minX) minX = px - padStroke;
+      if (py - padStroke < minY) minY = py - padStroke;
+      if (px + padStroke > maxX) maxX = px + padStroke;
+      if (py + padStroke > maxY) maxY = py + padStroke;
+    }
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null;
+
+  const pad = 24;
+  const x = Math.max(0, Math.floor(minX - pad));
+  const y = Math.max(0, Math.floor(minY - pad));
+  const right = Math.min(BOARD_VIRTUAL_WIDTH, Math.ceil(maxX + pad));
+  const bottom = Math.min(BOARD_VIRTUAL_HEIGHT, Math.ceil(maxY + pad));
+
+  return {
+    x,
+    y,
+    width: Math.max(32, right - x),
+    height: Math.max(32, bottom - y),
+    strokeIds: handwritten.map((s) => s.id),
+    color: handwritten[handwritten.length - 1].color || '#1E293B',
+  };
+}
+
+/** Return raised hands ordered oldest-first so the tutor calls on students fairly. */
+export function buildRaisedHandQueue(users: ClassroomPresenceUser[]): ClassroomPresenceUser[] {
+  return users
+    .filter((u) => u.handRaised)
+    .sort((a, b) => (a.handRaisedAtMs || 0) - (b.handRaisedAtMs || 0) || a.displayName.localeCompare(b.displayName));
+}
+
 /** Idempotently add a stroke (guards reconnect/duplicate broadcast races). */
 export function applyStrokeAdd(strokes: BoardStroke[], incoming: BoardStroke): BoardStroke[] {
   if (!incoming || !incoming.id || !Array.isArray(incoming.points) || incoming.points.length < 2) {
@@ -108,13 +286,8 @@ export function applyStrokeAdd(strokes: BoardStroke[], incoming: BoardStroke): B
   if (strokes.some((s) => s.id === incoming.id)) {
     return strokes;
   }
-  const clamped: BoardStroke = {
-    ...incoming,
-    points: incoming.points
-      .slice(0, MAX_STROKE_POINTS)
-      .map((n) => (Number.isFinite(n) ? Math.round(n * 10) / 10 : 0)),
-    width: Math.max(1, Math.min(40, Number(incoming.width) || 4)),
-  };
+  const clamped = sanitizeBoardStroke(incoming, incoming.authorUid, incoming.authorName, incoming.createdAtMs);
+  if (!clamped) return strokes;
   const next = [...strokes, clamped];
   return next.length > MAX_BOARD_STROKES ? next.slice(next.length - MAX_BOARD_STROKES) : next;
 }
@@ -141,48 +314,57 @@ export function findUndoTargetStroke(
   return null;
 }
 
-/** Safely serialize whiteboard strokes while enforcing Firestore max string size. */
-export function serializeBoardSnapshot(strokes: BoardStroke[]): string {
+/** Safely serialize whiteboard strokes + pages while enforcing Firestore max string size. */
+export function serializeBoardSnapshot(strokes: BoardStroke[], pages?: BoardPage[]): string {
+  const safePages = sanitizeBoardPages(pages);
+  // Keep lightweight page metadata + lesson cards; drop oversized images only if snapshot hits Firestore cap
+  let pagesToSave: BoardPage[] = safePages;
   let working = strokes.slice(-MAX_BOARD_STROKES);
-  let json = JSON.stringify({ v: 1, w: BOARD_VIRTUAL_WIDTH, h: BOARD_VIRTUAL_HEIGHT, strokes: working });
+  const build = () =>
+    JSON.stringify({ v: 2, w: BOARD_VIRTUAL_WIDTH, h: BOARD_VIRTUAL_HEIGHT, pages: pagesToSave, strokes: working });
+
+  let json = build();
+  if (json.length > MAX_BOARD_SNAPSHOT_BYTES) {
+    pagesToSave = safePages.map(({ backgroundImageUrl: _img, ...rest }) => rest);
+    json = build();
+  }
   while (json.length > MAX_BOARD_SNAPSHOT_BYTES && working.length > 0) {
     working = working.slice(Math.max(1, Math.floor(working.length * 0.15)));
-    json = JSON.stringify({ v: 1, w: BOARD_VIRTUAL_WIDTH, h: BOARD_VIRTUAL_HEIGHT, strokes: working });
+    json = build();
   }
-  return json.length <= MAX_BOARD_SNAPSHOT_BYTES ? json : JSON.stringify({ v: 1, w: BOARD_VIRTUAL_WIDTH, h: BOARD_VIRTUAL_HEIGHT, strokes: [] });
+  return json.length <= MAX_BOARD_SNAPSHOT_BYTES
+    ? json
+    : JSON.stringify({ v: 2, w: BOARD_VIRTUAL_WIDTH, h: BOARD_VIRTUAL_HEIGHT, pages: createDefaultBoardPages(), strokes: [] });
 }
 
-/** Safely deserialize a saved whiteboard snapshot JSON string. */
-export function parseBoardSnapshot(raw?: string | null): BoardStroke[] {
-  if (!raw || typeof raw !== 'string') return [];
+/** Parse either legacy v1 strokes-only snapshot or v2 multi-page board state. */
+export function parseBoardState(raw?: string | null): { strokes: BoardStroke[]; pages: BoardPage[] } {
+  if (!raw || typeof raw !== 'string') {
+    return { strokes: [], pages: createDefaultBoardPages() };
+  }
   try {
-    const parsed = JSON.parse(raw) as { strokes?: unknown };
-    if (!parsed || !Array.isArray(parsed.strokes)) return [];
+    const parsed = JSON.parse(raw) as { strokes?: unknown; pages?: unknown };
+    if (!parsed || !Array.isArray(parsed.strokes)) {
+      return { strokes: [], pages: createDefaultBoardPages() };
+    }
     const out: BoardStroke[] = [];
     for (const item of parsed.strokes) {
-      if (!item || typeof item !== 'object') continue;
       const s = item as Partial<BoardStroke>;
-      if (typeof s.id !== 'string' || !s.id || !Array.isArray(s.points) || s.points.length < 2) {
-        continue;
-      }
-      const tool = s.tool === 'highlighter' || s.tool === 'eraser' ? s.tool : 'pen';
-      out.push({
-        id: s.id.slice(0, 80),
-        authorUid: String(s.authorUid || '').slice(0, 128),
-        authorName: String(s.authorName || 'Member').slice(0, 50),
-        tool,
-        color: typeof s.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(s.color) ? s.color : '#563AE4',
-        width: Math.max(1, Math.min(40, Number(s.width) || 4)),
-        points: s.points
-          .slice(0, MAX_STROKE_POINTS)
-          .map((n) => (Number.isFinite(Number(n)) ? Math.round(Number(n) * 10) / 10 : 0)),
-        createdAtMs: Number(s.createdAtMs) || 0,
-      });
+      const clean = sanitizeBoardStroke(item, String(s?.authorUid || ''), String(s?.authorName || 'Member'), Number(s?.createdAtMs) || 0);
+      if (clean) out.push(clean);
     }
-    return out.slice(-MAX_BOARD_STROKES);
+    return {
+      strokes: out.slice(-MAX_BOARD_STROKES),
+      pages: sanitizeBoardPages(parsed.pages),
+    };
   } catch {
-    return [];
+    return { strokes: [], pages: createDefaultBoardPages() };
   }
+}
+
+/** Safely deserialize a saved whiteboard snapshot JSON string (strokes only). */
+export function parseBoardSnapshot(raw?: string | null): BoardStroke[] {
+  return parseBoardState(raw).strokes;
 }
 
 export interface StudentProgressRow {
