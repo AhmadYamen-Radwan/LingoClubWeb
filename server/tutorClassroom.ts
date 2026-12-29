@@ -8,8 +8,11 @@ import type {
   BoardPage,
   BoardStroke,
   ClassroomChatEntry,
+  ClassroomPoll,
   ClassroomPresenceUser,
+  ClassroomReaction,
   ClassroomSnapshot,
+  ClassroomTimer,
   TutorMemberRole,
 } from '../src/types/tutor.ts';
 import {
@@ -18,11 +21,15 @@ import {
   MAX_BOARD_STROKES,
   applyStrokeAdd,
   applyStrokeRemove,
+  clampTimerDurationSec,
   createDefaultBoardPages,
+  getRemainingTimerMs,
   sanitizeBoardImageUrl,
   sanitizeBoardLessonCard,
   sanitizeBoardPageId,
   sanitizeBoardStroke,
+  sanitizeClassroomReaction,
+  sanitizePollDraft,
 } from '../src/utils/tutorChamber.ts';
 import {
   buildAgoraRtcToken006,
@@ -70,11 +77,14 @@ interface LiveRoomState {
   studentCanWrite: boolean;
   openMic: boolean;
   activeQuizId: string;
+  activePoll: ClassroomPoll | null;
+  timer: ClassroomTimer | null;
   raisedHands: Record<string, { displayName: string; atMs: number }>;
   allowedSpeakers: Set<string>;
   allowedWriters: Set<string>;
   chat: ClassroomChatEntry[];
   clients: Map<string, SocketClientMeta>;
+  lastReactionAtByUid: Map<string, number>;
   updatedAtMs: number;
 }
 
@@ -266,11 +276,14 @@ function getOrCreateRoom(chamberId: string, sessionId: string): LiveRoomState {
     studentCanWrite: false,
     openMic: false,
     activeQuizId: '',
+    activePoll: null,
+    timer: null,
     raisedHands: {},
     allowedSpeakers: new Set(),
     allowedWriters: new Set(),
     chat: [],
     clients: new Map(),
+    lastReactionAtByUid: new Map(),
     updatedAtMs: Date.now(),
   };
   liveRooms.set(key, fresh);
@@ -288,6 +301,8 @@ function buildSnapshot(room: LiveRoomState): ClassroomSnapshot {
     studentCanWrite: room.studentCanWrite,
     openMic: room.openMic,
     activeQuizId: room.activeQuizId,
+    activePoll: room.activePoll,
+    timer: room.timer,
     raisedHands: { ...room.raisedHands },
     allowedSpeakers: Array.from(room.allowedSpeakers),
     allowedWriters: Array.from(room.allowedWriters),
@@ -887,6 +902,127 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
         room.activeQuizId = String(msg.quizId || '').slice(0, 128);
         room.updatedAtMs = Date.now();
         broadcast(room, { type: 'quiz:push', quizId: room.activeQuizId });
+        return;
+      }
+
+      if (type === 'poll:create' && isManager) {
+        const checked = sanitizePollDraft({ question: msg.question, options: msg.options });
+        if (!checked.ok) {
+          sendError('INVALID_POLL', checked.error);
+          return;
+        }
+        const poll: ClassroomPoll = {
+          id: `poll_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+          question: checked.question,
+          options: checked.options,
+          votes: {},
+          closed: false,
+          createdByUid: clientMeta.uid,
+          createdAtMs: Date.now(),
+        };
+        room.activePoll = poll;
+        room.updatedAtMs = Date.now();
+        broadcast(room, { type: 'poll:update', poll });
+        return;
+      }
+
+      if (type === 'poll:vote') {
+        const poll = room.activePoll;
+        if (!poll || poll.closed) return;
+        if (msg.pollId && String(msg.pollId) !== poll.id) return;
+        const optionId = String(msg.optionId || '').trim();
+        if (!poll.options.some((o) => o.id === optionId)) return;
+        poll.votes = { ...poll.votes, [clientMeta.uid]: optionId };
+        room.activePoll = { ...poll };
+        room.updatedAtMs = Date.now();
+        broadcast(room, { type: 'poll:update', poll: room.activePoll });
+        return;
+      }
+
+      if (type === 'poll:close' && isManager) {
+        if (!room.activePoll) return;
+        room.activePoll = { ...room.activePoll, closed: true };
+        room.updatedAtMs = Date.now();
+        broadcast(room, { type: 'poll:update', poll: room.activePoll });
+        return;
+      }
+
+      if (type === 'poll:clear' && isManager) {
+        room.activePoll = null;
+        room.updatedAtMs = Date.now();
+        broadcast(room, { type: 'poll:update', poll: null });
+        return;
+      }
+
+      if (type === 'timer:start' && isManager) {
+        const now = Date.now();
+        const addSec = Number(msg.addSeconds);
+        if (Number.isFinite(addSec) && addSec > 0 && room.timer) {
+          const currentRemaining = getRemainingTimerMs(room.timer, now);
+          const nextRemaining = Math.min(3600_000, currentRemaining + Math.round(addSec) * 1000);
+          room.timer = {
+            ...room.timer,
+            remainingMs: nextRemaining,
+            endsAtMs: room.timer.paused ? 0 : now + nextRemaining,
+            durationSec: Math.max(room.timer.durationSec, Math.ceil(nextRemaining / 1000)),
+            updatedAtMs: now,
+          };
+        } else {
+          const durationSec = clampTimerDurationSec(msg.durationSec);
+          const label = String(msg.label || '').trim().slice(0, 48);
+          room.timer = {
+            id: `tmr_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+            label,
+            durationSec,
+            endsAtMs: now + durationSec * 1000,
+            remainingMs: durationSec * 1000,
+            paused: false,
+            startedByName: clientMeta.displayName,
+            updatedAtMs: now,
+          };
+        }
+        room.updatedAtMs = now;
+        broadcast(room, { type: 'timer:update', timer: room.timer });
+        return;
+      }
+
+      if (type === 'timer:pause' && isManager) {
+        if (!room.timer) return;
+        const now = Date.now();
+        if (room.timer.paused) {
+          const rem = Math.max(1000, room.timer.remainingMs || 0);
+          room.timer = { ...room.timer, paused: false, endsAtMs: now + rem, remainingMs: rem, updatedAtMs: now };
+        } else {
+          const rem = getRemainingTimerMs(room.timer, now);
+          room.timer = { ...room.timer, paused: true, endsAtMs: 0, remainingMs: rem, updatedAtMs: now };
+        }
+        room.updatedAtMs = now;
+        broadcast(room, { type: 'timer:update', timer: room.timer });
+        return;
+      }
+
+      if (type === 'timer:clear' && isManager) {
+        room.timer = null;
+        room.updatedAtMs = Date.now();
+        broadcast(room, { type: 'timer:update', timer: null });
+        return;
+      }
+
+      if (type === 'reaction:send') {
+        const emoji = sanitizeClassroomReaction(msg.emoji);
+        if (!emoji) return;
+        const now = Date.now();
+        const prevAt = room.lastReactionAtByUid.get(clientMeta.uid) || 0;
+        if (now - prevAt < 320) return;
+        room.lastReactionAtByUid.set(clientMeta.uid, now);
+        const reaction: ClassroomReaction = {
+          id: `rx_${now.toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
+          emoji,
+          senderUid: clientMeta.uid,
+          senderName: clientMeta.displayName,
+          createdAtMs: now,
+        };
+        broadcast(room, { type: 'reaction:burst', reaction });
         return;
       }
 

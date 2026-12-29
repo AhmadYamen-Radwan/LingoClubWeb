@@ -3,7 +3,9 @@ import type {
   BoardPage,
   BoardStroke,
   BoardTool,
+  ClassroomPoll,
   ClassroomPresenceUser,
+  ClassroomTimer,
   TutorChamber,
   TutorEnrollment,
   TutorEnrollmentStatus,
@@ -460,3 +462,77 @@ export function sortChambersByActivity(chambers: TutorChamber[]): TutorChamber[]
     return (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0);
   });
 }
+
+export const ALLOWED_CLASSROOM_REACTIONS = ['👍', '❤️', '🎉', '👏', '🤔', '❓'] as const;
+export const MAX_POLL_OPTIONS = 4;
+export const MIN_POLL_OPTIONS = 2;
+export const MAX_TIMER_DURATION_SEC = 3600;
+
+export function sanitizeClassroomReaction(raw?: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return (ALLOWED_CLASSROOM_REACTIONS as readonly string[]).includes(trimmed) ? trimmed : null;
+}
+
+export function sanitizePollDraft(raw: {
+  question?: unknown;
+  options?: unknown;
+}): { ok: true; question: string; options: Array<{ id: string; label: string }> } | { ok: false; error: string } {
+  const question = String(raw.question || '').trim().slice(0, 140);
+  if (question.length < 2) {
+    return { ok: false, error: 'Poll question must be at least 2 characters.' };
+  }
+  const rawOptions = Array.isArray(raw.options) ? raw.options : [];
+  const cleaned: Array<{ id: string; label: string }> = [];
+  for (let i = 0; i < rawOptions.length && cleaned.length < MAX_POLL_OPTIONS; i += 1) {
+    const label = String(rawOptions[i] ?? '').trim().slice(0, 60);
+    if (label) {
+      cleaned.push({ id: `opt_${cleaned.length + 1}`, label });
+    }
+  }
+  if (cleaned.length < MIN_POLL_OPTIONS) {
+    return { ok: false, error: 'Provide at least 2 poll options.' };
+  }
+  return { ok: true, question, options: cleaned };
+}
+
+export function computePollTally(poll: ClassroomPoll): {
+  totalVotes: number;
+  rows: Array<{ id: string; label: string; count: number; pct: number }>;
+} {
+  const counts = new Map<string, number>();
+  for (const opt of poll.options) counts.set(opt.id, 0);
+  let totalVotes = 0;
+  for (const chosenId of Object.values(poll.votes || {})) {
+    if (counts.has(chosenId)) {
+      counts.set(chosenId, (counts.get(chosenId) || 0) + 1);
+      totalVotes += 1;
+    }
+  }
+  const rows = poll.options.map((opt) => {
+    const count = counts.get(opt.id) || 0;
+    const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
+    return { id: opt.id, label: opt.label, count, pct };
+  });
+  return { totalVotes, rows };
+}
+
+export function clampTimerDurationSec(raw: unknown): number {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n)) return 60;
+  return Math.max(5, Math.min(MAX_TIMER_DURATION_SEC, n));
+}
+
+export function getRemainingTimerMs(timer: ClassroomTimer | null | undefined, nowMs = Date.now()): number {
+  if (!timer) return 0;
+  if (timer.paused) return Math.max(0, Math.round(timer.remainingMs || 0));
+  return Math.max(0, Math.round((timer.endsAtMs || 0) - nowMs));
+}
+
+export function formatCountdownMmSs(remainingMs: number): string {
+  const totalSec = Math.max(0, Math.ceil(remainingMs / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+

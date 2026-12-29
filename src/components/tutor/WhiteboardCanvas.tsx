@@ -760,7 +760,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   const slideBar =
     !readOnly && pages && pages.length > 0 && onSelectPage ? (
       <div
-        className="row-between"
+        className="row-between wb-scroll-rail"
         style={{
           flexWrap: 'wrap',
           gap: 6,
@@ -908,7 +908,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         >
           {canWrite ? (
             <>
-              <div className="row" style={{ gap: 3, flexWrap: 'wrap' }}>
+              <div className="row wb-scroll-rail" style={{ gap: 3, flexWrap: 'wrap', maxWidth: '100%' }}>
                 {toolItems.map((item) => {
                   const active = tool === item.id;
                   return (

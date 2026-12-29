@@ -3,8 +3,11 @@ import type {
   BoardPage,
   BoardStroke,
   ClassroomChatEntry,
+  ClassroomPoll,
   ClassroomPresenceUser,
+  ClassroomReaction,
   ClassroomSnapshot,
+  ClassroomTimer,
   TutorMemberRole,
 } from './src/types/tutor.ts';
 import {
@@ -13,12 +16,16 @@ import {
   MAX_BOARD_STROKES,
   applyStrokeAdd,
   applyStrokeRemove,
+  clampTimerDurationSec,
   createDefaultBoardPages,
+  getRemainingTimerMs,
   sanitizeBoardImageUrl,
   sanitizeBoardLessonCard,
   sanitizeBoardPageId,
   sanitizeBoardPages,
   sanitizeBoardStroke,
+  sanitizeClassroomReaction,
+  sanitizePollDraft,
 } from './src/utils/tutorChamber.ts';
 
 import {
@@ -88,6 +95,8 @@ interface PersistedRoomState {
   studentCanWrite: boolean;
   openMic: boolean;
   activeQuizId: string;
+  activePoll: ClassroomPoll | null;
+  timer: ClassroomTimer | null;
   raisedHands: Record<string, { displayName: string; atMs: number }>;
   allowedSpeakers: string[];
   allowedWriters: string[];
@@ -634,6 +643,7 @@ export class TutorRoomDO {
   private ctx: DurableObjectStateLike;
   private room: PersistedRoomState | null = null;
   private closed = false;
+  private lastReactionAtByUid = new Map<string, number>();
 
   constructor(ctx: DurableObjectStateLike, _env: TutorWorkerEnv) {
     this.ctx = ctx;
@@ -653,6 +663,8 @@ export class TutorRoomDO {
         studentCanWrite: Boolean(stored.studentCanWrite),
         openMic: Boolean(stored.openMic),
         activeQuizId: String(stored.activeQuizId || ''),
+        activePoll: stored.activePoll && typeof stored.activePoll === 'object' ? stored.activePoll : null,
+        timer: stored.timer && typeof stored.timer === 'object' ? stored.timer : null,
         raisedHands: stored.raisedHands && typeof stored.raisedHands === 'object' ? stored.raisedHands : {},
         allowedSpeakers: Array.isArray(stored.allowedSpeakers) ? stored.allowedSpeakers : [],
         allowedWriters: Array.isArray(stored.allowedWriters) ? stored.allowedWriters : [],
@@ -671,6 +683,8 @@ export class TutorRoomDO {
       studentCanWrite: false,
       openMic: false,
       activeQuizId: '',
+      activePoll: null,
+      timer: null,
       raisedHands: {},
       allowedSpeakers: [],
       allowedWriters: [],
@@ -713,6 +727,8 @@ export class TutorRoomDO {
       studentCanWrite: room.studentCanWrite,
       openMic: room.openMic,
       activeQuizId: room.activeQuizId,
+      activePoll: room.activePoll,
+      timer: room.timer,
       raisedHands: { ...room.raisedHands },
       allowedSpeakers: [...room.allowedSpeakers],
       allowedWriters: [...room.allowedWriters],
@@ -1231,6 +1247,127 @@ export class TutorRoomDO {
       room.activeQuizId = String(msg.quizId || '').slice(0, 128);
       await this.saveRoom(room);
       this.broadcast({ type: 'quiz:push', quizId: room.activeQuizId });
+      return;
+    }
+
+    if (type === 'poll:create' && manager) {
+      const checked = sanitizePollDraft({ question: msg.question, options: msg.options });
+      if (!checked.ok) {
+        this.sendError(ws, 'INVALID_POLL', checked.error);
+        return;
+      }
+      const poll: ClassroomPoll = {
+        id: `poll_${Date.now().toString(36)}_${randomShortId()}`,
+        question: checked.question,
+        options: checked.options,
+        votes: {},
+        closed: false,
+        createdByUid: meta.uid,
+        createdAtMs: Date.now(),
+      };
+      room.activePoll = poll;
+      await this.saveRoom(room);
+      this.broadcast({ type: 'poll:update', poll });
+      return;
+    }
+
+    if (type === 'poll:vote') {
+      const poll = room.activePoll;
+      if (!poll || poll.closed) return;
+      if (msg.pollId && String(msg.pollId) !== poll.id) return;
+      const optionId = String(msg.optionId || '').trim();
+      if (!poll.options.some((o) => o.id === optionId)) return;
+      poll.votes = { ...poll.votes, [meta.uid]: optionId };
+      room.activePoll = { ...poll };
+      await this.saveRoom(room);
+      this.broadcast({ type: 'poll:update', poll: room.activePoll });
+      return;
+    }
+
+    if (type === 'poll:close' && manager) {
+      if (!room.activePoll) return;
+      room.activePoll = { ...room.activePoll, closed: true };
+      await this.saveRoom(room);
+      this.broadcast({ type: 'poll:update', poll: room.activePoll });
+      return;
+    }
+
+    if (type === 'poll:clear' && manager) {
+      room.activePoll = null;
+      await this.saveRoom(room);
+      this.broadcast({ type: 'poll:update', poll: null });
+      return;
+    }
+
+    if (type === 'timer:start' && manager) {
+      const now = Date.now();
+      const addSec = Number(msg.addSeconds);
+      if (Number.isFinite(addSec) && addSec > 0 && room.timer) {
+        const currentRemaining = getRemainingTimerMs(room.timer, now);
+        const nextRemaining = Math.min(3600_000, currentRemaining + Math.round(addSec) * 1000);
+        room.timer = {
+          ...room.timer,
+          remainingMs: nextRemaining,
+          endsAtMs: room.timer.paused ? 0 : now + nextRemaining,
+          durationSec: Math.max(room.timer.durationSec, Math.ceil(nextRemaining / 1000)),
+          updatedAtMs: now,
+        };
+      } else {
+        const durationSec = clampTimerDurationSec(msg.durationSec);
+        const label = String(msg.label || '').trim().slice(0, 48);
+        room.timer = {
+          id: `tmr_${now.toString(36)}_${randomShortId()}`,
+          label,
+          durationSec,
+          endsAtMs: now + durationSec * 1000,
+          remainingMs: durationSec * 1000,
+          paused: false,
+          startedByName: meta.displayName,
+          updatedAtMs: now,
+        };
+      }
+      await this.saveRoom(room);
+      this.broadcast({ type: 'timer:update', timer: room.timer });
+      return;
+    }
+
+    if (type === 'timer:pause' && manager) {
+      if (!room.timer) return;
+      const now = Date.now();
+      if (room.timer.paused) {
+        const rem = Math.max(1000, room.timer.remainingMs || 0);
+        room.timer = { ...room.timer, paused: false, endsAtMs: now + rem, remainingMs: rem, updatedAtMs: now };
+      } else {
+        const rem = getRemainingTimerMs(room.timer, now);
+        room.timer = { ...room.timer, paused: true, endsAtMs: 0, remainingMs: rem, updatedAtMs: now };
+      }
+      await this.saveRoom(room);
+      this.broadcast({ type: 'timer:update', timer: room.timer });
+      return;
+    }
+
+    if (type === 'timer:clear' && manager) {
+      room.timer = null;
+      await this.saveRoom(room);
+      this.broadcast({ type: 'timer:update', timer: null });
+      return;
+    }
+
+    if (type === 'reaction:send') {
+      const emoji = sanitizeClassroomReaction(msg.emoji);
+      if (!emoji) return;
+      const now = Date.now();
+      const prevAt = this.lastReactionAtByUid.get(meta.uid) || 0;
+      if (now - prevAt < 320) return;
+      this.lastReactionAtByUid.set(meta.uid, now);
+      const reaction: ClassroomReaction = {
+        id: `rx_${now.toString(36)}_${randomShortId()}`,
+        emoji,
+        senderUid: meta.uid,
+        senderName: meta.displayName,
+        createdAtMs: now,
+      };
+      this.broadcast({ type: 'reaction:burst', reaction });
       return;
     }
 

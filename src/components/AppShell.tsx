@@ -14,7 +14,7 @@ interface RailItem {
 }
 
 interface MobileTabItem {
-  id: 'home' | 'quiz' | 'arcade' | 'tutor' | 'chat' | 'profile';
+  id: 'home' | 'quiz' | 'arcade' | 'tutor' | 'profile';
   icon: string;
 }
 
@@ -33,7 +33,6 @@ const MOBILE_TABS: MobileTabItem[] = [
   { id: 'quiz', icon: '⚡' },
   { id: 'arcade', icon: '🎮' },
   { id: 'tutor', icon: '🎓' },
-  { id: 'chat', icon: '💬' },
   { id: 'profile', icon: '👤' },
 ];
 

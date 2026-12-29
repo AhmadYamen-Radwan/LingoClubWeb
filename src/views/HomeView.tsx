@@ -311,9 +311,7 @@ export const HomeView: React.FC = () => {
                   type="button"
                   className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                   style={{
-                    background: 'rgba(17, 24, 39, 0.56)',
-                    backdropFilter: 'blur(8px)',
-                    WebkitBackdropFilter: 'blur(8px)',
+                    background: 'rgba(17, 24, 39, 0.62)',
                     color: '#FFFFFF',
                     borderColor: 'rgba(255, 255, 255, 0.55)',
                   }}
@@ -583,7 +581,7 @@ export const HomeView: React.FC = () => {
         </button>
 
         {openSections.studios ? (
-          <div className="home-collapsible-body stage-enter">
+          <div className="home-collapsible-body stage-enter mobile-defer-render">
             <div className="grid-modes">
               {MODE_TILE_CONFIGS.map((tile) => {
                 const tileCopy = h.modeTiles[tile.route];
@@ -591,11 +589,12 @@ export const HomeView: React.FC = () => {
                   <button
                     key={tile.route}
                     type="button"
-                    className={`card tactile-card row ${isArabic ? 'arabic-text' : ''}`}
+                    className={`card tactile-card row home-mode-tile ${isArabic ? 'arabic-text' : ''}`}
                     style={{ textAlign: 'start', gap: 12, padding: 14, width: '100%' }}
                     onClick={() => navigate(tile.route as AppRoute)}
                   >
                     <div
+                      className="home-mode-tile-icon"
                       style={{
                         width: 46,
                         height: 46,
@@ -610,9 +609,9 @@ export const HomeView: React.FC = () => {
                     >
                       {tile.icon}
                     </div>
-                    <div className="stack-xs flex-1" style={{ gap: 2 }}>
-                      <strong style={{ fontSize: '0.96rem' }}>{tileCopy.title}</strong>
-                      <span className="xs muted">{tileCopy.subtitle}</span>
+                    <div className="stack-xs flex-1" style={{ gap: 2, minWidth: 0 }}>
+                      <strong className="home-mode-tile-title" style={{ fontSize: '0.96rem' }}>{tileCopy.title}</strong>
+                      <span className="xs muted home-mode-tile-sub">{tileCopy.subtitle}</span>
                     </div>
                   </button>
                 );

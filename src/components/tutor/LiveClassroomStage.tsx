@@ -6,17 +6,22 @@ import AgoraRTC, {
   type IMicrophoneAudioTrack,
 } from 'agora-rtc-sdk-ng';
 import {
+  BarChart3,
   BookOpen,
   Hand,
   Headphones,
   Mic,
   MicOff,
+  Pause,
   PenTool,
   PhoneOff,
+  Play,
+  Plus,
   Radio,
   Save,
   Send,
   SendHorizontal,
+  Timer,
   Users,
   Volume2,
   VolumeX,
@@ -27,8 +32,11 @@ import type {
   BoardPage,
   BoardStroke,
   ClassroomChatEntry,
+  ClassroomPoll,
   ClassroomPresenceUser,
+  ClassroomReaction,
   ClassroomSnapshot,
+  ClassroomTimer,
   LaserPointerState,
   TutorChamber,
   TutorLesson,
@@ -37,14 +45,19 @@ import type {
   TutorQuiz,
 } from '../../types/tutor';
 import {
+  ALLOWED_CLASSROOM_REACTIONS,
   DEFAULT_BOARD_PAGE_ID,
   MAX_BOARD_PAGES,
+  MAX_POLL_OPTIONS,
   applyStrokeAdd,
   applyStrokeRemove,
   buildRaisedHandQueue,
+  computePollTally,
   createDefaultBoardPages,
   findUndoTargetStroke,
+  formatCountdownMmSs,
   getBoardStrokesForPage,
+  getRemainingTimerMs,
   isChamberManagerRole,
   parseBoardState,
   sanitizeBoardPageId,
@@ -62,6 +75,37 @@ import {
 import { WhiteboardCanvas } from './WhiteboardCanvas';
 import { ChamberQuizRunnerModal } from './ChamberQuizzesTab';
 import { getTutorCopy } from './tutorCopy';
+
+type FloatingReactionItem = ClassroomReaction & { leftPct: number };
+
+function playTimerDoneChime(): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    for (const [offset, freq] of [
+      [0, 587.33],
+      [0.14, 783.99],
+      [0.28, 1046.5],
+    ]) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + offset);
+      gain.gain.setValueAtTime(0.001, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.12, now + offset + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.26);
+    }
+    window.setTimeout(() => void ctx.close().catch(() => {}), 900);
+  } catch {
+    // Silent fallback when browser blocks audio
+  }
+}
 
 type AudioStatus = 'IDLE' | 'CONNECTING' | 'CONNECTED' | 'LISTEN_ONLY' | 'UNCONFIGURED' | 'ERROR';
 type DesktopSurface = 'SPLIT' | 'NOTES' | 'BOARD';
@@ -112,6 +156,15 @@ export const LiveClassroomStage: React.FC<{
   const [studentCanWrite, setStudentCanWrite] = useState(session.studentCanWrite);
   const [openMic, setOpenMic] = useState(session.openMic);
   const [activeQuizId, setActiveQuizId] = useState(session.activeQuizId || '');
+  const [activePoll, setActivePoll] = useState<ClassroomPoll | null>(null);
+  const [classTimer, setClassTimer] = useState<ClassroomTimer | null>(null);
+  const [timerNowMs, setTimerNowMs] = useState(() => Date.now());
+  const [floatingReactions, setFloatingReactions] = useState<FloatingReactionItem[]>([]);
+  const [pollModalOpen, setPollModalOpen] = useState(false);
+  const [pollQuestion, setPollQuestion] = useState('');
+  const [pollOptions, setPollOptions] = useState<string[]>(['', '']);
+  const [timerModalOpen, setTimerModalOpen] = useState(false);
+  const [timerLabelDraft, setTimerLabelDraft] = useState('');
   const [presence, setPresence] = useState<ClassroomPresenceUser[]>([]);
   const [allowedSpeakers, setAllowedSpeakers] = useState<string[]>([]);
   const [allowedWriters, setAllowedWriters] = useState<string[]>([]);
@@ -131,6 +184,8 @@ export const LiveClassroomStage: React.FC<{
   const mutedRef = useRef(!isManager);
   const speakingRef = useRef(false);
   const lastSpeakSentRef = useRef(0);
+  const lastReactionSentRef = useRef(0);
+  const alertedTimerIdRef = useRef<string>('');
   const remoteUpdateRef = useRef(false);
   const notesTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
@@ -156,6 +211,40 @@ export const LiveClassroomStage: React.FC<{
     }, 500);
     return () => window.clearInterval(timer);
   }, [remoteLasers.length]);
+
+  useEffect(() => {
+    if (!classTimer || classTimer.paused) return;
+    setTimerNowMs(Date.now());
+    const id = window.setInterval(() => {
+      setTimerNowMs(Date.now());
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [classTimer]);
+
+  const timerRemainingMs = useMemo(
+    () => getRemainingTimerMs(classTimer, timerNowMs),
+    [classTimer, timerNowMs],
+  );
+
+  useEffect(() => {
+    if (!classTimer || classTimer.paused) return;
+    if (timerRemainingMs === 0 && alertedTimerIdRef.current !== classTimer.id) {
+      alertedTimerIdRef.current = classTimer.id;
+      playTimerDoneChime();
+      toast(classTimer.label ? `${copy.timeUp} (${classTimer.label})` : copy.timeUp, 'badge');
+    }
+  }, [classTimer, timerRemainingMs, copy.timeUp, toast]);
+
+  const spawnFloatingReaction = useCallback((reaction: ClassroomReaction) => {
+    const item: FloatingReactionItem = {
+      ...reaction,
+      leftPct: 12 + Math.round(Math.random() * 72),
+    };
+    setFloatingReactions((prev) => [...prev.slice(-14), item]);
+    window.setTimeout(() => {
+      setFloatingReactions((prev) => prev.filter((r) => r.id !== item.id));
+    }, 2600);
+  }, []);
 
   useEffect(() => {
     mutedRef.current = muted;
@@ -264,6 +353,9 @@ export const LiveClassroomStage: React.FC<{
               setStudentCanWrite(Boolean(snap.studentCanWrite));
               setOpenMic(Boolean(snap.openMic));
               setActiveQuizId(String(snap.activeQuizId || ''));
+              setActivePoll(snap.activePoll ?? null);
+              setClassTimer(snap.timer ?? null);
+              setTimerNowMs(Date.now());
               setAllowedSpeakers(Array.isArray(snap.allowedSpeakers) ? snap.allowedSpeakers : []);
               setAllowedWriters(Array.isArray(snap.allowedWriters) ? snap.allowedWriters : []);
               setChat(Array.isArray(snap.chat) ? snap.chat : []);
@@ -359,6 +451,13 @@ export const LiveClassroomStage: React.FC<{
             setLocalMicMuted(true);
           } else if (t === 'quiz:push') {
             setActiveQuizId(String(msg.quizId || ''));
+          } else if (t === 'poll:update') {
+            setActivePoll((msg.poll as ClassroomPoll | null) ?? null);
+          } else if (t === 'timer:update') {
+            setClassTimer((msg.timer as ClassroomTimer | null) ?? null);
+            setTimerNowMs(Date.now());
+          } else if (t === 'reaction:burst' && msg.reaction) {
+            spawnFloatingReaction(msg.reaction as ClassroomReaction);
           } else if (t === 'chat:message' && msg.entry) {
             const entry = msg.entry as ClassroomChatEntry;
             setChat((prev) => (prev.some((c) => c.id === entry.id) ? prev : [...prev.slice(-99), entry]));
@@ -395,7 +494,7 @@ export const LiveClassroomStage: React.FC<{
       }
       wsRef.current = null;
     };
-  }, [chamber.id, session.id, displayName, currentUid, isManager, isArabic, onExit, toast, setLocalMicMuted]);
+  }, [chamber.id, session.id, displayName, currentUid, isManager, isArabic, onExit, toast, setLocalMicMuted, spawnFloatingReaction]);
 
   // Agora RTC audio-only SFU (10,000 free min/month, no credit card required)
   useEffect(() => {
@@ -766,6 +865,40 @@ export const LiveClassroomStage: React.FC<{
     setChatDraft('');
   };
 
+  const handleSendReaction = (emoji: string) => {
+    const now = Date.now();
+    if (now - lastReactionSentRef.current < 320) return;
+    lastReactionSentRef.current = now;
+    sendWs({ type: 'reaction:send', emoji });
+  };
+
+  const handleLaunchPoll = (questionRaw?: string, optionsRaw?: string[]) => {
+    if (!isManager) return;
+    const question = (questionRaw ?? pollQuestion).trim();
+    const options = (optionsRaw ?? pollOptions).map((o) => o.trim()).filter(Boolean);
+    if (question.length < 2 || options.length < 2) {
+      toast(
+        isArabic ? 'أدخل سؤالاً وخيارين على الأقل.' : 'Enter a question and at least 2 options.',
+        'error',
+      );
+      return;
+    }
+    sendWs({ type: 'poll:create', question, options });
+    setPollQuestion('');
+    setPollOptions(['', '']);
+    setPollModalOpen(false);
+  };
+
+  const handleStartTimer = (durationSec: number, label = '') => {
+    if (!isManager) return;
+    sendWs({ type: 'timer:start', durationSec, label: label.trim() });
+    setTimerLabelDraft('');
+    setTimerModalOpen(false);
+  };
+
+  const pollTally = useMemo(() => (activePoll ? computePollTally(activePoll) : null), [activePoll]);
+  const myPollVote = activePoll?.votes?.[currentUid] || '';
+
   const handleEndSession = async () => {
     if (!isManager || ending) return;
     setEnding(true);
@@ -1095,7 +1228,7 @@ export const LiveClassroomStage: React.FC<{
     <div className="stack-md" dir={isArabic ? 'rtl' : 'ltr'} data-testid="live-classroom-stage">
       {/* Compact Sticky Classroom Audio Bar (<= 15% mobile height) */}
       <div
-        className="card row-between"
+        className="card row-between tutor-stage-header"
         style={{
           position: 'sticky',
           top: 8,
@@ -1106,7 +1239,7 @@ export const LiveClassroomStage: React.FC<{
           borderColor: 'var(--primary)',
         }}
       >
-        <div className="row" style={{ gap: 10, minWidth: 0 }}>
+        <div className="row" style={{ gap: 10, minWidth: 0, flex: '1 1 160px' }}>
           <Radio size={18} style={{ color: 'var(--tertiary)', flexShrink: 0 }} />
           <div className="stack-xs" style={{ gap: 1, minWidth: 0 }}>
             <strong className="small" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} dir="auto">
@@ -1122,7 +1255,50 @@ export const LiveClassroomStage: React.FC<{
           </div>
         </div>
 
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {classTimer ? (
+            <div
+              className={`classroom-timer-chip ${!classTimer.paused && timerRemainingMs <= 10_000 ? 'is-urgent' : ''}`}
+              data-testid="classroom-timer-chip"
+            >
+              <Timer size={14} />
+              <span className="mono tabular-nums">{formatCountdownMmSs(timerRemainingMs)}</span>
+              {classTimer.label ? <span className="hide-mobile xs" dir="auto">· {classTimer.label}</span> : null}
+              {isManager ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: 22, height: 22, minHeight: 22, padding: 0 }}
+                    aria-label={classTimer.paused ? copy.resumeTimer : copy.pauseTimer}
+                    onClick={() => sendWs({ type: 'timer:pause' })}
+                  >
+                    {classTimer.paused ? <Play size={12} /> : <Pause size={12} />}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: 22, height: 22, minHeight: 22, padding: 0 }}
+                    aria-label="+1m"
+                    title="+1m"
+                    onClick={() => sendWs({ type: 'timer:start', addSeconds: 60 })}
+                  >
+                    <Plus size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ width: 22, height: 22, minHeight: 22, padding: 0 }}
+                    aria-label={copy.cancel}
+                    onClick={() => sendWs({ type: 'timer:clear' })}
+                  >
+                    <X size={12} />
+                  </button>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+
           {autoplayBlocked ? (
             <button
               type="button"
@@ -1162,11 +1338,33 @@ export const LiveClassroomStage: React.FC<{
             </button>
           ) : (
             <>
-              <button type="button" className="btn btn-outline" onClick={() => setSaveModalOpen(true)}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                aria-label={copy.quickPoll}
+                title={copy.quickPoll}
+                data-testid="tutor-open-poll-btn"
+                onClick={() => setPollModalOpen(true)}
+              >
+                <BarChart3 size={15} />
+                <span className="hide-mobile">{copy.quickPoll}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                aria-label={copy.classTimer}
+                title={copy.classTimer}
+                data-testid="tutor-open-timer-btn"
+                onClick={() => setTimerModalOpen(true)}
+              >
+                <Timer size={15} />
+                <span className="hide-mobile">{copy.classTimer}</span>
+              </button>
+              <button type="button" className="btn btn-outline" aria-label={copy.saveSnapshotToLesson} title={copy.saveSnapshotToLesson} onClick={() => setSaveModalOpen(true)}>
                 <Save size={15} />
                 <span className="hide-mobile">{copy.saveSnapshotToLesson}</span>
               </button>
-              <button type="button" className="btn btn-outline" onClick={() => setQuizPickerOpen(true)}>
+              <button type="button" className="btn btn-outline" aria-label={copy.pushQuiz} title={copy.pushQuiz} onClick={() => setQuizPickerOpen(true)}>
                 <Send size={15} />
                 <span className="hide-mobile">{copy.pushQuiz}</span>
               </button>
@@ -1182,16 +1380,113 @@ export const LiveClassroomStage: React.FC<{
               onClick={() => void handleEndSession()}
             >
               <PhoneOff size={15} />
-              <span>{ending ? '...' : copy.endSession}</span>
+              <span className="hide-mobile">{ending ? '...' : copy.endSession}</span>
             </button>
           ) : (
             <button type="button" className="btn btn-outline" onClick={onExit}>
               <PhoneOff size={15} />
-              <span>{copy.leaveCall}</span>
+              <span className="hide-mobile">{copy.leaveCall}</span>
             </button>
           )}
         </div>
       </div>
+
+      {/* Compact Emoji Reactions Bar (Zero-cost ephemeral WebSocket burst) */}
+      <div className="row-between" style={{ gap: 8, flexWrap: 'wrap', paddingInline: 2 }}>
+        <div className="classroom-reaction-bar" role="group" aria-label={copy.reactions}>
+          {ALLOWED_CLASSROOM_REACTIONS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              className="classroom-reaction-btn"
+              aria-label={`${copy.reactions} ${emoji}`}
+              onClick={() => handleSendReaction(emoji)}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+        {isManager && !classTimer ? (
+          <div className="row" style={{ gap: 4 }}>
+            {[60, 120, 300].map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                className="btn btn-outline"
+                style={{ minHeight: 32, padding: '2px 9px', fontSize: 11 }}
+                onClick={() => handleStartTimer(sec)}
+              >
+                <Timer size={12} />
+                <span className="mono">{sec / 60}m</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      {activePoll && pollTally ? (
+        <div
+          className="card stack-xs"
+          data-testid="classroom-live-poll"
+          style={{ borderColor: 'var(--primary)', padding: '12px 14px' }}
+        >
+          <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <div className="row" style={{ gap: 6, minWidth: 0 }}>
+              <BarChart3 size={16} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+              <strong className="small" dir="auto">{activePoll.question}</strong>
+            </div>
+            <div className="row" style={{ gap: 6 }}>
+              <span className="xs muted mono tabular-nums">
+                {copy.votesLabel(pollTally.totalVotes)}
+                {activePoll.closed ? ` · ${copy.pollClosed}` : ''}
+              </span>
+              {isManager && !activePoll.closed ? (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ minHeight: 28, padding: '2px 8px', fontSize: 11 }}
+                  onClick={() => sendWs({ type: 'poll:close' })}
+                >
+                  {copy.closePoll}
+                </button>
+              ) : null}
+              {isManager ? (
+                <button
+                  type="button"
+                  className="btn-icon"
+                  style={{ width: 28, height: 28, minHeight: 28 }}
+                  aria-label={copy.cancel}
+                  onClick={() => sendWs({ type: 'poll:clear' })}
+                >
+                  <X size={14} />
+                </button>
+              ) : null}
+            </div>
+          </div>
+          <div className="stack-xs" style={{ gap: 6 }}>
+            {pollTally.rows.map((opt) => {
+              const selected = myPollVote === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={activePoll.closed}
+                  className={`classroom-poll-option ${selected ? 'is-selected' : ''}`}
+                  onClick={() => sendWs({ type: 'poll:vote', pollId: activePoll.id, optionId: opt.id })}
+                >
+                  <span className="classroom-poll-option-fill" style={{ width: `${opt.pct}%` }} />
+                  <span className="classroom-poll-option-content">
+                    <span className="small strong" dir="auto">{opt.label}</span>
+                    <span className="xs mono tabular-nums muted">
+                      {opt.count} ({opt.pct}%)
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
 
       {audioStatus === 'UNCONFIGURED' || audioStatus === 'LISTEN_ONLY' || audioStatus === 'ERROR' ? (
         <div
@@ -1415,6 +1710,172 @@ export const LiveClassroomStage: React.FC<{
           }}
         />
       ) : null}
+
+      {/* Quick Poll Modal (Tutor) */}
+      {pollModalOpen ? createPortal(
+        <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'}>
+          <div className="modal-card stack-md" style={{ maxWidth: 460, width: '100%' }}>
+            <div className="row-between">
+              <h3 className="card-title" style={{ margin: 0 }}>{copy.quickPoll}</h3>
+              <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={() => setPollModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ minHeight: 34, fontSize: 12 }}
+                onClick={() =>
+                  handleLaunchPoll(
+                    isArabic ? 'هل فهمت الفكرة؟' : 'Did everyone understand?',
+                    isArabic ? ['نعم واضح', 'أحتاج مثالاً إضافياً'] : ['Got it!', 'Need another example'],
+                  )
+                }
+              >
+                {isArabic ? 'هل فهمت؟' : 'Understood?'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ minHeight: 34, fontSize: 12 }}
+                onClick={() =>
+                  handleLaunchPoll(
+                    isArabic ? 'جاهز للانتقال؟' : 'Ready to move on?',
+                    isArabic ? ['جاهز', 'دقيقة إضافية'] : ['Ready', 'Need a minute'],
+                  )
+                }
+              >
+                {isArabic ? 'جاهز؟' : 'Ready?'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ minHeight: 34, fontSize: 12 }}
+                onClick={() =>
+                  handleLaunchPoll(
+                    isArabic ? 'اختر الإجابة الصحيحة' : 'Pick the answer',
+                    ['A', 'B', 'C', 'D'],
+                  )
+                }
+              >
+                A / B / C / D
+              </button>
+            </div>
+            <input
+              dir="auto"
+              className="field"
+              maxLength={140}
+              value={pollQuestion}
+              onChange={(e) => setPollQuestion(e.target.value)}
+              placeholder={copy.pollQuestionPlaceholder}
+            />
+            <div className="stack-xs">
+              {pollOptions.map((opt, idx) => (
+                <div key={idx} className="row" style={{ gap: 6 }}>
+                  <input
+                    dir="auto"
+                    className="field"
+                    maxLength={60}
+                    value={opt}
+                    onChange={(e) =>
+                      setPollOptions((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
+                    }
+                    placeholder={copy.pollOptionPlaceholder(idx + 1)}
+                    style={{ flex: 1 }}
+                  />
+                  {pollOptions.length > 2 ? (
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      aria-label={copy.delete}
+                      onClick={() => setPollOptions((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <X size={15} />
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+              {pollOptions.length < MAX_POLL_OPTIONS ? (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ alignSelf: 'flex-start', minHeight: 34, fontSize: 12 }}
+                  onClick={() => setPollOptions((prev) => [...prev, ''])}
+                >
+                  <Plus size={14} />
+                  <span>{copy.addOption}</span>
+                </button>
+              ) : null}
+            </div>
+            <div className="row-end">
+              <button type="button" className="btn btn-outline" onClick={() => setPollModalOpen(false)}>
+                {copy.cancel}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => handleLaunchPoll()}>
+                <BarChart3 size={15} />
+                <span>{copy.launchPoll}</span>
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body,
+      ) : null}
+
+      {/* Class Timer Modal (Tutor) */}
+      {timerModalOpen ? createPortal(
+        <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'}>
+          <div className="modal-card stack-md" style={{ maxWidth: 420, width: '100%' }}>
+            <div className="row-between">
+              <h3 className="card-title" style={{ margin: 0 }}>{copy.classTimer}</h3>
+              <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={() => setTimerModalOpen(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <input
+              dir="auto"
+              className="field"
+              maxLength={48}
+              value={timerLabelDraft}
+              onChange={(e) => setTimerLabelDraft(e.target.value)}
+              placeholder={copy.timerLabelPlaceholder}
+            />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+              {[30, 60, 120, 180, 300, 600].map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => handleStartTimer(sec, timerLabelDraft)}
+                >
+                  <Timer size={14} />
+                  <span className="mono">{sec < 60 ? `${sec}s` : `${sec / 60}m`}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>,
+        document.body,
+      ) : null}
+
+      {/* Floating Emoji Reactions Overlay */}
+      {floatingReactions.length > 0
+        ? createPortal(
+            <div className="classroom-reaction-layer" aria-hidden="true">
+              {floatingReactions.map((r) => (
+                <div
+                  key={r.id}
+                  className="classroom-reaction-bubble"
+                  style={{ left: `${r.leftPct}%` }}
+                >
+                  <span>{r.emoji}</span>
+                  <span className="classroom-reaction-name">{r.senderName}</span>
+                </div>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
 
       {/* Suppress unused icon import check */}
       <span className="sr-only"><Users size={1} /></span>

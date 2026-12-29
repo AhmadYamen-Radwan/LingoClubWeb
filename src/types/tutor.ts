@@ -210,6 +210,43 @@ export interface ClassroomChatEntry {
   createdAtMs: number;
 }
 
+export interface ClassroomPollOption {
+  id: string;
+  label: string;
+}
+
+export interface ClassroomPoll {
+  id: string;
+  question: string;
+  options: ClassroomPollOption[];
+  /** Map of voterUid -> optionId */
+  votes: Record<string, string>;
+  closed: boolean;
+  createdByUid: string;
+  createdAtMs: number;
+}
+
+export interface ClassroomTimer {
+  id: string;
+  label: string;
+  durationSec: number;
+  /** Epoch ms when timer hits 0 while running; 0 when paused */
+  endsAtMs: number;
+  /** Remaining ms captured at pause time when paused */
+  remainingMs: number;
+  paused: boolean;
+  startedByName: string;
+  updatedAtMs: number;
+}
+
+export interface ClassroomReaction {
+  id: string;
+  emoji: string;
+  senderUid: string;
+  senderName: string;
+  createdAtMs: number;
+}
+
 export interface ClassroomSnapshot {
   chamberId: string;
   sessionId: string;
@@ -220,6 +257,8 @@ export interface ClassroomSnapshot {
   studentCanWrite: boolean;
   openMic: boolean;
   activeQuizId: string;
+  activePoll?: ClassroomPoll | null;
+  timer?: ClassroomTimer | null;
   raisedHands: Record<string, { displayName: string; atMs: number }>;
   allowedSpeakers: string[];
   allowedWriters?: string[];

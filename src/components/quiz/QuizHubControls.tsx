@@ -285,7 +285,7 @@ export const QuizHubControls: React.FC<QuizHubControlsProps> = ({
         </div>
       </div>
 
-      <div className="row-wrap" role="tablist" aria-label={tr('Quiz library', 'مكتبة الاختبارات')} dir={isArabic ? 'rtl' : 'ltr'}>
+      <div className="row-wrap wb-scroll-rail" role="tablist" aria-label={tr('Quiz library', 'مكتبة الاختبارات')} dir={isArabic ? 'rtl' : 'ltr'}>
         <button
           type="button"
           role="tab"
@@ -328,7 +328,7 @@ export const QuizHubControls: React.FC<QuizHubControlsProps> = ({
           placeholder={tr('Search quizzes, topics, slides...', 'ابحث في الاختبارات والمواضيع والشرائح...')}
           aria-label={tr('Search quiz library', 'البحث في مكتبة الاختبارات')}
         />
-        <div className="row-wrap" style={{ gap: 6 }}>
+        <div className="row-wrap wb-scroll-rail" style={{ gap: 6 }}>
           {([
             { id: 'ALL', en: 'All Decks', ar: 'الكل' },
             { id: 'STORYLINE', en: '📖 Storylines', ar: '📖 قصص تفاعلية' },

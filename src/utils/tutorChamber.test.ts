@@ -7,18 +7,24 @@ import {
   buildClassProgressRows,
   buildRaisedHandQueue,
   canTransitionEnrollmentStatus,
+  clampTimerDurationSec,
+  computePollTally,
   extractJoinCodeFromSearch,
   findUndoTargetStroke,
+  formatCountdownMmSs,
   generateJoinCode,
   getBoardStrokesForPage,
   getHandwritingStrokesBounds,
+  getRemainingTimerMs,
   isValidJoinCode,
   normalizeJoinCode,
   parseBoardSnapshot,
   parseBoardState,
   sanitizeBoardImageUrl,
   sanitizeBoardStroke,
+  sanitizeClassroomReaction,
   sanitizeLessonResourceUrl,
+  sanitizePollDraft,
   serializeBoardSnapshot,
   validateChamberInput,
 } from './tutorChamber';
@@ -623,3 +629,140 @@ test('Cloudflare Worker /api/ai/recognize-handwriting validates image payload an
   const noKeyBody = (await noKey.json()) as { code?: string };
   assert.equal(noKeyBody.code, 'AI_NOT_CONFIGURED');
 });
+
+test('poll, reaction, and synchronized timer helpers validate and calculate accurately', () => {
+  assert.equal(sanitizeClassroomReaction('👍'), '👍');
+  assert.equal(sanitizeClassroomReaction('🚀'), null);
+  assert.equal(sanitizeClassroomReaction('<script>'), null);
+
+  assert.equal(sanitizePollDraft({ question: 'A', options: ['Yes', 'No'] }).ok, false);
+  assert.equal(sanitizePollDraft({ question: 'Ready?', options: ['Yes', '  '] }).ok, false);
+  const validPoll = sanitizePollDraft({
+    question: 'Pick one',
+    options: ['A', 'B', 'C', 'D', 'E'],
+  });
+  assert.equal(validPoll.ok, true);
+  if (validPoll.ok) {
+    assert.equal(validPoll.options.length, 4);
+    const tally = computePollTally({
+      id: 'p1',
+      question: validPoll.question,
+      options: validPoll.options,
+      votes: { u1: 'opt_1', u2: 'opt_1', u3: 'opt_2', u4: 'invalid_opt' },
+      closed: false,
+      createdByUid: 't1',
+      createdAtMs: 1,
+    });
+    assert.equal(tally.totalVotes, 3);
+    assert.equal(tally.rows[0].count, 2);
+    assert.equal(tally.rows[0].pct, 67);
+    assert.equal(tally.rows[1].pct, 33);
+  }
+
+  assert.equal(clampTimerDurationSec(1), 5);
+  assert.equal(clampTimerDurationSec(99999), 3600);
+  assert.equal(formatCountdownMmSs(0), '00:00');
+  assert.equal(formatCountdownMmSs(65_100), '01:06');
+  assert.equal(
+    getRemainingTimerMs(
+      { id: 't1', label: '', durationSec: 60, endsAtMs: 10_000, remainingMs: 60_000, paused: false, startedByName: 'T', updatedAtMs: 0 },
+      7_500,
+    ),
+    2_500,
+  );
+  assert.equal(
+    getRemainingTimerMs(
+      { id: 't1', label: '', durationSec: 60, endsAtMs: 0, remainingMs: 18_000, paused: true, startedByName: 'T', updatedAtMs: 0 },
+      99_999,
+    ),
+    18_000,
+  );
+});
+
+test('TutorRoomDO relays polls, timer controls, and throttled reactions with manager guards', async () => {
+  const { TutorRoomDO } = await import('../../worker.ts');
+  const kv = new Map<string, unknown>();
+  const sockets: Array<{
+    sent: string[];
+    closed: boolean;
+    attachment: unknown;
+    send: (d: string) => void;
+    close: () => void;
+    serializeAttachment: (v: unknown) => void;
+    deserializeAttachment: () => unknown;
+  }> = [];
+  const makeWs = (attachment: unknown) => {
+    const s = {
+      sent: [] as string[],
+      closed: false,
+      attachment,
+      send(d: string) {
+        s.sent.push(d);
+      },
+      close() {
+        s.closed = true;
+      },
+      serializeAttachment(v: unknown) {
+        s.attachment = v;
+      },
+      deserializeAttachment() {
+        return s.attachment;
+      },
+    };
+    sockets.push(s);
+    return s;
+  };
+  const roomDo = new TutorRoomDO(
+    {
+      acceptWebSocket: () => {},
+      getWebSockets: () => sockets,
+      storage: {
+        get: async <T = unknown>(k: string) => kv.get(k) as T | undefined,
+        put: async (k: string, v: unknown) => {
+          kv.set(k, v);
+        },
+        delete: async (k: string) => kv.delete(k),
+      },
+    },
+    {},
+  );
+  await roomDo.fetch(
+    new Request('https://do.internal/init', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chamberId: 'ch_p', sessionId: 'ses_p' }),
+    }),
+  );
+
+  const tutorWs = makeWs({ chamberId: 'ch_p', sessionId: 'ses_p', uid: 't1', displayName: 'Tutor', role: 'TUTOR', muted: false, speaking: false });
+  const studentWs = makeWs({ chamberId: 'ch_p', sessionId: 'ses_p', uid: 's1', displayName: 'Amina', role: 'STUDENT', muted: true, speaking: false });
+
+  // Student cannot create polls or start timer
+  await roomDo.webSocketMessage(studentWs, JSON.stringify({ type: 'poll:create', question: 'Hack?', options: ['A', 'B'] }));
+  await roomDo.webSocketMessage(studentWs, JSON.stringify({ type: 'timer:start', durationSec: 60 }));
+  assert.equal(tutorWs.sent.length, 0);
+
+  // Tutor creates poll, student votes, tutor closes
+  await roomDo.webSocketMessage(tutorWs, JSON.stringify({ type: 'poll:create', question: 'Ready?', options: ['Yes', 'No'] }));
+  assert.ok(studentWs.sent.some((m) => m.includes('poll:update') && m.includes('Ready?')));
+  await roomDo.webSocketMessage(studentWs, JSON.stringify({ type: 'poll:vote', optionId: 'opt_1' }));
+  assert.ok(tutorWs.sent.some((m) => m.includes('"s1":"opt_1"')));
+  await roomDo.webSocketMessage(tutorWs, JSON.stringify({ type: 'poll:close' }));
+  assert.ok(studentWs.sent.some((m) => m.includes('"closed":true')));
+
+  // Timer start -> pause -> clear
+  await roomDo.webSocketMessage(tutorWs, JSON.stringify({ type: 'timer:start', durationSec: 120, label: 'Speaking' }));
+  assert.ok(studentWs.sent.some((m) => m.includes('timer:update') && m.includes('Speaking')));
+  await roomDo.webSocketMessage(tutorWs, JSON.stringify({ type: 'timer:pause' }));
+  assert.ok(studentWs.sent.some((m) => m.includes('"paused":true')));
+  await roomDo.webSocketMessage(tutorWs, JSON.stringify({ type: 'timer:clear' }));
+  assert.ok(studentWs.sent.some((m) => m.includes('"timer":null')));
+
+  // Reactions broadcast and reject invalid emojis
+  await roomDo.webSocketMessage(studentWs, JSON.stringify({ type: 'reaction:send', emoji: '👏' }));
+  assert.ok(tutorWs.sent.some((m) => m.includes('reaction:burst') && m.includes('👏')));
+  const prevLen = tutorWs.sent.length;
+  await roomDo.webSocketMessage(studentWs, JSON.stringify({ type: 'reaction:send', emoji: '💩' }));
+  assert.equal(tutorWs.sent.length, prevLen);
+});
+

@@ -376,7 +376,7 @@ export const TutorChamberView: React.FC = () => {
             ) : null}
           </div>
 
-          <div className="row" style={{ gap: 6, overflowX: 'auto', paddingTop: 6 }}>
+          <div className="row wb-scroll-rail" style={{ gap: 6, overflowX: 'auto', paddingTop: 6 }}>
             {([
               { id: 'OVERVIEW', label: copy.tabs.overview },
               { id: 'LESSONS', label: `${copy.tabs.lessons} (${lessons.length})` },
@@ -528,7 +528,7 @@ export const TutorChamberView: React.FC = () => {
             <h1 className="display-title" style={{ margin: 0, fontSize: '1.65rem' }}>{copy.hubTitle}</h1>
             <p className="small muted" style={{ margin: 0, lineHeight: 1.55 }}>{copy.hubSubtitle}</p>
           </div>
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+          <div className="row tutor-hub-actions" style={{ gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-outline" onClick={() => setJoinOpen(true)}>
               <KeyRound size={16} />
               <span>{copy.joinWithCode}</span>
