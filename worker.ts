@@ -22,7 +22,6 @@ export interface CloudflareWorkerEnv {
   GOOGLE_GEMINI_API_KEY?: SecretBinding;
   GOOGLE_API_KEY?: SecretBinding;
   API_KEY?: SecretBinding;
-  DAILY_API_KEY?: SecretBinding;
   TUTOR_ROOM_DO?: DurableObjectNamespaceLike;
   ASSETS?: {
     fetch: (request: Request) => Promise<Response>;

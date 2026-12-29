@@ -946,10 +946,10 @@ export async function countMyExistingAttempts(chamberId: string, quizId: string,
 export async function fetchTutorAudioStatus(): Promise<{ provider: string; configured: boolean }> {
   try {
     const res = await fetch('/api/tutor/audio-status', { cache: 'no-store' });
-    if (!res.ok) return { provider: 'daily', configured: false };
+    if (!res.ok) return { provider: 'p2p', configured: true };
     return (await res.json()) as { provider: string; configured: boolean };
   } catch {
-    return { provider: 'daily', configured: false };
+    return { provider: 'p2p', configured: true };
   }
 }
 
@@ -960,9 +960,8 @@ export async function startServerLiveSession(params: {
   studentCanWrite?: boolean;
 }): Promise<{
   audioConfigured: boolean;
-  roomUrl?: string;
-  roomName?: string;
-  token?: string;
+  provider?: string;
+  iceServers?: RTCIceServer[];
   message?: string;
   error?: string;
 }> {
@@ -977,9 +976,8 @@ export async function startServerLiveSession(params: {
   });
   return (await res.json()) as {
     audioConfigured: boolean;
-    roomUrl?: string;
-    roomName?: string;
-    token?: string;
+    provider?: string;
+    iceServers?: RTCIceServer[];
     message?: string;
     error?: string;
   };
@@ -990,8 +988,8 @@ export async function fetchAudioJoinToken(params: {
   sessionId: string;
 }): Promise<{
   audioConfigured: boolean;
-  roomUrl?: string;
-  token?: string;
+  provider?: string;
+  iceServers?: RTCIceServer[];
   code?: string;
   error?: string;
 }> {
@@ -1006,8 +1004,8 @@ export async function fetchAudioJoinToken(params: {
   });
   return (await res.json()) as {
     audioConfigured: boolean;
-    roomUrl?: string;
-    token?: string;
+    provider?: string;
+    iceServers?: RTCIceServer[];
     code?: string;
     error?: string;
   };

@@ -12,7 +12,10 @@ import {
   applyStrokeRemove,
 } from './src/utils/tutorChamber.ts';
 
-type SecretBinding = string | { get?: () => Promise<string | null> } | undefined;
+import {
+  DEFAULT_P2P_ICE_SERVERS,
+  isValidRtcSignalType,
+} from './src/utils/p2pAudioClient.ts';
 
 interface DurableObjectStubLike {
   fetch: (request: Request | string, init?: RequestInit) => Promise<Response>;
@@ -24,7 +27,6 @@ export interface DurableObjectNamespaceLike {
 }
 
 export interface TutorWorkerEnv {
-  DAILY_API_KEY?: SecretBinding;
   TUTOR_ROOM_DO?: DurableObjectNamespaceLike;
 }
 
@@ -105,29 +107,7 @@ const GOOGLE_JWKS_URL =
 
 let cachedJwks: { keys: GoogleJwk[]; expiresAtMs: number } | null = null;
 
-async function resolveSecretValue(binding: SecretBinding): Promise<string> {
-  if (!binding) return '';
-  if (typeof binding === 'string') return binding.trim();
-  if (typeof binding === 'object' && typeof binding.get === 'function') {
-    try {
-      const val = await binding.get();
-      return String(val || '').trim();
-    } catch {
-      return '';
-    }
-  }
-  return '';
-}
-
-async function resolveDailyApiKey(env: TutorWorkerEnv): Promise<string> {
-  const fromEnv = await resolveSecretValue(env?.DAILY_API_KEY);
-  if (fromEnv) return fromEnv;
-  const procEnv = (globalThis as any)?.process?.env;
-  if (procEnv?.DAILY_API_KEY) {
-    return String(procEnv.DAILY_API_KEY).trim();
-  }
-  return '';
-}
+// Built-in WebRTC audio uses STUN servers and targeted rtc:signal relay via TutorRoomDO.
 
 function isSameOriginHost(request: Request): boolean {
   const origin = request.headers.get('origin') || '';
@@ -276,9 +256,8 @@ function extractBearerToken(request: Request): string {
   return authHeader.slice(7).trim();
 }
 
-function sanitizeDailyRoomName(chamberId: string, sessionId: string): string {
-  const raw = `lc-${chamberId}-${sessionId}`.toLowerCase().replace(/[^a-z0-9-]/g, '-');
-  return raw.slice(0, 64).replace(/-+$/, '') || 'lc-chamber';
+function defaultIceServers() {
+  return DEFAULT_P2P_ICE_SERVERS;
 }
 
 function randomShortId(): string {
@@ -357,83 +336,7 @@ async function verifyChamberAccessViaFirestore(
   }
 }
 
-async function ensureDailyRoom(roomName: string, apiKey: string): Promise<{ url: string; name: string }> {
-  const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 4;
-  const getRes = await fetch(`https://api.daily.co/v1/rooms/${encodeURIComponent(roomName)}`, {
-    method: 'GET',
-    headers: { Authorization: `Bearer ${apiKey}` },
-  });
-  if (getRes.ok) {
-    const data = (await getRes.json()) as { url?: string; name?: string };
-    if (data.url && data.name) return { url: data.url, name: data.name };
-  }
-
-  const createRes = await fetch('https://api.daily.co/v1/rooms', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      name: roomName,
-      privacy: 'private',
-      properties: {
-        exp,
-        enable_chat: false,
-        enable_screenshare: false,
-        enable_knocking: false,
-        start_video_off: true,
-        start_audio_off: true,
-        eject_at_room_exp: true,
-      },
-    }),
-  });
-  if (!createRes.ok) {
-    const errText = await createRes.text().catch(() => '');
-    throw new Error(`Daily room creation failed (${createRes.status}): ${errText.slice(0, 160)}`);
-  }
-  const created = (await createRes.json()) as { url?: string; name?: string };
-  if (!created.url || !created.name) {
-    throw new Error('Daily room response missing URL');
-  }
-  return { url: created.url, name: created.name };
-}
-
-async function mintDailyMeetingToken(params: {
-  roomName: string;
-  apiKey: string;
-  userId: string;
-  userName: string;
-  isOwner: boolean;
-}): Promise<string> {
-  const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 2;
-  const res = await fetch('https://api.daily.co/v1/meeting-tokens', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${params.apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      properties: {
-        room_name: params.roomName,
-        user_id: params.userId,
-        user_name: params.userName.slice(0, 50),
-        is_owner: params.isOwner,
-        start_video_off: true,
-        start_audio_off: !params.isOwner,
-        enable_screenshare: false,
-        exp,
-      },
-    }),
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Daily token mint failed (${res.status}): ${errText.slice(0, 160)}`);
-  }
-  const data = (await res.json()) as { token?: string };
-  if (!data.token) throw new Error('Daily token response missing token');
-  return data.token;
-}
+// Built-in WebRTC signaling is relayed directly over TutorRoomDO WebSockets.
 
 async function parseJsonBody(request: Request): Promise<Record<string, any>> {
   try {
@@ -491,10 +394,9 @@ export async function handleTutorWorkerRequest(
   }
 
   if (url.pathname === '/api/tutor/audio-status' && request.method === 'GET') {
-    const apiKey = await resolveDailyApiKey(env);
     return tutorJsonResponse(request, {
-      provider: 'daily',
-      configured: Boolean(apiKey),
+      provider: 'p2p',
+      configured: true,
       realtimeRelay: Boolean(env?.TUTOR_ROOM_DO),
     });
   }
@@ -547,42 +449,11 @@ export async function handleTutorWorkerRequest(
         .catch(() => {});
     }
 
-    const apiKey = await resolveDailyApiKey(env);
-    if (!apiKey) {
-      return tutorJsonResponse(request, {
-        audioConfigured: false,
-        code: 'AUDIO_NOT_CONFIGURED',
-        message:
-          'Live board & chat are ready. Set DAILY_API_KEY in Worker Secrets to enable 10+ student audio.',
-      });
-    }
-
-    try {
-      const roomName = sanitizeDailyRoomName(chamberId, sessionId);
-      const dailyRoom = await ensureDailyRoom(roomName, apiKey);
-      const token = await mintDailyMeetingToken({
-        roomName: dailyRoom.name,
-        apiKey,
-        userId: user.uid,
-        userName: access.displayName,
-        isOwner: true,
-      });
-      return tutorJsonResponse(request, {
-        audioConfigured: true,
-        roomUrl: dailyRoom.url,
-        roomName: dailyRoom.name,
-        token,
-      });
-    } catch (err) {
-      return tutorJsonResponse(
-        request,
-        {
-          audioConfigured: false,
-          error: err instanceof Error ? err.message : 'Unable to start audio room.',
-        },
-        502,
-      );
-    }
+    return tutorJsonResponse(request, {
+      audioConfigured: true,
+      provider: 'p2p',
+      iceServers: defaultIceServers(),
+    });
   }
 
   if (url.pathname === '/api/tutor/session/token' && request.method === 'POST') {
@@ -618,46 +489,12 @@ export async function handleTutorWorkerRequest(
       );
     }
 
-    const apiKey = await resolveDailyApiKey(env);
-    if (!apiKey) {
-      return tutorJsonResponse(
-        request,
-        {
-          audioConfigured: false,
-          code: 'AUDIO_NOT_CONFIGURED',
-          error: 'Audio SFU key (DAILY_API_KEY) is not configured in Worker Secrets yet.',
-        },
-        503,
-      );
-    }
-
-    try {
-      const roomName = sanitizeDailyRoomName(chamberId, sessionId);
-      const dailyRoom = await ensureDailyRoom(roomName, apiKey);
-      const token = await mintDailyMeetingToken({
-        roomName: dailyRoom.name,
-        apiKey,
-        userId: user.uid,
-        userName: access.displayName,
-        isOwner: isManagerRole(access.role),
-      });
-      return tutorJsonResponse(request, {
-        audioConfigured: true,
-        roomUrl: dailyRoom.url,
-        roomName: dailyRoom.name,
-        token,
-        role: access.role,
-      });
-    } catch (err) {
-      return tutorJsonResponse(
-        request,
-        {
-          audioConfigured: false,
-          error: err instanceof Error ? err.message : 'Unable to issue audio token.',
-        },
-        502,
-      );
-    }
+    return tutorJsonResponse(request, {
+      audioConfigured: true,
+      provider: 'p2p',
+      iceServers: defaultIceServers(),
+      role: access.role,
+    });
   }
 
   if (url.pathname === '/api/tutor/session/end' && request.method === 'POST') {
@@ -687,15 +524,6 @@ export async function handleTutorWorkerRequest(
     const stub = getRoomStub(env, chamberId, sessionId);
     if (stub) {
       stub.fetch('https://do.internal/end', { method: 'POST' }).catch(() => {});
-    }
-
-    const apiKey = await resolveDailyApiKey(env);
-    if (apiKey) {
-      const roomName = sanitizeDailyRoomName(chamberId, sessionId);
-      fetch(`https://api.daily.co/v1/rooms/${encodeURIComponent(roomName)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${apiKey}` },
-      }).catch(() => {});
     }
 
     return tutorJsonResponse(request, { ok: true });
@@ -1157,6 +985,42 @@ export class TutorRoomDO {
       meta.speaking = !meta.muted && Boolean(msg.speaking);
       ws.serializeAttachment(meta);
       this.broadcast({ type: 'presence:update', users: this.buildPresence(room) });
+      return;
+    }
+
+    if (type === 'rtc:signal') {
+      const targetUid = String(msg.targetUid || '').trim();
+      if (!VALID_ID_RE.test(targetUid) || targetUid === meta.uid) return;
+      if (!isValidRtcSignalType(msg.signalType)) return;
+
+      const forwardPayload: Record<string, unknown> = {
+        type: 'rtc:signal',
+        fromUid: meta.uid,
+        signalType: msg.signalType,
+      };
+      if (msg.signalType === 'candidate' && msg.candidate && typeof msg.candidate === 'object') {
+        forwardPayload.candidate = msg.candidate;
+      } else if (
+        (msg.signalType === 'offer' || msg.signalType === 'answer') &&
+        msg.sdp &&
+        typeof msg.sdp === 'object'
+      ) {
+        forwardPayload.sdp = msg.sdp;
+      } else {
+        return;
+      }
+
+      const encoded = JSON.stringify(forwardPayload);
+      for (const clientWs of this.ctx.getWebSockets()) {
+        const cm = this.getMeta(clientWs);
+        if (cm && cm.uid === targetUid) {
+          try {
+            clientWs.send(encoded);
+          } catch {
+            // Socket closing
+          }
+        }
+      }
       return;
     }
 

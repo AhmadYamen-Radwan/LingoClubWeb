@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import DailyIframe, { type DailyCall } from '@daily-co/daily-js';
+import {
+  DEFAULT_P2P_ICE_SERVERS,
+  createP2PAudioClient,
+  isValidRtcSignalType,
+  type P2PAudioClient,
+} from '../../utils/p2pAudioClient';
 import {
   Hand,
   Headphones,
@@ -99,7 +104,8 @@ export const LiveClassroomStage: React.FC<{
   const [ending, setEnding] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const dailyRef = useRef<DailyCall | null>(null);
+  const audioClientRef = useRef<P2PAudioClient | null>(null);
+  const presenceRef = useRef<ClassroomPresenceUser[]>([]);
   const audioElsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const remoteUpdateRef = useRef(false);
   const notesTimerRef = useRef<number | null>(null);
@@ -144,6 +150,11 @@ export const LiveClassroomStage: React.FC<{
       }
     }
     audioElsRef.current.clear();
+  }, []);
+
+  const syncAudioPeers = useCallback((users: ClassroomPresenceUser[]) => {
+    presenceRef.current = users;
+    audioClientRef.current?.syncPeers(users.map((u) => u.uid));
   }, []);
 
   // WebSocket real-time relay for notes, whiteboard strokes, hands, presence, and chat
@@ -198,18 +209,29 @@ export const LiveClassroomStage: React.FC<{
               remoteUpdateRef.current = false;
             }
             if (Array.isArray(msg.users)) {
-              setPresence(msg.users as ClassroomPresenceUser[]);
-              for (const u of msg.users as ClassroomPresenceUser[]) {
+              const nextUsers = msg.users as ClassroomPresenceUser[];
+              setPresence(nextUsers);
+              syncAudioPeers(nextUsers);
+              for (const u of nextUsers) {
                 attendeesRef.current.add(u.displayName);
               }
             }
           } else if (t === 'presence:update') {
             if (Array.isArray(msg.users)) {
-              setPresence(msg.users as ClassroomPresenceUser[]);
-              for (const u of msg.users as ClassroomPresenceUser[]) {
+              const nextUsers = msg.users as ClassroomPresenceUser[];
+              setPresence(nextUsers);
+              syncAudioPeers(nextUsers);
+              for (const u of nextUsers) {
                 attendeesRef.current.add(u.displayName);
               }
             }
+          } else if (t === 'rtc:signal' && isValidRtcSignalType(msg.signalType)) {
+            void audioClientRef.current?.handleSignal({
+              fromUid: String(msg.fromUid || ''),
+              signalType: msg.signalType,
+              sdp: msg.sdp,
+              candidate: msg.candidate,
+            });
           } else if (t === 'stroke:add' && msg.stroke) {
             setStrokes((prev) => applyStrokeAdd(prev, msg.stroke as BoardStroke));
             dirtyRef.current = true;
@@ -229,17 +251,25 @@ export const LiveClassroomStage: React.FC<{
             setStudentCanWrite(Boolean(msg.enabled));
           } else if (t === 'openMic:update') {
             setOpenMic(Boolean(msg.enabled));
-            if (Array.isArray(msg.users)) setPresence(msg.users as ClassroomPresenceUser[]);
+            if (Array.isArray(msg.users)) {
+              const nextUsers = msg.users as ClassroomPresenceUser[];
+              setPresence(nextUsers);
+              syncAudioPeers(nextUsers);
+            }
           } else if (t === 'stage:update') {
             setAllowedSpeakers(Array.isArray(msg.allowedSpeakers) ? msg.allowedSpeakers : []);
-            if (Array.isArray(msg.users)) setPresence(msg.users as ClassroomPresenceUser[]);
+            if (Array.isArray(msg.users)) {
+              const nextUsers = msg.users as ClassroomPresenceUser[];
+              setPresence(nextUsers);
+              syncAudioPeers(nextUsers);
+            }
           } else if (t === 'audio:mute-all' && !isManager) {
             setMuted(true);
-            dailyRef.current?.setLocalAudio(false);
+            audioClientRef.current?.setMuted(true);
             toast(isArabic ? 'كتم المعلم جميع المايكات.' : 'The tutor muted all microphones.', 'info');
           } else if (t === 'audio:force-mute' && msg.targetUid === currentUid) {
             setMuted(true);
-            dailyRef.current?.setLocalAudio(false);
+            audioClientRef.current?.setMuted(true);
           } else if (t === 'quiz:push') {
             setActiveQuizId(String(msg.quizId || ''));
           } else if (t === 'chat:message' && msg.entry) {
@@ -278,88 +308,77 @@ export const LiveClassroomStage: React.FC<{
       }
       wsRef.current = null;
     };
-  }, [chamber.id, session.id, displayName, currentUid, isManager, isArabic, onExit, toast]);
+  }, [chamber.id, session.id, displayName, currentUid, isManager, isArabic, onExit, toast, syncAudioPeers]);
 
-  // Daily.co 10+ participant audio SFU connection
+  // Built-in free peer-to-peer WebRTC audio (signaled via TutorRoomDO WebSocket)
   useEffect(() => {
     let cancelled = false;
 
     const connectAudio = async () => {
       setAudioStatus('CONNECTING');
+      let iceServers: RTCIceServer[] = DEFAULT_P2P_ICE_SERVERS;
       try {
         const res = await fetchAudioJoinToken({ chamberId: chamber.id, sessionId: session.id });
         if (cancelled) return;
-        if (!res.audioConfigured || !res.roomUrl || !res.token) {
-          setAudioStatus('UNCONFIGURED');
-          setAudioMessage(res.error || copy.audioSetupNote);
-          return;
+        if (Array.isArray(res.iceServers) && res.iceServers.length > 0) {
+          iceServers = res.iceServers;
         }
+      } catch {
+        // Fall back to default public STUN servers while WS auth enforces membership
+      }
+      if (cancelled) return;
 
-        const call = DailyIframe.createCallObject({
-          audioSource: true,
-          videoSource: false,
-        });
-        dailyRef.current = call;
-
-        call.on('track-started', (ev) => {
-          const participant = ev?.participant;
-          if (!ev || !participant || participant.local || ev.track?.kind !== 'audio') return;
-          const sid = participant.session_id;
-          let el = audioElsRef.current.get(sid);
+      const client = createP2PAudioClient({
+        selfUid: currentUid,
+        iceServers,
+        startAudioOff: !isManager,
+        sendSignal: (signal) => {
+          sendWs(signal as unknown as Record<string, unknown>);
+        },
+        onRemoteTrack: (peerUid, stream) => {
+          let el = audioElsRef.current.get(peerUid);
           if (!el) {
             el = document.createElement('audio');
             el.autoplay = true;
             el.setAttribute('playsinline', 'true');
             document.body.appendChild(el);
-            audioElsRef.current.set(sid, el);
+            audioElsRef.current.set(peerUid, el);
           }
-          el.srcObject = new MediaStream([ev.track]);
-        });
-
-        call.on('track-stopped', (ev) => {
-          if (!ev?.participant?.session_id) return;
-          const el = audioElsRef.current.get(ev.participant.session_id);
+          el.srcObject = stream;
+          el.play().catch(() => {});
+        },
+        onRemoteTrackEnded: (peerUid) => {
+          const el = audioElsRef.current.get(peerUid);
           if (el) {
             el.srcObject = null;
             el.remove();
-            audioElsRef.current.delete(ev.participant.session_id);
+            audioElsRef.current.delete(peerUid);
           }
-        });
+        },
+      });
 
-        call.on('active-speaker-change', (ev) => {
-          const isMe = Boolean(ev?.activeSpeaker?.peerId && call.participants().local?.session_id === ev.activeSpeaker.peerId);
-          sendWs({ type: 'audio:state', muted, speaking: isMe });
-        });
+      audioClientRef.current = client;
 
-        try {
-          await call.join({
-            url: res.roomUrl,
-            token: res.token,
-            startAudioOff: !isManager,
-            startVideoOff: true,
-          });
-          if (cancelled) {
-            await call.leave();
-            return;
-          }
-          setAudioStatus('CONNECTED');
-          setMuted(!isManager);
-        } catch (joinErr) {
-          const msg = joinErr instanceof Error ? joinErr.message : '';
-          if (/permission|denied|notallowed|device/i.test(msg)) {
-            setAudioStatus('LISTEN_ONLY');
-            setMuted(true);
-            setAudioMessage(isArabic ? 'لم يتم منح إذن الميكروفون — أنت الآن في وضع الاستماع.' : 'Mic permission unavailable — joined in Listen-Only mode.');
-          } else {
-            setAudioStatus('ERROR');
-            setAudioMessage(msg || 'Could not connect to audio room.');
-          }
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setAudioStatus('UNCONFIGURED');
-          setAudioMessage(err instanceof Error ? err.message : copy.audioSetupNote);
-        }
+      const pubResult = await client.startLocalMic();
+      if (cancelled) {
+        client.destroy();
+        return;
+      }
+
+      // Connect to everyone already in the room
+      syncAudioPeers(presenceRef.current);
+
+      if (pubResult === 'published') {
+        setAudioStatus('CONNECTED');
+        setMuted(!isManager);
+      } else {
+        setAudioStatus('LISTEN_ONLY');
+        setMuted(true);
+        setAudioMessage(
+          isArabic
+            ? 'لم يتم منح إذن الميكروفون — أنت الآن في وضع الاستماع.'
+            : 'Mic permission unavailable — joined in Listen-Only mode.',
+        );
       }
     };
 
@@ -368,12 +387,9 @@ export const LiveClassroomStage: React.FC<{
     return () => {
       cancelled = true;
       clearAudioEls();
-      const call = dailyRef.current;
-      dailyRef.current = null;
-      if (call) {
-        call.leave().catch(() => {});
-        call.destroy().catch(() => {});
-      }
+      const client = audioClientRef.current;
+      audioClientRef.current = null;
+      client?.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chamber.id, session.id]);
@@ -453,7 +469,7 @@ export const LiveClassroomStage: React.FC<{
     }
     const nextMuted = !muted;
     setMuted(nextMuted);
-    dailyRef.current?.setLocalAudio(!nextMuted);
+    audioClientRef.current?.setMuted(nextMuted);
     sendWs({ type: 'audio:state', muted: nextMuted, speaking: false });
   };
 
