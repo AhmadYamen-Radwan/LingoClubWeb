@@ -11,6 +11,12 @@ import {
   TargetWordValidation,
   getSpeakingMilestoneTier,
 } from '../../utils/speakingCompetition';
+import {
+  HOST_EXTEND_TURN_STEP_SEC,
+  buildSpeakingStreakTip,
+  buildSpeakingWordHighlights,
+} from '../../utils/speakingCoaching';
+import { ttsSpeaker } from '../../services/speechMedia';
 import { filterActiveCloudRooms, formatRoomErrorMessage } from '../../utils/roomAccess';
 import { resolveTextDirection } from '../../utils/gameLogic';
 import { CefrBadge } from '../CefrBadge';
@@ -48,10 +54,17 @@ export interface SpeakingRoomSectionProps {
     wordCount?: number;
     projectedScore: number;
     liveCoachCue: string;
+    wordValidations?: TargetWordValidation[];
   };
   roomLastEval: SpeakingTurnEvaluation | null;
   roomPlayersSorted: Array<LocalSpeakingRoom['players'][string]>;
   cloudPromptAction: 'HOST' | 'JOIN' | 'BRIDGE' | null;
+  roomTimeLeftSec?: number;
+  roomTimerRunning?: boolean;
+  pronunciationStreak?: number;
+  dailyStreakDays?: number;
+  onToggleRoomTimer?: () => void;
+  onExtendRoomTimer?: () => void;
   onSetRoomModeChoice: (mode: 'LOCAL' | 'CLOUD') => void;
   onSetCefrFilter: (val: string) => void;
   onSetCategoryFilter: (val: string) => void;
@@ -117,6 +130,12 @@ export const SpeakingRoomSection: React.FC<SpeakingRoomSectionProps> = ({
   roomLastEval,
   roomPlayersSorted,
   cloudPromptAction,
+  roomTimeLeftSec,
+  roomTimerRunning = false,
+  pronunciationStreak = 0,
+  dailyStreakDays = 0,
+  onToggleRoomTimer,
+  onExtendRoomTimer,
   onSetRoomModeChoice,
   onSetCefrFilter,
   onSetCategoryFilter,
@@ -338,18 +357,53 @@ export const SpeakingRoomSection: React.FC<SpeakingRoomSectionProps> = ({
                   </button>
                 ) : null}
                 {speakingRoom.hostUid === currentUid ? (
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                    style={{
-                      background: 'rgba(255,255,255,0.22)',
-                      color: '#FFFFFF',
-                      border: '1px solid rgba(255,255,255,0.38)',
-                    }}
-                    onClick={() => void onNextRoundTopic()}
-                  >
-                    {tr('🎲 Next Round Topic', '🎲 موضوع الجولة التالية')}
-                  </button>
+                  <div className="speaking-pacing-controls">
+                    {typeof roomTimeLeftSec === 'number' ? (
+                      <span
+                        className={`mono tabular-nums speaker-timer-pill ${
+                          roomTimerRunning && roomTimeLeftSec > 0 && roomTimeLeftSec <= 10
+                            ? 'is-urgent'
+                            : roomTimeLeftSec <= 0
+                            ? 'is-ended'
+                            : ''
+                        }`}
+                        dir="ltr"
+                        data-testid="room-host-timer-pill"
+                      >
+                        {roomTimeLeftSec <= 0 ? (isArabic ? 'انتهى!' : '0s!') : `${roomTimeLeftSec}s`}
+                      </span>
+                    ) : null}
+                    {onToggleRoomTimer ? (
+                      <button
+                        type="button"
+                        className={`speaking-pacing-btn ${isArabic ? 'arabic-text' : ''}`}
+                        onClick={onToggleRoomTimer}
+                        data-testid="room-host-pause-btn"
+                      >
+                        {roomTimerRunning
+                          ? tr('⏸ Pause', '⏸ إيقاف')
+                          : tr('▶ Timer', '▶ تشغيل')}
+                      </button>
+                    ) : null}
+                    {onExtendRoomTimer ? (
+                      <button
+                        type="button"
+                        className="speaking-pacing-btn is-extend mono"
+                        onClick={onExtendRoomTimer}
+                        data-testid="room-host-extend-btn"
+                      >
+                        +{HOST_EXTEND_TURN_STEP_SEC}s
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      className={`speaking-pacing-btn is-skip ${isArabic ? 'arabic-text' : ''}`}
+                      onClick={() => void onNextRoundTopic()}
+                      data-testid="room-host-next-topic-btn"
+                    >
+                      {tr('⏭ Next Topic', '⏭ الموضوع التالي')}
+                    </button>
+                  </div>
                 ) : null}
                 <button
                   type="button"
@@ -517,6 +571,107 @@ export const SpeakingRoomSection: React.FC<SpeakingRoomSectionProps> = ({
                       </strong>
                     </div>
                   </div>
+                  {(() => {
+                    const validations =
+                      roomLiveAnalysis.wordValidations ||
+                      Array.from(roomValidationByWord.values());
+                    const roomHighlights = buildSpeakingWordHighlights(
+                      roomTranscript,
+                      validations
+                    );
+                    const roomTip = buildSpeakingStreakTip({
+                      pronunciationStreak,
+                      dailyStreakDays,
+                      pronunciationAccuracyPct: roomLiveAnalysis.pronunciationAccuracyPct,
+                      wpm: roomLiveAnalysis.wpm,
+                      wordCount: roomLiveAnalysis.wordCount || 0,
+                      wordValidations: validations,
+                    });
+                    return (
+                      <>
+                        {roomHighlights.length > 0 ? (
+                          <div
+                            className="speaking-transcript-highlights"
+                            data-testid="room-live-word-highlights"
+                          >
+                            <span
+                              className={`xs muted ${isArabic ? 'arabic-text' : ''}`}
+                              style={{ fontWeight: 800 }}
+                            >
+                              {tr(
+                                'Word-Level Pronunciation Highlights:',
+                                'تمييز النطق كلمة بكلمة:'
+                              )}
+                            </span>
+                            <div className="speaking-hl-flow" dir="ltr">
+                              {roomHighlights.map((tok, idx) =>
+                                tok.status === 'CLOSE' && tok.expectedWord ? (
+                                  <button
+                                    key={`${tok.clean}-${idx}`}
+                                    type="button"
+                                    className="speaking-hl-token is-close"
+                                    onClick={() =>
+                                      ttsSpeaker.speak(tok.expectedWord!, {
+                                        lang: 'en-US',
+                                        rate: 0.72,
+                                      })
+                                    }
+                                  >
+                                    <span>{tok.text}</span>
+                                    <span className="speaking-hl-expected">
+                                      → {tok.expectedWord} 🔊
+                                    </span>
+                                  </button>
+                                ) : (
+                                  <span
+                                    key={`${tok.clean}-${idx}`}
+                                    className={`speaking-hl-token ${
+                                      tok.status === 'MATCHED' ? 'is-matched' : 'is-neutral'
+                                    }`}
+                                  >
+                                    {tok.status === 'MATCHED' ? `✓ ${tok.text}` : tok.text}
+                                  </span>
+                                )
+                              )}
+                            </div>
+                          </div>
+                        ) : null}
+
+                        <div
+                          className={`speaking-streak-tip is-${roomTip.tone.toLowerCase()}`}
+                          data-testid="room-streak-tip"
+                        >
+                          <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+                            {roomTip.tone === 'HOT'
+                              ? '🔥 '
+                              : roomTip.tone === 'GOOD'
+                              ? '✨ '
+                              : '🎯 '}
+                            {isArabic ? roomTip.titleAr : roomTip.titleEn}
+                          </strong>
+                          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                            {isArabic ? roomTip.bodyAr : roomTip.bodyEn}
+                          </span>
+                          {roomTip.retryWords.length > 0 ? (
+                            <div className="row-wrap" style={{ gap: 6 }}>
+                              {roomTip.retryWords.map((word) => (
+                                <button
+                                  key={word}
+                                  type="button"
+                                  className="chip"
+                                  onClick={() =>
+                                    ttsSpeaker.speak(word, { lang: 'en-US', rate: 0.72 })
+                                  }
+                                >
+                                  🔊 {word}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      </>
+                    );
+                  })()}
                   <span className="xs" dir={resolveTextDirection(roomLiveAnalysis.liveCoachCue)} style={{ fontWeight: 600 }}>
                     💡 {roomLiveAnalysis.liveCoachCue}
                   </span>

@@ -23,6 +23,7 @@ import {
   Trash2,
   Type,
   Undo2,
+  Users,
   Wand2,
   X,
 } from 'lucide-react';
@@ -32,7 +33,7 @@ import {
   MAX_BOARD_TEXT_LENGTH,
   type HandwritingBounds,
 } from '../../utils/tutorChamber';
-import { SWATCHES } from './whiteboardUtils';
+import { SWATCHES, WHITEBOARD_TEXT_SIZES } from './whiteboardUtils';
 import { getTutorCopy } from './tutorCopy';
 
 export const WhiteboardSlideBar: React.FC<{
@@ -192,6 +193,11 @@ export const WhiteboardToolbar: React.FC<{
   isFullscreen: boolean;
   recognizing: boolean;
   hasHandwriting: boolean;
+  studentsCount?: number;
+  raisedCount?: number;
+  studentsOpen?: boolean;
+  hasStudentsPopup?: boolean;
+  onToggleStudents?: () => void;
   onToolChange: (tool: BoardTool) => void;
   onColorChange: (color: string) => void;
   onWidthChange: (width: number) => void;
@@ -213,6 +219,11 @@ export const WhiteboardToolbar: React.FC<{
   isFullscreen,
   recognizing,
   hasHandwriting,
+  studentsCount = 0,
+  raisedCount = 0,
+  studentsOpen = false,
+  hasStudentsPopup = false,
+  onToggleStudents,
   onToolChange,
   onColorChange,
   onWidthChange,
@@ -250,18 +261,55 @@ export const WhiteboardToolbar: React.FC<{
     </button>
   );
 
+  const studentsPopupBtn =
+    isFullscreen && hasStudentsPopup && onToggleStudents ? (
+      <button
+        type="button"
+        className={`btn ${studentsOpen || raisedCount > 0 ? 'btn-primary' : 'btn-outline'} wb-toolbar-btn`}
+        aria-expanded={studentsOpen}
+        aria-label={
+          isArabic
+            ? `الطلاب وطلبات المايك (${studentsCount})`
+            : `Students & mic approval (${studentsCount})`
+        }
+        data-testid="wb-fullscreen-students-btn"
+        style={{
+          minHeight: 34,
+          padding: '4px 10px',
+          fontSize: 12,
+          gap: 6,
+          position: 'relative',
+        }}
+        onClick={onToggleStudents}
+      >
+        <Users size={15} />
+        <span>{isArabic ? 'الطلاب' : 'Students'}</span>
+        <bdi dir="ltr" className="mono tabular-nums" style={{ opacity: 0.9 }}>
+          {studentsCount}
+        </bdi>
+        {raisedCount > 0 ? (
+          <span
+            className="wb-raised-badge mono tabular-nums"
+            data-testid="wb-fullscreen-raised-badge"
+          >
+            ✋ {raisedCount}
+          </span>
+        ) : null}
+      </button>
+    ) : null;
+
   const fullscreenToggleBtn = (
     <button
       type="button"
-      className={isFullscreen ? 'btn btn-outline wb-toolbar-btn' : 'btn-icon wb-toolbar-btn'}
+      className={isFullscreen ? 'btn btn-primary wb-toolbar-btn' : 'btn btn-outline wb-toolbar-btn'}
       aria-label={isFullscreen ? copy.exitFullscreen : copy.fullscreen}
       title={isFullscreen ? copy.exitFullscreen : copy.fullscreen}
       data-testid="tutor-whiteboard-fullscreen-toggle"
-      style={isFullscreen ? { minHeight: 34, padding: '4px 10px', fontSize: 12 } : undefined}
+      style={{ minHeight: 34, padding: '4px 10px', fontSize: 12, gap: 5 }}
       onClick={onToggleFullscreen}
     >
-      {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={16} />}
-      {isFullscreen ? <span>{copy.exitFullscreen}</span> : null}
+      {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+      <span>{isFullscreen ? copy.exitFullscreen : copy.fullscreen}</span>
     </button>
   );
 
@@ -283,25 +331,32 @@ export const WhiteboardToolbar: React.FC<{
           <div className="row wb-scroll-rail" style={{ gap: 3, flexWrap: 'wrap', maxWidth: '100%' }}>
             {toolItems.map((item) => {
               const active = tool === item.id;
+              const isTextTool = item.id === 'text';
               return (
                 <button
                   key={item.id}
                   type="button"
-                  className={`btn-icon wb-toolbar-btn ${active ? 'is-active' : ''}`}
+                  className={`${isTextTool ? 'btn btn-outline' : 'btn-icon'} wb-toolbar-btn ${active ? 'is-active' : ''}`}
                   aria-label={item.label}
                   title={item.label}
                   aria-pressed={active}
-                  style={
-                    active
+                  data-testid={isTextTool ? 'tutor-whiteboard-text-tool' : undefined}
+                  style={{
+                    ...(isTextTool
+                      ? { minHeight: 34, padding: '4px 9px', fontSize: 12, gap: 4, fontWeight: 700 }
+                      : undefined),
+                    ...(active
                       ? {
                           background: item.id === 'laser' ? 'rgba(255, 90, 95, 0.14)' : 'var(--primary-soft)',
                           color: item.id === 'laser' ? 'var(--secondary)' : 'var(--primary)',
+                          borderColor: item.id === 'laser' ? 'var(--secondary)' : 'var(--primary)',
                         }
-                      : undefined
-                  }
+                      : undefined),
+                  }}
                   onClick={() => onToolChange(item.id)}
                 >
                   {item.icon}
+                  {isTextTool ? <span>{isArabic ? 'كتابة' : 'Type'}</span> : null}
                 </button>
               );
             })}
@@ -392,11 +447,12 @@ export const WhiteboardToolbar: React.FC<{
                 <Trash2 size={15} />
               </button>
             ) : null}
+            {studentsPopupBtn}
             {fullscreenToggleBtn}
           </div>
         </>
       ) : (
-        <div className="row-between" style={{ width: '100%', gap: 8, minHeight: 36 }}>
+        <div className="row-between" style={{ width: '100%', gap: 8, minHeight: 36, flexWrap: 'wrap' }}>
           <div className="row small muted" style={{ gap: 6 }}>
             <Lock size={15} />
             <span>
@@ -405,13 +461,117 @@ export const WhiteboardToolbar: React.FC<{
                 : 'View-only board — ask your tutor for write permission.'}
             </span>
           </div>
-          <div className="row" style={{ gap: 4 }}>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             {downloadBtn}
+            {studentsPopupBtn}
             {fullscreenToggleBtn}
           </div>
         </div>
       )}
     </div>
+  );
+};
+
+export const WhiteboardTypingBar: React.FC<{
+  draft: string;
+  width: number;
+  color: string;
+  isArabic: boolean;
+  onDraftChange: (value: string) => void;
+  onWidthChange: (width: number) => void;
+  onPlaceText: () => void;
+  onActivateTextTool: () => void;
+}> = ({
+  draft,
+  width,
+  color,
+  isArabic,
+  onDraftChange,
+  onWidthChange,
+  onPlaceText,
+  onActivateTextTool,
+}) => {
+  const activeSizeId =
+    WHITEBOARD_TEXT_SIZES.reduce((best, item) =>
+      Math.abs(item.width - width) < Math.abs(best.width - width) ? item : best,
+    WHITEBOARD_TEXT_SIZES[1]).id;
+
+  return (
+    <form
+      className="wb-typing-bar"
+      data-testid="tutor-whiteboard-typing-bar"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onPlaceText();
+      }}
+    >
+      <div className="row" style={{ gap: 5, alignItems: 'center', flexShrink: 0 }}>
+        <Type size={14} style={{ color: 'var(--primary)' }} />
+        <span className="xs strong">
+          {isArabic ? 'أدوات الكتابة:' : 'Typing:'}
+        </span>
+        <div className="row" style={{ gap: 3 }}>
+          {WHITEBOARD_TEXT_SIZES.map((preset) => {
+            const active = activeSizeId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                className={`wb-size-chip mono ${active ? 'is-active' : ''}`}
+                aria-pressed={active}
+                title={isArabic ? `حجم النص ${preset.label}` : `Text size ${preset.label}`}
+                data-testid={`wb-text-size-${preset.id}`}
+                onClick={() => {
+                  onWidthChange(preset.width);
+                  onActivateTextTool();
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+        <span
+          aria-hidden="true"
+          className="wb-color-dot"
+          style={{ background: color }}
+        />
+      </div>
+
+      <input
+        type="text"
+        dir="auto"
+        className="field"
+        maxLength={MAX_BOARD_TEXT_LENGTH}
+        value={draft}
+        data-testid="tutor-whiteboard-quick-type-input"
+        placeholder={
+          isArabic
+            ? 'اكتب نصاً وأضفه للسبورة، أو انقر في أي مكان للكتابة...'
+            : 'Type text to add to the board, or click anywhere to place...'
+        }
+        onFocus={onActivateTextTool}
+        onChange={(e) => onDraftChange(e.target.value)}
+        style={{
+          flex: '1 1 200px',
+          minHeight: 34,
+          padding: '4px 10px',
+          fontSize: 13,
+          background: 'var(--surface)',
+        }}
+      />
+
+      <button
+        type="submit"
+        className="btn btn-primary wb-toolbar-btn"
+        disabled={!draft.trim()}
+        data-testid="tutor-whiteboard-quick-type-add"
+        style={{ minHeight: 34, padding: '4px 12px', fontSize: 12, whiteSpace: 'nowrap' }}
+      >
+        <Plus size={14} />
+        <span>{isArabic ? 'إضافة نص' : 'Add Text'}</span>
+      </button>
+    </form>
   );
 };
 

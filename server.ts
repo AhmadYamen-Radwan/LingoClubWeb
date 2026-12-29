@@ -683,6 +683,156 @@ async function startServer() {
     }
   });
 
+  app.post('/api/ai/chamber-starter-pack', async (req, res) => {
+    const body = req.body || {};
+    const topic = clampString(body.topic || '', 140);
+    const notes = clampString(body.notes || '', 3000);
+    const cefrLevel = normalizeCefr(body.cefrLevel);
+    const rawLang = String(body.languageMode || 'BILINGUAL').trim().toUpperCase();
+    const languageMode =
+      rawLang === 'EN' || rawLang === 'AR' || rawLang === 'BILINGUAL' ? rawLang : 'BILINGUAL';
+    const rawGameKind = String(body.gameKind || 'VOCAB_MATCH').trim().toUpperCase();
+    const gameKind =
+      rawGameKind === 'WORD_SCRAMBLE' ||
+      rawGameKind === 'SPEED_BLITZ' ||
+      rawGameKind === 'MISSING_WORD'
+        ? rawGameKind
+        : 'VOCAB_MATCH';
+
+    if (topic.length < 2 && notes.length < 10) {
+      res.status(400).json({
+        code: 'INVALID_INPUT',
+        error: 'Enter a topic or short lesson outline first.',
+      });
+      return;
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      res.status(503).json({
+        code: 'AI_NOT_CONFIGURED',
+        error:
+          'Gemini AI key is not set on this server yet. Add GEMINI_API_KEY in Settings > Secrets to generate starter packs.',
+      });
+      return;
+    }
+
+    const langDirective =
+      languageMode === 'AR'
+        ? 'Primary language is Arabic. Keep vocab terms clear in Arabic (with concise English or meaning in meaningAr when useful), write quiz prompts/options in Arabic, and keep game clues in Arabic.'
+        : languageMode === 'EN'
+        ? `Primary language is English (CEFR ${cefrLevel}). Write clear natural English lesson notes, quiz prompts/options, and game clues.`
+        : `Bilingual English & Arabic classroom (CEFR ${cefrLevel}). Fill both bodyEn and bodyAr concisely, give each English vocab term a clear Arabic meaningAr, write crisp English quiz prompts/options, and give helpful bilingual or clear clues in the game.`;
+
+    const prompt = [
+      `Create a cohesive classroom starter pack for a live tutor session.`,
+      `Topic: ${topic || 'Classroom Lesson'}`,
+      notes ? `Tutor notes/outline:\n${notes}` : '',
+      langDirective,
+      `Requirements:`,
+      `- lesson: engaging title, 1-2 sentence summary, structured bodyEn & bodyAr (short bullet/section explanations ready for live teaching), and 6 practical vocab items (term, meaningAr, example).`,
+      `- quiz: crisp title and 5 distinct questions mixing MULTIPLE_CHOICE (4 options, correctIndex 0..3) and TRUE_FALSE (2 options, correctIndex 0..1), with a short explanation.`,
+      `- game: title, gameKind "${gameKind}", and 6 term/clue pairs matching the lesson vocab (with short example sentences).`,
+      `Return strictly valid JSON matching the requested schema.`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    try {
+      const interaction = await withGeminiRetry(() =>
+        ai.interactions.create({
+          model: 'gemini-helium',
+          input: prompt,
+          generation_config: { thinking_level: 'low' },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                lesson: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    summary: { type: 'string' },
+                    bodyEn: { type: 'string' },
+                    bodyAr: { type: 'string' },
+                    vocab: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          term: { type: 'string' },
+                          meaningAr: { type: 'string' },
+                          example: { type: 'string' },
+                        },
+                        required: ['term', 'meaningAr', 'example'],
+                      },
+                    },
+                  },
+                  required: ['title', 'summary', 'bodyEn', 'bodyAr', 'vocab'],
+                },
+                quiz: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    questions: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          type: { type: 'string', enum: ['MULTIPLE_CHOICE', 'TRUE_FALSE'] },
+                          prompt: { type: 'string' },
+                          options: { type: 'array', items: { type: 'string' } },
+                          correctIndex: { type: 'integer' },
+                          explanation: { type: 'string' },
+                        },
+                        required: ['type', 'prompt', 'options', 'correctIndex'],
+                      },
+                    },
+                  },
+                  required: ['title', 'questions'],
+                },
+                game: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    gameKind: { type: 'string' },
+                    pairs: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          term: { type: 'string' },
+                          clue: { type: 'string' },
+                          example: { type: 'string' },
+                        },
+                        required: ['term', 'clue'],
+                      },
+                    },
+                  },
+                  required: ['title', 'pairs'],
+                },
+              },
+              required: ['lesson', 'quiz', 'game'],
+            },
+          },
+          store: false,
+        }),
+      );
+
+      const parsed = extractJsonPayload<Record<string, unknown>>(interaction.output_text || '');
+      if (!parsed) {
+        res.status(502).json({ code: 'INVALID_AI_OUTPUT', error: 'AI returned an unreadable pack. Please try again.' });
+        return;
+      }
+      res.json(parsed);
+    } catch (err: any) {
+      const mapped = mapGeminiErrorResponse(err);
+      res.status(mapped.httpStatus).json({ code: mapped.code, error: mapped.message });
+    }
+  });
+
   let serveStaticDist = IS_PROD;
   if (!serveStaticDist) {
     try {

@@ -36,6 +36,19 @@ const MOBILE_TABS: MobileTabItem[] = [
   { id: 'profile', icon: '👤' },
 ];
 
+const HOME_GROUPED_ROUTES = new Set<AppRoute>([
+  'home',
+  'guessing',
+  'puzzles',
+  'roleplay',
+  'speaking',
+  'curriculum',
+  'cards',
+  'audiobooks',
+  'dictionary',
+  'chat',
+]);
+
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
     route,
@@ -190,7 +203,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       {showNav ? (
         <nav className="bottom-nav" aria-label={navStrings.mobileAria} dir={isArabic ? 'rtl' : 'ltr'}>
           {MOBILE_TABS.map((item) => {
-            const isActive = route === item.id;
+            const isActive =
+              item.id === 'home' ? HOME_GROUPED_ROUTES.has(route) : route === item.id;
             return (
               <button
                 key={item.id}

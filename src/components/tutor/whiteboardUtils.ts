@@ -10,6 +10,48 @@ export const SWATCHES = ['#1E293B', '#563AE4', '#0E9F6E', '#F59E0B', '#FF5A5F', 
 
 export const SHAPE_TOOLS = new Set<BoardTool>(['line', 'arrow', 'rect', 'ellipse']);
 
+export interface WhiteboardTextSizePreset {
+  id: 'S' | 'M' | 'L' | 'XL';
+  label: string;
+  width: number;
+  previewPx: number;
+}
+
+export const WHITEBOARD_TEXT_SIZES: readonly WhiteboardTextSizePreset[] = [
+  { id: 'S', label: 'S', width: 3, previewPx: 12 },
+  { id: 'M', label: 'M', width: 5, previewPx: 14 },
+  { id: 'L', label: 'L', width: 7, previewPx: 16 },
+  { id: 'XL', label: 'XL', width: 9, previewPx: 18 },
+] as const;
+
+export function getTextSizeFontPx(strokeWidth: number): number {
+  return Math.max(18, Math.min(48, Math.round(strokeWidth * 5.2)));
+}
+
+/**
+ * Compute a tidy non-overlapping virtual coordinate for quick-typed text added
+ * via the typing toolbar bar, stacking below previous text lines on the page.
+ */
+export function getNextTextInsertPoint(
+  strokes: readonly BoardStroke[],
+  strokeWidth: number,
+  isRtlText = false,
+): { x: number; y: number } {
+  const baseX = isRtlText ? 80 : 64;
+  const lineStep = Math.max(40, Math.round(getTextSizeFontPx(strokeWidth) * 1.45));
+  const textStrokes = strokes.filter((s) => s.tool === 'text' && s.points.length >= 2);
+  if (textStrokes.length === 0) {
+    return { x: baseX, y: 68 };
+  }
+  const maxY = textStrokes.reduce((acc, s) => Math.max(acc, s.points[1] || 0), 68);
+  const nextY = maxY + lineStep;
+  if (nextY > BOARD_VIRTUAL_HEIGHT - 84) {
+    // Wrap gracefully back near the top with slight horizontal offset
+    return { x: Math.min(BOARD_VIRTUAL_WIDTH - 280, baseX + 44), y: 76 };
+  }
+  return { x: baseX, y: nextY };
+}
+
 export interface WhiteboardCanvasProps {
   strokes: BoardStroke[];
   canWrite: boolean;
@@ -41,6 +83,10 @@ export interface WhiteboardCanvasProps {
   /** Replace handwritten strokes with a recognized typed text stroke */
   onReplaceStrokesWithText?: (strokeIds: string[], textStroke: BoardStroke) => void;
   onNotify?: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
+  /** Optional floating students & mic approval popup content shown inside fullscreen mode */
+  fullscreenStudentsSlot?: React.ReactNode;
+  fullscreenStudentsCount?: number;
+  fullscreenRaisedCount?: number;
 }
 
 export async function compressImageToDataUrl(file: File): Promise<string> {

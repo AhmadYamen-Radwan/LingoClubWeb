@@ -505,7 +505,10 @@ service cloud.firestore {
                            (request.resource.data.role == 'STUDENT' && request.resource.data.status == 'PENDING') ||
                            (request.resource.data.role == 'TUTOR' && request.resource.data.status == 'APPROVED' &&
                              existsAfter(/databases/$(database)/documents/tutor_chambers/$(chamberId)) &&
-                             getAfter(/databases/$(database)/documents/tutor_chambers/$(chamberId)).data.ownerUid == request.auth.uid)
+                             getAfter(/databases/$(database)/documents/tutor_chambers/$(chamberId)).data.ownerUid == request.auth.uid) ||
+                           (request.resource.data.role in ['STUDENT', 'CO_HOST'] && request.resource.data.status == 'APPROVED' &&
+                             isTutorEnrollmentApproved(chamberId, request.auth.uid) &&
+                             get(/databases/$(database)/documents/tutor_chambers/$(chamberId)/enrollments/$(request.auth.uid)).data.role == request.resource.data.role)
                          );
 
         allow update: if request.auth != null && isValidTutorId(chamberId) &&
@@ -516,7 +519,12 @@ service cloud.firestore {
                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'tutorName', 'cefrLevel', 'languageMode', 'role', 'status', 'updatedAt']) &&
                          (
                            (isTutorChamberManager(chamberId) && resource.data.role != 'TUTOR') ||
-                           (request.auth.uid == userId && resource.data.role == 'TUTOR')
+                           (request.auth.uid == userId && resource.data.role == 'TUTOR') ||
+                           (request.auth.uid == userId &&
+                             resource.data.role == 'STUDENT' &&
+                             resource.data.status in ['DECLINED', 'REMOVED'] &&
+                             request.resource.data.role == 'STUDENT' &&
+                             request.resource.data.status == 'PENDING')
                          );
       }
     }

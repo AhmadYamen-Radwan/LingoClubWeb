@@ -22,6 +22,8 @@ import {
 import {
   SHAPE_TOOLS,
   compressImageToDataUrl,
+  getNextTextInsertPoint,
+  getTextSizeFontPx,
   renderHandwritingToBase64,
   type WhiteboardCanvasProps,
 } from './whiteboardUtils';
@@ -34,6 +36,7 @@ import {
   WhiteboardRecognitionBar,
   WhiteboardSlideBar,
   WhiteboardToolbar,
+  WhiteboardTypingBar,
 } from './WhiteboardToolbar';
 import { getTutorCopy } from './tutorCopy';
 
@@ -65,8 +68,12 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   onLaserMove,
   onReplaceStrokesWithText,
   onNotify,
+  fullscreenStudentsSlot,
+  fullscreenStudentsCount = 0,
+  fullscreenRaisedCount = 0,
 }) => {
   const copy = getTutorCopy(isArabic);
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Konva.Stage | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -76,9 +83,11 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   const [width, setWidth] = useState(4);
   const [draftPoints, setDraftPoints] = useState<number[] | null>(null);
   const [textDraft, setTextDraft] = useState<{ x: number; y: number; value: string } | null>(null);
+  const [quickTextDraft, setQuickTextDraft] = useState('');
   const [localLaser, setLocalLaser] = useState<{ x: number; y: number } | null>(null);
   const [bgImageEl, setBgImageEl] = useState<HTMLImageElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [studentsOpen, setStudentsOpen] = useState(false);
   const [recognizing, setRecognizing] = useState(false);
   const [recognizedDraft, setRecognizedDraft] = useState<{ text: string; bounds: HandwritingBounds } | null>(null);
 
@@ -120,21 +129,63 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     };
   }, [activePage?.backgroundImageUrl]);
 
+  const toggleFullscreen = () => {
+    setIsFullscreen((prev) => {
+      const next = !prev;
+      if (!next) {
+        setStudentsOpen(false);
+        if (document.fullscreenElement) {
+          void document.exitFullscreen?.().catch(() => undefined);
+        }
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
     if (!isFullscreen) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !textDraft) {
+
+    // Best-effort native browser fullscreen on top of the fixed full-viewport portal
+    const shellEl = shellRef.current;
+
+    const onFullscreenChange = () => {
+      // If user exited native fullscreen via browser Esc, close our overlay cleanly too
+      if (!document.fullscreenElement && shellEl && shellEl.dataset.nativeFsEntered === '1') {
+        delete shellEl.dataset.nativeFsEntered;
         setIsFullscreen(false);
+        setStudentsOpen(false);
+      } else if (document.fullscreenElement && shellEl) {
+        shellEl.dataset.nativeFsEntered = '1';
       }
     };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !textDraft) {
+        if (studentsOpen) {
+          setStudentsOpen(false);
+          return;
+        }
+        setIsFullscreen(false);
+        if (document.fullscreenElement) {
+          void document.exitFullscreen?.().catch(() => undefined);
+        }
+      }
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
     window.addEventListener('keydown', onKeyDown);
+
+    if (shellEl && !document.fullscreenElement && typeof shellEl.requestFullscreen === 'function') {
+      void shellEl.requestFullscreen().catch(() => undefined);
+    }
+
     return () => {
       document.body.style.overflow = prevOverflow;
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isFullscreen, textDraft]);
+  }, [isFullscreen, textDraft, studentsOpen]);
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -175,6 +226,9 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   useEffect(() => {
     return () => {
       if (laserFadeTimerRef.current) window.clearTimeout(laserFadeTimerRef.current);
+      if (document.fullscreenElement) {
+        void document.exitFullscreen?.().catch(() => undefined);
+      }
     };
   }, []);
 
@@ -231,6 +285,29 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
       pageId: activePage?.id || activePageId,
       createdAtMs: Date.now(),
     });
+  };
+
+  const commitQuickText = () => {
+    if (!canWrite || readOnly) return;
+    const clean = quickTextDraft.trim().slice(0, MAX_BOARD_TEXT_LENGTH);
+    if (!clean) return;
+    const isRtlText = /[\u0600-\u06FF]/.test(clean);
+    const effectiveWidth = Math.max(3, Math.min(9, width));
+    const pt = getNextTextInsertPoint(strokes, effectiveWidth, isRtlText);
+    onCommitStroke({
+      id: `st_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      authorUid,
+      authorName,
+      tool: 'text',
+      color,
+      width: effectiveWidth,
+      points: [pt.x, pt.y],
+      text: clean,
+      pageId: activePage?.id || activePageId,
+      createdAtMs: Date.now(),
+    });
+    setQuickTextDraft('');
+    setTool('text');
   };
 
   const handlePointerDown = () => {
@@ -484,9 +561,12 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         : 'crosshair'
       : 'default';
 
+  const showTypingBar = !readOnly && canWrite && (tool === 'text' || isFullscreen);
+
   const boardContent = (
     <div
-      className="stack-xs wb-stage-shell"
+      ref={shellRef}
+      className={`stack-xs wb-stage-shell ${isFullscreen ? 'wb-fullscreen-shell' : ''}`}
       dir={isArabic ? 'rtl' : 'ltr'}
       data-testid={isFullscreen ? 'tutor-whiteboard-fullscreen' : undefined}
       style={
@@ -494,7 +574,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
           ? {
               position: 'fixed',
               inset: 0,
-              zIndex: 1000,
+              zIndex: 1150,
               width: '100vw',
               height: '100dvh',
               padding: 12,
@@ -520,6 +600,11 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
           isFullscreen={isFullscreen}
           recognizing={recognizing}
           hasHandwriting={Boolean(handwritingBounds)}
+          studentsCount={fullscreenStudentsCount}
+          raisedCount={fullscreenRaisedCount}
+          studentsOpen={studentsOpen}
+          hasStudentsPopup={Boolean(fullscreenStudentsSlot)}
+          onToggleStudents={() => setStudentsOpen((prev) => !prev)}
           onToolChange={setTool}
           onColorChange={setColor}
           onWidthChange={setWidth}
@@ -537,7 +622,20 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             playBoardClearChime();
             onClear();
           }}
-          onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
+          onToggleFullscreen={toggleFullscreen}
+        />
+      ) : null}
+
+      {showTypingBar ? (
+        <WhiteboardTypingBar
+          draft={quickTextDraft}
+          width={width}
+          color={color}
+          isArabic={isArabic}
+          onDraftChange={setQuickTextDraft}
+          onWidthChange={setWidth}
+          onPlaceText={commitQuickText}
+          onActivateTextTool={() => setTool('text')}
         />
       ) : null}
 
@@ -586,6 +684,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
         style={
           isFullscreen
             ? {
+                position: 'relative',
                 flex: 1,
                 minHeight: 0,
                 width: '100%',
@@ -691,12 +790,13 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
                   }
                 }}
                 style={{
-                  width: 150,
+                  width: isFullscreen ? 210 : 165,
                   border: 'none',
                   outline: 'none',
                   background: 'transparent',
                   color: 'var(--ink)',
-                  fontSize: 13,
+                  fontSize: Math.max(13, Math.min(20, Math.round(getTextSizeFontPx(width) * 0.5))),
+                  fontWeight: 600,
                   padding: '2px 6px',
                 }}
               />
@@ -721,6 +821,32 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             </div>
           ) : null}
         </div>
+
+        {isFullscreen && studentsOpen && fullscreenStudentsSlot ? (
+          <div
+            className="wb-students-popover card stack-xs"
+            data-testid="wb-fullscreen-students-popup"
+            role="dialog"
+            aria-label={isArabic ? 'الطلاب وطلبات المايك' : 'Students & Mic Approval'}
+          >
+            <div className="row-between" style={{ gap: 8, paddingBottom: 4, borderBottom: '1px solid var(--outline-soft)' }}>
+              <strong className="small">
+                {isArabic ? 'الطلاب والموافقة على المايك' : 'Students & Mic Approval'}
+                {fullscreenRaisedCount > 0 ? ` · ✋ ${fullscreenRaisedCount}` : ''}
+              </strong>
+              <button
+                type="button"
+                className="btn-icon wb-toolbar-btn"
+                style={{ width: 28, height: 28, minHeight: 28 }}
+                aria-label={isArabic ? 'إغلاق' : 'Close'}
+                onClick={() => setStudentsOpen(false)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+            {fullscreenStudentsSlot}
+          </div>
+        ) : null}
       </div>
     </div>
   );

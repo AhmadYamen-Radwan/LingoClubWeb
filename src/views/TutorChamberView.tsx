@@ -12,12 +12,16 @@ import {
   LogOut,
   Plus,
   Radio,
+  RefreshCw,
+  Sparkles,
   Theater,
   Trash2,
   Users,
+  AlertCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type {
+  LiveSessionRecapPayload,
   TutorChamber,
   TutorEnrollment,
   TutorGamePack,
@@ -37,7 +41,9 @@ import {
   buildChamberInviteUrl,
   extractJoinCodeFromSearch,
   extractStudentRoleAssignments,
+  formatTutorChamberError,
   isChamberManagerRole,
+  shouldAttachChamberContentListeners,
 } from '../utils/tutorChamber';
 import {
   createLiveSessionRecord,
@@ -95,6 +101,16 @@ const LiveClassroomStage = lazy(() =>
     default: m.LiveClassroomStage,
   })),
 );
+const ChamberStarterPackModal = lazy(() =>
+  import('../components/tutor/ChamberStarterPackModal').then((m) => ({
+    default: m.ChamberStarterPackModal,
+  })),
+);
+const LiveSessionRecapModal = lazy(() =>
+  import('../components/tutor/LiveSessionRecapModal').then((m) => ({
+    default: m.LiveSessionRecapModal,
+  })),
+);
 
 const TabLoadingFallback: React.FC = () => (
   <div className="card tutor-chunk-skeleton" style={{ minHeight: 160, padding: 24 }} role="status" aria-live="polite">
@@ -110,8 +126,13 @@ export const TutorChamberView: React.FC = () => {
   const isSignedIn = Boolean(currentUid && !isOfflineMode);
 
   const [memberships, setMemberships] = useState<TutorMembershipPointer[]>([]);
+  const [membershipsError, setMembershipsError] = useState('');
   const [selectedChamberId, setSelectedChamberId] = useState<string | null>(null);
   const [activeChamber, setActiveChamber] = useState<TutorChamber | null>(null);
+  const [chamberLoadState, setChamberLoadState] = useState<'IDLE' | 'LOADING' | 'READY' | 'ERROR'>('IDLE');
+  const [chamberSyncError, setChamberSyncError] = useState('');
+  const [subSyncError, setSubSyncError] = useState('');
+  const [syncEpoch, setSyncEpoch] = useState(0);
   const [myEnrollment, setMyEnrollment] = useState<TutorEnrollment | null>(null);
   const [roster, setRoster] = useState<TutorEnrollment[]>([]);
   const [lessons, setLessons] = useState<TutorLesson[]>([]);
@@ -155,27 +176,96 @@ export const TutorChamberView: React.FC = () => {
   useEffect(() => {
     if (!isSignedIn || !currentUid) {
       setMemberships([]);
+      setMembershipsError('');
       return;
     }
+    setMembershipsError('');
     return subscribeMyMemberships(
       currentUid,
-      (list) => setMemberships(list),
-      () => {},
+      (list) => {
+        setMemberships(list);
+        setMembershipsError('');
+      },
+      (err) => {
+        setMembershipsError(formatTutorChamberError(err, isArabic));
+      },
     );
-  }, [isSignedIn, currentUid]);
+  }, [isSignedIn, currentUid, isArabic, syncEpoch]);
 
   const selectedPointer = useMemo(
     () => memberships.find((m) => m.chamberId === selectedChamberId) || null,
     [memberships, selectedChamberId],
   );
-  const effectiveRole: TutorMemberRole = selectedPointer?.role || myEnrollment?.role || 'STUDENT';
-  const isManager = isChamberManagerRole(effectiveRole);
+  const isOwnerOfSelected = Boolean(activeChamber && currentUid && activeChamber.ownerUid === currentUid);
+  const effectiveRole: TutorMemberRole =
+    myEnrollment?.role || selectedPointer?.role || (isOwnerOfSelected ? 'TUTOR' : 'STUDENT');
+  const isManager = isChamberManagerRole(effectiveRole) || isOwnerOfSelected;
+  const hasApprovedAccess = shouldAttachChamberContentListeners({
+    isSignedIn,
+    chamberId: selectedChamberId,
+    isOwner: isOwnerOfSelected || selectedPointer?.role === 'TUTOR',
+    pointerStatus: selectedPointer?.status ?? null,
+    enrollmentStatus: myEnrollment?.status ?? null,
+  });
 
-  // Subscribe to selected chamber details & subcollections
+  // Subscribe to core chamber document and current user's enrollment first
   useEffect(() => {
     if (!isSignedIn || !selectedChamberId || !currentUid) {
       setActiveChamber(null);
       setMyEnrollment(null);
+      setChamberLoadState('IDLE');
+      setChamberSyncError('');
+      setSubSyncError('');
+      return;
+    }
+
+    setChamberLoadState('LOADING');
+    setChamberSyncError('');
+    setSubSyncError('');
+
+    const unsubChamber = subscribeChamber(
+      selectedChamberId,
+      (chamber) => {
+        if (!chamber) {
+          setActiveChamber(null);
+          setChamberLoadState('ERROR');
+          setChamberSyncError(
+            isArabic
+              ? 'تعذّر العثور على هذه القاعة أو ربما تم حذفها.'
+              : 'This classroom could not be found or may have been removed.',
+          );
+          return;
+        }
+        setActiveChamber(chamber);
+        setChamberLoadState('READY');
+        setChamberSyncError('');
+      },
+      (err) => {
+        setChamberLoadState('ERROR');
+        setChamberSyncError(formatTutorChamberError(err, isArabic));
+      },
+    );
+
+    const unsubMine = subscribeMyEnrollment(
+      selectedChamberId,
+      currentUid,
+      (enrollment) => {
+        setMyEnrollment(enrollment);
+      },
+      (err) => {
+        setSubSyncError((prev) => prev || formatTutorChamberError(err, isArabic));
+      },
+    );
+
+    return () => {
+      unsubChamber();
+      unsubMine();
+    };
+  }, [isSignedIn, selectedChamberId, currentUid, isArabic, syncEpoch]);
+
+  // Attach protected subcollection listeners only once access is confirmed
+  useEffect(() => {
+    if (!isSignedIn || !selectedChamberId || !currentUid || !hasApprovedAccess) {
       setRoster([]);
       setLessons([]);
       setQuizzes([]);
@@ -189,26 +279,26 @@ export const TutorChamberView: React.FC = () => {
       return;
     }
 
-    const unsubChamber = subscribeChamber(selectedChamberId, setActiveChamber);
-    const unsubMine = subscribeMyEnrollment(selectedChamberId, currentUid, setMyEnrollment);
-    const unsubLessons = subscribeChamberLessons(selectedChamberId, isManager, setLessons);
-    const unsubQuizzes = subscribeChamberQuizzes(selectedChamberId, isManager, setQuizzes);
-    const unsubGames = subscribeChamberGames(selectedChamberId, isManager, setGames);
-    const unsubGameScores = subscribeChamberGameScores(selectedChamberId, setGameScores);
-    const unsubRoleplays = subscribeChamberRoleplays(selectedChamberId, isManager, setRoleplays);
-    const unsubSubs = subscribeQuizSubmissions(selectedChamberId, currentUid, isManager, setSubmissions);
-    const unsubSessions = subscribeLiveSessions(selectedChamberId, setSessions);
-    const unsubRoster = isManager ? subscribeChamberRoster(selectedChamberId, setRoster) : () => {};
+    const handleSubError = (err: unknown) => {
+      setSubSyncError((prev) => prev || formatTutorChamberError(err, isArabic));
+    };
+
+    const unsubLessons = subscribeChamberLessons(selectedChamberId, isManager, setLessons, handleSubError);
+    const unsubQuizzes = subscribeChamberQuizzes(selectedChamberId, isManager, setQuizzes, handleSubError);
+    const unsubGames = subscribeChamberGames(selectedChamberId, isManager, setGames, handleSubError);
+    const unsubGameScores = subscribeChamberGameScores(selectedChamberId, setGameScores, handleSubError);
+    const unsubRoleplays = subscribeChamberRoleplays(selectedChamberId, isManager, setRoleplays, handleSubError);
+    const unsubSubs = subscribeQuizSubmissions(selectedChamberId, currentUid, isManager, setSubmissions, handleSubError);
+    const unsubSessions = subscribeLiveSessions(selectedChamberId, setSessions, handleSubError);
+    const unsubRoster = isManager ? subscribeChamberRoster(selectedChamberId, setRoster, handleSubError) : () => {};
     const unsubRecords = isManager
-      ? subscribeChamberStudentRecords(selectedChamberId, setStudentRecords)
+      ? subscribeChamberStudentRecords(selectedChamberId, setStudentRecords, handleSubError)
       : () => {};
     const unsubMyRecord = !isManager
-      ? subscribeMyStudentRecord(selectedChamberId, currentUid, setMyStudentRecord)
+      ? subscribeMyStudentRecord(selectedChamberId, currentUid, setMyStudentRecord, handleSubError)
       : () => {};
 
     return () => {
-      unsubChamber();
-      unsubMine();
       unsubLessons();
       unsubQuizzes();
       unsubGames();
@@ -220,7 +310,7 @@ export const TutorChamberView: React.FC = () => {
       unsubRecords();
       unsubMyRecord();
     };
-  }, [isSignedIn, selectedChamberId, currentUid, isManager]);
+  }, [isSignedIn, selectedChamberId, currentUid, isManager, hasApprovedAccess, isArabic, syncEpoch]);
 
   const teachingList = useMemo(
     () => memberships.filter((m) => m.status === 'APPROVED' && isChamberManagerRole(m.role)),
@@ -344,7 +434,23 @@ export const TutorChamberView: React.FC = () => {
     );
   };
 
-  const handleStartLive = async (title: string, studentCanWrite: boolean) => {
+  const handleInitialRoleplayLaunched = useCallback(() => {
+    setPendingRoleplay(null);
+  }, []);
+
+  const [starterPackOpen, setStarterPackOpen] = useState(false);
+  const [latestRecap, setLatestRecap] = useState<LiveSessionRecapPayload | null>(null);
+
+  const handleExitLiveSession = useCallback(() => {
+    setPendingRoleplay(null);
+    setInLiveSession(null);
+  }, []);
+
+  const handleSessionEndedRecap = useCallback((recap: LiveSessionRecapPayload) => {
+    setLatestRecap(recap);
+  }, []);
+
+  const handleStartLive = useCallback(async (title: string, studentCanWrite: boolean) => {
     if (!activeChamber || !currentUid) return;
     const ses = await createLiveSessionRecord({
       chamberId: activeChamber.id,
@@ -357,9 +463,33 @@ export const TutorChamberView: React.FC = () => {
       chamberId: activeChamber.id,
       sessionId: ses.id,
       studentCanWrite,
-    }).catch(() => {});
+    })
+      .then((res) => {
+        if (res.error && res.code && res.code !== 'AUDIO_NOT_CONFIGURED') {
+          toast(formatTutorChamberError(res.error, isArabic), 'error');
+        }
+      })
+      .catch(() => {});
     setInLiveSession(ses);
-  };
+  }, [activeChamber, currentUid, profile.displayName, isArabic, toast]);
+
+  const handleLeaveChamber = useCallback(async (chamberId: string, isPendingCancel = false) => {
+    if (!currentUid) return;
+    try {
+      await leaveChamber(chamberId, currentUid);
+      if (selectedChamberId === chamberId) {
+        setSelectedChamberId(null);
+      }
+      toast(
+        isPendingCancel
+          ? isArabic ? 'تم إلغاء الطلب.' : 'Request cancelled.'
+          : isArabic ? 'غادرت القاعة.' : 'Left the chamber.',
+        'info',
+      );
+    } catch (err) {
+      toast(formatTutorChamberError(err, isArabic), 'error');
+    }
+  }, [currentUid, selectedChamberId, isArabic, toast]);
 
   // Signed-out / Offline Explorer honest gate
   if (!isSignedIn) {
@@ -444,15 +574,77 @@ export const TutorChamberView: React.FC = () => {
           lessons={lessons}
           quizzes={quizzes}
           roleplays={roleplays}
+          roster={roster}
+          studentRecords={studentRecords}
           initialRoleplay={pendingRoleplay}
-          onInitialRoleplayLaunched={() => setPendingRoleplay(null)}
-          onExit={() => {
-            setPendingRoleplay(null);
-            setInLiveSession(null);
-          }}
+          onInitialRoleplayLaunched={handleInitialRoleplayLaunched}
+          onSessionEndedRecap={handleSessionEndedRecap}
+          onExit={handleExitLiveSession}
           toast={toast}
         />
       </Suspense>
+    );
+  }
+
+  // Honest loading / error card when opening a chamber before data arrives
+  if (selectedChamberId && !activeChamber) {
+    const BackIcon = isArabic ? ArrowRight : ArrowLeft;
+    if (chamberLoadState === 'ERROR') {
+      return (
+        <div className="stack-md" dir={isArabic ? 'rtl' : 'ltr'} data-testid="tutor-chamber-error">
+          <div className="card stack-sm" style={{ padding: 28, textAlign: 'center', alignItems: 'center' }}>
+            <AlertCircle size={32} style={{ color: 'var(--secondary)' }} />
+            <h2 className="card-title" style={{ margin: 0 }}>
+              {isArabic ? 'تعذّر تحميل القاعة' : 'Could not load classroom'}
+            </h2>
+            <p className="small muted" style={{ margin: 0, maxWidth: 420, lineHeight: 1.55 }}>
+              {chamberSyncError || (isArabic ? 'تحقق من صلاحية الدخول والاتصال بالإنترنت.' : 'Check your enrollment status and internet connection.')}
+            </p>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', justifyContent: 'center', marginTop: 4 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setSyncEpoch((n) => n + 1)}
+              >
+                <RefreshCw size={15} />
+                <span>{isArabic ? 'إعادة المحاولة' : 'Retry'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => {
+                  setSelectedChamberId(null);
+                  setChamberLoadState('IDLE');
+                  setChamberSyncError('');
+                }}
+              >
+                <BackIcon size={15} />
+                <span>{copy.backToHub}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="stack-md" dir={isArabic ? 'rtl' : 'ltr'} data-testid="tutor-chamber-loading" role="status" aria-live="polite">
+        <div className="card stack-sm" style={{ padding: 28, textAlign: 'center', alignItems: 'center' }}>
+          <GraduationCap size={30} style={{ color: 'var(--primary)' }} />
+          <strong className="small">
+            {isArabic ? 'جارٍ تحميل القاعة ومزامنة البيانات...' : 'Loading classroom and syncing data...'}
+          </strong>
+          <button
+            type="button"
+            className="btn btn-outline"
+            style={{ minHeight: 36, marginTop: 4 }}
+            onClick={() => setSelectedChamberId(null)}
+          >
+            <BackIcon size={14} />
+            <span>{copy.backToHub}</span>
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -597,6 +789,31 @@ export const TutorChamberView: React.FC = () => {
           </div>
         </div>
 
+        {subSyncError ? (
+          <div
+            className="card row-between"
+            role="alert"
+            style={{ padding: '10px 14px', gap: 10, borderColor: 'var(--secondary)', flexWrap: 'wrap' }}
+          >
+            <div className="row" style={{ gap: 8, minWidth: 0, flex: '1 1 220px' }}>
+              <AlertCircle size={16} style={{ color: 'var(--secondary)', flexShrink: 0 }} />
+              <span className="xs" style={{ color: 'var(--secondary)' }}>{subSyncError}</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ minHeight: 32, padding: '2px 10px', fontSize: 12 }}
+              onClick={() => {
+                setSubSyncError('');
+                setSyncEpoch((n) => n + 1);
+              }}
+            >
+              <RefreshCw size={13} />
+              <span>{isArabic ? 'إعادة المزامنة' : 'Retry'}</span>
+            </button>
+          </div>
+        ) : null}
+
         {tab === 'OVERVIEW' ? (
           <div className="stack-md">
             {/* KPI summary row */}
@@ -653,6 +870,15 @@ export const TutorChamberView: React.FC = () => {
               <div className="card stack-sm">
                 <strong className="small">{isArabic ? 'إجراءات سريعة للمعلم' : 'Quick Create'}</strong>
                 <div className="tutor-quick-strip">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    data-testid="open-starter-pack-btn"
+                    onClick={() => setStarterPackOpen(true)}
+                  >
+                    <Sparkles size={15} />
+                    <span>{isArabic ? 'حزمة ذكية (درس+اختبار+لعبة)' : 'AI Starter Pack'}</span>
+                  </button>
                   <button type="button" className="btn btn-outline" onClick={() => setTab('LESSONS')}>
                     <BookOpen size={15} />
                     <span>{copy.addLesson}</span>
@@ -767,11 +993,7 @@ export const TutorChamberView: React.FC = () => {
                     type="button"
                     className="btn btn-outline"
                     style={{ color: 'var(--secondary)', alignSelf: 'flex-start' }}
-                    onClick={() => {
-                      void leaveChamber(activeChamber.id, currentUid!);
-                      setSelectedChamberId(null);
-                      toast(isArabic ? 'غادرت القاعة.' : 'Left the chamber.', 'info');
-                    }}
+                    onClick={() => void handleLeaveChamber(activeChamber.id, false)}
                   >
                     <LogOut size={14} />
                     <span>{copy.leaveChamber}</span>
@@ -900,7 +1122,12 @@ export const TutorChamberView: React.FC = () => {
             ) : null}
 
             {tab === 'HISTORY' ? (
-              <ChamberHistoryTab sessions={sessions} isArabic={isArabic} />
+              <ChamberHistoryTab
+                sessions={sessions}
+                chamberTitle={activeChamber.title}
+                isArabic={isArabic}
+                toast={toast}
+              />
             ) : null}
           </Suspense>
         ) : null}
@@ -916,6 +1143,36 @@ export const TutorChamberView: React.FC = () => {
             }}
             onStart={handleStartLive}
           />
+        ) : null}
+
+        {starterPackOpen && isManager ? (
+          <Suspense fallback={null}>
+            <ChamberStarterPackModal
+              chamberId={activeChamber.id}
+              authorUid={currentUid!}
+              cefrLevel={activeChamber.cefrLevel}
+              languageMode={activeChamber.languageMode}
+              nextOrderIndex={lessons.length}
+              isArabic={isArabic}
+              onClose={() => setStarterPackOpen(false)}
+              onNavigateTab={(nextTab) => setTab(nextTab)}
+              toast={toast}
+            />
+          </Suspense>
+        ) : null}
+
+        {latestRecap ? (
+          <Suspense fallback={null}>
+            <LiveSessionRecapModal
+              chamberTitle={activeChamber.title}
+              recap={latestRecap}
+              isArabic={isArabic}
+              onClose={() => setLatestRecap(null)}
+              onOpenStudentRecords={() => setTab('PROGRESS')}
+              onOpenHistory={() => setTab('HISTORY')}
+              toast={toast}
+            />
+          </Suspense>
         ) : null}
 
         {chamberToDelete ? (
@@ -955,6 +1212,31 @@ export const TutorChamberView: React.FC = () => {
           </div>
         </div>
       </section>
+
+      {membershipsError ? (
+        <div
+          className="card row-between"
+          role="alert"
+          style={{ padding: '10px 14px', gap: 10, borderColor: 'var(--secondary)', flexWrap: 'wrap' }}
+        >
+          <div className="row" style={{ gap: 8, minWidth: 0, flex: '1 1 220px' }}>
+            <AlertCircle size={16} style={{ color: 'var(--secondary)', flexShrink: 0 }} />
+            <span className="xs" style={{ color: 'var(--secondary)' }}>{membershipsError}</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-outline"
+            style={{ minHeight: 32, padding: '2px 10px', fontSize: 12 }}
+            onClick={() => {
+              setMembershipsError('');
+              setSyncEpoch((n) => n + 1);
+            }}
+          >
+            <RefreshCw size={13} />
+            <span>{isArabic ? 'إعادة المحاولة' : 'Retry'}</span>
+          </button>
+        </div>
+      ) : null}
 
       {teachingList.length === 0 && enrolledList.length === 0 && pendingList.length === 0 ? (
         <div className="card stack-sm" style={{ textAlign: 'center', padding: 36 }}>
@@ -1090,10 +1372,7 @@ export const TutorChamberView: React.FC = () => {
                 <button
                   type="button"
                   className="btn btn-outline"
-                  onClick={() => {
-                    void leaveChamber(m.chamberId, currentUid!);
-                    toast(isArabic ? 'تم إلغاء الطلب.' : 'Request cancelled.', 'info');
-                  }}
+                  onClick={() => void handleLeaveChamber(m.chamberId, true)}
                 >
                   {isArabic ? 'إلغاء' : 'Cancel'}
                 </button>

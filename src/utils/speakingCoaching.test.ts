@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   buildSentenceStarters,
+  buildSpeakingStreakTip,
+  buildSpeakingWordHighlights,
   claimSpeakingMission,
   computeWordDiff,
   createDefaultSpeakingCoachState,
+  extendTurnSeconds,
   getClaimableSpeakingMissionsCount,
   getDailySpeakingChallenge,
   getRoleplayStars,
@@ -94,4 +97,67 @@ describe('speakingCoaching helpers', () => {
     assert.equal(a.id, b?.id);
     assert.equal(getDailySpeakingChallenge([], '2026-12-21'), null);
   });
+
+  it('extends speaking turn timers safely within 0..180 seconds', () => {
+    assert.equal(extendTurnSeconds(20, 15), 35);
+    assert.equal(extendTurnSeconds(0, 15), 15);
+    assert.equal(extendTurnSeconds(175, 15), 180);
+    assert.equal(extendTurnSeconds(5, -20), 0);
+  });
+
+  it('highlights spoken transcript words as MATCHED, CLOSE, or NEUTRAL inline', () => {
+    const tokens = buildSpeakingWordHighlights('I think balance and inovation help teams', [
+      { word: 'balance', status: 'MATCHED', similarityPct: 100, matchedToken: 'balance', heardAs: 'balance' },
+      { word: 'innovation', status: 'CLOSE', similarityPct: 82, matchedToken: null, heardAs: 'inovation' },
+      { word: 'strategy', status: 'MISSING', similarityPct: 0, matchedToken: null, heardAs: null },
+    ]);
+    assert.equal(tokens.length, 7);
+    assert.equal(tokens[2].status, 'MATCHED');
+    assert.equal(tokens[2].expectedWord, 'balance');
+    assert.equal(tokens[4].status, 'CLOSE');
+    assert.equal(tokens[4].expectedWord, 'innovation');
+    assert.equal(tokens[0].status, 'NEUTRAL');
+  });
+
+  it('builds concrete bilingual streak coaching tips for empty, close, fast, and hot turns', () => {
+    const closeTip = buildSpeakingStreakTip({
+      pronunciationStreak: 4,
+      dailyStreakDays: 2,
+      pronunciationAccuracyPct: 72,
+      wpm: 120,
+      wordCount: 12,
+      wordValidations: [
+        { word: 'schedule', status: 'CLOSE', similarityPct: 79, matchedToken: null, heardAs: 'skedule' },
+        { word: 'budget', status: 'MISSING', similarityPct: 0, matchedToken: null, heardAs: null },
+      ],
+    });
+    assert.equal(closeTip.tone, 'COACH');
+    assert.match(closeTip.titleEn, /schedule/);
+    assert.deepEqual(closeTip.retryWords, ['schedule', 'budget']);
+
+    const fastTip = buildSpeakingStreakTip({
+      pronunciationStreak: 1,
+      dailyStreakDays: 1,
+      pronunciationAccuracyPct: 80,
+      wpm: 195,
+      wordCount: 25,
+      wordValidations: [],
+    });
+    assert.equal(fastTip.tone, 'COACH');
+    assert.match(fastTip.bodyEn, /195 WPM/);
+
+    const hotTip = buildSpeakingStreakTip({
+      pronunciationStreak: 6,
+      dailyStreakDays: 5,
+      pronunciationAccuracyPct: 94,
+      wpm: 128,
+      wordCount: 20,
+      wordValidations: [
+        { word: 'balance', status: 'MATCHED', similarityPct: 98, matchedToken: 'balance', heardAs: 'balance' },
+      ],
+    });
+    assert.equal(hotTip.tone, 'HOT');
+    assert.match(hotTip.titleEn, /6-word streak/);
+  });
 });
+

@@ -1,4 +1,4 @@
-import type { SpeakingChallenge } from './speakingCompetition';
+import type { SpeakingChallenge, TargetWordValidation } from './speakingCompetition';
 
 export const SPEAKING_COACH_STORAGE_KEY = 'lingoclub_speaking_coach_v1';
 
@@ -455,3 +455,201 @@ export function getDailySpeakingChallenge(
   const idx = hashKey(`daily_speaking:${dateKey}`) % challenges.length;
   return challenges[idx] || challenges[0];
 }
+
+export const HOST_EXTEND_TURN_STEP_SEC = 15;
+export const HOST_MAX_TURN_SEC = 180;
+
+/** Safely extend (or slightly shorten) a live speaking turn timer within host-friendly bounds. */
+export function extendTurnSeconds(
+  currentSec: number,
+  deltaSec: number = HOST_EXTEND_TURN_STEP_SEC,
+  maxSec: number = HOST_MAX_TURN_SEC
+): number {
+  const safeCurrent = Math.max(0, Math.round(Number(currentSec) || 0));
+  const safeDelta = Math.round(Number(deltaSec) || 0);
+  return Math.max(0, Math.min(maxSec, safeCurrent + safeDelta));
+}
+
+export interface SpokenHighlightToken {
+  text: string;
+  clean: string;
+  status: 'MATCHED' | 'CLOSE' | 'NEUTRAL';
+  expectedWord?: string;
+  similarityPct?: number;
+}
+
+/**
+ * Highlight every word inside a spoken transcript against validated target words
+ * so speakers and hosts see exact matched hits and near-misses inline.
+ */
+export function buildSpeakingWordHighlights(
+  transcript: string,
+  wordValidations: readonly TargetWordValidation[]
+): SpokenHighlightToken[] {
+  const rawTokens = String(transcript || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (rawTokens.length === 0) return [];
+
+  const matchedByClean = new Map<string, TargetWordValidation>();
+  const closeByClean = new Map<string, TargetWordValidation>();
+
+  for (const wv of wordValidations) {
+    const cleanTarget = normalizeToken(wv.word);
+    const cleanMatched = wv.matchedToken ? normalizeToken(wv.matchedToken) : '';
+    const cleanHeard = wv.heardAs ? normalizeToken(wv.heardAs) : '';
+    if (wv.status === 'MATCHED') {
+      if (cleanTarget) matchedByClean.set(cleanTarget, wv);
+      if (cleanMatched) matchedByClean.set(cleanMatched, wv);
+    } else if (wv.status === 'CLOSE') {
+      if (cleanHeard) closeByClean.set(cleanHeard, wv);
+      if (cleanMatched) closeByClean.set(cleanMatched, wv);
+      if (cleanTarget) closeByClean.set(cleanTarget, wv);
+    }
+  }
+
+  return rawTokens.map((text) => {
+    const clean = normalizeToken(text);
+    const matched = clean ? matchedByClean.get(clean) : undefined;
+    if (matched) {
+      return {
+        text,
+        clean,
+        status: 'MATCHED',
+        expectedWord: matched.word,
+        similarityPct: matched.similarityPct,
+      };
+    }
+    const close = clean ? closeByClean.get(clean) : undefined;
+    if (close) {
+      return {
+        text,
+        clean,
+        status: 'CLOSE',
+        expectedWord: close.word,
+        similarityPct: close.similarityPct,
+      };
+    }
+    return { text, clean, status: 'NEUTRAL' };
+  });
+}
+
+export interface SpeakingStreakTip {
+  tone: 'HOT' | 'GOOD' | 'COACH';
+  titleEn: string;
+  titleAr: string;
+  bodyEn: string;
+  bodyAr: string;
+  retryWords: string[];
+}
+
+/**
+ * Generate a concrete, data-driven bilingual coaching tip combining pronunciation
+ * streak, pace (WPM), accuracy, and the exact close/missed words to retry next.
+ */
+export function buildSpeakingStreakTip(input: {
+  pronunciationStreak: number;
+  dailyStreakDays: number;
+  pronunciationAccuracyPct: number;
+  wpm: number;
+  wordCount: number;
+  wordValidations: readonly TargetWordValidation[];
+}): SpeakingStreakTip {
+  const closeWords = input.wordValidations
+    .filter((w) => w.status === 'CLOSE')
+    .map((w) => w.word);
+  const missingWords = input.wordValidations
+    .filter((w) => w.status === 'MISSING')
+    .map((w) => w.word);
+  const retryWords = Array.from(new Set([...closeWords, ...missingWords])).slice(0, 3);
+  const acc = Math.max(0, Math.min(100, Math.round(input.pronunciationAccuracyPct || 0)));
+  const streak = Math.max(0, Math.round(input.pronunciationStreak || 0));
+  const days = Math.max(0, Math.round(input.dailyStreakDays || 0));
+
+  if (input.wordCount === 0) {
+    return {
+      tone: 'COACH',
+      titleEn: days > 0 ? `Keep your ${days}-day streak alive` : 'Start your speaking streak',
+      titleAr: days > 0 ? `حافظ على سلسلتك (${days} يوم)` : 'ابدأ سلسلة المحادثة اليوم',
+      bodyEn:
+        retryWords.length > 0
+          ? `Tap Listen on "${retryWords[0]}" first, then speak in one steady sentence.`
+          : 'Tap Start Microphone and speak one clear sentence at a calm pace.',
+      bodyAr:
+        retryWords.length > 0
+          ? `استمع لنطق "${retryWords[0]}" أولاً، ثم تحدث بجملة واحدة واضحة.`
+          : 'اضغط تشغيل الميكروفون وتحدث بجملة واضحة وبوتيرة هادئة.',
+      retryWords,
+    };
+  }
+
+  if (closeWords.length > 0) {
+    return {
+      tone: 'COACH',
+      titleEn: `Almost there — sharpen "${closeWords[0]}"`,
+      titleAr: `قريب جداً — أتقن نطق "${closeWords[0]}"`,
+      bodyEn:
+        streak >= 2
+          ? `Your ${streak}-word streak is active! Replay "${closeWords[0]}" slowly (0.72×) and repeat it once clearly.`
+          : `Replay "${closeWords[0]}" at 0.72× and exaggerate the stressed syllable to lock it in.`,
+      bodyAr:
+        streak >= 2
+          ? `سلسلتك (${streak} كلمات) نشطة! أعد الاستماع لـ "${closeWords[0]}" ببطء (0.72×) وكرّرها بوضوح.`
+          : `استمع إلى "${closeWords[0]}" بسرعة 0.72× وركّز على المقطع المشدّد لتثبيت النطق.`,
+      retryWords,
+    };
+  }
+
+  if (input.wpm > 170) {
+    return {
+      tone: 'COACH',
+      titleEn: 'Ease your pace for sharper clarity',
+      titleAr: 'خفّف سرعتك لنطق أوضح',
+      bodyEn: `You are speaking at ${input.wpm} WPM. Slow slightly near 120–145 WPM so every ending sound registers cleanly.`,
+      bodyAr: `تتحدث بسرعة ${input.wpm} كلمة/دقيقة. هدّئ السرعة نحو 120–145 كلمة/دقيقة لتلتقط النهايات بوضوح.`,
+      retryWords,
+    };
+  }
+
+  if (acc >= 85 && missingWords.length === 0) {
+    return {
+      tone: 'HOT',
+      titleEn:
+        streak >= 3 ? `On fire! ${streak}-word streak locked in` : 'Clean, high-accuracy delivery!',
+      titleAr:
+        streak >= 3 ? `ممتاز! سلسلتك وصلت إلى ${streak} كلمات` : 'نطق نقي ودقة عالية جداً!',
+      bodyEn:
+        input.wpm >= 95
+          ? `Strong pace (${input.wpm} WPM) and ${acc}% clarity — submit now or add a quick twist sentence for bonus points.`
+          : `${acc}% pronunciation accuracy! Try adding one more example sentence to push your score higher.`,
+      bodyAr:
+        input.wpm >= 95
+          ? `إيقاع رائع (${input.wpm} كلمة/دقيقة) ودقة ${acc}% — أرسل الدور أو أضف جملة إضافية لنقاط أعلى.`
+          : `دقة نطق ${acc}%! أضف جملة مثال واحدة لرفع نتيجتك أكثر.`,
+      retryWords: [],
+    };
+  }
+
+  return {
+    tone: 'GOOD',
+    titleEn:
+      missingWords.length > 0
+        ? `Hit "${missingWords[0]}" to boost your streak`
+        : 'Steady progress — keep flowing',
+    titleAr:
+      missingWords.length > 0
+        ? `استخدم "${missingWords[0]}" لرفع سلسلتك`
+        : 'تقدّم ثابت — واصل الانطلاق',
+    bodyEn:
+      missingWords.length > 0
+        ? `You're at ${acc}% clarity. Weave "${missingWords.slice(0, 2).join('" & "')}" into your next sentence for extra streak points.`
+        : `Solid ${acc}% clarity (${input.wpm} WPM). Keep sentences crisp and stress key vocabulary.`,
+    bodyAr:
+      missingWords.length > 0
+        ? `دقتك الآن ${acc}%. أدرج "${missingWords.slice(0, 2).join(' و ')}" في جملتك القادمة لزيادة السلسلة.`
+        : `دقة جيدة ${acc}% (${input.wpm} كلمة/دقيقة). اجعل جملك واضحة وأبرز الكلمات المفتاحية.`,
+    retryWords,
+  };
+}
+

@@ -22,6 +22,11 @@ import type {
   TutorRoleplayAssignmentEntry,
   TutorRoleplayLine,
   TutorRoleplayRole,
+  AudioQualityLevel,
+  LiveSessionRecapPayload,
+  TutorGameKind,
+  TutorGamePair,
+  TutorStarterPackDraft,
   TutorStudentRecord,
   TutorStudentRecordStatus,
 } from '../types/tutor';
@@ -1335,5 +1340,446 @@ export function formatStudentRecordSummaryText(
     .filter(Boolean)
     .join('\n');
 }
+
+export const SPEAKING_ONSET_LEVEL = 0.06;
+export const SPEAKING_HOLD_MS = 400;
+export const SPEAKING_SAMPLE_INTERVAL_MS = 160;
+
+export interface SpeakingTransitionResult {
+  speaking: boolean;
+  changed: boolean;
+  lastVoiceAtMs: number;
+}
+
+/**
+ * Evaluate local speaking state with instant onset and a short quiet hold
+ * to eliminate multi-second indicator lag and syllable flicker.
+ */
+export function evaluateSpeakingTransition(params: {
+  muted: boolean;
+  level: number;
+  wasSpeaking: boolean;
+  lastVoiceAtMs: number;
+  nowMs: number;
+  threshold?: number;
+  holdMs?: number;
+}): SpeakingTransitionResult {
+  const {
+    muted,
+    level,
+    wasSpeaking,
+    lastVoiceAtMs,
+    nowMs,
+    threshold = SPEAKING_ONSET_LEVEL,
+    holdMs = SPEAKING_HOLD_MS,
+  } = params;
+
+  if (muted) {
+    return {
+      speaking: false,
+      changed: wasSpeaking,
+      lastVoiceAtMs: 0,
+    };
+  }
+
+  const safeLevel = Number.isFinite(level) ? level : 0;
+  if (safeLevel >= threshold) {
+    return {
+      speaking: true,
+      changed: !wasSpeaking,
+      lastVoiceAtMs: nowMs,
+    };
+  }
+
+  if (wasSpeaking && lastVoiceAtMs > 0 && nowMs - lastVoiceAtMs < holdMs) {
+    return {
+      speaking: true,
+      changed: false,
+      lastVoiceAtMs,
+    };
+  }
+
+  return {
+    speaking: false,
+    changed: wasSpeaking,
+    lastVoiceAtMs: 0,
+  };
+}
+
+/** Extract clean, human-readable bilingual text from raw Firestore or HTTP/WS errors. */
+export function formatTutorChamberError(
+  err: unknown,
+  isArabic: boolean,
+  fallback?: string,
+): string {
+  const defaultFallback =
+    fallback ||
+    (isArabic
+      ? 'حدث خطأ أثناء المزامنة. حاول مرة أخرى.'
+      : 'Something went wrong while syncing. Please try again.');
+
+  let rawCode = '';
+  let rawMessage = '';
+
+  if (err && typeof err === 'object') {
+    const rec = err as { code?: unknown; message?: unknown; error?: unknown };
+    if (typeof rec.code === 'string') rawCode = rec.code;
+    if (typeof rec.message === 'string') rawMessage = rec.message;
+    else if (typeof rec.error === 'string') rawMessage = rec.error;
+  } else if (typeof err === 'string') {
+    rawMessage = err;
+  }
+
+  // Unwrap JSON error strings produced by handleFirestoreError
+  if (rawMessage.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(rawMessage) as { error?: unknown; code?: unknown };
+      if (typeof parsed.code === 'string' && !rawCode) rawCode = parsed.code;
+      if (typeof parsed.error === 'string') rawMessage = parsed.error;
+    } catch {
+      // Keep original rawMessage if not valid JSON
+    }
+  }
+
+  const combined = `${rawCode} ${rawMessage}`.toLowerCase();
+
+  if (
+    combined.includes('permission-denied') ||
+    combined.includes('missing or insufficient permissions') ||
+    combined.includes('forbidden') ||
+    combined.includes('not_enrolled')
+  ) {
+    return isArabic
+      ? 'ليس لديك صلاحية للوصول إلى هذه القاعة أو لم تتم الموافقة على انضمامك بعد.'
+      : 'You do not have access to this classroom yet. Ask the tutor to approve your enrollment.';
+  }
+
+  if (combined.includes('pending_approval')) {
+    return isArabic
+      ? 'طلب انضمامك ما زال بانتظار موافقة المعلم.'
+      : 'Your join request is still waiting for tutor approval.';
+  }
+
+  if (
+    combined.includes('unauthenticated') ||
+    combined.includes('unauthorized') ||
+    combined.includes('sign in with google')
+  ) {
+    return isArabic
+      ? 'انتهت جلسة تسجيل الدخول. يرجى تسجيل الدخول مرة أخرى.'
+      : 'Your sign-in session expired. Please sign in again.';
+  }
+
+  if (
+    combined.includes('not-found') ||
+    combined.includes('no document to update') ||
+    combined.includes('chamber_unavailable')
+  ) {
+    return isArabic
+      ? 'تعذّر العثور على القاعة المطلوبة أو ربما تم حذفها.'
+      : 'This classroom could not be found or may have been removed.';
+  }
+
+  if (
+    combined.includes('unavailable') ||
+    combined.includes('failed to fetch') ||
+    combined.includes('network') ||
+    combined.includes('offline') ||
+    combined.includes('auth_check_failed') ||
+    combined.includes('timed out')
+  ) {
+    return isArabic
+      ? 'تعذّر الاتصال بالخادم الآن. تحقق من اتصالك بالإنترنت وأعد المحاولة.'
+      : 'Could not reach the server right now. Check your connection and retry.';
+  }
+
+  if (combined.includes('failed-precondition') || combined.includes('requires an index')) {
+    return isArabic
+      ? 'يلزم تحديث إعدادات المزامنة للقاعة. حاول مرة أخرى بعد لحظات.'
+      : 'Classroom sync could not complete right now. Please try again in a moment.';
+  }
+
+  const trimmed = rawMessage.trim();
+  if (trimmed && trimmed.length <= 160 && !trimmed.startsWith('{') && !trimmed.includes('firestore/')) {
+    return trimmed;
+  }
+  return defaultFallback;
+}
+
+const FATAL_CLASSROOM_WS_ERROR_CODES = new Set([
+  'FORBIDDEN',
+  'ROOM_CLOSED',
+  'INVALID_ROOM',
+  'ROOM_MISMATCH',
+]);
+
+/** Determine whether a server WebSocket error should stop automatic reconnect loops. */
+export function isFatalClassroomWsErrorCode(code: string): boolean {
+  return FATAL_CLASSROOM_WS_ERROR_CODES.has(String(code || '').trim().toUpperCase());
+}
+
+/**
+ * Only attach protected classroom subcollection listeners once the user is
+ * confirmed to be the chamber owner or an approved member.
+ */
+export function shouldAttachChamberContentListeners(params: {
+  isSignedIn: boolean;
+  chamberId: string | null;
+  isOwner: boolean;
+  pointerStatus?: TutorEnrollmentStatus | null;
+  enrollmentStatus?: TutorEnrollmentStatus | null;
+}): boolean {
+  if (!params.isSignedIn || !params.chamberId) return false;
+  if (params.isOwner) return true;
+  if (params.enrollmentStatus === 'APPROVED') return true;
+  if (params.pointerStatus === 'APPROVED' && params.enrollmentStatus !== 'DECLINED' && params.enrollmentStatus !== 'REMOVED' && params.enrollmentStatus !== 'PENDING') {
+    return true;
+  }
+  return false;
+}
+
+/** Classify Agora last-mile uplink/downlink quality (0..6) and RTT into a concise status. */
+export function classifyAudioNetworkQuality(
+  uplink: number,
+  downlink: number,
+  rttMs: number,
+): AudioQualityLevel {
+  const up = Number.isFinite(uplink) ? Math.max(0, Math.min(6, Math.round(uplink))) : 0;
+  const down = Number.isFinite(downlink) ? Math.max(0, Math.min(6, Math.round(downlink))) : 0;
+  const rtt = Number.isFinite(rttMs) ? Math.max(0, Math.round(rttMs)) : 0;
+  const worst = Math.max(up, down);
+  if (worst === 0 && rtt === 0) return 'UNKNOWN';
+  if (worst >= 4 || rtt >= 350) return 'POOR';
+  if (worst === 3 || rtt >= 180) return 'FAIR';
+  return 'GOOD';
+}
+
+/** Format elapsed live session duration as a concise bilingual label. */
+export function formatSessionDuration(
+  startedAtMs: number,
+  endedAtMs: number,
+  isArabic: boolean,
+): string {
+  const totalSec = Math.max(0, Math.round(((endedAtMs || Date.now()) - (startedAtMs || 0)) / 1000));
+  if (!startedAtMs || totalSec < 60) {
+    return isArabic ? 'أقل من دقيقة' : '< 1 min';
+  }
+  const mins = Math.floor(totalSec / 60);
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  if (hours > 0) {
+    return isArabic
+      ? remMins > 0 ? `${hours} س ${remMins} د` : `${hours} س`
+      : remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
+  }
+  return isArabic ? `${mins} دقيقة` : `${mins} min`;
+}
+
+/** Build a shareable plain-text recap for a completed live classroom session. */
+export function formatLiveSessionRecapText(
+  chamberTitle: string,
+  recap: Pick<
+    LiveSessionRecapPayload,
+    'title' | 'startedAtMs' | 'endedAtMs' | 'attendeeNames' | 'sharedNotes' | 'updatedStudentCount'
+  >,
+  isArabic: boolean,
+): string {
+  const duration = formatSessionDuration(recap.startedAtMs, recap.endedAtMs, isArabic);
+  const attendeesLine = recap.attendeeNames.length > 0 ? recap.attendeeNames.join(', ') : isArabic ? 'لا يوجد' : 'None';
+  const notesSnippet = recap.sharedNotes.trim();
+  if (isArabic) {
+    return [
+      `ملخص الجلسة — ${recap.title} (${chamberTitle})`,
+      `المدة: ${duration}`,
+      `الحضور (${recap.attendeeNames.length}): ${attendeesLine}`,
+      recap.updatedStudentCount > 0 ? `تم تحديث حضور ${recap.updatedStudentCount} طالب تلقائياً في السجلات.` : '',
+      notesSnippet ? `الملاحظات:\n${notesSnippet}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+  return [
+    `Session Recap — ${recap.title} (${chamberTitle})`,
+    `Duration: ${duration}`,
+    `Attendees (${recap.attendeeNames.length}): ${attendeesLine}`,
+    recap.updatedStudentCount > 0
+      ? `Auto-updated attendance for ${recap.updatedStudentCount} ${recap.updatedStudentCount === 1 ? 'student' : 'students'} in Student Records.`
+      : '',
+    notesSnippet ? `Shared Notes:\n${notesSnippet}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export interface AttendanceUpdateTarget {
+  studentUid: string;
+  studentName: string;
+  existingRecord: TutorStudentRecord | null;
+  nextAttendanceCount: number;
+  completedLessonIds: string[];
+}
+
+/**
+ * Determine which approved students should have their Student Record attendance
+ * auto-incremented when a tutor ends a live session.
+ */
+export function computeAttendanceUpdateTargets(params: {
+  roster: TutorEnrollment[];
+  existingRecords: TutorStudentRecord[];
+  attendeeUids: Iterable<string>;
+}): AttendanceUpdateTarget[] {
+  const joinedSet = new Set(Array.from(params.attendeeUids).map((id) => String(id || '').trim()).filter(Boolean));
+  const recordByUid = new Map(params.existingRecords.map((r) => [r.studentUid, r]));
+  const targets: AttendanceUpdateTarget[] = [];
+
+  for (const member of params.roster) {
+    if (member.status !== 'APPROVED' || member.role !== 'STUDENT') continue;
+    if (!joinedSet.has(member.memberUid)) continue;
+    const existingRecord = recordByUid.get(member.memberUid) || null;
+    const prevCount = Math.max(0, Math.min(2000, Math.round(existingRecord?.attendanceCount || 0)));
+    const mergedCompleted = Array.from(
+      new Set([...(existingRecord?.completedLessonIds || []), ...(member.completedLessonIds || [])]),
+    ).slice(0, 100);
+    targets.push({
+      studentUid: member.memberUid,
+      studentName: (member.displayName || existingRecord?.studentName || 'Student').trim().slice(0, 60) || 'Student',
+      existingRecord,
+      nextAttendanceCount: Math.min(2000, prevCount + 1),
+      completedLessonIds: mergedCompleted,
+    });
+  }
+
+  return targets;
+}
+
+const VALID_STARTER_GAME_KINDS = new Set<TutorGameKind>([
+  'VOCAB_MATCH',
+  'WORD_SCRAMBLE',
+  'SPEED_BLITZ',
+  'MISSING_WORD',
+]);
+
+/**
+ * Strictly sanitize AI-generated chamber starter pack JSON so it always satisfies
+ * Firestore security rules before batch saving draft lesson, quiz, and game docs.
+ */
+export function sanitizeStarterPack(
+  raw: unknown,
+  options: {
+    topic: string;
+    languageMode: TutorLanguageMode;
+    cefrLevel: string;
+    preferredGameKind?: TutorGameKind;
+  },
+): TutorStarterPackDraft | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, any>;
+  const safeCefr = ['A1', 'A2', 'B1', 'B2'].includes(String(options.cefrLevel || '').toUpperCase())
+    ? String(options.cefrLevel).toUpperCase()
+    : 'B1';
+  const fallbackTitle = options.topic.trim().slice(0, 80) || 'Starter Lesson';
+  const langMode: TutorLanguageMode =
+    options.languageMode === 'AR' || options.languageMode === 'BILINGUAL' ? options.languageMode : 'EN';
+  const quizLang: 'EN' | 'AR' = langMode === 'AR' ? 'AR' : 'EN';
+
+  const rawLesson = obj.lesson && typeof obj.lesson === 'object' ? (obj.lesson as Record<string, any>) : {};
+  const lessonTitle = String(rawLesson.title || fallbackTitle).trim().slice(0, 100) || fallbackTitle;
+  const lessonSummary = String(rawLesson.summary || '').trim().slice(0, 300);
+  const bodyEn = String(rawLesson.bodyEn || '').trim().slice(0, 8000);
+  const bodyAr = String(rawLesson.bodyAr || '').trim().slice(0, 8000);
+
+  const rawVocab = Array.isArray(rawLesson.vocab) ? rawLesson.vocab : [];
+  const vocab = rawVocab
+    .filter((v): v is Record<string, any> => Boolean(v && typeof v === 'object'))
+    .map((v) => ({
+      term: String(v.term || '').trim().slice(0, 60),
+      meaningAr: String(v.meaningAr || '').trim().slice(0, 80),
+      example: String(v.example || '').trim().slice(0, 180),
+    }))
+    .filter((v) => v.term.length > 0)
+    .slice(0, 12);
+
+  if (vocab.length < 2) return null;
+
+  const rawQuiz = obj.quiz && typeof obj.quiz === 'object' ? (obj.quiz as Record<string, any>) : {};
+  const quizTitle =
+    String(rawQuiz.title || `${lessonTitle} Quiz`).trim().slice(0, 80) || `${fallbackTitle} Quiz`;
+  const rawQuestions = Array.isArray(rawQuiz.questions) ? rawQuiz.questions : [];
+  const questions: QuizQuestion[] = [];
+  for (let i = 0; i < rawQuestions.length && questions.length < 15; i += 1) {
+    const q = rawQuestions[i] as Record<string, any> | null;
+    if (!q || typeof q !== 'object') continue;
+    const prompt = String(q.prompt || '').trim().slice(0, 260);
+    if (prompt.length < 4) continue;
+    const rawOpts = Array.isArray(q.options) ? q.options.map((o) => String(o || '').trim().slice(0, 120)).filter(Boolean) : [];
+    const isTf = String(q.type || '').toUpperCase() === 'TRUE_FALSE' && rawOpts.length === 2;
+    const optionsList = isTf ? rawOpts.slice(0, 2) : rawOpts.slice(0, 4);
+    if (optionsList.length < 2) continue;
+    const rawIdx = Number(q.correctIndex);
+    const correctIndex = Number.isInteger(rawIdx) && rawIdx >= 0 && rawIdx < optionsList.length ? rawIdx : 0;
+    const tip = String(q.explanation || q.tip || '').trim().slice(0, 220);
+    questions.push({
+      type: isTf ? 'TRUE_FALSE' : 'MULTIPLE_CHOICE',
+      prompt,
+      options: optionsList,
+      correctIndex,
+      ...(tip ? { tip } : {}),
+      timeLimitSec: 20,
+    });
+  }
+  if (questions.length === 0) return null;
+
+  const rawGame = obj.game && typeof obj.game === 'object' ? (obj.game as Record<string, any>) : {};
+  const gameTitle =
+    String(rawGame.title || `${lessonTitle} Game`).trim().slice(0, 80) || `${fallbackTitle} Game`;
+  const requestedKind = options.preferredGameKind || (String(rawGame.gameKind || '').toUpperCase() as TutorGameKind);
+  const gameKind: TutorGameKind = VALID_STARTER_GAME_KINDS.has(requestedKind) ? requestedKind : 'VOCAB_MATCH';
+  const rawPairs = Array.isArray(rawGame.pairs) ? rawGame.pairs : [];
+  let pairs: TutorGamePair[] = rawPairs
+    .filter((p): p is Record<string, any> => Boolean(p && typeof p === 'object'))
+    .map((p) => ({
+      term: String(p.term || '').trim().slice(0, 60),
+      clue: String(p.clue || '').trim().slice(0, 140),
+      ...(p.example ? { example: String(p.example).trim().slice(0, 160) } : {}),
+    }))
+    .filter((p) => p.term.length > 0 && p.clue.length > 0)
+    .slice(0, 12);
+
+  if (pairs.length < 2) {
+    pairs = vocab
+      .map((v) => ({
+        term: v.term,
+        clue: v.meaningAr || v.example || v.term,
+        ...(v.example ? { example: v.example } : {}),
+      }))
+      .slice(0, 8);
+  }
+
+  return {
+    lesson: {
+      title: lessonTitle,
+      summary: lessonSummary,
+      bodyEn,
+      bodyAr,
+      vocab,
+    },
+    quiz: {
+      title: quizTitle,
+      topic: options.topic.trim().slice(0, 60),
+      cefrLevel: safeCefr,
+      language: quizLang,
+      questions,
+    },
+    game: {
+      title: gameTitle,
+      gameKind,
+      language: langMode,
+      pairs,
+      timeLimitSec: 90,
+    },
+  };
+}
+
+
 
 

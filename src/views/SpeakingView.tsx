@@ -9,8 +9,10 @@ import { SpeakingCoachHud } from '../components/speaking/SpeakingCoachHud';
 import { SpeakingActiveTurnStage } from '../components/speaking/SpeakingActiveTurnStage';
 import { useSpeakingRoomController } from '../hooks/useSpeakingRoomController';
 import {
+  HOST_EXTEND_TURN_STEP_SEC,
   SpeakingCoachState,
   claimSpeakingMission,
+  extendTurnSeconds,
   getDailySpeakingChallenge,
   loadSpeakingCoachState,
   recordSpeakingDuelComplete,
@@ -133,6 +135,7 @@ export const SpeakingView: React.FC = () => {
   const [playerTurnIdx, setPlayerTurnIdx] = useState<number>(0);
   const [turns, setTurns] = useState<SpeakingTurnRecord[]>([]);
   const [lastTurnEval, setLastTurnEval] = useState<SpeakingTurnEvaluation | null>(null);
+  const [lastTurnTranscript, setLastTurnTranscript] = useState<string>('');
   const [awardedDuelXp, setAwardedDuelXp] = useState<boolean>(false);
 
   // Live Microphone / Voice-to-Text Analysis / Timer state
@@ -141,7 +144,10 @@ export const SpeakingView: React.FC = () => {
   const [listening, setListening] = useState<boolean>(false);
   const [micBands, setMicBands] = useState<number[]>(() => new Array(10).fill(0.08));
   const [timeLeftSec, setTimeLeftSec] = useState<number>(45);
+  const [extraTurnSec, setExtraTurnSec] = useState<number>(0);
   const [timerRunning, setTimerRunning] = useState<boolean>(false);
+  const [roomTimeLeftSec, setRoomTimeLeftSec] = useState<number>(45);
+  const [roomTimerRunning, setRoomTimerRunning] = useState<boolean>(false);
   const [speechSnapshot, setSpeechSnapshot] = useState<LiveSpeechSnapshot>(EMPTY_SPEECH_SNAPSHOT);
 
   // Configurable Pronunciation Lab milestone celebration state
@@ -260,6 +266,42 @@ export const SpeakingView: React.FC = () => {
     return () => window.clearInterval(id);
   }, [timerRunning, timeLeftSec, playEvent, sfx]);
 
+  // Local host pacing timer for Live PIN Speaking Rooms (no Firestore writes needed)
+  useEffect(() => {
+    if (!speakingRoom?.roomCode) {
+      setRoomTimerRunning(false);
+      return;
+    }
+    setRoomTimeLeftSec(speakingRoom.turnDurationSec || turnSec);
+    setRoomTimerRunning(false);
+  }, [speakingRoom?.roomCode, speakingRoom?.roundNumber, speakingRoom?.turnDurationSec, turnSec]);
+
+  useEffect(() => {
+    if (
+      arenaMode !== 'ROOM' ||
+      !speakingRoom ||
+      speakingRoom.hostUid !== currentUid ||
+      !roomTimerRunning ||
+      roomTimeLeftSec <= 0
+    ) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      setRoomTimeLeftSec((prev) => {
+        if (prev <= 1) {
+          setRoomTimerRunning(false);
+          playEvent('answer-reveal');
+          return 0;
+        }
+        if (prev <= 6) {
+          sfx.playTick(true);
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [arenaMode, speakingRoom, currentUid, roomTimerRunning, roomTimeLeftSec, playEvent, sfx]);
+
   const rollChallenge = (customCefr = cefrFilter, customCat = categoryFilter): SpeakingChallenge => {
     const base = pickRandomSpeakingChallenge({
       cefrFilter: customCefr,
@@ -271,6 +313,7 @@ export const SpeakingView: React.FC = () => {
     setSelectedTargetWords(picked.targetWords);
     setUsedChallengeIds((prev) => [...prev.slice(-14), picked.id]);
     resetSpeechSnapshot();
+    setExtraTurnSec(0);
     prevDuelMatchedRef.current = 0;
     setDuelTurnNonce((n) => n + 1);
     setMilestoneModal(null);
@@ -362,8 +405,10 @@ export const SpeakingView: React.FC = () => {
     setPlayerTurnIdx(0);
     setTranscript('');
     setLastTurnEval(null);
+    setLastTurnTranscript('');
     setAwardedDuelXp(false);
     setTimeLeftSec(turnSec);
+    setExtraTurnSec(0);
     setTimerRunning(false);
     resetSpeechSnapshot();
     prevDuelMatchedRef.current = 0;
@@ -390,8 +435,10 @@ export const SpeakingView: React.FC = () => {
     setPlayerTurnIdx(0);
     setTranscript('');
     setLastTurnEval(null);
+    setLastTurnTranscript('');
     setAwardedDuelXp(false);
     setTimeLeftSec(turnSec);
+    setExtraTurnSec(0);
     setTimerRunning(false);
     resetSpeechSnapshot();
     prevDuelMatchedRef.current = 0;
@@ -431,7 +478,7 @@ export const SpeakingView: React.FC = () => {
   const activePlayer = players[playerTurnIdx] || players[0];
 
   const duelLiveAnalysis = useMemo(() => {
-    const elapsed = Math.max(10, turnSec - timeLeftSec);
+    const elapsed = Math.max(10, turnSec + extraTurnSec - timeLeftSec);
     return analyzeLiveVoicePronunciation({
       challenge: currentChallenge,
       transcript,
@@ -444,6 +491,7 @@ export const SpeakingView: React.FC = () => {
     currentChallenge,
     transcript,
     turnSec,
+    extraTurnSec,
     timeLeftSec,
     selectedTargetWords,
     speechSnapshot.confidenceSamples,
@@ -482,7 +530,7 @@ export const SpeakingView: React.FC = () => {
   const handleSubmitTurn = () => {
     stopMicIfActive();
     setTimerRunning(false);
-    const elapsed = Math.max(10, turnSec - timeLeftSec);
+    const elapsed = Math.max(10, turnSec + extraTurnSec - timeLeftSec);
     const evaluation = evaluateSpeakingTurn({
       challenge: currentChallenge,
       transcript,
@@ -520,6 +568,7 @@ export const SpeakingView: React.FC = () => {
     coachStateRef.current = nextCoach;
     setCoachState(nextCoach);
     setLastTurnEval(evaluation);
+    setLastTurnTranscript(transcript.trim());
     setDuelPhase('REVIEW');
     const celebratePreset = shouldCelebrateSpeakingTurn({
       totalScore: evaluation.totalScore,
@@ -533,13 +582,74 @@ export const SpeakingView: React.FC = () => {
     playEvent(evaluation.totalScore >= 70 ? 'game-win' : 'answer-reveal');
   };
 
+  const handleExtendTimer = () => {
+    const nextSec = extendTurnSeconds(timeLeftSec, HOST_EXTEND_TURN_STEP_SEC);
+    const added = Math.max(0, nextSec - timeLeftSec);
+    if (added <= 0) {
+      toast(
+        isArabic ? 'تم الوصول إلى الحد الأقصى للمؤقت.' : 'Maximum turn timer reached.',
+        'info'
+      );
+      return;
+    }
+    setTimeLeftSec(nextSec);
+    setExtraTurnSec((prev) => prev + added);
+    if (timeLeftSec === 0) {
+      setTimerRunning(true);
+    }
+    sfx.playClick();
+    toast(
+      isArabic
+        ? `تم تمديد الدور +${added} ثانية`
+        : `Extended turn by +${added}s`,
+      'info'
+    );
+  };
+
+  const handleSkipTurn = () => {
+    const skippedName = activePlayer.name;
+    stopMicIfActive();
+    setTimerRunning(false);
+    setTranscript('');
+    setLastTurnEval(null);
+    setLastTurnTranscript('');
+    setExtraTurnSec(0);
+    resetSpeechSnapshot();
+    prevDuelMatchedRef.current = 0;
+    sfx.playClick();
+    toast(
+      isArabic
+        ? `تم تخطي دور ${skippedName}`
+        : `Skipped ${skippedName}'s turn`,
+      'info'
+    );
+    void handleAdvanceTurn();
+  };
+
+  const handleExtendRoomTimer = () => {
+    const nextSec = extendTurnSeconds(roomTimeLeftSec, HOST_EXTEND_TURN_STEP_SEC);
+    const added = Math.max(0, nextSec - roomTimeLeftSec);
+    if (added <= 0) return;
+    setRoomTimeLeftSec(nextSec);
+    if (roomTimeLeftSec === 0) {
+      setRoomTimerRunning(true);
+    }
+    sfx.playClick();
+    toast(
+      isArabic ? `تم تمديد مؤقت الغرفة +${added} ثانية` : `Extended room timer by +${added}s`,
+      'info'
+    );
+  };
+
   const handleAdvanceTurn = async () => {
     const nextPlayerIdx = playerTurnIdx + 1;
     if (nextPlayerIdx < players.length) {
       setPlayerTurnIdx(nextPlayerIdx);
       setTranscript('');
       setLastTurnEval(null);
+      setLastTurnTranscript('');
       setTimeLeftSec(turnSec);
+      setExtraTurnSec(0);
       setTimerRunning(false);
       resetSpeechSnapshot();
       prevDuelMatchedRef.current = 0;
@@ -555,7 +665,9 @@ export const SpeakingView: React.FC = () => {
       setPlayerTurnIdx(0);
       setTranscript('');
       setLastTurnEval(null);
+      setLastTurnTranscript('');
       setTimeLeftSec(turnSec);
+      setExtraTurnSec(0);
       setTimerRunning(false);
       resetSpeechSnapshot();
       prevDuelMatchedRef.current = 0;
@@ -794,6 +906,10 @@ export const SpeakingView: React.FC = () => {
               goalTierLabels={GOAL_TIER_LABELS}
               goalTierLabelsAr={GOAL_TIER_LABELS_AR}
               onToggleTimer={() => setTimerRunning((r) => !r)}
+              onExtendTimer={handleExtendTimer}
+              onSkipTurn={handleSkipTurn}
+              pronunciationStreak={profile.pronunciationStreak || 0}
+              dailyStreakDays={coachState.dailyStreakDays}
               onRerollScenario={() => {
                 rollChallenge();
                 setTranscript('');
@@ -836,6 +952,9 @@ export const SpeakingView: React.FC = () => {
               standings[0]?.totalScore || 0,
               Math.max(1, totalRounds)
             )}
+            lastTurnTranscript={lastTurnTranscript}
+            pronunciationStreak={profile.pronunciationStreak || 0}
+            dailyStreakDays={coachState.dailyStreakDays}
             onSpeak={(txt) => void ttsSpeaker.speak(txt)}
             onCopySuccess={(msg) => toast(msg, 'info')}
             onAdvanceTurn={() => handleAdvanceTurn()}
@@ -878,6 +997,12 @@ export const SpeakingView: React.FC = () => {
             roomLastEval={roomCtrl.roomLastEval}
             roomPlayersSorted={roomCtrl.roomPlayersSorted}
             cloudPromptAction={roomCtrl.cloudPromptAction}
+            roomTimeLeftSec={roomTimeLeftSec}
+            roomTimerRunning={roomTimerRunning}
+            pronunciationStreak={profile.pronunciationStreak || 0}
+            dailyStreakDays={coachState.dailyStreakDays}
+            onToggleRoomTimer={() => setRoomTimerRunning((r) => !r)}
+            onExtendRoomTimer={handleExtendRoomTimer}
             onSetRoomModeChoice={roomCtrl.setRoomModeChoice}
             onSetCefrFilter={setCefrFilter}
             onSetCategoryFilter={setCategoryFilter}

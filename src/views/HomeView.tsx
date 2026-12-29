@@ -48,6 +48,32 @@ const MODE_TILE_CONFIGS: ModeTileConfig[] = [
   { route: 'chat', icon: '💬', accentBg: 'var(--sky-soft)' },
 ];
 
+const MODE_TILE_GROUPS: Array<{
+  id: 'practice' | 'study' | 'live';
+  titleEn: string;
+  titleAr: string;
+  routes: ModeTileConfig['route'][];
+}> = [
+  {
+    id: 'practice',
+    titleEn: 'Practice & Speaking',
+    titleAr: 'التدريب والمحادثة',
+    routes: ['roleplay', 'speaking', 'guessing', 'puzzles'],
+  },
+  {
+    id: 'study',
+    titleEn: 'Study & Reference',
+    titleAr: 'الدراسة والمرجع',
+    routes: ['curriculum', 'cards', 'audiobooks', 'dictionary'],
+  },
+  {
+    id: 'live',
+    titleEn: 'Live & Social',
+    titleAr: 'المباشر والتفاعل',
+    routes: ['quiz', 'arcade', 'chat'],
+  },
+];
+
 const HOME_SECTIONS_STORAGE_KEY = 'lingoclub_home_sections_v1';
 
 interface HomeSectionsState {
@@ -380,6 +406,15 @@ export const HomeView: React.FC = () => {
           <span className="home-quick-action-icon" aria-hidden="true">✨</span>
           <span>{isArabic ? 'إنشاء اختبار' : 'Create Quiz'}</span>
         </button>
+        <button
+          type="button"
+          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
+          data-testid="quick-action-tutor-chamber"
+          onClick={() => navigate('tutor')}
+        >
+          <span className="home-quick-action-icon" aria-hidden="true">🎓</span>
+          <span>{isArabic ? 'قاعة المعلم' : 'Tutor Chamber'}</span>
+        </button>
       </nav>
 
       {/* Daily Spaced-Repetition Due Card */}
@@ -581,42 +616,63 @@ export const HomeView: React.FC = () => {
         </button>
 
         {openSections.studios ? (
-          <div className="home-collapsible-body stage-enter mobile-defer-render">
-            <div className="grid-modes">
-              {MODE_TILE_CONFIGS.map((tile) => {
-                const tileCopy = h.modeTiles[tile.route];
-                return (
-                  <button
-                    key={tile.route}
-                    type="button"
-                    className={`card tactile-card row home-mode-tile ${isArabic ? 'arabic-text' : ''}`}
-                    style={{ textAlign: 'start', gap: 12, padding: 14, width: '100%' }}
-                    onClick={() => navigate(tile.route as AppRoute)}
+          <div className="home-collapsible-body stack-md stage-enter">
+            {MODE_TILE_GROUPS.map((group) => {
+              const groupTiles = group.routes
+                .map((r) => MODE_TILE_CONFIGS.find((t) => t.route === r))
+                .filter((t): t is ModeTileConfig => Boolean(t));
+              return (
+                <div key={group.id} className="stack-xs" data-testid={`home-studio-group-${group.id}`}>
+                  <h3
+                    className={`xs muted strong ${isArabic ? 'arabic-text' : ''}`}
+                    style={{
+                      margin: '0 2px',
+                      textTransform: isArabic ? 'none' : 'uppercase',
+                      letterSpacing: isArabic ? 0 : '0.06em',
+                    }}
                   >
-                    <div
-                      className="home-mode-tile-icon"
-                      style={{
-                        width: 46,
-                        height: 46,
-                        borderRadius: 14,
-                        background: tile.accentBg,
-                        display: 'grid',
-                        placeItems: 'center',
-                        fontSize: '1.45rem',
-                        flexShrink: 0,
-                      }}
-                      aria-hidden="true"
-                    >
-                      {tile.icon}
-                    </div>
-                    <div className="stack-xs flex-1" style={{ gap: 2, minWidth: 0 }}>
-                      <strong className="home-mode-tile-title" style={{ fontSize: '0.96rem' }}>{tileCopy.title}</strong>
-                      <span className="xs muted home-mode-tile-sub">{tileCopy.subtitle}</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                    {isArabic ? group.titleAr : group.titleEn}
+                  </h3>
+                  <div className="grid-modes">
+                    {groupTiles.map((tile) => {
+                      const tileCopy = h.modeTiles[tile.route];
+                      return (
+                        <button
+                          key={tile.route}
+                          type="button"
+                          className={`card tactile-card row home-mode-tile ${isArabic ? 'arabic-text' : ''}`}
+                          style={{ textAlign: 'start', gap: 12, padding: 14, width: '100%' }}
+                          onClick={() => navigate(tile.route as AppRoute)}
+                        >
+                          <div
+                            className="home-mode-tile-icon"
+                            style={{
+                              width: 46,
+                              height: 46,
+                              borderRadius: 14,
+                              background: tile.accentBg,
+                              display: 'grid',
+                              placeItems: 'center',
+                              fontSize: '1.45rem',
+                              flexShrink: 0,
+                            }}
+                            aria-hidden="true"
+                          >
+                            {tile.icon}
+                          </div>
+                          <div className="stack-xs flex-1" style={{ gap: 2, minWidth: 0 }}>
+                            <strong className="home-mode-tile-title" style={{ fontSize: '0.96rem' }}>
+                              {tileCopy.title}
+                            </strong>
+                            <span className="xs muted home-mode-tile-sub">{tileCopy.subtitle}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         ) : null}
       </section>

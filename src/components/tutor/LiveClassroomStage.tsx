@@ -7,6 +7,7 @@ import type {
   IMicrophoneAudioTrack,
 } from 'agora-rtc-sdk-ng';
 import {
+  AlertCircle,
   BarChart3,
   Bell,
   BellOff,
@@ -20,14 +21,17 @@ import {
   Play,
   Plus,
   Radio,
+  RefreshCw,
   Save,
   Send,
+  Signal,
   Theater,
   Timer,
   Volume2,
   X,
 } from 'lucide-react';
 import type {
+  AudioDiagnosticsSnapshot,
   BoardLessonCard,
   BoardPage,
   BoardStroke,
@@ -40,27 +44,35 @@ import type {
   ClassroomSnapshot,
   ClassroomTimer,
   LaserPointerState,
+  LiveSessionRecapPayload,
   TutorChamber,
+  TutorEnrollment,
   TutorLesson,
   TutorLiveSession,
   TutorMemberRole,
   TutorQuiz,
   TutorRoleplay,
+  TutorStudentRecord,
 } from '../../types/tutor';
 import {
   ALLOWED_CLASSROOM_REACTIONS,
   DEFAULT_BOARD_PAGE_ID,
   MAX_BOARD_PAGES,
+  SPEAKING_SAMPLE_INTERVAL_MS,
   applyStrokeAdd,
   applyStrokeRemove,
   buildRaisedHandQueue,
+  classifyAudioNetworkQuality,
   computePollTally,
   createDefaultBoardPages,
+  evaluateSpeakingTransition,
   findUndoTargetStroke,
   formatCountdownMmSs,
+  formatTutorChamberError,
   getBoardStrokesForPage,
   getRemainingTimerMs,
   isChamberManagerRole,
+  isFatalClassroomWsErrorCode,
   parseBoardState,
   sanitizeBoardPageId,
   sanitizeBoardPages,
@@ -73,6 +85,7 @@ import {
   endServerLiveSession,
   fetchAudioJoinToken,
   getCurrentIdToken,
+  recordLiveSessionAttendance,
 } from '../../services/tutorChamberService';
 import { LazyWhiteboardCanvas } from './LazyWhiteboardCanvas';
 import { ChamberQuizRunnerModal } from './ChamberQuizzesTab';
@@ -104,6 +117,17 @@ type AudioStatus = 'IDLE' | 'CONNECTING' | 'CONNECTED' | 'LISTEN_ONLY' | 'UNCONF
 type DesktopSurface = 'SPLIT' | 'NOTES' | 'BOARD';
 type MobileTab = 'BOARD' | 'NOTES' | 'PEOPLE' | 'CHAT';
 
+const PTT_STORAGE_KEY = 'lingoclub_tutor_ptt_v1';
+
+function loadPttPreference(): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return false;
+    return window.localStorage.getItem(PTT_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 export const LiveClassroomStage: React.FC<{
   chamber: TutorChamber;
   session: TutorLiveSession;
@@ -114,8 +138,11 @@ export const LiveClassroomStage: React.FC<{
   lessons: TutorLesson[];
   quizzes: TutorQuiz[];
   roleplays?: TutorRoleplay[];
+  roster?: TutorEnrollment[];
+  studentRecords?: TutorStudentRecord[];
   initialRoleplay?: Pick<TutorRoleplay, 'id' | 'title' | 'goal' | 'language' | 'roles' | 'lines' | 'plotTwists' | 'assignedStudents'> | null;
   onInitialRoleplayLaunched?: () => void;
+  onSessionEndedRecap?: (recap: LiveSessionRecapPayload) => void;
   onExit: () => void;
   toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
 }> = ({
@@ -128,19 +155,37 @@ export const LiveClassroomStage: React.FC<{
   lessons,
   quizzes,
   roleplays = [],
+  roster = [],
+  studentRecords = [],
   initialRoleplay = null,
   onInitialRoleplayLaunched,
+  onSessionEndedRecap,
   onExit,
   toast,
 }) => {
   const copy = getTutorCopy(isArabic);
   const isManager = isChamberManagerRole(role);
 
-  const [wsStatus, setWsStatus] = useState<'CONNECTING' | 'LIVE' | 'RECONNECTING'>('CONNECTING');
+  const [wsStatus, setWsStatus] = useState<'CONNECTING' | 'LIVE' | 'RECONNECTING' | 'ERROR'>('CONNECTING');
+  const [wsError, setWsError] = useState('');
+  const [wsRetryNonce, setWsRetryNonce] = useState(0);
   const [audioStatus, setAudioStatus] = useState<AudioStatus>('CONNECTING');
   const [audioMessage, setAudioMessage] = useState('');
+  const [audioRetryNonce, setAudioRetryNonce] = useState(0);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [muted, setMuted] = useState(!isManager);
+  const [pttEnabled, setPttEnabled] = useState<boolean>(() => loadPttPreference());
+  const [pttHolding, setPttHolding] = useState(false);
+  const [diagOpen, setDiagOpen] = useState(false);
+  const [audioDiag, setAudioDiag] = useState<AudioDiagnosticsSnapshot>({
+    uplink: 0,
+    downlink: 0,
+    rttMs: 0,
+    sendBitrateKbps: 0,
+    recvBitrateKbps: 0,
+    level: 'UNKNOWN',
+    updatedAtMs: 0,
+  });
   const [cuesMuted, setCuesMuted] = useState(() => isClassroomCuesMuted());
   const initialBoardState = useMemo(() => parseBoardState(session.boardSnapshotJson), [session.boardSnapshotJson]);
   const [sharedNotes, setSharedNotes] = useState(session.sharedNotes || '');
@@ -187,7 +232,15 @@ export const LiveClassroomStage: React.FC<{
   const localTrackRef = useRef<IMicrophoneAudioTrack | null>(null);
   const mutedRef = useRef(!isManager);
   const speakingRef = useRef(false);
-  const lastSpeakSentRef = useRef(0);
+  const lastVoiceAtRef = useRef(0);
+  const audioStatusRef = useRef<AudioStatus>('CONNECTING');
+  const forceTokenRefreshRef = useRef(false);
+  const displayNameRef = useRef(displayName);
+  const isManagerRef = useRef(isManager);
+  const isArabicRef = useRef(isArabic);
+  const onExitRef = useRef(onExit);
+  const toastRef = useRef(toast);
+  const copyRef = useRef(copy);
   const lastReactionSentRef = useRef(0);
   const alertedTimerIdRef = useRef<string>('');
   const prevRpTurnRef = useRef<string>('');
@@ -200,6 +253,8 @@ export const LiveClassroomStage: React.FC<{
   const notesTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
   const attendeesRef = useRef<Set<string>>(new Set([displayName, ...session.attendeeNames]));
+  const attendeeUidsRef = useRef<Set<string>>(new Set([currentUid]));
+  const networkQualityRef = useRef<{ uplink: number; downlink: number }>({ uplink: 0, downlink: 0 });
   const latestStateRef = useRef({
     sharedNotes,
     strokes,
@@ -212,6 +267,19 @@ export const LiveClassroomStage: React.FC<{
   useEffect(() => {
     latestStateRef.current = { sharedNotes, strokes, pages, studentCanWrite, openMic, activeQuizId };
   }, [sharedNotes, strokes, pages, studentCanWrite, openMic, activeQuizId]);
+
+  useEffect(() => {
+    displayNameRef.current = displayName;
+    isManagerRef.current = isManager;
+    isArabicRef.current = isArabic;
+    onExitRef.current = onExit;
+    toastRef.current = toast;
+    copyRef.current = copy;
+  }, [displayName, isManager, isArabic, onExit, toast, copy]);
+
+  useEffect(() => {
+    audioStatusRef.current = audioStatus;
+  }, [audioStatus]);
 
   useEffect(() => {
     if (remoteLasers.length === 0) return;
@@ -365,44 +433,58 @@ export const LiveClassroomStage: React.FC<{
     setAutoplayBlocked(false);
   }, []);
 
-  const setLocalMicMuted = useCallback((nextMuted: boolean) => {
+  const setLocalMicMuted = useCallback((nextMuted: boolean, emitWs = true) => {
     mutedRef.current = nextMuted;
     setMuted(nextMuted);
     const track = localTrackRef.current;
     if (track) {
       void track.setMuted(nextMuted).catch(() => {});
     }
-    if (nextMuted && speakingRef.current) {
+    if (nextMuted) {
       speakingRef.current = false;
+      lastVoiceAtRef.current = 0;
+    }
+    if (emitWs) {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'audio:state', muted: nextMuted, speaking: false }));
+      }
     }
   }, []);
 
   // WebSocket real-time relay for notes, whiteboard strokes, hands, presence, and chat
   useEffect(() => {
     let cancelled = false;
+    let fatalError = false;
     let reconnectAttempt = 0;
+    let authRetryUsed = false;
     let reconnectTimer: number | null = null;
 
+    setWsStatus('CONNECTING');
+    setWsError('');
+
     const connect = async () => {
-      if (cancelled) return;
+      if (cancelled || fatalError) return;
       try {
-        const idToken = await getCurrentIdToken();
-        if (cancelled) return;
+        const forceRefresh = forceTokenRefreshRef.current;
+        forceTokenRefreshRef.current = false;
+        const idToken = await getCurrentIdToken(forceRefresh);
+        if (cancelled || fatalError) return;
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsQuery = new URLSearchParams({ chamberId: chamber.id, sessionId: session.id }).toString();
         const ws = new WebSocket(`${proto}//${window.location.host}/ws/tutor?${wsQuery}`);
         wsRef.current = ws;
 
         ws.onopen = () => {
-          reconnectAttempt = 0;
-          setWsStatus('LIVE');
+          if (cancelled || fatalError) return;
+          setWsStatus('CONNECTING');
           ws.send(
             JSON.stringify({
               type: 'join',
               chamberId: chamber.id,
               sessionId: session.id,
               idToken,
-              displayName,
+              displayName: displayNameRef.current,
             }),
           );
         };
@@ -416,13 +498,23 @@ export const LiveClassroomStage: React.FC<{
           }
           const t = String(msg.type || '');
           if (t === 'init') {
+            reconnectAttempt = 0;
+            authRetryUsed = false;
+            setWsStatus('LIVE');
+            setWsError('');
             const snap = msg.snapshot as ClassroomSnapshot | undefined;
             if (snap) {
               remoteUpdateRef.current = true;
-              if (snap.sharedNotes || !dirtyRef.current) setSharedNotes(snap.sharedNotes || '');
-              if (Array.isArray(snap.strokes) && snap.strokes.length > 0) setStrokes(snap.strokes);
+              if (typeof snap.sharedNotes === 'string' && (snap.sharedNotes || !dirtyRef.current)) {
+                setSharedNotes(snap.sharedNotes);
+              }
+              if (Array.isArray(snap.strokes)) {
+                setStrokes(snap.strokes);
+              }
               if (Array.isArray(snap.pages) && snap.pages.length > 0) {
                 setPages(sanitizeBoardPages(snap.pages));
+              } else if (Array.isArray(snap.pages)) {
+                setPages(createDefaultBoardPages());
               }
               if (typeof snap.activePageId === 'string' && snap.activePageId.trim()) {
                 setActivePageId(sanitizeBoardPageId(snap.activePageId));
@@ -445,14 +537,54 @@ export const LiveClassroomStage: React.FC<{
               setPresence(nextUsers);
               for (const u of nextUsers) {
                 attendeesRef.current.add(u.displayName);
+                if (u.uid) attendeeUidsRef.current.add(u.uid);
               }
             }
+            if (audioStatusRef.current === 'CONNECTED') {
+              ws.send(
+                JSON.stringify({
+                  type: 'audio:state',
+                  muted: mutedRef.current,
+                  speaking: !mutedRef.current && speakingRef.current,
+                }),
+              );
+            }
+          } else if (t === 'error') {
+            const code = String(msg.code || '').toUpperCase();
+            const message = String(msg.message || '');
+            if (code === 'UNAUTHORIZED') {
+              if (!authRetryUsed) {
+                authRetryUsed = true;
+                forceTokenRefreshRef.current = true;
+                try {
+                  ws.close();
+                } catch {
+                  // ignore
+                }
+                return;
+              }
+              fatalError = true;
+              setWsStatus('ERROR');
+              setWsError(formatTutorChamberError({ code, message }, isArabicRef.current));
+              return;
+            }
+            if (isFatalClassroomWsErrorCode(code)) {
+              fatalError = true;
+              setWsStatus('ERROR');
+              setWsError(formatTutorChamberError({ code, message }, isArabicRef.current));
+              return;
+            }
+            toastRef.current(
+              message || formatTutorChamberError({ code, message }, isArabicRef.current),
+              'error',
+            );
           } else if (t === 'presence:update') {
             if (Array.isArray(msg.users)) {
               const nextUsers = msg.users as ClassroomPresenceUser[];
               setPresence(nextUsers);
               for (const u of nextUsers) {
                 attendeesRef.current.add(u.displayName);
+                if (u.uid) attendeeUidsRef.current.add(u.uid);
               }
             }
           } else if (t === 'stroke:add' && msg.stroke) {
@@ -523,11 +655,14 @@ export const LiveClassroomStage: React.FC<{
             if (Array.isArray(msg.users)) {
               setPresence(msg.users as ClassroomPresenceUser[]);
             }
-          } else if (t === 'audio:mute-all' && !isManager) {
-            setLocalMicMuted(true);
-            toast(isArabic ? 'كتم المعلم جميع المايكات.' : 'The tutor muted all microphones.', 'info');
+          } else if (t === 'audio:mute-all' && !isManagerRef.current) {
+            setLocalMicMuted(true, true);
+            toastRef.current(
+              isArabicRef.current ? 'كتم المعلم جميع المايكات.' : 'The tutor muted all microphones.',
+              'info',
+            );
           } else if (t === 'audio:force-mute' && msg.targetUid === currentUid) {
-            setLocalMicMuted(true);
+            setLocalMicMuted(true, true);
           } else if (t === 'quiz:push') {
             setActiveQuizId(String(msg.quizId || ''));
           } else if (t === 'quiz:turn:update') {
@@ -557,22 +692,25 @@ export const LiveClassroomStage: React.FC<{
             const entry = msg.entry as ClassroomChatEntry;
             setChat((prev) => (prev.some((c) => c.id === entry.id) ? prev : [...prev.slice(-99), entry]));
           } else if (t === 'session:ended') {
-            toast(isArabic ? 'أنهى المعلم الجلسة المباشرة.' : 'The tutor ended the live session.', 'info');
-            onExit();
+            toastRef.current(
+              isArabicRef.current ? 'أنهى المعلم الجلسة المباشرة.' : 'The tutor ended the live session.',
+              'info',
+            );
+            onExitRef.current();
           }
         };
 
         ws.onclose = () => {
-          if (cancelled) return;
+          if (cancelled || fatalError) return;
           setWsStatus('RECONNECTING');
-          const delay = Math.min(6000, 1000 * Math.pow(1.6, reconnectAttempt));
+          const delay = Math.min(5000, 750 * Math.pow(1.5, reconnectAttempt));
           reconnectAttempt += 1;
           reconnectTimer = window.setTimeout(() => void connect(), delay);
         };
       } catch {
-        if (!cancelled) {
+        if (!cancelled && !fatalError) {
           setWsStatus('RECONNECTING');
-          reconnectTimer = window.setTimeout(() => void connect(), 3000);
+          reconnectTimer = window.setTimeout(() => void connect(), 2000);
         }
       }
     };
@@ -589,11 +727,13 @@ export const LiveClassroomStage: React.FC<{
       }
       wsRef.current = null;
     };
-  }, [chamber.id, session.id, displayName, currentUid, isManager, isArabic, onExit, toast, setLocalMicMuted, spawnFloatingReaction]);
+  }, [chamber.id, session.id, currentUid, wsRetryNonce, setLocalMicMuted, spawnFloatingReaction]);
 
   // Agora RTC audio-only SFU (10,000 free min/month, no credit card required)
   useEffect(() => {
     let cancelled = false;
+    let levelPollTimer: number | null = null;
+    let statsPollTimer: number | null = null;
 
     const subscribeAndPlay = async (client: IAgoraRTCClient, user: IAgoraRTCRemoteUser) => {
       if (cancelled) return;
@@ -601,7 +741,11 @@ export const LiveClassroomStage: React.FC<{
         await client.subscribe(user, 'audio');
         if (cancelled) return;
         user.audioTrack?.setVolume(100);
-        user.audioTrack?.play();
+        try {
+          user.audioTrack?.play();
+        } catch {
+          if (!cancelled) setAutoplayBlocked(true);
+        }
       } catch {
         // Remote user may have left or unpublished before subscribe finished
       }
@@ -609,18 +753,33 @@ export const LiveClassroomStage: React.FC<{
 
     const connectAudio = async () => {
       setAudioStatus('CONNECTING');
+      setAudioMessage('');
       setAutoplayBlocked(false);
       try {
-        const res = await fetchAudioJoinToken({ chamberId: chamber.id, sessionId: session.id });
+        // Fetch audio join token and load Agora SDK in parallel to minimize voice startup latency
+        const [res, agoraModule] = await Promise.all([
+          fetchAudioJoinToken({ chamberId: chamber.id, sessionId: session.id }),
+          import('agora-rtc-sdk-ng'),
+        ]);
         if (cancelled) return;
         if (!res.audioConfigured || !res.appId || !res.channelName) {
-          setAudioStatus('UNCONFIGURED');
-          setAudioMessage(res.error || copy.audioSetupNote);
+          if (res.code && res.code !== 'AUDIO_NOT_CONFIGURED') {
+            setAudioStatus('ERROR');
+            setAudioMessage(
+              formatTutorChamberError(
+                { code: res.code, message: res.error },
+                isArabicRef.current,
+                copyRef.current.audioSetupNote,
+              ),
+            );
+          } else {
+            setAudioStatus('UNCONFIGURED');
+            setAudioMessage(res.error || copyRef.current.audioSetupNote);
+          }
           return;
         }
 
-        const { default: AgoraRTC } = await import('agora-rtc-sdk-ng');
-        if (cancelled) return;
+        const AgoraRTC = agoraModule.default;
         agoraModuleRef.current = AgoraRTC;
 
         AgoraRTC.setLogLevel(3);
@@ -644,38 +803,55 @@ export const LiveClassroomStage: React.FC<{
           void subscribeAndPlay(client, user);
         });
 
+        client.on('user-unpublished', (user, mediaType) => {
+          if (cancelled || mediaType !== 'audio') return;
+          try {
+            user.audioTrack?.stop();
+          } catch {
+            // ignore
+          }
+        });
+
         client.on('connection-state-change', (curState, _prevState, reason) => {
           if (cancelled) return;
           if (curState === 'DISCONNECTED' && reason && reason !== 'LEAVE') {
             setAudioStatus('ERROR');
             setAudioMessage(
-              isArabic
+              isArabicRef.current
                 ? `انقطع الاتصال الصوتي (${reason}).`
                 : `Audio disconnected (${reason}).`,
             );
           }
         });
 
-        client.on('volume-indicator', (volumes) => {
+        client.on('network-quality', (nq) => {
           if (cancelled) return;
-          const selfUid = String(res.uid || currentUid);
-          const mine = volumes.find((v) => String(v.uid) === selfUid || v.uid === 0);
-          const isSpeakingNow = !mutedRef.current && Boolean(mine && mine.level >= 8);
-          const now = Date.now();
-          if (isSpeakingNow !== speakingRef.current && now - lastSpeakSentRef.current >= 900) {
-            speakingRef.current = isSpeakingNow;
-            lastSpeakSentRef.current = now;
-            sendWs({ type: 'audio:state', muted: mutedRef.current, speaking: isSpeakingNow });
-          }
+          networkQualityRef.current = {
+            uplink: nq.uplinkNetworkQuality || 0,
+            downlink: nq.downlinkNetworkQuality || 0,
+          };
         });
 
-        await client.join(
+        // Join the channel and capture the local mic concurrently for faster voice readiness
+        const joinPromise = client.join(
           res.appId,
           res.channelName,
           res.token ?? null,
           res.uid || currentUid,
         );
+        const micPromise = AgoraRTC.createMicrophoneAudioTrack({
+          encoderConfig: 'speech_standard',
+          AEC: true,
+          ANS: true,
+          AGC: true,
+        }).catch(() => null);
+
+        const [, micTrack] = await Promise.all([joinPromise, micPromise]);
         if (cancelled) {
+          if (micTrack) {
+            micTrack.stop();
+            micTrack.close();
+          }
           await client.leave().catch(() => {});
           return;
         }
@@ -687,39 +863,25 @@ export const LiveClassroomStage: React.FC<{
           }
         }
 
-        client.enableAudioVolumeIndicator();
-
-        let micTrack: IMicrophoneAudioTrack | null = null;
-        try {
-          micTrack = await agoraModuleRef.current!.createMicrophoneAudioTrack({
-            encoderConfig: 'speech_standard',
-            AEC: true,
-            ANS: true,
-            AGC: true,
-          });
-        } catch {
-          if (cancelled) return;
+        if (!micTrack) {
           // Graceful Listen-Only fallback when mic permission is denied or unavailable
           setAudioStatus('LISTEN_ONLY');
           setMuted(true);
           mutedRef.current = true;
           setAudioMessage(
-            isArabic
+            isArabicRef.current
               ? 'لم يتم منح إذن الميكروفون — أنت الآن في وضع الاستماع.'
               : 'Mic permission unavailable — joined in Listen-Only mode.',
           );
+          sendWs({ type: 'audio:state', muted: true, speaking: false });
           return;
         }
 
-        if (cancelled) {
-          micTrack.stop();
-          micTrack.close();
-          await client.leave().catch(() => {});
-          return;
-        }
-
-        // Always publish while enabled first, then mute so remote peers receive clean audio once unmuted
         localTrackRef.current = micTrack;
+        const shouldMute = mutedRef.current;
+        if (shouldMute) {
+          await micTrack.setMuted(true).catch(() => {});
+        }
         await client.publish([micTrack]);
         if (cancelled) {
           micTrack.stop();
@@ -728,16 +890,56 @@ export const LiveClassroomStage: React.FC<{
           return;
         }
 
-        const shouldMute = mutedRef.current;
-        if (shouldMute) {
-          await micTrack.setMuted(true).catch(() => {});
-        }
+        // Fast local volume polling (~160ms) replaces Agora's 2s fixed volume-indicator delay
+        levelPollTimer = window.setInterval(() => {
+          if (cancelled || localTrackRef.current !== micTrack) return;
+          const level = mutedRef.current ? 0 : micTrack.getVolumeLevel();
+          const next = evaluateSpeakingTransition({
+            muted: mutedRef.current,
+            level,
+            wasSpeaking: speakingRef.current,
+            lastVoiceAtMs: lastVoiceAtRef.current,
+            nowMs: Date.now(),
+          });
+          lastVoiceAtRef.current = next.lastVoiceAtMs;
+          if (next.changed) {
+            speakingRef.current = next.speaking;
+            sendWs({ type: 'audio:state', muted: mutedRef.current, speaking: next.speaking });
+          }
+        }, SPEAKING_SAMPLE_INTERVAL_MS);
+
         setAudioStatus('CONNECTED');
         setMuted(shouldMute);
+        sendWs({ type: 'audio:state', muted: shouldMute, speaking: false });
+
+        // Sample real Agora network stats every 2s for header audio diagnostics
+        statsPollTimer = window.setInterval(() => {
+          if (cancelled || agoraClientRef.current !== client) return;
+          try {
+            const stats = client.getRTCStats();
+            const nq = networkQualityRef.current;
+            const rttMs = Math.max(0, Math.round(Number(stats.RTT) || 0));
+            const sendBitrateKbps = Math.max(0, Math.round((Number(stats.SendBitrate) || 0) / 1000));
+            const recvBitrateKbps = Math.max(0, Math.round((Number(stats.RecvBitrate) || 0) / 1000));
+            setAudioDiag({
+              uplink: nq.uplink,
+              downlink: nq.downlink,
+              rttMs,
+              sendBitrateKbps,
+              recvBitrateKbps,
+              level: classifyAudioNetworkQuality(nq.uplink, nq.downlink, rttMs),
+              updatedAtMs: Date.now(),
+            });
+          } catch {
+            // ignore transient stats error before first media frame
+          }
+        }, 2000);
       } catch (err) {
         if (!cancelled) {
           setAudioStatus('ERROR');
-          setAudioMessage(err instanceof Error ? err.message : copy.audioSetupNote);
+          setAudioMessage(
+            formatTutorChamberError(err, isArabicRef.current, copyRef.current.audioSetupNote),
+          );
         }
       }
     };
@@ -746,6 +948,8 @@ export const LiveClassroomStage: React.FC<{
 
     return () => {
       cancelled = true;
+      if (levelPollTimer) window.clearInterval(levelPollTimer);
+      if (statsPollTimer) window.clearInterval(statsPollTimer);
       const agora = agoraModuleRef.current;
       if (agora) {
         agora.onAutoplayFailed = undefined;
@@ -768,8 +972,7 @@ export const LiveClassroomStage: React.FC<{
         client.leave().catch(() => {});
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chamber.id, session.id]);
+  }, [chamber.id, session.id, currentUid, audioRetryNonce, sendWs]);
 
   // Periodic debounced Firestore checkpoint for managers (>= 6s, never per stroke/keystroke)
   useEffect(() => {
@@ -955,9 +1158,73 @@ export const LiveClassroomStage: React.FC<{
       return;
     }
     const nextMuted = !muted;
-    setLocalMicMuted(nextMuted);
-    sendWs({ type: 'audio:state', muted: nextMuted, speaking: false });
+    setLocalMicMuted(nextMuted, true);
   };
+
+  const handleTogglePttMode = () => {
+    const next = !pttEnabled;
+    setPttEnabled(next);
+    setPttHolding(false);
+    try {
+      window.localStorage?.setItem(PTT_STORAGE_KEY, next ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+    if (next && !mutedRef.current) {
+      setLocalMicMuted(true, true);
+    }
+  };
+
+  const beginPttHold = useCallback(() => {
+    if (!pttEnabled || audioStatus !== 'CONNECTED') return;
+    unlockRemoteAudio();
+    if (!canSpeak) {
+      toast(
+        isArabic ? 'ارفع يدك أولاً ليسمح لك المعلم بالتحدث.' : 'Raise your hand first so the tutor can invite you to speak.',
+        'info',
+      );
+      return;
+    }
+    setPttHolding(true);
+    setLocalMicMuted(false, true);
+  }, [pttEnabled, audioStatus, unlockRemoteAudio, canSpeak, isArabic, toast, setLocalMicMuted]);
+
+  const endPttHold = useCallback(() => {
+    setPttHolding(false);
+    if (pttEnabled && !mutedRef.current) {
+      setLocalMicMuted(true, true);
+    }
+  }, [pttEnabled, setLocalMicMuted]);
+
+  useEffect(() => {
+    if (!pttEnabled || audioStatus !== 'CONNECTED') return;
+    const isTypingTarget = (el: EventTarget | null) => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTypingTarget(e.target)) return;
+      e.preventDefault();
+      beginPttHold();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      if (isTypingTarget(e.target)) return;
+      e.preventDefault();
+      endPttHold();
+    };
+    const onBlur = () => endPttHold();
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [pttEnabled, audioStatus, beginPttHold, endPttHold]);
 
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1006,6 +1273,8 @@ export const LiveClassroomStage: React.FC<{
     setEnding(true);
     try {
       const st = latestStateRef.current;
+      const endedAtMs = Date.now();
+      const attendeeNames = Array.from(attendeesRef.current);
       await endLiveSessionRecord({
         chamberId: chamber.id,
         sessionId: session.id,
@@ -1013,10 +1282,50 @@ export const LiveClassroomStage: React.FC<{
         boardSnapshotJson: serializeBoardSnapshot(st.strokes, st.pages),
         studentCanWrite: st.studentCanWrite,
         openMic: st.openMic,
-        attendeeNames: Array.from(attendeesRef.current),
+        attendeeNames,
       });
+
+      let updatedStudentCount = 0;
+      let updatedStudentNames: string[] = [];
+      try {
+        const attendanceRes = await recordLiveSessionAttendance({
+          chamberId: chamber.id,
+          tutorUid: currentUid,
+          roster,
+          existingRecords: studentRecords,
+          attendeeUids: attendeeUidsRef.current,
+          sessionEndedAtMs: endedAtMs,
+        });
+        updatedStudentCount = attendanceRes.updatedCount;
+        updatedStudentNames = attendanceRes.updatedNames;
+      } catch {
+        // Non-fatal: session recap and history save still complete cleanly
+      }
+
       await endServerLiveSession(chamber.id, session.id);
-      toast(isArabic ? 'تم حفظ ملخص الجلسة والملاحظات والسبورة!' : 'Session recap saved to History!', 'badge');
+
+      const recap: LiveSessionRecapPayload = {
+        sessionId: session.id,
+        title: session.title,
+        startedAtMs: session.startedAtMs || endedAtMs,
+        endedAtMs,
+        attendeeNames,
+        sharedNotes: st.sharedNotes,
+        boardStrokeCount: st.strokes.length,
+        updatedStudentCount,
+        updatedStudentNames,
+      };
+      onSessionEndedRecap?.(recap);
+      toast(
+        updatedStudentCount > 0
+          ? isArabic
+            ? `تم حفظ الملخص وتحديث حضور ${updatedStudentCount} طالب!`
+            : `Recap saved & attendance updated for ${updatedStudentCount} ${updatedStudentCount === 1 ? 'student' : 'students'}!`
+          : isArabic
+          ? 'تم حفظ ملخص الجلسة والملاحظات والسبورة!'
+          : 'Session recap saved to History!',
+        'badge',
+      );
       onExit();
     } finally {
       setEnding(false);
@@ -1065,6 +1374,30 @@ export const LiveClassroomStage: React.FC<{
     </div>
   );
 
+  const peoplePane = (
+    <ClassroomPeoplePane
+      presence={presence}
+      raisedQueue={raisedQueue}
+      currentUid={currentUid}
+      isManager={isManager}
+      isArabic={isArabic}
+      studentCanWrite={studentCanWrite}
+      openMic={openMic}
+      allowedWriters={allowedWriters}
+      onToggleStudentWrite={(enabled) => {
+        setStudentCanWrite(enabled);
+        dirtyRef.current = true;
+        sendWs({ type: 'studentWrite:toggle', enabled });
+      }}
+      onToggleOpenMic={(enabled) => {
+        setOpenMic(enabled);
+        dirtyRef.current = true;
+        sendWs({ type: 'openMic:toggle', enabled });
+      }}
+      sendWs={sendWs}
+    />
+  );
+
   const boardPane = (
     <LazyWhiteboardCanvas
       strokes={activePageStrokes}
@@ -1092,30 +1425,9 @@ export const LiveClassroomStage: React.FC<{
       onLaserMove={handleLaserMove}
       onReplaceStrokesWithText={handleReplaceStrokesWithText}
       onNotify={toast}
-    />
-  );
-
-  const peoplePane = (
-    <ClassroomPeoplePane
-      presence={presence}
-      raisedQueue={raisedQueue}
-      currentUid={currentUid}
-      isManager={isManager}
-      isArabic={isArabic}
-      studentCanWrite={studentCanWrite}
-      openMic={openMic}
-      allowedWriters={allowedWriters}
-      onToggleStudentWrite={(enabled) => {
-        setStudentCanWrite(enabled);
-        dirtyRef.current = true;
-        sendWs({ type: 'studentWrite:toggle', enabled });
-      }}
-      onToggleOpenMic={(enabled) => {
-        setOpenMic(enabled);
-        dirtyRef.current = true;
-        sendWs({ type: 'openMic:toggle', enabled });
-      }}
-      sendWs={sendWs}
+      fullscreenStudentsSlot={peoplePane}
+      fullscreenStudentsCount={Math.max(1, presence.length)}
+      fullscreenRaisedCount={raisedCount}
     />
   );
 
@@ -1151,7 +1463,13 @@ export const LiveClassroomStage: React.FC<{
               {session.title}
             </strong>
             <span className="xs muted">
-              {wsStatus === 'LIVE' ? copy.liveNow : isArabic ? 'جارٍ إعادة الاتصال...' : 'Reconnecting...'}
+              {wsStatus === 'LIVE'
+                ? copy.liveNow
+                : wsStatus === 'ERROR'
+                ? isArabic ? 'خطأ في المزامنة' : 'Sync error'
+                : wsStatus === 'CONNECTING'
+                ? isArabic ? 'جارٍ الاتصال...' : 'Connecting...'
+                : isArabic ? 'جارٍ إعادة الاتصال...' : 'Reconnecting...'}
               {' · '}
               <span className="mono tabular-nums">{Math.max(1, presence.length)}</span>
               {raisedCount > 0 ? ` · ${raisedCount} ✋` : ''}
@@ -1216,15 +1534,153 @@ export const LiveClassroomStage: React.FC<{
           ) : null}
 
           {audioStatus === 'CONNECTED' ? (
-            <button
-              type="button"
-              className={muted ? 'btn btn-outline' : 'btn btn-primary'}
-              onClick={handleToggleMute}
-              aria-pressed={!muted}
-            >
-              {muted ? <MicOff size={15} /> : <Mic size={15} />}
-              <span>{muted ? copy.unmute : copy.mute}</span>
-            </button>
+            <div className="row" style={{ gap: 6, alignItems: 'center', position: 'relative' }}>
+              {pttEnabled ? (
+                <button
+                  type="button"
+                  data-testid="live-ptt-hold-btn"
+                  className={pttHolding ? 'btn btn-primary' : 'btn btn-outline'}
+                  aria-pressed={pttHolding}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    beginPttHold();
+                  }}
+                  onPointerUp={endPttHold}
+                  onPointerLeave={endPttHold}
+                  onPointerCancel={endPttHold}
+                >
+                  {pttHolding ? <Mic size={15} /> : <MicOff size={15} />}
+                  <span>
+                    {pttHolding
+                      ? isArabic ? 'جارٍ التحدث...' : 'Speaking...'
+                      : isArabic ? 'اضغط للتحدث' : 'Hold to Talk'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={muted ? 'btn btn-outline' : 'btn btn-primary'}
+                  onClick={handleToggleMute}
+                  aria-pressed={!muted}
+                >
+                  {muted ? <MicOff size={15} /> : <Mic size={15} />}
+                  <span>{muted ? copy.unmute : copy.mute}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                data-testid="live-ptt-toggle-btn"
+                className={pttEnabled ? 'btn btn-soft' : 'btn btn-outline'}
+                style={{ minHeight: 36, padding: '0 9px', fontSize: 11, fontWeight: 800 }}
+                aria-pressed={pttEnabled}
+                title={isArabic ? 'تبديل وضع اضغط للتحدث (مسافة)' : 'Toggle Push-to-Talk (Space)'}
+                onClick={handleTogglePttMode}
+              >
+                PTT
+              </button>
+
+              <button
+                type="button"
+                data-testid="live-audio-diag-btn"
+                className="btn btn-outline"
+                style={{ minHeight: 36, padding: '0 9px', gap: 5, fontSize: 11, fontWeight: 700 }}
+                aria-expanded={diagOpen}
+                title={isArabic ? 'تشخيص جودة الصوت' : 'Audio quality diagnostics'}
+                onClick={() => setDiagOpen((o) => !o)}
+              >
+                <span
+                  aria-hidden="true"
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 999,
+                    background:
+                      audioDiag.level === 'GOOD'
+                        ? '#10B981'
+                        : audioDiag.level === 'FAIR'
+                        ? '#F59E0B'
+                        : audioDiag.level === 'POOR'
+                        ? '#EF4444'
+                        : 'var(--muted)',
+                  }}
+                />
+                <Signal size={13} />
+                <span className="mono tabular-nums" dir="ltr">
+                  {audioDiag.rttMs > 0 ? `${audioDiag.rttMs}ms` : '--'}
+                </span>
+              </button>
+
+              {diagOpen ? (
+                <div
+                  className="card stack-xs"
+                  data-testid="live-audio-diag-popover"
+                  dir={isArabic ? 'rtl' : 'ltr'}
+                  style={{
+                    position: 'absolute',
+                    top: 'calc(100% + 6px)',
+                    insetInlineEnd: 0,
+                    zIndex: 60,
+                    minWidth: 230,
+                    padding: '12px 14px',
+                    boxShadow: '0 10px 28px rgba(0,0,0,0.2)',
+                  }}
+                >
+                  <div className="row-between" style={{ gap: 8 }}>
+                    <strong className="xs">{isArabic ? 'جودة الصوت المباشر' : 'Audio Diagnostics'}</strong>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      style={{ width: 22, height: 22, minHeight: 22, padding: 0 }}
+                      aria-label={isArabic ? 'إغلاق' : 'Close'}
+                      onClick={() => setDiagOpen(false)}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                  <div className="row-between xs">
+                    <span className="muted">{isArabic ? 'الحالة' : 'Quality'}</span>
+                    <strong>{audioDiag.level}</strong>
+                  </div>
+                  <div className="row-between xs">
+                    <span className="muted">{isArabic ? 'الاستجابة (RTT)' : 'RTT'}</span>
+                    <span className="mono tabular-nums" dir="ltr">{audioDiag.rttMs} ms</span>
+                  </div>
+                  <div className="row-between xs">
+                    <span className="muted">{isArabic ? 'الرفع / التنزيل' : 'Up / Down'}</span>
+                    <span className="mono tabular-nums" dir="ltr">
+                      {audioDiag.uplink || '-'} / {audioDiag.downlink || '-'}
+                    </span>
+                  </div>
+                  <div className="row-between xs">
+                    <span className="muted">{isArabic ? 'معدل البث' : 'Send / Recv'}</span>
+                    <span className="mono tabular-nums" dir="ltr">
+                      {audioDiag.sendBitrateKbps} / {audioDiag.recvBitrateKbps} kbps
+                    </span>
+                  </div>
+                  <div className="row-between xs">
+                    <span className="muted">{isArabic ? 'وضع المايك' : 'Mic Mode'}</span>
+                    <span>
+                      {pttEnabled
+                        ? isArabic ? 'اضغط للتحدث' : 'Push-to-Talk'
+                        : isArabic ? 'تبديل' : 'Toggle'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ minHeight: 32, marginTop: 4, fontSize: 12 }}
+                    onClick={() => {
+                      setDiagOpen(false);
+                      setAudioRetryNonce((n) => n + 1);
+                    }}
+                  >
+                    <RefreshCw size={13} />
+                    <span>{isArabic ? 'إعادة توصيل الصوت' : 'Reconnect Audio'}</span>
+                  </button>
+                </div>
+              ) : null}
+            </div>
           ) : (
             <span className="row xs muted" style={{ gap: 4, padding: '0 6px' }}>
               <Headphones size={14} />
@@ -1306,6 +1762,54 @@ export const LiveClassroomStage: React.FC<{
           )}
         </div>
       </div>
+
+      {wsStatus === 'ERROR' || audioStatus === 'ERROR' ? (
+        <div
+          className="card stack-xs"
+          role="alert"
+          data-testid="classroom-sync-error-banner"
+          style={{ padding: '10px 14px', borderColor: 'var(--secondary)', gap: 8 }}
+        >
+          {wsStatus === 'ERROR' ? (
+            <div className="row-between" style={{ gap: 10, flexWrap: 'wrap' }}>
+              <div className="row" style={{ gap: 8, minWidth: 0, flex: '1 1 220px' }}>
+                <AlertCircle size={15} style={{ color: 'var(--secondary)', flexShrink: 0 }} />
+                <span className="xs" style={{ color: 'var(--secondary)' }}>
+                  {wsError || (isArabic ? 'تعذّرت مزامنة الغرفة المباشرة.' : 'Could not sync the live classroom.')}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ minHeight: 32, padding: '2px 10px', fontSize: 12 }}
+                onClick={() => setWsRetryNonce((n) => n + 1)}
+              >
+                <RefreshCw size={13} />
+                <span>{isArabic ? 'إعادة الاتصال' : 'Retry sync'}</span>
+              </button>
+            </div>
+          ) : null}
+          {audioStatus === 'ERROR' ? (
+            <div className="row-between" style={{ gap: 10, flexWrap: 'wrap' }}>
+              <div className="row" style={{ gap: 8, minWidth: 0, flex: '1 1 220px' }}>
+                <Headphones size={15} style={{ color: 'var(--secondary)', flexShrink: 0 }} />
+                <span className="xs" style={{ color: 'var(--secondary)' }}>
+                  {audioMessage || (isArabic ? 'تعذّر تشغيل الصوت المباشر.' : 'Could not connect live audio.')}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ minHeight: 32, padding: '2px 10px', fontSize: 12 }}
+                onClick={() => setAudioRetryNonce((n) => n + 1)}
+              >
+                <RefreshCw size={13} />
+                <span>{isArabic ? 'إعادة تشغيل الصوت' : 'Retry audio'}</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Compact Emoji Reactions Bar (Zero-cost ephemeral WebSocket burst) */}
       <div className="row-between" style={{ gap: 8, flexWrap: 'wrap', paddingInline: 2 }}>

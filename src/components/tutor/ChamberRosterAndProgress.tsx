@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, ClipboardList, History, Search, Shield, Theater, UserMinus, X } from 'lucide-react';
+import { Check, ClipboardList, Clock, Copy, History, Search, Shield, Theater, UserMinus, X } from 'lucide-react';
 import type {
   TutorChamber,
   TutorEnrollment,
@@ -15,6 +15,8 @@ import type {
 import {
   buildStudentRecordSummary,
   canTransitionEnrollmentStatus,
+  formatLiveSessionRecapText,
+  formatSessionDuration,
   parseBoardSnapshot,
 } from '../../utils/tutorChamber';
 import { reviewChamberEnrollment } from '../../services/tutorChamberService';
@@ -433,10 +435,33 @@ export const ChamberProgressTab: React.FC<{
 
 export const ChamberHistoryTab: React.FC<{
   sessions: TutorLiveSession[];
+  chamberTitle?: string;
   isArabic: boolean;
-}> = ({ sessions, isArabic }) => {
+  toast?: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
+}> = ({ sessions, chamberTitle = 'Classroom', isArabic, toast }) => {
   const copy = getTutorCopy(isArabic);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const handleCopyRecap = async (ses: TutorLiveSession) => {
+    try {
+      const text = formatLiveSessionRecapText(
+        chamberTitle,
+        {
+          title: ses.title,
+          startedAtMs: ses.startedAtMs || 0,
+          endedAtMs: ses.endedAtMs || Date.now(),
+          attendeeNames: ses.attendeeNames,
+          sharedNotes: ses.sharedNotes,
+          updatedStudentCount: 0,
+        },
+        isArabic,
+      );
+      await navigator.clipboard.writeText(text);
+      toast?.(isArabic ? 'تم نسخ ملخص الجلسة!' : 'Session recap copied!', 'badge');
+    } catch {
+      toast?.(isArabic ? 'تعذّر النسخ التلقائي.' : 'Could not copy recap.', 'error');
+    }
+  };
 
   return (
     <div className="stack-md">
@@ -459,26 +484,65 @@ export const ChamberHistoryTab: React.FC<{
                   minute: '2-digit',
                 })
               : '';
+            const durationLabel =
+              ses.startedAtMs && ses.endedAtMs
+                ? formatSessionDuration(ses.startedAtMs, ses.endedAtMs, isArabic)
+                : '';
             return (
               <div key={ses.id} className="card stack-sm">
                 <div className="row-between" style={{ gap: 10, flexWrap: 'wrap' }}>
-                  <div className="stack-xs" style={{ gap: 2 }}>
-                    <strong dir="auto">{ses.title}</strong>
+                  <div className="stack-xs" style={{ gap: 4 }}>
+                    <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <strong dir="auto">{ses.title}</strong>
+                      {durationLabel ? (
+                        <span className="xs surface-soft row" style={{ gap: 4, padding: '2px 8px', borderRadius: 999 }}>
+                          <Clock size={11} />
+                          <span>{durationLabel}</span>
+                        </span>
+                      ) : null}
+                    </div>
                     <span className="xs muted">
                       {dateStr} · {ses.status === 'ACTIVE' ? copy.liveNow : isArabic ? 'منتهية' : 'Ended'} · {ses.attendeeNames.length} {isArabic ? 'حضور' : 'attendees'}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    onClick={() => setExpandedId(expanded ? null : ses.id)}
-                  >
-                    {expanded ? (isArabic ? 'إخفاء' : 'Hide') : (isArabic ? 'عرض الملخص' : 'View Recap')}
-                  </button>
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => void handleCopyRecap(ses)}
+                    >
+                      <Copy size={14} />
+                      <span>{isArabic ? 'نسخ' : 'Copy Recap'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => setExpandedId(expanded ? null : ses.id)}
+                    >
+                      {expanded ? (isArabic ? 'إخفاء' : 'Hide') : (isArabic ? 'عرض الملخص' : 'View Recap')}
+                    </button>
+                  </div>
                 </div>
 
                 {expanded ? (
                   <div className="stack-sm" style={{ paddingTop: 8, borderTop: '1px solid var(--outline-soft)' }}>
+                    {ses.attendeeNames.length > 0 ? (
+                      <div className="stack-xs" style={{ gap: 4 }}>
+                        <span className="xs muted strong">{isArabic ? 'المشاركون' : 'Attendees'}</span>
+                        <div className="row-wrap" style={{ gap: 6 }}>
+                          {ses.attendeeNames.map((name, idx) => (
+                            <span
+                              key={`${ses.id}_${name}_${idx}`}
+                              dir="auto"
+                              className="xs surface-soft"
+                              style={{ padding: '2px 9px', borderRadius: 999, fontWeight: 600 }}
+                            >
+                              {name}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
                     {ses.sharedNotes ? (
                       <div className="stack-xs">
                         <span className="xs muted strong">{isArabic ? 'الملاحظات المشتركة' : 'Shared Notes'}</span>

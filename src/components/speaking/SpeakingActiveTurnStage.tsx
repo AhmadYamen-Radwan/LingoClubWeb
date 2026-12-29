@@ -9,7 +9,12 @@ import {
   TargetWordValidation,
   getSpeakingMilestoneTier,
 } from '../../utils/speakingCompetition';
-import { buildSentenceStarters } from '../../utils/speakingCoaching';
+import {
+  HOST_EXTEND_TURN_STEP_SEC,
+  buildSentenceStarters,
+  buildSpeakingStreakTip,
+  buildSpeakingWordHighlights,
+} from '../../utils/speakingCoaching';
 import { resolveTextDirection } from '../../utils/gameLogic';
 import type { LiveSpeechSnapshot } from '../../services/speechMedia';
 import { ttsSpeaker } from '../../services/speechMedia';
@@ -39,6 +44,10 @@ export interface SpeakingActiveTurnStageProps {
   goalTierLabels: Record<number, string>;
   goalTierLabelsAr: Record<number, string>;
   onToggleTimer: () => void;
+  onExtendTimer?: () => void;
+  onSkipTurn?: () => void;
+  pronunciationStreak?: number;
+  dailyStreakDays?: number;
   onRerollScenario: () => void;
   onSelectAllWords: () => void;
   onToggleTargetWord: (word: string) => void;
@@ -72,6 +81,10 @@ export const SpeakingActiveTurnStage: React.FC<SpeakingActiveTurnStageProps> = (
   goalTierLabels,
   goalTierLabelsAr,
   onToggleTimer,
+  onExtendTimer,
+  onSkipTurn,
+  pronunciationStreak = 0,
+  dailyStreakDays = 0,
   onRerollScenario,
   onSelectAllWords,
   onToggleTargetWord,
@@ -90,6 +103,31 @@ export const SpeakingActiveTurnStage: React.FC<SpeakingActiveTurnStageProps> = (
         targetWords: currentChallenge.targetWords,
       }),
     [currentChallenge.category, currentChallenge.targetWords]
+  );
+
+  const highlightTokens = useMemo(
+    () => buildSpeakingWordHighlights(transcript, duelLiveAnalysis.wordValidations),
+    [transcript, duelLiveAnalysis.wordValidations]
+  );
+
+  const streakTip = useMemo(
+    () =>
+      buildSpeakingStreakTip({
+        pronunciationStreak,
+        dailyStreakDays,
+        pronunciationAccuracyPct: duelLiveAnalysis.pronunciationAccuracyPct,
+        wpm: duelLiveAnalysis.wpm,
+        wordCount: duelLiveAnalysis.wordCount,
+        wordValidations: duelLiveAnalysis.wordValidations,
+      }),
+    [
+      pronunciationStreak,
+      dailyStreakDays,
+      duelLiveAnalysis.pronunciationAccuracyPct,
+      duelLiveAnalysis.wpm,
+      duelLiveAnalysis.wordCount,
+      duelLiveAnalysis.wordValidations,
+    ]
   );
 
   const handleInsertStarter = (insertText: string) => {
@@ -127,30 +165,53 @@ export const SpeakingActiveTurnStage: React.FC<SpeakingActiveTurnStageProps> = (
             )}
           </h2>
         </div>
-        <div className="row" style={{ gap: 10 }}>
+        <div className="speaking-pacing-controls">
           <span
             className={`mono tabular-nums speaker-timer-pill ${
               isTimerUrgent ? 'is-urgent' : isTimerEnded ? 'is-ended' : ''
             }`}
             dir="ltr"
             aria-live={isTimerUrgent ? 'polite' : 'off'}
+            data-testid="speaking-turn-timer"
           >
             {isTimerEnded ? (isArabic ? 'انتهى!' : '0s!') : `${timeLeftSec}s`}
           </span>
           <button
             type="button"
-            className={`btn btn-sm ${isArabic ? 'arabic-text' : ''}`}
-            style={{
-              background: 'rgba(255,255,255,0.22)',
-              color: '#FFFFFF',
-              border: '1px solid rgba(255,255,255,0.42)',
-            }}
+            className={`speaking-pacing-btn ${isArabic ? 'arabic-text' : ''}`}
             onClick={onToggleTimer}
+            data-testid="speaking-host-pause-btn"
           >
             {timerRunning
               ? isArabic ? '⏸ إيقاف مؤقت' : '⏸ Pause'
-              : isArabic ? '▶ تشغيل المؤقت' : '▶ Timer'}
+              : isArabic ? '▶ تشغيل' : '▶ Resume'}
           </button>
+          {onExtendTimer ? (
+            <button
+              type="button"
+              className="speaking-pacing-btn is-extend mono"
+              onClick={onExtendTimer}
+              title={
+                isArabic
+                  ? `إضافة ${HOST_EXTEND_TURN_STEP_SEC} ثانية للمتحدث`
+                  : `Add ${HOST_EXTEND_TURN_STEP_SEC} seconds to this turn`
+              }
+              data-testid="speaking-host-extend-btn"
+            >
+              +{HOST_EXTEND_TURN_STEP_SEC}s
+            </button>
+          ) : null}
+          {onSkipTurn ? (
+            <button
+              type="button"
+              className={`speaking-pacing-btn is-skip ${isArabic ? 'arabic-text' : ''}`}
+              onClick={onSkipTurn}
+              title={isArabic ? 'تخطي الدور الحالي بدون تسجيل نتيجة' : 'Skip this turn without scoring'}
+              data-testid="speaking-host-skip-btn"
+            >
+              {isArabic ? '⏭ تخطي' : '⏭ Skip'}
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -418,6 +479,82 @@ export const SpeakingActiveTurnStage: React.FC<SpeakingActiveTurnStageProps> = (
               <span dir="auto">{speechSnapshot.interimText}</span>
             </div>
           ) : null}
+
+          {highlightTokens.length > 0 ? (
+            <div className="speaking-transcript-highlights" data-testid="speaking-live-word-highlights">
+              <div className="row-between row-wrap">
+                <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
+                  {isArabic ? 'تمييز النطق كلمة بكلمة:' : 'Word-Level Pronunciation Highlights:'}
+                </span>
+                <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                  {isArabic ? 'أخضر = مطابق · كهرماني = قريب (اضغط للاستماع)' : 'Mint = matched · Amber = close (tap to hear)'}
+                </span>
+              </div>
+              <div className="speaking-hl-flow" dir="ltr">
+                {highlightTokens.map((tok, idx) =>
+                  tok.status === 'CLOSE' && tok.expectedWord ? (
+                    <button
+                      key={`${tok.clean}-${idx}`}
+                      type="button"
+                      className="speaking-hl-token is-close"
+                      title={
+                        isArabic
+                          ? `القريب من "${tok.expectedWord}" — اضغط للاستماع ببطء`
+                          : `Close to "${tok.expectedWord}" — tap to hear slowly (0.72×)`
+                      }
+                      onClick={() => ttsSpeaker.speak(tok.expectedWord!, { lang: 'en-US', rate: 0.72 })}
+                    >
+                      <span>{tok.text}</span>
+                      <span className="speaking-hl-expected">→ {tok.expectedWord} 🔊</span>
+                    </button>
+                  ) : (
+                    <span
+                      key={`${tok.clean}-${idx}`}
+                      className={`speaking-hl-token ${
+                        tok.status === 'MATCHED' ? 'is-matched' : 'is-neutral'
+                      }`}
+                    >
+                      {tok.status === 'MATCHED' ? `✓ ${tok.text}` : tok.text}
+                    </span>
+                  )
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          <div
+            className={`speaking-streak-tip is-${streakTip.tone.toLowerCase()}`}
+            data-testid="speaking-streak-tip"
+          >
+            <div className="row-between row-wrap" style={{ gap: 6 }}>
+              <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+                {streakTip.tone === 'HOT' ? '🔥 ' : streakTip.tone === 'GOOD' ? '✨ ' : '🎯 '}
+                {isArabic ? streakTip.titleAr : streakTip.titleEn}
+              </strong>
+              {pronunciationStreak > 0 ? (
+                <span className="xs mono tabular-nums muted" dir="ltr">
+                  🔥 {pronunciationStreak}
+                </span>
+              ) : null}
+            </div>
+            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+              {isArabic ? streakTip.bodyAr : streakTip.bodyEn}
+            </span>
+            {streakTip.retryWords.length > 0 ? (
+              <div className="row-wrap" style={{ gap: 6 }}>
+                {streakTip.retryWords.map((word) => (
+                  <button
+                    key={word}
+                    type="button"
+                    className="chip"
+                    onClick={() => ttsSpeaker.speak(word, { lang: 'en-US', rate: 0.72 })}
+                  >
+                    🔊 {word}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
 
           <div className="small" dir={resolveTextDirection(duelLiveAnalysis.liveCoachCue)} style={{ fontWeight: 600 }} data-testid="live-coach-cue">
             💡 {duelLiveAnalysis.liveCoachCue}

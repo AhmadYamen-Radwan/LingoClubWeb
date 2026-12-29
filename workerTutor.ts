@@ -234,12 +234,12 @@ function base64UrlToUtf8(input: string): string {
   return new TextDecoder().decode(base64UrlToBytes(input));
 }
 
-async function fetchGoogleJwks(): Promise<GoogleJwk[]> {
-  if (cachedJwks && Date.now() < cachedJwks.expiresAtMs) {
+async function fetchGoogleJwks(forceRefresh = false): Promise<GoogleJwk[]> {
+  if (!forceRefresh && cachedJwks && Date.now() < cachedJwks.expiresAtMs) {
     return cachedJwks.keys;
   }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch(GOOGLE_JWKS_URL, { signal: controller.signal });
     if (!res.ok) throw new Error(`JWKS fetch failed: ${res.status}`);
@@ -266,8 +266,12 @@ async function verifyFirebaseIdTokenWebCrypto(
     const header = JSON.parse(base64UrlToUtf8(parts[0])) as { alg?: string; kid?: string };
     if (header.alg !== 'RS256' || !header.kid) return null;
 
-    const jwks = await fetchGoogleJwks();
-    const jwk = jwks.find((k) => k.kid === header.kid);
+    let jwks = await fetchGoogleJwks(false);
+    let jwk = jwks.find((k) => k.kid === header.kid);
+    if (!jwk) {
+      jwks = await fetchGoogleJwks(true);
+      jwk = jwks.find((k) => k.kid === header.kid);
+    }
     if (!jwk) return null;
 
     const key = await crypto.subtle.importKey(
@@ -347,19 +351,27 @@ async function verifyChamberAccessViaFirestore(
     return { authorized: false, role: 'STUDENT', displayName: user.name, reason: 'invalid_chamber' };
   }
 
-  const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents`;
+  const dbSegment = databaseId === '(default)' ? '(default)' : encodeURIComponent(databaseId);
+  const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${dbSegment}/documents`;
   const headers = { Authorization: `Bearer ${idToken}` };
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const chamberRes = await fetch(`${base}/tutor_chambers/${encodeURIComponent(chamberId)}`, {
-      method: 'GET',
-      headers,
-      signal: controller.signal,
-    });
-    if (chamberRes.ok) {
-      const chamberDoc = (await chamberRes.json()) as { fields?: Record<string, any> };
+    const [chamberSettled, enrollSettled] = await Promise.allSettled([
+      fetch(`${base}/tutor_chambers/${encodeURIComponent(chamberId)}`, {
+        method: 'GET',
+        headers,
+        signal: controller.signal,
+      }),
+      fetch(
+        `${base}/tutor_chambers/${encodeURIComponent(chamberId)}/enrollments/${encodeURIComponent(user.uid)}`,
+        { method: 'GET', headers, signal: controller.signal },
+      ),
+    ]);
+
+    if (chamberSettled.status === 'fulfilled' && chamberSettled.value.ok) {
+      const chamberDoc = (await chamberSettled.value.json()) as { fields?: Record<string, any> };
       const ownerUid = readFirestoreString(chamberDoc.fields, 'ownerUid');
       if (ownerUid === user.uid) {
         return {
@@ -370,16 +382,22 @@ async function verifyChamberAccessViaFirestore(
       }
     }
 
-    const enrollRes = await fetch(
-      `${base}/tutor_chambers/${encodeURIComponent(chamberId)}/enrollments/${encodeURIComponent(user.uid)}`,
-      { method: 'GET', headers, signal: controller.signal },
-    );
+    if (enrollSettled.status !== 'fulfilled') {
+      return { authorized: false, role: 'STUDENT', displayName: user.name, reason: 'auth_check_failed' };
+    }
+    const enrollRes = enrollSettled.value;
     if (!enrollRes.ok) {
+      const reason =
+        enrollRes.status === 403 || enrollRes.status === 404
+          ? 'not_enrolled'
+          : enrollRes.status === 401
+          ? 'unauthorized'
+          : 'chamber_unavailable';
       return {
         authorized: false,
         role: 'STUDENT',
         displayName: user.name,
-        reason: enrollRes.status === 403 ? 'not_enrolled' : 'chamber_unavailable',
+        reason,
       };
     }
 
@@ -1204,8 +1222,13 @@ export class TutorRoomDO {
     }
 
     if (type === 'audio:state') {
-      meta.muted = Boolean(msg.muted);
-      meta.speaking = !meta.muted && Boolean(msg.speaking);
+      const nextMuted = Boolean(msg.muted);
+      const nextSpeaking = !nextMuted && Boolean(msg.speaking);
+      if (nextMuted === meta.muted && nextSpeaking === meta.speaking) {
+        return;
+      }
+      meta.muted = nextMuted;
+      meta.speaking = nextSpeaking;
       ws.serializeAttachment(meta);
       this.broadcast({ type: 'presence:update', users: this.buildPresence(room) });
       return;

@@ -414,4 +414,52 @@ export interface TutorGameScore {
   createdAtMs?: number;
 }
 
+export type AudioQualityLevel = 'GOOD' | 'FAIR' | 'POOR' | 'UNKNOWN';
+
+export interface AudioDiagnosticsSnapshot {
+  uplink: number;
+  downlink: number;
+  rttMs: number;
+  sendKbps: number;
+  recvKbps: number;
+  quality: AudioQualityLevel;
+}
+
+export interface LiveSessionRecapPayload {
+  sessionId: string;
+  title: string;
+  startedAtMs: number;
+  endedAtMs: number;
+  sharedNotes: string;
+  boardStrokeCount: number;
+  attendeeNames: string[];
+  updatedStudentCount: number;
+  updatedStudentNames: string[];
+}
+
+export interface TutorStarterPackDraft {
+  lesson: {
+    title: string;
+    summary: string;
+    bodyEn: string;
+    bodyAr: string;
+    vocab: TutorVocabItem[];
+  };
+  quiz: {
+    title: string;
+    topic: string;
+    cefrLevel: CefrLevel | string;
+    language: 'EN' | 'AR';
+    questions: QuizQuestion[];
+  };
+  game: {
+    title: string;
+    gameKind: TutorGameKind;
+    language: TutorLanguageMode;
+    pairs: TutorGamePair[];
+    timeLimitSec: number;
+  };
+}
+
+
 

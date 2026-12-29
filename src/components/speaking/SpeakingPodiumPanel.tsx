@@ -5,6 +5,10 @@ import {
   SpeakingTurnEvaluation,
   SpeakingTurnRecord,
 } from '../../utils/speakingCompetition';
+import {
+  buildSpeakingStreakTip,
+  buildSpeakingWordHighlights,
+} from '../../utils/speakingCoaching';
 import { computeRoundRecapStats, RecapReviewItem } from '../../utils/gameRecap';
 import { TrophyCanvas } from '../Canvas3D';
 import { RoundRecapCard } from '../RoundRecapCard';
@@ -27,6 +31,9 @@ export interface SpeakingPodiumPanelProps {
   onNewCompetition: () => void;
   onBackHome: () => void;
   duelXpEarned?: number;
+  lastTurnTranscript?: string;
+  pronunciationStreak?: number;
+  dailyStreakDays?: number;
 }
 
 export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
@@ -47,6 +54,9 @@ export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
   onNewCompetition,
   onBackHome,
   duelXpEarned,
+  lastTurnTranscript = '',
+  pronunciationStreak = 0,
+  dailyStreakDays = 0,
 }) => {
   const [speakingWord, setSpeakingWord] = useState<string | null>(null);
   const champion = standings[0];
@@ -237,6 +247,84 @@ export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
               ))}
             </div>
           </div>
+
+          {lastTurnTranscript.trim() ? (() => {
+            const reviewHighlights = buildSpeakingWordHighlights(
+              lastTurnTranscript,
+              lastTurnEval.wordValidations
+            );
+            if (!reviewHighlights.length) return null;
+            return (
+              <div
+                className="speaking-transcript-highlights"
+                data-testid="speaking-review-word-highlights"
+              >
+                <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
+                  {isArabic ? 'تحليل نطقك كلمة بكلمة:' : 'Your Spoken Words Highlighted:'}
+                </span>
+                <div className="speaking-hl-flow" dir="ltr">
+                  {reviewHighlights.map((tok, idx) =>
+                    tok.status === 'CLOSE' && tok.expectedWord ? (
+                      <button
+                        key={`${tok.clean}-${idx}`}
+                        type="button"
+                        className="speaking-hl-token is-close"
+                        onClick={() => handleListenWord(tok.expectedWord!)}
+                      >
+                        <span>{tok.text}</span>
+                        <span className="speaking-hl-expected">→ {tok.expectedWord} 🔊</span>
+                      </button>
+                    ) : (
+                      <span
+                        key={`${tok.clean}-${idx}`}
+                        className={`speaking-hl-token ${
+                          tok.status === 'MATCHED' ? 'is-matched' : 'is-neutral'
+                        }`}
+                      >
+                        {tok.status === 'MATCHED' ? `✓ ${tok.text}` : tok.text}
+                      </span>
+                    )
+                  )}
+                </div>
+              </div>
+            );
+          })() : null}
+
+          {(() => {
+            const reviewTip = buildSpeakingStreakTip({
+              pronunciationStreak,
+              dailyStreakDays,
+              pronunciationAccuracyPct: lastTurnEval.pronunciationScore,
+              wpm: lastTurnEval.wpm,
+              wordCount: lastTurnEval.wordCount,
+              wordValidations: lastTurnEval.wordValidations,
+            });
+            return (
+              <div
+                className={`speaking-streak-tip is-${reviewTip.tone.toLowerCase()}`}
+                data-testid="speaking-review-streak-tip"
+              >
+                <div className="row-between row-wrap" style={{ gap: 6 }}>
+                  <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+                    {reviewTip.tone === 'HOT' ? '🔥 ' : reviewTip.tone === 'GOOD' ? '✨ ' : '🎯 '}
+                    {isArabic ? reviewTip.titleAr : reviewTip.titleEn}
+                  </strong>
+                  {onSpeak && reviewTip.retryWords.length > 0 ? (
+                    <button
+                      type="button"
+                      className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                      onClick={() => onSpeak(reviewTip.retryWords.join('. '))}
+                    >
+                      {isArabic ? '🔊 تدرّب على الكلمات الصعبة' : '🔊 Practice Missed Words'}
+                    </button>
+                  ) : null}
+                </div>
+                <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                  {isArabic ? reviewTip.bodyAr : reviewTip.bodyEn}
+                </span>
+              </div>
+            );
+          })()}
 
           <div className="card card-soft-mint stack-xs" style={{ padding: 14 }}>
             <strong className="small" dir="auto">

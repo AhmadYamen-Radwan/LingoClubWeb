@@ -13,20 +13,27 @@ import {
   buildStudentRecordSummary,
   canTransitionEnrollmentStatus,
   clampTimerDurationSec,
+  classifyAudioNetworkQuality,
+  computeAttendanceUpdateTargets,
   computePollTally,
   enqueueQuizTurnParticipant,
   enqueueRoleplayParticipant,
+  evaluateSpeakingTransition,
   extractJoinCodeFromSearch,
   extractStudentRoleAssignments,
   filterAndSortChamberLessons,
   findUndoTargetStroke,
   formatCountdownMmSs,
+  formatLiveSessionRecapText,
+  formatSessionDuration,
   formatStudentRecordSummaryText,
+  formatTutorChamberError,
   generateJoinCode,
   getBoardStrokesForPage,
   getHandwritingStrokesBounds,
   getRemainingTimerMs,
   getStudentRoleplayStatus,
+  isFatalClassroomWsErrorCode,
   isValidJoinCode,
   normalizeJoinCode,
   parseBoardSnapshot,
@@ -40,10 +47,12 @@ import {
   sanitizeBuiltInQuizDraft,
   sanitizeClassroomReaction,
   sanitizeLessonResourceUrl,
+  sanitizeStarterPack,
   sanitizePollDraft,
   sanitizeRoleplayAssignments,
   sanitizeTutorRoleplayDraft,
   serializeBoardSnapshot,
+  shouldAttachChamberContentListeners,
   shouldShowCefr,
   validateChamberInput,
 } from './tutorChamber';
@@ -1265,5 +1274,319 @@ test('buildStudentRecordSummary and formatStudentRecordSummaryText merge saved r
   assert.ok(report.includes('Cafe: Host'));
 });
 
+test('evaluateSpeakingTransition gives instant onset, holds through short pauses, and clears on mute', () => {
+  // Instant onset when crossing threshold while unmuted
+  const onset = evaluateSpeakingTransition({
+    muted: false,
+    level: 0.14,
+    wasSpeaking: false,
+    lastVoiceAtMs: 0,
+    nowMs: 1000,
+  });
+  assert.equal(onset.speaking, true);
+  assert.equal(onset.changed, true);
+  assert.equal(onset.lastVoiceAtMs, 1000);
 
+  // Brief quiet gap within hold window stays speaking without flicker
+  const hold = evaluateSpeakingTransition({
+    muted: false,
+    level: 0.01,
+    wasSpeaking: true,
+    lastVoiceAtMs: 1000,
+    nowMs: 1250,
+  });
+  assert.equal(hold.speaking, true);
+  assert.equal(hold.changed, false);
+  assert.equal(hold.lastVoiceAtMs, 1000);
 
+  // Quiet gap past hold window turns speaking off cleanly
+  const stop = evaluateSpeakingTransition({
+    muted: false,
+    level: 0.01,
+    wasSpeaking: true,
+    lastVoiceAtMs: 1000,
+    nowMs: 1500,
+  });
+  assert.equal(stop.speaking, false);
+  assert.equal(stop.changed, true);
+  assert.equal(stop.lastVoiceAtMs, 0);
+
+  // Muting always forces speaking off immediately even with high mic level
+  const muted = evaluateSpeakingTransition({
+    muted: true,
+    level: 0.8,
+    wasSpeaking: true,
+    lastVoiceAtMs: 1200,
+    nowMs: 1300,
+  });
+  assert.equal(muted.speaking, false);
+  assert.equal(muted.changed, true);
+  assert.equal(muted.lastVoiceAtMs, 0);
+});
+
+test('formatTutorChamberError unwraps JSON Firestore payloads into friendly bilingual copy', () => {
+  const jsonPermErr = new Error(
+    JSON.stringify({
+      error: 'Missing or insufficient permissions.',
+      operationType: 'write',
+      path: 'tutor_chambers/ch_1/enrollments/u1',
+    }),
+  );
+  const enPerm = formatTutorChamberError(jsonPermErr, false);
+  assert.ok(!enPerm.includes('{'));
+  assert.ok(enPerm.toLowerCase().includes('access'));
+
+  const arPerm = formatTutorChamberError(jsonPermErr, true);
+  assert.ok(!arPerm.includes('{'));
+  assert.ok(arPerm.includes('صلاحية'));
+
+  const netErr = formatTutorChamberError({ code: 'auth_check_failed' }, false);
+  assert.ok(netErr.toLowerCase().includes('reach the server'));
+
+  const pendingErr = formatTutorChamberError({ code: 'pending_approval' }, true);
+  assert.ok(pendingErr.includes('موافقة'));
+
+  const customErr = formatTutorChamberError(new Error('Enter a valid 6-character code.'), false);
+  assert.equal(customErr, 'Enter a valid 6-character code.');
+});
+
+test('isFatalClassroomWsErrorCode separates terminal access failures from transient errors', () => {
+  assert.equal(isFatalClassroomWsErrorCode('FORBIDDEN'), true);
+  assert.equal(isFatalClassroomWsErrorCode('ROOM_CLOSED'), true);
+  assert.equal(isFatalClassroomWsErrorCode('INVALID_ROOM'), true);
+  assert.equal(isFatalClassroomWsErrorCode('UNAUTHORIZED'), false);
+  assert.equal(isFatalClassroomWsErrorCode('WRITE_LOCKED'), false);
+  assert.equal(isFatalClassroomWsErrorCode('MAX_PAGES'), false);
+});
+
+test('shouldAttachChamberContentListeners gates subcollections until access is approved', () => {
+  assert.equal(
+    shouldAttachChamberContentListeners({
+      isSignedIn: false,
+      chamberId: 'ch_1',
+      isOwner: true,
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAttachChamberContentListeners({
+      isSignedIn: true,
+      chamberId: 'ch_1',
+      isOwner: true,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldAttachChamberContentListeners({
+      isSignedIn: true,
+      chamberId: 'ch_1',
+      isOwner: false,
+      pointerStatus: 'PENDING',
+      enrollmentStatus: 'PENDING',
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAttachChamberContentListeners({
+      isSignedIn: true,
+      chamberId: 'ch_1',
+      isOwner: false,
+      pointerStatus: 'APPROVED',
+      enrollmentStatus: 'REMOVED',
+    }),
+    false,
+  );
+  assert.equal(
+    shouldAttachChamberContentListeners({
+      isSignedIn: true,
+      chamberId: 'ch_1',
+      isOwner: false,
+      pointerStatus: 'PENDING',
+      enrollmentStatus: 'APPROVED',
+    }),
+    true,
+  );
+});
+
+test('classifyAudioNetworkQuality classifies real Agora network tiers and RTT cleanly', () => {
+  assert.equal(classifyAudioNetworkQuality(0, 0, 0), 'UNKNOWN');
+  assert.equal(classifyAudioNetworkQuality(1, 2, 65), 'GOOD');
+  assert.equal(classifyAudioNetworkQuality(3, 1, 80), 'FAIR');
+  assert.equal(classifyAudioNetworkQuality(1, 1, 220), 'FAIR');
+  assert.equal(classifyAudioNetworkQuality(4, 2, 90), 'POOR');
+  assert.equal(classifyAudioNetworkQuality(1, 1, 410), 'POOR');
+});
+
+test('formatSessionDuration and formatLiveSessionRecapText format bilingual session recaps', () => {
+  const base = 1_700_000_000_000;
+  assert.equal(formatSessionDuration(base, base + 25_000, false), '< 1 min');
+  assert.equal(formatSessionDuration(base, base + 25_000, true), 'أقل من دقيقة');
+  assert.equal(formatSessionDuration(base, base + 42 * 60_000, false), '42 min');
+  assert.equal(formatSessionDuration(base, base + 75 * 60_000, false), '1h 15m');
+  assert.equal(formatSessionDuration(base, base + 60 * 60_000, true), '1 س');
+
+  const enText = formatLiveSessionRecapText(
+    'B1 English',
+    {
+      title: 'Airport Check-In',
+      startedAtMs: base,
+      endedAtMs: base + 30 * 60_000,
+      attendeeNames: ['Tutor', 'Lina'],
+      sharedNotes: 'Key word: boarding pass',
+      updatedStudentCount: 1,
+    },
+    false,
+  );
+  assert.match(enText, /Airport Check-In/);
+  assert.match(enText, /Duration: 30 min/);
+  assert.match(enText, /Auto-updated attendance for 1 student/);
+  assert.match(enText, /boarding pass/);
+
+  const arText = formatLiveSessionRecapText(
+    'محادثة',
+    {
+      title: 'المطار',
+      startedAtMs: base,
+      endedAtMs: base + 20 * 60_000,
+      attendeeNames: ['أحمد', 'سارة'],
+      sharedNotes: 'بطاقة الصعود',
+      updatedStudentCount: 2,
+    },
+    true,
+  );
+  assert.match(arText, /ملخص الجلسة/);
+  assert.match(arText, /20 دقيقة/);
+  assert.match(arText, /2 طالب/);
+});
+
+test('computeAttendanceUpdateTargets only increments approved students who actually joined', () => {
+  const roster: TutorEnrollment[] = [
+    {
+      chamberId: 'ch_1',
+      memberUid: 'tutor_1',
+      displayName: 'Tutor',
+      role: 'TUTOR',
+      status: 'APPROVED',
+      note: '',
+      completedLessonIds: [],
+      joinedAtMs: 10,
+    },
+    {
+      chamberId: 'ch_1',
+      memberUid: 'stu_1',
+      displayName: 'Lina',
+      role: 'STUDENT',
+      status: 'APPROVED',
+      note: '',
+      completedLessonIds: ['l1'],
+      joinedAtMs: 20,
+    },
+    {
+      chamberId: 'ch_1',
+      memberUid: 'stu_2',
+      displayName: 'Absent',
+      role: 'STUDENT',
+      status: 'APPROVED',
+      note: '',
+      completedLessonIds: [],
+      joinedAtMs: 30,
+    },
+    {
+      chamberId: 'ch_1',
+      memberUid: 'stu_3',
+      displayName: 'Pending',
+      role: 'STUDENT',
+      status: 'PENDING',
+      note: '',
+      completedLessonIds: [],
+      joinedAtMs: 40,
+    },
+  ];
+  const existingRecords = [
+    {
+      chamberId: 'ch_1',
+      tutorUid: 'tutor_1',
+      studentUid: 'stu_1',
+      studentName: 'Lina',
+      tutorNotes: 'Great!',
+      statusTag: 'STAR' as const,
+      attendanceCount: 4,
+      completedLessonIds: ['l0'],
+      quizAttemptsCount: 2,
+      avgQuizAccuracyPct: 85,
+      bestQuizAccuracyPct: 90,
+      assignedRoleplayRoles: [],
+      lastSessionAtMs: 1000,
+    },
+  ];
+  const targets = computeAttendanceUpdateTargets({
+    roster,
+    existingRecords,
+    attendeeUids: ['tutor_1', 'stu_1', 'stu_3'],
+  });
+  assert.equal(targets.length, 1);
+  assert.equal(targets[0].studentUid, 'stu_1');
+  assert.equal(targets[0].nextAttendanceCount, 5);
+  assert.deepEqual(targets[0].completedLessonIds.sort(), ['l0', 'l1']);
+});
+
+test('sanitizeStarterPack enforces QuizQuestion shape and rejects incomplete packs', () => {
+  assert.equal(
+    sanitizeStarterPack(null, { topic: 'Travel', languageMode: 'EN', cefrLevel: 'B1' }),
+    null,
+  );
+  assert.equal(
+    sanitizeStarterPack(
+      { lesson: { title: 'Short', vocab: [{ term: 'only-one' }] }, quiz: { questions: [] } },
+      { topic: 'Travel', languageMode: 'EN', cefrLevel: 'B1' },
+    ),
+    null,
+  );
+
+  const pack = sanitizeStarterPack(
+    {
+      lesson: {
+        title: 'At the Airport',
+        summary: 'Essential travel phrases',
+        bodyEn: 'Check in early.',
+        bodyAr: 'سجّل الدخول مبكراً.',
+        vocab: [
+          { term: 'boarding pass', meaningAr: 'بطاقة الصعود', example: 'Show your boarding pass.' },
+          { term: 'luggage', meaningAr: 'أمتعة', example: 'Check your luggage.' },
+        ],
+      },
+      quiz: {
+        title: 'Airport Check',
+        questions: [
+          {
+            type: 'MULTIPLE_CHOICE',
+            prompt: 'Which item do you show at the gate?',
+            options: ['Boarding pass', 'Pillow', 'Receipt'],
+            correctIndex: 0,
+            explanation: 'Required to board.',
+          },
+          {
+            type: 'TRUE_FALSE',
+            prompt: 'Luggage means bags.',
+            options: ['True', 'False'],
+            correctIndex: 0,
+          },
+        ],
+      },
+      game: {
+        title: 'Airport Match',
+        pairs: [],
+      },
+    },
+    { topic: 'Airport', languageMode: 'BILINGUAL', cefrLevel: 'z9', preferredGameKind: 'WORD_SCRAMBLE' },
+  );
+
+  assert.ok(pack);
+  assert.equal(pack.quiz.cefrLevel, 'B1');
+  assert.equal(pack.quiz.questions.length, 2);
+  assert.equal(pack.quiz.questions[0].tip, 'Required to board.');
+  assert.equal('id' in pack.quiz.questions[0], false);
+  assert.equal('explanation' in pack.quiz.questions[0], false);
+  assert.equal(pack.game.gameKind, 'WORD_SCRAMBLE');
+  assert.equal(pack.game.pairs.length, 2);
+});

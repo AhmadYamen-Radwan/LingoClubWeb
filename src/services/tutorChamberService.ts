@@ -38,6 +38,7 @@ import type {
   TutorRoleplayAssignmentEntry,
   TutorRoleplayLine,
   TutorRoleplayRole,
+  TutorStarterPackDraft,
   TutorStudentRecord,
   TutorStudentRecordStatus,
   TutorVocabItem,
@@ -48,11 +49,13 @@ import {
   sanitizeGamePairs,
 } from '../utils/chamberGames';
 import {
+  computeAttendanceUpdateTargets,
   generateJoinCode,
   isValidJoinCode,
   normalizeJoinCode,
   sanitizeLessonResourceUrl,
   sanitizeRoleplayAssignments,
+  sanitizeStarterPack,
   sanitizeTutorRoleplayDraft,
   validateChamberInput,
 } from '../utils/tutorChamber';
@@ -201,10 +204,18 @@ function mapLiveSession(id: string, d: Record<string, any>): TutorLiveSession {
   };
 }
 
-export async function getCurrentIdToken(): Promise<string> {
+export async function getCurrentIdToken(forceRefresh = false): Promise<string> {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in with Google first.');
-  return user.getIdToken();
+  return user.getIdToken(forceRefresh);
+}
+
+async function parseJsonSafe<T>(res: Response): Promise<T | null> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
 }
 
 export function subscribeMyMemberships(
@@ -223,7 +234,6 @@ export function subscribeMyMemberships(
     },
     (err) => {
       onError?.(err);
-      handleFirestoreError(err, OperationType.LIST, `users/${uid}/tutor_memberships`);
     },
   );
 }
@@ -395,16 +405,68 @@ export async function requestToJoinChamber(params: {
   const displayName = String(params.displayName || 'Learner').trim().slice(0, 50) || 'Learner';
   const note = String(params.note || '').trim().slice(0, 200);
   const chamberId = preview.chamberId;
+  const cleanTitle = String(preview.title || 'Chamber').trim().slice(0, 80);
+  const safeTitle = cleanTitle.length >= 2 ? cleanTitle : 'Chamber';
+  const cleanTutorName = String(preview.tutorName || 'Tutor').trim().slice(0, 50) || 'Tutor';
+  const safeCefrLevel = safeCefr(preview.cefrLevel);
+  const safeLanguageMode: TutorLanguageMode =
+    preview.languageMode === 'AR' || preview.languageMode === 'BILINGUAL' ? preview.languageMode : 'EN';
+  const safeJoinCode = normalizeJoinCode(preview.joinCode);
 
   const enrollRef = doc(db, 'tutor_chambers', chamberId, 'enrollments', uid);
   const pointerRef = doc(db, 'users', uid, 'tutor_memberships', chamberId);
 
   try {
-    const existing = await getDoc(enrollRef).catch(() => null);
-    if (existing && existing.exists()) {
-      const data = existing.data();
-      if (data.status === 'APPROVED') return;
-      if (data.status === 'PENDING') return;
+    const [existingEnroll, existingPointer] = await Promise.all([
+      getDoc(enrollRef),
+      getDoc(pointerRef),
+    ]);
+
+    if (existingEnroll.exists()) {
+      const data = existingEnroll.data();
+      const status = String(data.status || '');
+      const roleRaw = String(data.role || 'STUDENT');
+      const safeRole: TutorMemberRole =
+        roleRaw === 'CO_HOST' || roleRaw === 'TUTOR' ? roleRaw : 'STUDENT';
+
+      if (status === 'APPROVED') {
+        // Self-heal missing membership pointer if student was already approved
+        if (!existingPointer.exists() && safeRole !== 'TUTOR') {
+          await setDoc(pointerRef, {
+            chamberId,
+            title: safeTitle,
+            tutorName: cleanTutorName,
+            cefrLevel: safeCefrLevel,
+            languageMode: safeLanguageMode,
+            joinCode: safeJoinCode,
+            role: safeRole,
+            status: 'APPROVED',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        return;
+      }
+
+      if (status === 'PENDING') {
+        // Ensure pointer exists so the student sees their pending request in the hub
+        if (!existingPointer.exists()) {
+          await setDoc(pointerRef, {
+            chamberId,
+            title: safeTitle,
+            tutorName: cleanTutorName,
+            cefrLevel: safeCefrLevel,
+            languageMode: safeLanguageMode,
+            joinCode: safeJoinCode,
+            role: 'STUDENT',
+            status: 'PENDING',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+        return;
+      }
+
       const batch = writeBatch(db);
       batch.update(enrollRef, {
         displayName,
@@ -412,22 +474,30 @@ export async function requestToJoinChamber(params: {
         status: 'PENDING',
         updatedAt: serverTimestamp(),
       });
-      batch.set(
-        pointerRef,
-        {
+      if (existingPointer.exists()) {
+        batch.update(pointerRef, {
+          title: safeTitle,
+          tutorName: cleanTutorName,
+          cefrLevel: safeCefrLevel,
+          languageMode: safeLanguageMode,
+          role: 'STUDENT',
+          status: 'PENDING',
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(pointerRef, {
           chamberId,
-          title: preview.title,
-          tutorName: preview.tutorName,
-          cefrLevel: safeCefr(preview.cefrLevel),
-          languageMode: preview.languageMode,
-          joinCode: preview.joinCode,
+          title: safeTitle,
+          tutorName: cleanTutorName,
+          cefrLevel: safeCefrLevel,
+          languageMode: safeLanguageMode,
+          joinCode: safeJoinCode,
           role: 'STUDENT',
           status: 'PENDING',
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
+        });
+      }
       await batch.commit();
       return;
     }
@@ -445,18 +515,30 @@ export async function requestToJoinChamber(params: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    batch.set(pointerRef, {
-      chamberId,
-      title: preview.title,
-      tutorName: preview.tutorName,
-      cefrLevel: safeCefr(preview.cefrLevel),
-      languageMode: preview.languageMode,
-      joinCode: preview.joinCode,
-      role: 'STUDENT',
-      status: 'PENDING',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    if (existingPointer.exists()) {
+      batch.update(pointerRef, {
+        title: safeTitle,
+        tutorName: cleanTutorName,
+        cefrLevel: safeCefrLevel,
+        languageMode: safeLanguageMode,
+        role: 'STUDENT',
+        status: 'PENDING',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(pointerRef, {
+        chamberId,
+        title: safeTitle,
+        tutorName: cleanTutorName,
+        cefrLevel: safeCefrLevel,
+        languageMode: safeLanguageMode,
+        joinCode: safeJoinCode,
+        role: 'STUDENT',
+        status: 'PENDING',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `tutor_chambers/${chamberId}/enrollments/${uid}`);
@@ -483,13 +565,15 @@ export function subscribeMyEnrollment(
   chamberId: string,
   uid: string,
   onData: (row: TutorEnrollment | null) => void,
+  onError?: (err: unknown) => void,
 ): () => void {
   return onSnapshot(
     doc(db, 'tutor_chambers', chamberId, 'enrollments', uid),
     (snap) => {
       onData(snap.exists() ? mapEnrollment(snap.data()) : null);
     },
-    () => {
+    (err) => {
+      onError?.(err);
       onData(null);
     },
   );
@@ -514,24 +598,32 @@ export async function reviewChamberEnrollment(params: {
       : 0;
 
   try {
+    const pointerSnap = await getDoc(pointerRef).catch(() => null);
+    const cleanTitle = String(chamber.title || 'Chamber').trim().slice(0, 80);
+    const safeTitle = cleanTitle.length >= 2 ? cleanTitle : 'Chamber';
+    const safeTutorName = String(chamber.ownerName || 'Tutor').trim().slice(0, 50) || 'Tutor';
+    const safeMemberCount = Math.max(1, Math.min(500, Math.round((Number(chamber.memberCount) || 1) + countDelta)));
+
     const batch = writeBatch(db);
     batch.update(enrollRef, {
       status: nextStatus,
       role: nextRole,
       updatedAt: serverTimestamp(),
     });
-    batch.update(pointerRef, {
-      status: nextStatus,
-      role: nextRole,
-      title: chamber.title,
-      tutorName: chamber.ownerName,
-      cefrLevel: safeCefr(chamber.cefrLevel),
-      languageMode: chamber.languageMode,
-      updatedAt: serverTimestamp(),
-    });
+    if (pointerSnap && pointerSnap.exists()) {
+      batch.update(pointerRef, {
+        status: nextStatus,
+        role: nextRole,
+        title: safeTitle,
+        tutorName: safeTutorName,
+        cefrLevel: safeCefr(chamber.cefrLevel),
+        languageMode: chamber.languageMode,
+        updatedAt: serverTimestamp(),
+      });
+    }
     if (countDelta !== 0) {
       batch.update(chamberRef, {
-        memberCount: Math.max(1, chamber.memberCount + countDelta),
+        memberCount: safeMemberCount,
         updatedAt: serverTimestamp(),
       });
     }
@@ -542,9 +634,22 @@ export async function reviewChamberEnrollment(params: {
 }
 
 export async function leaveChamber(chamberId: string, uid: string): Promise<void> {
+  const isNotFound = (err: unknown): boolean => {
+    if (!err || typeof err !== 'object') return false;
+    const code = String((err as { code?: unknown }).code || '').toLowerCase();
+    return code.includes('not-found');
+  };
   try {
-    await deleteDoc(doc(db, 'tutor_chambers', chamberId, 'enrollments', uid));
-    await deleteDoc(doc(db, 'users', uid, 'tutor_memberships', chamberId));
+    const [enrollRes, pointerRes] = await Promise.allSettled([
+      deleteDoc(doc(db, 'tutor_chambers', chamberId, 'enrollments', uid)),
+      deleteDoc(doc(db, 'users', uid, 'tutor_memberships', chamberId)),
+    ]);
+    if (enrollRes.status === 'rejected' && !isNotFound(enrollRes.reason)) {
+      throw enrollRes.reason;
+    }
+    if (pointerRes.status === 'rejected' && !isNotFound(pointerRes.reason)) {
+      throw pointerRes.reason;
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `users/${uid}/tutor_memberships/${chamberId}`);
   }
@@ -634,6 +739,7 @@ export function subscribeChamberLessons(
   chamberId: string,
   isManager: boolean,
   onData: (lessons: TutorLesson[]) => void,
+  onError?: (err: unknown) => void,
 ): () => void {
   const baseCol = collection(db, 'tutor_chambers', chamberId, 'lessons');
   const q = isManager
@@ -647,8 +753,8 @@ export function subscribeChamberLessons(
         .sort((a, b) => a.orderIndex - b.orderIndex || (b.createdAtMs || 0) - (a.createdAtMs || 0));
       onData(list);
     },
-    () => {
-      onData([]);
+    (err) => {
+      onError?.(err);
     },
   );
 }
@@ -779,6 +885,7 @@ export function subscribeChamberQuizzes(
   chamberId: string,
   isManager: boolean,
   onData: (quizzes: TutorQuiz[]) => void,
+  onError?: (err: unknown) => void,
 ): () => void {
   const baseCol = collection(db, 'tutor_chambers', chamberId, 'quizzes');
   const q = isManager
@@ -792,8 +899,8 @@ export function subscribeChamberQuizzes(
         .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
       onData(list);
     },
-    () => {
-      onData([]);
+    (err) => {
+      onError?.(err);
     },
   );
 }
@@ -929,14 +1036,15 @@ function mapStudentRecord(id: string, d: Record<string, any>): TutorStudentRecor
 export function subscribeChamberStudentRecords(
   chamberId: string,
   onData: (records: TutorStudentRecord[]) => void,
+  onError?: (err: unknown) => void,
 ): () => void {
   return onSnapshot(
     query(collection(db, 'tutor_chambers', chamberId, 'student_records'), limit(200)),
     (snap) => {
       onData(snap.docs.map((d) => mapStudentRecord(d.id, d.data())));
     },
-    () => {
-      onData([]);
+    (err) => {
+      onError?.(err);
     },
   );
 }
@@ -945,14 +1053,15 @@ export function subscribeMyStudentRecord(
   chamberId: string,
   studentUid: string,
   onData: (record: TutorStudentRecord | null) => void,
+  onError?: (err: unknown) => void,
 ): () => void {
   return onSnapshot(
     doc(db, 'tutor_chambers', chamberId, 'student_records', studentUid),
     (snap) => {
       onData(snap.exists() ? mapStudentRecord(snap.id, snap.data()) : null);
     },
-    () => {
-      onData(null);
+    (err) => {
+      onError?.(err);
     },
   );
 }
@@ -1079,6 +1188,7 @@ export function subscribeChamberRoleplays(
   chamberId: string,
   isManager: boolean,
   onData: (roleplays: TutorRoleplay[]) => void,
+  onError?: (err: unknown) => void,
 ): () => void {
   const baseCol = collection(db, 'tutor_chambers', chamberId, 'roleplays');
   const q = isManager
@@ -1092,8 +1202,8 @@ export function subscribeChamberRoleplays(
         .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
       onData(list);
     },
-    () => {
-      onData([]);
+    (err) => {
+      onError?.(err);
     },
   );
 }
@@ -1250,6 +1360,7 @@ export function subscribeQuizSubmissions(
   uid: string,
   isManager: boolean,
   onData: (rows: TutorQuizSubmission[]) => void,
+  onError?: (err: unknown) => void,
 ): () => void {
   const baseCol = collection(db, 'tutor_chambers', chamberId, 'quiz_submissions');
   const q = isManager
@@ -1263,8 +1374,8 @@ export function subscribeQuizSubmissions(
         .sort((a, b) => b.submittedAtMs - a.submittedAtMs);
       onData(list);
     },
-    () => {
-      onData([]);
+    (err) => {
+      onError?.(err);
     },
   );
 }
@@ -1308,6 +1419,7 @@ export async function submitChamberQuizAttempt(params: {
 export function subscribeLiveSessions(
   chamberId: string,
   onData: (sessions: TutorLiveSession[]) => void,
+  onError?: (err: unknown) => void,
 ): () => void {
   return onSnapshot(
     query(collection(db, 'tutor_chambers', chamberId, 'live_sessions'), limit(50)),
@@ -1317,8 +1429,8 @@ export function subscribeLiveSessions(
         .sort((a, b) => b.startedAtMs - a.startedAtMs);
       onData(list);
     },
-    () => {
-      onData([]);
+    (err) => {
+      onError?.(err);
     },
   );
 }
@@ -1471,27 +1583,54 @@ export async function startServerLiveSession(params: {
   channelName?: string;
   uid?: string;
   token?: string | null;
+  code?: string;
   message?: string;
   error?: string;
 }> {
-  const idToken = await getCurrentIdToken();
-  const res = await fetch('/api/tutor/session/start', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: JSON.stringify(params),
-  });
-  return (await res.json()) as {
-    audioConfigured: boolean;
+  const send = async (forceRefresh: boolean) => {
+    const idToken = await getCurrentIdToken(forceRefresh);
+    return fetch('/api/tutor/session/start', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(params),
+    });
+  };
+
+  let res = await send(false);
+  if (res.status === 401) {
+    res = await send(true);
+  }
+  const data = await parseJsonSafe<{
+    audioConfigured?: boolean;
     provider?: string;
     appId?: string;
     channelName?: string;
     uid?: string;
     token?: string | null;
+    code?: string;
     message?: string;
     error?: string;
+  }>(res);
+  if (!res.ok) {
+    return {
+      audioConfigured: false,
+      code: data?.code || `HTTP_${res.status}`,
+      error: data?.error || data?.message || `Request failed (${res.status})`,
+    };
+  }
+  return {
+    audioConfigured: Boolean(data?.audioConfigured),
+    provider: data?.provider,
+    appId: data?.appId,
+    channelName: data?.channelName,
+    uid: data?.uid,
+    token: data?.token,
+    code: data?.code,
+    message: data?.message,
+    error: data?.error,
   };
 }
 
@@ -1508,17 +1647,24 @@ export async function fetchAudioJoinToken(params: {
   code?: string;
   error?: string;
 }> {
-  const idToken = await getCurrentIdToken();
-  const res = await fetch('/api/tutor/session/token', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: JSON.stringify(params),
-  });
-  return (await res.json()) as {
-    audioConfigured: boolean;
+  const send = async (forceRefresh: boolean) => {
+    const idToken = await getCurrentIdToken(forceRefresh);
+    return fetch('/api/tutor/session/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(params),
+    });
+  };
+
+  let res = await send(false);
+  if (res.status === 401) {
+    res = await send(true);
+  }
+  const data = await parseJsonSafe<{
+    audioConfigured?: boolean;
     provider?: string;
     appId?: string;
     channelName?: string;
@@ -1526,6 +1672,23 @@ export async function fetchAudioJoinToken(params: {
     token?: string | null;
     code?: string;
     error?: string;
+  }>(res);
+  if (!res.ok) {
+    return {
+      audioConfigured: false,
+      code: data?.code || (res.status === 503 ? 'AUDIO_NOT_CONFIGURED' : `HTTP_${res.status}`),
+      error: data?.error || `Audio token request failed (${res.status})`,
+    };
+  }
+  return {
+    audioConfigured: Boolean(data?.audioConfigured),
+    provider: data?.provider,
+    appId: data?.appId,
+    channelName: data?.channelName,
+    uid: data?.uid,
+    token: data?.token,
+    code: data?.code,
+    error: data?.error,
   };
 }
 
@@ -1595,6 +1758,7 @@ export function subscribeChamberGames(
   chamberId: string,
   isManager: boolean,
   onData: (games: TutorGamePack[]) => void,
+  onError?: (err: unknown) => void,
 ): () => void {
   const colRef = collection(db, 'tutor_chambers', chamberId, 'games');
   const q = isManager
@@ -1608,8 +1772,8 @@ export function subscribeChamberGames(
         .sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0));
       onData(list);
     },
-    () => {
-      onData([]);
+    (err) => {
+      onError?.(err);
     },
   );
 }
@@ -1682,6 +1846,7 @@ export async function deleteChamberGame(chamberId: string, gameId: string): Prom
 export function subscribeChamberGameScores(
   chamberId: string,
   onData: (scores: TutorGameScore[]) => void,
+  onError?: (err: unknown) => void,
 ): () => void {
   const q = query(collection(db, 'tutor_chambers', chamberId, 'game_scores'), limit(250));
   return onSnapshot(
@@ -1692,8 +1857,8 @@ export function subscribeChamberGameScores(
         .sort((a, b) => b.playedAtMs - a.playedAtMs);
       onData(list);
     },
-    () => {
-      onData([]);
+    (err) => {
+      onError?.(err);
     },
   );
 }
@@ -1732,6 +1897,192 @@ export async function submitChamberGameScore(params: {
   }
 }
 
+export async function recordLiveSessionAttendance(params: {
+  chamberId: string;
+  tutorUid: string;
+  roster: TutorEnrollment[];
+  existingRecords: TutorStudentRecord[];
+  attendeeUids: Iterable<string>;
+  sessionEndedAtMs: number;
+}): Promise<{ updatedCount: number; updatedNames: string[] }> {
+  const targets = computeAttendanceUpdateTargets({
+    roster: params.roster,
+    existingRecords: params.existingRecords,
+    attendeeUids: params.attendeeUids,
+  });
+  if (targets.length === 0) {
+    return { updatedCount: 0, updatedNames: [] };
+  }
+
+  const chunkSize = 400;
+  const endedAt = Math.max(0, Math.round(params.sessionEndedAtMs || Date.now()));
+  try {
+    for (let i = 0; i < targets.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      for (const target of targets.slice(i, i + chunkSize)) {
+        const ref = doc(db, 'tutor_chambers', params.chamberId, 'student_records', target.studentUid);
+        if (target.existingRecord) {
+          batch.update(ref, {
+            tutorUid: params.tutorUid,
+            studentName: target.studentName,
+            attendanceCount: target.nextAttendanceCount,
+            completedLessonIds: target.completedLessonIds,
+            lastSessionAtMs: endedAt,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(ref, {
+            chamberId: params.chamberId,
+            tutorUid: params.tutorUid,
+            studentUid: target.studentUid,
+            studentName: target.studentName,
+            tutorNotes: '',
+            statusTag: 'NEW',
+            attendanceCount: target.nextAttendanceCount,
+            completedLessonIds: target.completedLessonIds,
+            quizAttemptsCount: 0,
+            avgQuizAccuracyPct: null,
+            bestQuizAccuracyPct: null,
+            assignedRoleplayRoles: [],
+            lastSessionAtMs: endedAt,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
+    }
+    return {
+      updatedCount: targets.length,
+      updatedNames: targets.map((t) => t.studentName),
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `tutor_chambers/${params.chamberId}/student_records`);
+  }
+}
+
+export async function generateChamberStarterPack(params: {
+  topic: string;
+  notes?: string;
+  cefrLevel: string;
+  languageMode: TutorLanguageMode;
+  gameKind: TutorGameKind;
+}): Promise<TutorStarterPackDraft> {
+  const topic = params.topic.trim().slice(0, 140);
+  if (topic.length < 2) {
+    throw new Error('Enter a lesson topic (at least 2 characters).');
+  }
+  const res = await fetch('/api/ai/chamber-starter-pack', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      topic,
+      notes: (params.notes || '').trim().slice(0, 1200),
+      cefrLevel: params.cefrLevel,
+      languageMode: params.languageMode,
+      gameKind: params.gameKind,
+    }),
+  });
+
+  const data = (await res.json().catch(() => ({}))) as {
+    pack?: unknown;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(data.error || `Failed to generate starter pack (${res.status}).`);
+  }
+
+  const clean = sanitizeStarterPack(data.pack ?? data, {
+    topic,
+    languageMode: params.languageMode,
+    cefrLevel: params.cefrLevel,
+    preferredGameKind: params.gameKind,
+  });
+  if (!clean) {
+    throw new Error('Generated starter pack was incomplete. Please try again.');
+  }
+  return clean;
+}
+
+export async function saveChamberStarterPack(params: {
+  chamberId: string;
+  authorUid: string;
+  pack: TutorStarterPackDraft;
+  nextOrderIndex: number;
+}): Promise<{ lessonId: string; quizId: string; gameId: string }> {
+  const lessonId = makeDocId('lsn');
+  const quizId = makeDocId('qz');
+  const gameId = makeDocId('gm');
+
+  const lessonRef = doc(db, 'tutor_chambers', params.chamberId, 'lessons', lessonId);
+  const quizRef = doc(db, 'tutor_chambers', params.chamberId, 'quizzes', quizId);
+  const gameRef = doc(db, 'tutor_chambers', params.chamberId, 'games', gameId);
+
+  const safeVocab = params.pack.lesson.vocab
+    .filter((v) => v.term.trim())
+    .slice(0, 40)
+    .map((v) => ({
+      term: v.term.trim().slice(0, 60),
+      meaningAr: String(v.meaningAr || '').trim().slice(0, 80),
+      example: String(v.example || '').trim().slice(0, 180),
+    }));
+
+  const safePairs = sanitizeGamePairs(params.pack.game.pairs);
+  if (safePairs.length < 2) {
+    throw new Error('Generated game needs at least 2 valid word/clue pairs.');
+  }
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(lessonRef, {
+      chamberId: params.chamberId,
+      authorUid: params.authorUid,
+      title: params.pack.lesson.title.trim().slice(0, 100) || 'Starter Lesson',
+      summary: params.pack.lesson.summary.trim().slice(0, 300),
+      bodyEn: params.pack.lesson.bodyEn.trim().slice(0, 8000),
+      bodyAr: params.pack.lesson.bodyAr.trim().slice(0, 8000),
+      vocab: safeVocab,
+      resourceUrl: '',
+      boardSnapshotJson: '',
+      status: 'DRAFT',
+      orderIndex: Math.max(0, Math.min(500, Math.round(params.nextOrderIndex))),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(quizRef, {
+      chamberId: params.chamberId,
+      authorUid: params.authorUid,
+      title: params.pack.quiz.title.trim().slice(0, 80) || 'Starter Quiz',
+      topic: params.pack.quiz.topic.trim().slice(0, 60),
+      cefrLevel: safeCefr(params.pack.quiz.cefrLevel),
+      language: params.pack.quiz.language === 'AR' ? 'AR' : 'EN',
+      dueDateKey: '',
+      maxAttempts: 3,
+      linkedLessonId: lessonId,
+      status: 'DRAFT',
+      questions: params.pack.quiz.questions.slice(0, 60),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(gameRef, {
+      chamberId: params.chamberId,
+      authorUid: params.authorUid,
+      title: params.pack.game.title.trim().slice(0, 80) || 'Starter Game',
+      gameKind: isValidTutorGameKind(params.pack.game.gameKind) ? params.pack.game.gameKind : 'VOCAB_MATCH',
+      language: params.pack.game.language,
+      linkedLessonId: lessonId,
+      pairs: safePairs,
+      timeLimitSec: clampGameTimeLimit(params.pack.game.timeLimitSec),
+      status: 'DRAFT',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+    return { lessonId, quizId, gameId };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `tutor_chambers/${params.chamberId}/starter_pack`);
+  }
+}
+
 // Keep unused import check clean
 void increment;
-

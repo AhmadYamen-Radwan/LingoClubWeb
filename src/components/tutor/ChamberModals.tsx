@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { X, Search, Radio, Trash2 } from 'lucide-react';
 import type { TutorJoinCodePreview, TutorLanguageMode } from '../../types/tutor';
 import { CEFR_LEVELS } from '../../utils/constants';
-import { isValidJoinCode, normalizeJoinCode } from '../../utils/tutorChamber';
+import { formatTutorChamberError, isValidJoinCode, normalizeJoinCode } from '../../utils/tutorChamber';
 import { lookupJoinCode } from '../../services/tutorChamberService';
 import { getTutorCopy } from './tutorCopy';
 
@@ -192,16 +192,26 @@ export const JoinChamberModal: React.FC<{
       } else {
         setPreview(found);
       }
-    } catch {
-      setError(isArabic ? 'تعذّر التحقق من الرمز الآن.' : 'Could not verify that code right now.');
+    } catch (err) {
+      setError(
+        formatTutorChamberError(
+          err,
+          isArabic,
+          isArabic ? 'تعذّر التحقق من الرمز الآن.' : 'Could not verify that code right now.',
+        ),
+      );
     } finally {
       setLookingUp(false);
     }
   };
 
   useEffect(() => {
-    if (isValidJoinCode(initialCode)) {
-      void runLookup(initialCode);
+    const clean = normalizeJoinCode(initialCode);
+    if (clean) {
+      setCode(clean);
+    }
+    if (isValidJoinCode(clean)) {
+      void runLookup(clean);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialCode]);
@@ -214,7 +224,13 @@ export const JoinChamberModal: React.FC<{
       await onRequestJoin(preview, note.trim());
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send join request.');
+      setError(
+        formatTutorChamberError(
+          err,
+          isArabic,
+          isArabic ? 'تعذّر إرسال طلب الانضمام.' : 'Unable to send join request.',
+        ),
+      );
     } finally {
       setSubmitting(false);
     }
