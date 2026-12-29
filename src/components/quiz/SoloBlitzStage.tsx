@@ -258,7 +258,7 @@ export const SoloBlitzStage: React.FC<SoloBlitzStageProps> = ({
           <span className={`quiz-type-badge ${meta.badgeClass} ${isArabic ? 'arabic-text' : ''}`}>
             {meta.icon} {isArabic ? ARABIC_TYPE_LABELS[qType] : meta.label}
           </span>
-          <CefrBadge level={soloRun.quiz.cefrLevel} />
+          {soloRun.quiz.language !== 'AR' ? <CefrBadge level={soloRun.quiz.cefrLevel} /> : null}
           {soloRun.quiz.isOfflineFallback ? (
             <span className={`badge-pill card-soft-amber ${isArabic ? 'arabic-text' : ''}`}>
               {tr('Offline Draft Mode', 'وضع المسودة دون اتصال')}

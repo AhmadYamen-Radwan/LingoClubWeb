@@ -22,6 +22,10 @@ import type {
   TutorContentStatus,
   TutorEnrollment,
   TutorEnrollmentStatus,
+  TutorGameKind,
+  TutorGamePack,
+  TutorGamePair,
+  TutorGameScore,
   TutorJoinCodePreview,
   TutorLanguageMode,
   TutorLesson,
@@ -30,13 +34,26 @@ import type {
   TutorMembershipPointer,
   TutorQuiz,
   TutorQuizSubmission,
+  TutorRoleplay,
+  TutorRoleplayAssignmentEntry,
+  TutorRoleplayLine,
+  TutorRoleplayRole,
+  TutorStudentRecord,
+  TutorStudentRecordStatus,
   TutorVocabItem,
 } from '../types/tutor';
+import {
+  clampGameTimeLimit,
+  isValidTutorGameKind,
+  sanitizeGamePairs,
+} from '../utils/chamberGames';
 import {
   generateJoinCode,
   isValidJoinCode,
   normalizeJoinCode,
   sanitizeLessonResourceUrl,
+  sanitizeRoleplayAssignments,
+  sanitizeTutorRoleplayDraft,
   validateChamberInput,
 } from '../utils/tutorChamber';
 
@@ -533,6 +550,86 @@ export async function leaveChamber(chamberId: string, uid: string): Promise<void
   }
 }
 
+async function deleteDocRefsInChunks(refs: Array<ReturnType<typeof doc>>): Promise<void> {
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < refs.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    const slice = refs.slice(i, i + CHUNK_SIZE);
+    for (const ref of slice) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+}
+
+/**
+ * Permanently delete a Tutor Chamber owned by the signed-in tutor.
+ * Deletes child subcollections and member pointers FIRST while the parent
+ * chamber document still exists so `isTutorChamberOwner(chamberId)` passes,
+ * then deletes the join code and chamber document last.
+ */
+export async function deleteTutorChamber(params: {
+  chamberId: string;
+  ownerUid: string;
+  joinCode?: string;
+}): Promise<void> {
+  const { chamberId, ownerUid } = params;
+  const normalizedCode = normalizeJoinCode(params.joinCode || '');
+
+  try {
+    // 1. Gather child docs while parent chamber exists for owner rule checks
+    const subNames = [
+      'lessons',
+      'quizzes',
+      'quiz_submissions',
+      'live_sessions',
+      'roleplays',
+      'student_records',
+      'games',
+      'game_scores',
+    ] as const;
+
+    const [enrollSnap, ...subSnaps] = await Promise.all([
+      getDocs(query(collection(db, 'tutor_chambers', chamberId, 'enrollments'), limit(500))),
+      ...subNames.map((sub) =>
+        getDocs(query(collection(db, 'tutor_chambers', chamberId, sub), limit(500))),
+      ),
+    ]);
+
+    // 2. Delete member pointers first (best effort per user doc in case one already left)
+    const memberUids = new Set<string>([ownerUid]);
+    for (const d of enrollSnap.docs) {
+      const uid = String(d.data()?.memberUid || d.id || '').trim();
+      if (uid) memberUids.add(uid);
+    }
+    await Promise.allSettled(
+      Array.from(memberUids).map((uid) =>
+        deleteDoc(doc(db, 'users', uid, 'tutor_memberships', chamberId)),
+      ),
+    );
+
+    // 3. Delete all subcollection documents and enrollment records
+    const childRefs: Array<ReturnType<typeof doc>> = [];
+    for (const snap of subSnaps) {
+      for (const d of snap.docs) childRefs.push(d.ref);
+    }
+    for (const d of enrollSnap.docs) childRefs.push(d.ref);
+    if (childRefs.length > 0) {
+      await deleteDocRefsInChunks(childRefs);
+    }
+
+    // 4. Delete join code lookup (if valid) and chamber document last
+    const finalBatch = writeBatch(db);
+    if (isValidJoinCode(normalizedCode)) {
+      finalBatch.delete(doc(db, 'tutor_join_codes', normalizedCode));
+    }
+    finalBatch.delete(doc(db, 'tutor_chambers', chamberId));
+    await finalBatch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `tutor_chambers/${chamberId}`);
+  }
+}
+
 export function subscribeChamberLessons(
   chamberId: string,
   isManager: boolean,
@@ -632,6 +729,26 @@ export async function deleteChamberLesson(chamberId: string, lessonId: string): 
     await deleteDoc(doc(db, 'tutor_chambers', chamberId, 'lessons', lessonId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `tutor_chambers/${chamberId}/lessons/${lessonId}`);
+  }
+
+  // Best-effort unlink any quizzes pointing to this removed lesson
+  try {
+    const linkedSnap = await getDocs(
+      query(
+        collection(db, 'tutor_chambers', chamberId, 'quizzes'),
+        where('linkedLessonId', '==', lessonId),
+        limit(100),
+      ),
+    );
+    if (!linkedSnap.empty) {
+      const batch = writeBatch(db);
+      for (const d of linkedSnap.docs) {
+        batch.update(d.ref, { linkedLessonId: '', updatedAt: serverTimestamp() });
+      }
+      await batch.commit();
+    }
+  } catch {
+    // Non-fatal; UI already handles unlinked lesson IDs cleanly
   }
 }
 
@@ -736,6 +853,395 @@ export async function deleteChamberQuiz(chamberId: string, quizId: string): Prom
     await deleteDoc(doc(db, 'tutor_chambers', chamberId, 'quizzes', quizId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `tutor_chambers/${chamberId}/quizzes/${quizId}`);
+  }
+}
+
+function mapAssignedMap(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const rk = String(k || '').trim().slice(0, 48);
+    const rv = String(v || '').trim().slice(0, 128);
+    if (rk && rv) out[rk] = rv;
+  }
+  return out;
+}
+
+function mapRoleplay(id: string, d: Record<string, any>): TutorRoleplay {
+  return {
+    id,
+    chamberId: String(d.chamberId || ''),
+    authorUid: String(d.authorUid || ''),
+    title: String(d.title || 'Roleplay'),
+    goal: String(d.goal || ''),
+    language: (d.language === 'AR' || d.language === 'EN' ? d.language : 'BILINGUAL') as TutorLanguageMode,
+    roles: Array.isArray(d.roles) ? (d.roles as TutorRoleplayRole[]) : [],
+    lines: Array.isArray(d.lines) ? (d.lines as TutorRoleplayLine[]) : [],
+    plotTwists: Array.isArray(d.plotTwists) ? d.plotTwists.map(String) : [],
+    assignedStudents: mapAssignedMap(d.assignedStudents),
+    status: d.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT',
+    createdAtMs: tsToMs(d.createdAt),
+    updatedAtMs: tsToMs(d.updatedAt),
+  };
+}
+
+function mapStudentRecord(id: string, d: Record<string, any>): TutorStudentRecord {
+  const validStatuses = new Set<TutorStudentRecordStatus>(['NEW', 'ON_TRACK', 'STAR', 'NEEDS_SUPPORT']);
+  const rawStatus = String(d.statusTag || 'NEW') as TutorStudentRecordStatus;
+  const rawRoles = Array.isArray(d.assignedRoleplayRoles) ? d.assignedRoleplayRoles : [];
+  const assignedRoleplayRoles: TutorRoleplayAssignmentEntry[] = rawRoles
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .map((entry) => ({
+      roleplayId: String(entry.roleplayId || '').slice(0, 80),
+      roleplayTitle: String(entry.roleplayTitle || '').slice(0, 90),
+      roleId: String(entry.roleId || '').slice(0, 48),
+      roleName: String(entry.roleName || '').slice(0, 48),
+      assignedAtMs: Number(entry.assignedAtMs) || 0,
+    }))
+    .filter((entry) => entry.roleplayId && entry.roleId)
+    .slice(0, 50);
+  return {
+    id,
+    chamberId: String(d.chamberId || ''),
+    tutorUid: String(d.tutorUid || ''),
+    studentUid: String(d.studentUid || id),
+    studentName: String(d.studentName || 'Student'),
+    tutorNotes: String(d.tutorNotes || ''),
+    statusTag: validStatuses.has(rawStatus) ? rawStatus : 'NEW',
+    attendanceCount: Math.max(0, Math.min(2000, Math.round(Number(d.attendanceCount) || 0))),
+    completedLessonIds: Array.isArray(d.completedLessonIds) ? d.completedLessonIds.map(String).slice(0, 100) : [],
+    quizAttemptsCount: Math.max(0, Math.round(Number(d.quizAttemptsCount) || 0)),
+    avgQuizAccuracyPct:
+      d.avgQuizAccuracyPct === null || d.avgQuizAccuracyPct === undefined
+        ? null
+        : Math.max(0, Math.min(100, Math.round(Number(d.avgQuizAccuracyPct) || 0))),
+    bestQuizAccuracyPct:
+      d.bestQuizAccuracyPct === null || d.bestQuizAccuracyPct === undefined
+        ? null
+        : Math.max(0, Math.min(100, Math.round(Number(d.bestQuizAccuracyPct) || 0))),
+    assignedRoleplayRoles,
+    lastSessionAtMs: Number(d.lastSessionAtMs) || 0,
+    createdAtMs: tsToMs(d.createdAt),
+    updatedAtMs: tsToMs(d.updatedAt),
+  };
+}
+
+export function subscribeChamberStudentRecords(
+  chamberId: string,
+  onData: (records: TutorStudentRecord[]) => void,
+): () => void {
+  return onSnapshot(
+    query(collection(db, 'tutor_chambers', chamberId, 'student_records'), limit(200)),
+    (snap) => {
+      onData(snap.docs.map((d) => mapStudentRecord(d.id, d.data())));
+    },
+    () => {
+      onData([]);
+    },
+  );
+}
+
+export function subscribeMyStudentRecord(
+  chamberId: string,
+  studentUid: string,
+  onData: (record: TutorStudentRecord | null) => void,
+): () => void {
+  return onSnapshot(
+    doc(db, 'tutor_chambers', chamberId, 'student_records', studentUid),
+    (snap) => {
+      onData(snap.exists() ? mapStudentRecord(snap.id, snap.data()) : null);
+    },
+    () => {
+      onData(null);
+    },
+  );
+}
+
+export async function upsertTutorStudentRecord(params: {
+  chamberId: string;
+  tutorUid: string;
+  studentUid: string;
+  studentName: string;
+  existing?: TutorStudentRecord | null;
+  tutorNotes?: string;
+  statusTag?: TutorStudentRecordStatus;
+  attendanceCount?: number;
+  completedLessonIds?: string[];
+  quizAttemptsCount?: number;
+  avgQuizAccuracyPct?: number | null;
+  bestQuizAccuracyPct?: number | null;
+  assignedRoleplayRoles?: TutorRoleplayAssignmentEntry[];
+  lastSessionAtMs?: number;
+}): Promise<void> {
+  const ref = doc(db, 'tutor_chambers', params.chamberId, 'student_records', params.studentUid);
+  const existing = params.existing;
+  const studentName = (params.studentName || existing?.studentName || 'Student').trim().slice(0, 60) || 'Student';
+  const payload = {
+    chamberId: params.chamberId,
+    tutorUid: params.tutorUid.slice(0, 128),
+    studentUid: params.studentUid,
+    studentName,
+    tutorNotes: String(params.tutorNotes ?? existing?.tutorNotes ?? '').slice(0, 2000),
+    statusTag: params.statusTag ?? existing?.statusTag ?? 'NEW',
+    attendanceCount: Math.max(
+      0,
+      Math.min(2000, Math.round(params.attendanceCount ?? existing?.attendanceCount ?? 0)),
+    ),
+    completedLessonIds: Array.from(
+      new Set(params.completedLessonIds ?? existing?.completedLessonIds ?? []),
+    ).slice(0, 100),
+    quizAttemptsCount: Math.max(
+      0,
+      Math.min(5000, Math.round(params.quizAttemptsCount ?? existing?.quizAttemptsCount ?? 0)),
+    ),
+    avgQuizAccuracyPct:
+      params.avgQuizAccuracyPct !== undefined
+        ? params.avgQuizAccuracyPct === null
+          ? null
+          : Math.max(0, Math.min(100, Math.round(params.avgQuizAccuracyPct)))
+        : existing?.avgQuizAccuracyPct ?? null,
+    bestQuizAccuracyPct:
+      params.bestQuizAccuracyPct !== undefined
+        ? params.bestQuizAccuracyPct === null
+          ? null
+          : Math.max(0, Math.min(100, Math.round(params.bestQuizAccuracyPct)))
+        : existing?.bestQuizAccuracyPct ?? null,
+    assignedRoleplayRoles: (params.assignedRoleplayRoles ?? existing?.assignedRoleplayRoles ?? []).slice(0, 50),
+    lastSessionAtMs: Math.max(0, Math.round(params.lastSessionAtMs ?? existing?.lastSessionAtMs ?? 0)),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (existing) {
+      await updateDoc(ref, {
+        tutorUid: payload.tutorUid,
+        studentName: payload.studentName,
+        tutorNotes: payload.tutorNotes,
+        statusTag: payload.statusTag,
+        attendanceCount: payload.attendanceCount,
+        completedLessonIds: payload.completedLessonIds,
+        quizAttemptsCount: payload.quizAttemptsCount,
+        avgQuizAccuracyPct: payload.avgQuizAccuracyPct,
+        bestQuizAccuracyPct: payload.bestQuizAccuracyPct,
+        assignedRoleplayRoles: payload.assignedRoleplayRoles,
+        lastSessionAtMs: payload.lastSessionAtMs,
+        updatedAt: payload.updatedAt,
+      });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      existing ? OperationType.UPDATE : OperationType.CREATE,
+      `tutor_chambers/${params.chamberId}/student_records/${params.studentUid}`,
+    );
+  }
+}
+
+export async function toggleChamberLessonStatus(
+  chamberId: string,
+  lessonId: string,
+  nextStatus: TutorContentStatus,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'tutor_chambers', chamberId, 'lessons', lessonId), {
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `tutor_chambers/${chamberId}/lessons/${lessonId}`);
+  }
+}
+
+export async function reorderChamberLessons(
+  chamberId: string,
+  orderedLessons: Array<{ id: string; orderIndex: number }>,
+): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    for (const item of orderedLessons.slice(0, 100)) {
+      batch.update(doc(db, 'tutor_chambers', chamberId, 'lessons', item.id), {
+        orderIndex: Math.max(0, Math.min(500, Math.round(item.orderIndex))),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `tutor_chambers/${chamberId}/lessons`);
+  }
+}
+
+export function subscribeChamberRoleplays(
+  chamberId: string,
+  isManager: boolean,
+  onData: (roleplays: TutorRoleplay[]) => void,
+): () => void {
+  const baseCol = collection(db, 'tutor_chambers', chamberId, 'roleplays');
+  const q = isManager
+    ? query(baseCol, limit(100))
+    : query(baseCol, where('status', '==', 'PUBLISHED'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapRoleplay(d.id, d.data()))
+        .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    () => {
+      onData([]);
+    },
+  );
+}
+
+export async function saveChamberRoleplay(params: {
+  chamberId: string;
+  authorUid: string;
+  roleplayId?: string;
+  title: string;
+  goal: string;
+  language: TutorLanguageMode;
+  roles: TutorRoleplayRole[];
+  lines: TutorRoleplayLine[];
+  plotTwists: string[];
+  assignedStudents?: Record<string, string>;
+  status: TutorContentStatus;
+}): Promise<string> {
+  const checked = sanitizeTutorRoleplayDraft({
+    id: params.roleplayId,
+    title: params.title,
+    goal: params.goal,
+    language: params.language,
+    roles: params.roles,
+    lines: params.lines,
+    plotTwists: params.plotTwists,
+  });
+  if (!checked.ok) throw new Error(checked.error);
+  const rp = checked.roleplay;
+  const cleanAssigned = sanitizeRoleplayAssignments(rp.roles, params.assignedStudents);
+  const isEdit = Boolean(params.roleplayId);
+  const id = params.roleplayId || makeDocId('rp');
+  const ref = doc(db, 'tutor_chambers', params.chamberId, 'roleplays', id);
+  const payload = {
+    title: rp.title,
+    goal: rp.goal,
+    language: rp.language,
+    roles: rp.roles,
+    lines: rp.lines,
+    plotTwists: rp.plotTwists,
+    assignedStudents: cleanAssigned,
+    status: params.status,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    if (isEdit) {
+      await updateDoc(ref, payload);
+    } else {
+      await setDoc(ref, {
+        chamberId: params.chamberId,
+        authorUid: params.authorUid,
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, isEdit ? OperationType.UPDATE : OperationType.CREATE, `tutor_chambers/${params.chamberId}/roleplays/${id}`);
+  }
+}
+
+export async function saveRoleplayAssignmentsAndSyncRecords(params: {
+  chamberId: string;
+  tutorUid: string;
+  roleplay: TutorRoleplay;
+  assignedStudents: Record<string, string>;
+  roster: TutorEnrollment[];
+  existingRecords: TutorStudentRecord[];
+}): Promise<Record<string, string>> {
+  const approvedStudentUids = new Set(
+    params.roster
+      .filter((m) => m.status === 'APPROVED' && m.role === 'STUDENT')
+      .map((m) => m.memberUid),
+  );
+  const cleanAssigned = sanitizeRoleplayAssignments(
+    params.roleplay.roles,
+    params.assignedStudents,
+    approvedStudentUids,
+  );
+  const prevAssigned = params.roleplay.assignedStudents || {};
+  const affectedUids = new Set<string>([
+    ...Object.values(prevAssigned).filter(Boolean),
+    ...Object.values(cleanAssigned).filter(Boolean),
+  ]);
+
+  try {
+    await updateDoc(doc(db, 'tutor_chambers', params.chamberId, 'roleplays', params.roleplay.id), {
+      assignedStudents: cleanAssigned,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `tutor_chambers/${params.chamberId}/roleplays/${params.roleplay.id}`,
+    );
+  }
+
+  const nowMs = Date.now();
+  const recordByUid = new Map(params.existingRecords.map((r) => [r.studentUid, r]));
+  const rosterByUid = new Map(params.roster.map((m) => [m.memberUid, m]));
+
+  for (const studentUid of affectedUids) {
+    const member = rosterByUid.get(studentUid);
+    if (!member) continue;
+    const existing = recordByUid.get(studentUid) || null;
+    const otherRoles = (existing?.assignedRoleplayRoles || []).filter(
+      (entry) => entry.roleplayId !== params.roleplay.id,
+    );
+    const assignedRoleEntry = Object.entries(cleanAssigned).find(([, uid]) => uid === studentUid);
+    const roleObj = assignedRoleEntry
+      ? params.roleplay.roles.find((r) => r.id === assignedRoleEntry[0])
+      : undefined;
+    const nextRoles = roleObj
+      ? [
+          ...otherRoles,
+          {
+            roleplayId: params.roleplay.id,
+            roleplayTitle: params.roleplay.title,
+            roleId: roleObj.id,
+            roleName: roleObj.name,
+            assignedAtMs: nowMs,
+          },
+        ]
+      : otherRoles;
+
+    try {
+      await upsertTutorStudentRecord({
+        chamberId: params.chamberId,
+        tutorUid: params.tutorUid,
+        studentUid,
+        studentName: member.displayName,
+        existing,
+        completedLessonIds: existing?.completedLessonIds || member.completedLessonIds || [],
+        assignedRoleplayRoles: nextRoles,
+      });
+    } catch {
+      // Keep primary roleplay assignment persisted even if one student record sync fails offline
+    }
+  }
+
+  return cleanAssigned;
+}
+
+export async function deleteChamberRoleplay(chamberId: string, roleplayId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'tutor_chambers', chamberId, 'roleplays', roleplayId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `tutor_chambers/${chamberId}/roleplays/${roleplayId}`);
   }
 }
 
@@ -1039,5 +1545,193 @@ export async function endServerLiveSession(chamberId: string, sessionId: string)
   }
 }
 
+function mapGamePack(id: string, d: Record<string, any>): TutorGamePack {
+  const kind: TutorGameKind = isValidTutorGameKind(d.gameKind) ? d.gameKind : 'VOCAB_MATCH';
+  const lang: TutorLanguageMode =
+    d.language === 'AR' || d.language === 'BILINGUAL' ? d.language : 'EN';
+  const rawPairs: TutorGamePair[] = Array.isArray(d.pairs)
+    ? d.pairs.map((p: Record<string, any>) => ({
+        term: String(p?.term || ''),
+        clue: String(p?.clue || ''),
+        ...(p?.example ? { example: String(p.example) } : {}),
+      }))
+    : [];
+  return {
+    id,
+    chamberId: String(d.chamberId || ''),
+    authorUid: String(d.authorUid || ''),
+    title: String(d.title || 'Chamber Game'),
+    gameKind: kind,
+    language: lang,
+    linkedLessonId: String(d.linkedLessonId || ''),
+    pairs: sanitizeGamePairs(rawPairs),
+    timeLimitSec: clampGameTimeLimit(d.timeLimitSec),
+    status: d.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT',
+    createdAtMs: tsToMs(d.createdAt),
+    updatedAtMs: tsToMs(d.updatedAt),
+  };
+}
+
+function mapGameScore(id: string, d: Record<string, any>): TutorGameScore {
+  const kind: TutorGameKind = isValidTutorGameKind(d.gameKind) ? d.gameKind : 'VOCAB_MATCH';
+  return {
+    id,
+    chamberId: String(d.chamberId || ''),
+    gameId: String(d.gameId || ''),
+    gameTitle: String(d.gameTitle || 'Game'),
+    gameKind: kind,
+    studentUid: String(d.studentUid || ''),
+    studentName: String(d.studentName || 'Learner'),
+    score: Math.max(0, Number(d.score) || 0),
+    bestStreak: Math.max(0, Number(d.bestStreak) || 0),
+    accuracyPct: Math.max(0, Math.min(100, Number(d.accuracyPct) || 0)),
+    timeTakenSec: Math.max(0, Number(d.timeTakenSec) || 0),
+    playedAtMs: Number(d.playedAtMs) || 0,
+    createdAtMs: tsToMs(d.createdAt),
+  };
+}
+
+export function subscribeChamberGames(
+  chamberId: string,
+  isManager: boolean,
+  onData: (games: TutorGamePack[]) => void,
+): () => void {
+  const colRef = collection(db, 'tutor_chambers', chamberId, 'games');
+  const q = isManager
+    ? query(colRef, limit(100))
+    : query(colRef, where('status', '==', 'PUBLISHED'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapGamePack(d.id, d.data()))
+        .sort((a, b) => (b.updatedAtMs || b.createdAtMs || 0) - (a.updatedAtMs || a.createdAtMs || 0));
+      onData(list);
+    },
+    () => {
+      onData([]);
+    },
+  );
+}
+
+export async function saveChamberGame(params: {
+  chamberId: string;
+  authorUid: string;
+  gameId?: string;
+  title: string;
+  gameKind: TutorGameKind;
+  language: TutorLanguageMode;
+  linkedLessonId?: string;
+  pairs: TutorGamePair[];
+  timeLimitSec: number;
+  status: TutorContentStatus;
+}): Promise<string> {
+  const cleanTitle = params.title.trim().slice(0, 80);
+  const cleanPairs = sanitizeGamePairs(params.pairs);
+  if (cleanTitle.length < 2) {
+    throw new Error('Enter a game title (at least 2 characters).');
+  }
+  if (cleanPairs.length < 2) {
+    throw new Error('Add at least 2 word/clue pairs.');
+  }
+  const timeLimitSec = clampGameTimeLimit(params.timeLimitSec);
+  const linkedLessonId = String(params.linkedLessonId || '').trim().slice(0, 128);
+  const id = params.gameId || makeDocId('gm');
+
+  try {
+    if (params.gameId) {
+      await updateDoc(doc(db, 'tutor_chambers', params.chamberId, 'games', id), {
+        title: cleanTitle,
+        gameKind: params.gameKind,
+        language: params.language,
+        linkedLessonId,
+        pairs: cleanPairs,
+        timeLimitSec,
+        status: params.status,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, 'tutor_chambers', params.chamberId, 'games', id), {
+        chamberId: params.chamberId,
+        authorUid: params.authorUid,
+        title: cleanTitle,
+        gameKind: params.gameKind,
+        language: params.language,
+        linkedLessonId,
+        pairs: cleanPairs,
+        timeLimitSec,
+        status: params.status,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `tutor_chambers/${params.chamberId}/games/${id}`);
+  }
+}
+
+export async function deleteChamberGame(chamberId: string, gameId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'tutor_chambers', chamberId, 'games', gameId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `tutor_chambers/${chamberId}/games/${gameId}`);
+  }
+}
+
+export function subscribeChamberGameScores(
+  chamberId: string,
+  onData: (scores: TutorGameScore[]) => void,
+): () => void {
+  const q = query(collection(db, 'tutor_chambers', chamberId, 'game_scores'), limit(250));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapGameScore(d.id, d.data()))
+        .sort((a, b) => b.playedAtMs - a.playedAtMs);
+      onData(list);
+    },
+    () => {
+      onData([]);
+    },
+  );
+}
+
+export async function submitChamberGameScore(params: {
+  chamberId: string;
+  gameId: string;
+  gameTitle: string;
+  gameKind: TutorGameKind;
+  studentUid: string;
+  studentName: string;
+  score: number;
+  bestStreak: number;
+  accuracyPct: number;
+  timeTakenSec: number;
+}): Promise<void> {
+  const id = makeDocId('gs');
+  try {
+    await setDoc(doc(db, 'tutor_chambers', params.chamberId, 'game_scores', id), {
+      chamberId: params.chamberId,
+      gameId: String(params.gameId || 'auto').slice(0, 128),
+      gameTitle: String(params.gameTitle || 'Game').slice(0, 80),
+      gameKind: params.gameKind,
+      studentUid: params.studentUid,
+      studentName: String(params.studentName || 'Learner').slice(0, 50) || 'Learner',
+      score: Math.max(0, Math.min(100_000, Math.round(params.score))),
+      bestStreak: Math.max(0, Math.min(100, Math.round(params.bestStreak))),
+      accuracyPct: Math.max(0, Math.min(100, Math.round(params.accuracyPct))),
+      timeTakenSec: Math.max(0, Math.min(3600, Math.round(params.timeTakenSec))),
+      playedAtMs: Date.now(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `tutor_chambers/${params.chamberId}/game_scores/${id}`);
+  }
+}
+
 // Keep unused import check clean
 void increment;
+

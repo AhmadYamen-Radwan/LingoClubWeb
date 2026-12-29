@@ -53,7 +53,9 @@ import {
 import { downloadQuizCsv, parseKahootCsv } from '../services/csvQuiz';
 import { AppHeroBanner } from '../components/CefrBadge';
 import { QuizGeneratorCard } from '../components/QuizGeneratorCard';
-import { QuizEditorStudio } from '../components/QuizEditorStudio';
+const QuizEditorStudio = React.lazy(() =>
+  import('../components/QuizEditorStudio').then((m) => ({ default: m.QuizEditorStudio })),
+);
 import {
   buildQuizRecapCsv,
   buildQuizRecapText,
@@ -1469,21 +1471,29 @@ export const QuizArenaView: React.FC = () => {
   // --- FULL-PAGE QUIZ & SLIDE AUTHORING STUDIO ---
   if (builderOpen) {
     return (
-      <QuizEditorStudio
-        key={builderPack?.id || 'new'}
-        initialPack={builderPack}
-        onClose={() => setBuilderOpen(false)}
-        onPlaySolo={(pack) => {
-          setBuilderOpen(false);
-          setTab('CUSTOM');
-          startSoloBlitz(pack);
-        }}
-        onHostLive={(pack) => {
-          setBuilderOpen(false);
-          setTab('CUSTOM');
-          void handleHostQuiz(pack, isOfflineMode ? 'LOCAL' : 'CLOUD');
-        }}
-      />
+      <React.Suspense
+        fallback={
+          <div className="card" style={{ padding: 28, textAlign: 'center' }} role="status" aria-live="polite">
+            <span className="small muted">...</span>
+          </div>
+        }
+      >
+        <QuizEditorStudio
+          key={builderPack?.id || 'new'}
+          initialPack={builderPack}
+          onClose={() => setBuilderOpen(false)}
+          onPlaySolo={(pack) => {
+            setBuilderOpen(false);
+            setTab('CUSTOM');
+            startSoloBlitz(pack);
+          }}
+          onHostLive={(pack) => {
+            setBuilderOpen(false);
+            setTab('CUSTOM');
+            void handleHostQuiz(pack, isOfflineMode ? 'LOCAL' : 'CLOUD');
+          }}
+        />
+      </React.Suspense>
     );
   }
 
@@ -1493,7 +1503,7 @@ export const QuizArenaView: React.FC = () => {
   const activePacks = rawPacks.filter((pack) => {
     const qText = searchQuery.trim().toLowerCase();
     if (qText) {
-      const hay = `${pack.title} ${pack.topic} ${pack.description || ''} ${pack.cefrLevel}`.toLowerCase();
+      const hay = `${pack.title} ${pack.topic} ${pack.description || ''}${pack.language !== 'AR' ? ` ${pack.cefrLevel}` : ''}`.toLowerCase();
       if (!hay.includes(qText)) return false;
     }
     if (typeFilter === 'STORYLINE') {

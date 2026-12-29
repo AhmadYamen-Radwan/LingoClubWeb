@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityType } from '../types';
 import { useApp } from '../context/AppContext';
 import { SpeakingMilestoneModal } from '../components/SpeakingMilestoneModal';
@@ -7,6 +7,7 @@ import { SpeakingDuelSetupPanel } from '../components/speaking/SpeakingDuelSetup
 import { SpeakingRoomSection } from '../components/speaking/SpeakingRoomSection';
 import { SpeakingCoachHud } from '../components/speaking/SpeakingCoachHud';
 import { SpeakingActiveTurnStage } from '../components/speaking/SpeakingActiveTurnStage';
+import { useSpeakingRoomController } from '../hooks/useSpeakingRoomController';
 import {
   SpeakingCoachState,
   claimSpeakingMission,
@@ -16,15 +17,13 @@ import {
   recordSpeakingTurnComplete,
   saveSpeakingCoachState,
 } from '../utils/speakingCoaching';
-import { filterVisibleSpeakingTurns } from '../utils/sessionRecap';
-import { computeSpeakingDuelXp, computeSpeakingTurnXp } from '../utils/activityRewards';
+import { computeSpeakingDuelXp } from '../utils/activityRewards';
 import {
   LiveSpeechSnapshot,
   SpeechInputController,
   isSpeechRecognitionAvailable,
   ttsSpeaker,
 } from '../services/speechMedia';
-import { formatRoomErrorMessage } from '../utils/roomAccess';
 import { useSoundEffects } from '../hooks/useSoundEffects';
 import { shouldCelebrateSpeakingTurn } from '../utils/confetti';
 import {
@@ -60,20 +59,6 @@ const EMPTY_SPEECH_SNAPSHOT: LiveSpeechSnapshot = {
   utteranceCount: 0,
   speechApiSupported: isSpeechRecognitionAvailable(),
 };
-
-function createSeededRng(seedStr: string): () => number {
-  let h = 2166136261;
-  for (let i = 0; i < seedStr.length; i++) {
-    h ^= seedStr.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return () => {
-    h += 0x6d2b79f5;
-    let t = Math.imul(h ^ (h >>> 15), 1 | h);
-    t ^= t + Math.imul(t ^ (t >>> 7), 61 | t);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const GOAL_TIER_LABELS: Record<number, string> = {
   3: '3 · Bronze',
@@ -159,18 +144,6 @@ export const SpeakingView: React.FC = () => {
   const [timerRunning, setTimerRunning] = useState<boolean>(false);
   const [speechSnapshot, setSpeechSnapshot] = useState<LiveSpeechSnapshot>(EMPTY_SPEECH_SNAPSHOT);
 
-  // Live PIN Room UI state (room data itself is managed centrally in AppContext)
-  const [roomModeChoice, setRoomModeChoice] = useState<'LOCAL' | 'CLOUD'>('LOCAL');
-  const [creatingRoom, setCreatingRoom] = useState<boolean>(false);
-  const [joiningRoom, setJoiningRoom] = useState<boolean>(false);
-  const [pinInput, setPinInput] = useState<string>('');
-  const [roomTranscript, setRoomTranscript] = useState<string>('');
-  const [roomLastEval, setRoomLastEval] = useState<SpeakingTurnEvaluation | null>(null);
-  const [roomSelectedWords, setRoomSelectedWords] = useState<string[]>([]);
-  const [cloudPromptAction, setCloudPromptAction] = useState<'HOST' | 'JOIN' | 'BRIDGE' | null>(null);
-  const [signingInCloud, setSigningInCloud] = useState<boolean>(false);
-  const [bridgingCloud, setBridgingCloud] = useState<boolean>(false);
-
   // Configurable Pronunciation Lab milestone celebration state
   const [milestoneGoal, setMilestoneGoal] = useState<number>(SPEAKING_MILESTONE_TARGET);
   const [duelTurnNonce, setDuelTurnNonce] = useState<number>(0);
@@ -179,6 +152,8 @@ export const SpeakingView: React.FC = () => {
     summary: SpeakingMilestoneSummary;
   } | null>(null);
   const celebratedMilestoneKeysRef = useRef<Set<string>>(new Set());
+  const prevDuelMatchedRef = useRef<number>(0);
+  const prevRoomMatchedRef = useRef<number>(0);
 
   // Persistent Speaking & Roleplay coaching state (localStorage, frontend-only)
   const [coachState, setCoachState] = useState<SpeakingCoachState>(() =>
@@ -194,6 +169,54 @@ export const SpeakingView: React.FC = () => {
     () => getDailySpeakingChallenge(SPEAKING_COMPETITION_CHALLENGES),
     []
   );
+
+  const resetSpeechSnapshot = useCallback(() => {
+    setSpeechSnapshot({
+      ...EMPTY_SPEECH_SNAPSHOT,
+      speechApiSupported: isSpeechRecognitionAvailable(),
+    });
+  }, []);
+
+  const stopMicIfActive = useCallback(() => {
+    if (listening) {
+      speechCtrlRef.current?.stop();
+      setListening(false);
+      setMicBands(new Array(10).fill(0.08));
+    }
+  }, [listening]);
+
+  const roomCtrl = useSpeakingRoomController({
+    arenaMode,
+    isArabic,
+    currentUid,
+    displayName: profile.displayName || 'Speaker',
+    isOfflineMode,
+    speakingRoom,
+    speakingRoomMode,
+    currentChallenge,
+    cefrFilter,
+    categoryFilter,
+    totalRounds,
+    turnSec,
+    usedChallengeIds,
+    milestoneGoal,
+    speechSnapshot,
+    resetSpeechSnapshot,
+    stopMicIfActive,
+    celebratedMilestoneKeysRef,
+    onOpenMilestoneModal: (summary) => setMilestoneModal({ mode: 'ROOM', summary }),
+    createSpeakingRoom,
+    connectLocalSpeakingToCloud,
+    joinSpeakingRoomByPin,
+    updateSpeakingRoomChallenge,
+    submitSpeakingRoomTurn,
+    awardActivity,
+    toast,
+    triggerConfetti,
+    playEvent,
+    playUnlock: sfx.playUnlock,
+    playClick: sfx.playClick,
+  });
 
   useEffect(() => {
     setSelectedTargetWords(currentChallenge.targetWords);
@@ -228,11 +251,14 @@ export const SpeakingView: React.FC = () => {
           playEvent('answer-reveal');
           return 0;
         }
+        if (prev <= 6) {
+          sfx.playTick(true);
+        }
         return prev - 1;
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [timerRunning, timeLeftSec, playEvent]);
+  }, [timerRunning, timeLeftSec, playEvent, sfx]);
 
   const rollChallenge = (customCefr = cefrFilter, customCat = categoryFilter): SpeakingChallenge => {
     const base = pickRandomSpeakingChallenge({
@@ -244,22 +270,12 @@ export const SpeakingView: React.FC = () => {
     setCurrentChallenge(picked);
     setSelectedTargetWords(picked.targetWords);
     setUsedChallengeIds((prev) => [...prev.slice(-14), picked.id]);
-    setSpeechSnapshot({
-      ...EMPTY_SPEECH_SNAPSHOT,
-      speechApiSupported: isSpeechRecognitionAvailable(),
-    });
+    resetSpeechSnapshot();
+    prevDuelMatchedRef.current = 0;
     setDuelTurnNonce((n) => n + 1);
     setMilestoneModal(null);
     sfx.playClick();
     return picked;
-  };
-
-  const stopMicIfActive = () => {
-    if (listening) {
-      speechCtrlRef.current?.stop();
-      setListening(false);
-      setMicBands(new Array(10).fill(0.08));
-    }
   };
 
   const toggleMic = async (
@@ -300,7 +316,12 @@ export const SpeakingView: React.FC = () => {
     setter((prev) => {
       if (prev.includes(word)) {
         if (prev.length <= 1) {
-          toast('Keep at least 1 target word selected for pronunciation validation.', 'info');
+          toast(
+            isArabic
+              ? 'أبقِ كلمة مستهدفة واحدة على الأقل للتحقق من النطق.'
+              : 'Keep at least 1 target word selected for pronunciation validation.',
+            'info'
+          );
           return prev;
         }
         return prev.filter((w) => w !== word);
@@ -317,7 +338,7 @@ export const SpeakingView: React.FC = () => {
       ...prev,
       {
         id: `spk_p${Date.now()}_${idx}`,
-        name: `Challenger ${idx + 1}`,
+        name: isArabic ? `متنافس ${idx + 1}` : `Challenger ${idx + 1}`,
         accentColor: PLAYER_COLORS[idx % PLAYER_COLORS.length],
       },
     ]);
@@ -333,7 +354,7 @@ export const SpeakingView: React.FC = () => {
   const handleStartDuel = () => {
     const sanitized = players.map((p, i) => ({
       ...p,
-      name: p.name.trim() || `Player ${i + 1}`,
+      name: p.name.trim() || (isArabic ? `لاعب ${i + 1}` : `Player ${i + 1}`),
     }));
     setPlayers(sanitized);
     setTurns([]);
@@ -344,10 +365,8 @@ export const SpeakingView: React.FC = () => {
     setAwardedDuelXp(false);
     setTimeLeftSec(turnSec);
     setTimerRunning(false);
-    setSpeechSnapshot({
-      ...EMPTY_SPEECH_SNAPSHOT,
-      speechApiSupported: isSpeechRecognitionAvailable(),
-    });
+    resetSpeechSnapshot();
+    prevDuelMatchedRef.current = 0;
     setDuelTurnNonce((n) => n + 1);
     celebratedMilestoneKeysRef.current.clear();
     setMilestoneModal(null);
@@ -374,10 +393,8 @@ export const SpeakingView: React.FC = () => {
     setAwardedDuelXp(false);
     setTimeLeftSec(turnSec);
     setTimerRunning(false);
-    setSpeechSnapshot({
-      ...EMPTY_SPEECH_SNAPSHOT,
-      speechApiSupported: isSpeechRecognitionAvailable(),
-    });
+    resetSpeechSnapshot();
+    prevDuelMatchedRef.current = 0;
     setCurrentChallenge(picked);
     setSelectedTargetWords(picked.targetWords);
     setDuelTurnNonce((n) => n + 1);
@@ -439,6 +456,29 @@ export const SpeakingView: React.FC = () => {
     return map;
   }, [duelLiveAnalysis.wordValidations]);
 
+  // Rewarding pop sound when a new target word flips to MATCHED live
+  useEffect(() => {
+    if (arenaMode !== 'DUEL' || duelPhase !== 'TURN') {
+      prevDuelMatchedRef.current = duelLiveAnalysis.matchedCount;
+      return;
+    }
+    if (duelLiveAnalysis.matchedCount > prevDuelMatchedRef.current) {
+      sfx.playPop();
+    }
+    prevDuelMatchedRef.current = duelLiveAnalysis.matchedCount;
+  }, [arenaMode, duelPhase, duelLiveAnalysis.matchedCount, sfx]);
+
+  useEffect(() => {
+    if (arenaMode !== 'ROOM' || !speakingRoom) {
+      prevRoomMatchedRef.current = roomCtrl.roomLiveAnalysis.matchedCount;
+      return;
+    }
+    if (roomCtrl.roomLiveAnalysis.matchedCount > prevRoomMatchedRef.current) {
+      sfx.playPop();
+    }
+    prevRoomMatchedRef.current = roomCtrl.roomLiveAnalysis.matchedCount;
+  }, [arenaMode, speakingRoom, roomCtrl.roomLiveAnalysis.matchedCount, sfx]);
+
   const handleSubmitTurn = () => {
     stopMicIfActive();
     setTimerRunning(false);
@@ -451,7 +491,12 @@ export const SpeakingView: React.FC = () => {
       confidenceSamples: speechSnapshot.confidenceSamples,
     });
     if (evaluation.wordCount === 0) {
-      toast('Speak into the mic or type your spoken response first!', 'error');
+      toast(
+        isArabic
+          ? 'تحدّث عبر الميكروفون أو اكتب إجابتك أولاً!'
+          : 'Speak into the mic or type your spoken response first!',
+        'error'
+      );
       return;
     }
 
@@ -496,10 +541,8 @@ export const SpeakingView: React.FC = () => {
       setLastTurnEval(null);
       setTimeLeftSec(turnSec);
       setTimerRunning(false);
-      setSpeechSnapshot({
-        ...EMPTY_SPEECH_SNAPSHOT,
-        speechApiSupported: isSpeechRecognitionAvailable(),
-      });
+      resetSpeechSnapshot();
+      prevDuelMatchedRef.current = 0;
       if (freshTopicEachTurn) {
         rollChallenge();
       }
@@ -514,10 +557,8 @@ export const SpeakingView: React.FC = () => {
       setLastTurnEval(null);
       setTimeLeftSec(turnSec);
       setTimerRunning(false);
-      setSpeechSnapshot({
-        ...EMPTY_SPEECH_SNAPSHOT,
-        speechApiSupported: isSpeechRecognitionAvailable(),
-      });
+      resetSpeechSnapshot();
+      prevDuelMatchedRef.current = 0;
       rollChallenge();
       setDuelPhase('TURN');
       return;
@@ -567,51 +608,7 @@ export const SpeakingView: React.FC = () => {
 
   const standings = useMemo(() => computeSpeakingStandings(players, turns), [players, turns]);
 
-  // Live PIN Room helpers
-  const roomChallenge = useMemo(() => {
-    if (!speakingRoom) return currentChallenge;
-    const base =
-      SPEAKING_COMPETITION_CHALLENGES.find((c) => c.id === speakingRoom.challengeId) ||
-      currentChallenge;
-    return remixSpeakingChallenge(
-      base,
-      createSeededRng(`${speakingRoom.roomCode}:${speakingRoom.roundNumber}:${base.id}`)
-    );
-  }, [speakingRoom, currentChallenge]);
-
-  useEffect(() => {
-    setRoomSelectedWords(roomChallenge.targetWords);
-  }, [roomChallenge.id, roomChallenge.targetWords]);
-
-  const roomLiveAnalysis = useMemo(() => {
-    return analyzeLiveVoicePronunciation({
-      challenge: roomChallenge,
-      transcript: roomTranscript,
-      durationSec: speakingRoom?.turnDurationSec || turnSec,
-      selectedTargetWords: roomSelectedWords.length ? roomSelectedWords : roomChallenge.targetWords,
-      confidenceSamples: speechSnapshot.confidenceSamples,
-      interimText: speechSnapshot.interimText,
-    });
-  }, [
-    roomChallenge,
-    roomTranscript,
-    speakingRoom?.turnDurationSec,
-    turnSec,
-    roomSelectedWords,
-    speechSnapshot.confidenceSamples,
-    speechSnapshot.interimText,
-  ]);
-
-  const roomValidationByWord = useMemo(() => {
-    const map = new Map<string, TargetWordValidation>();
-    roomLiveAnalysis.wordValidations.forEach((v) => map.set(v.word, v));
-    return map;
-  }, [roomLiveAnalysis.wordValidations]);
-
   const duelMilestoneKey = `DUEL:${duelTurnNonce}:${roundNumber}:${playerTurnIdx}:${currentChallenge.id}:${milestoneGoal}`;
-  const roomMilestoneKey = speakingRoom
-    ? `ROOM:${speakingRoom.roomCode}:${speakingRoom.roundNumber}:${roomChallenge.id}:${filterVisibleSpeakingTurns(speakingRoom.turns).length}:${milestoneGoal}`
-    : '';
 
   useEffect(() => {
     if (arenaMode !== 'DUEL' || duelPhase !== 'TURN') return;
@@ -642,211 +639,6 @@ export const SpeakingView: React.FC = () => {
     sfx,
     triggerConfetti,
   ]);
-
-  useEffect(() => {
-    if (arenaMode !== 'ROOM' || !speakingRoom || !roomMilestoneKey) return;
-    if (
-      shouldTriggerSpeakingMilestone({
-        matchedCount: roomLiveAnalysis.matchedCount,
-        alreadyCelebrated: celebratedMilestoneKeysRef.current.has(roomMilestoneKey),
-        targetThreshold: milestoneGoal,
-      })
-    ) {
-      celebratedMilestoneKeysRef.current.add(roomMilestoneKey);
-      setMilestoneModal({
-        mode: 'ROOM',
-        summary: buildSpeakingMilestoneSummary(
-          roomLiveAnalysis,
-          profile.displayName || 'Speaker',
-          milestoneGoal
-        ),
-      });
-      triggerConfetti('MILESTONE');
-      playEvent('game-win');
-      sfx.playUnlock();
-    }
-  }, [
-    arenaMode,
-    milestoneGoal,
-    playEvent,
-    profile.displayName,
-    roomLiveAnalysis,
-    roomMilestoneKey,
-    sfx,
-    speakingRoom,
-    triggerConfetti,
-  ]);
-
-  const createRoomInMode = async (targetMode: 'LOCAL' | 'CLOUD') => {
-    setCreatingRoom(true);
-    const firstChallenge = pickRandomSpeakingChallenge({
-      cefrFilter,
-      categoryFilter,
-      excludeIds: usedChallengeIds,
-    });
-    try {
-      await createSpeakingRoom({
-        mode: targetMode,
-        challengeId: firstChallenge.id,
-        challengeTitle: firstChallenge.title,
-        cefrFilter,
-        categoryFilter,
-        totalRounds,
-        turnDurationSec: turnSec,
-      });
-      celebratedMilestoneKeysRef.current.clear();
-      setRoomTranscript('');
-      setRoomLastEval(null);
-      setRoomSelectedWords(firstChallenge.targetWords);
-      setSpeechSnapshot({
-        ...EMPTY_SPEECH_SNAPSHOT,
-        speechApiSupported: isSpeechRecognitionAvailable(),
-      });
-      setCloudPromptAction(null);
-    } catch (err) {
-      toast(formatRoomErrorMessage(err, 'Unable to create speaking room.'), 'error');
-    } finally {
-      setCreatingRoom(false);
-    }
-  };
-
-  const handleCreateSpeakingRoom = async () => {
-    if (roomModeChoice === 'CLOUD' && isOfflineMode) {
-      setCloudPromptAction('HOST');
-      return;
-    }
-    await createRoomInMode(roomModeChoice);
-  };
-
-  const joinRoomByCode = async (clean: string, preferredMode: 'AUTO' | 'CLOUD' = 'AUTO') => {
-    setJoiningRoom(true);
-    try {
-      await joinSpeakingRoomByPin({
-        roomCode: clean,
-        nickname: profile.displayName || 'Speaker',
-        avatarColor: 'CORAL',
-        preferredMode,
-      });
-      celebratedMilestoneKeysRef.current.clear();
-      setRoomTranscript('');
-      setRoomLastEval(null);
-      setSpeechSnapshot({
-        ...EMPTY_SPEECH_SNAPSHOT,
-        speechApiSupported: isSpeechRecognitionAvailable(),
-      });
-      setCloudPromptAction(null);
-      playEvent('answer-reveal');
-    } catch (err) {
-      toast(formatRoomErrorMessage(err, 'Room not found.'), 'error');
-    } finally {
-      setJoiningRoom(false);
-    }
-  };
-
-  const handleJoinSpeakingRoom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = pinInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (clean.length !== 6) {
-      toast('Enter a 6-character Speaking Room PIN.', 'error');
-      return;
-    }
-    await joinRoomByCode(clean, 'AUTO');
-  };
-
-  const handleConnectSpeakingRoomToCloud = async (bypassOfflinePrompt = false) => {
-    if (!speakingRoom || speakingRoomMode !== 'LOCAL') return;
-    if (!bypassOfflinePrompt && isOfflineMode) {
-      setCloudPromptAction('BRIDGE');
-      return;
-    }
-    setBridgingCloud(true);
-    try {
-      await connectLocalSpeakingToCloud(roomChallenge.title);
-      setCloudPromptAction(null);
-    } catch (err) {
-      toast(formatRoomErrorMessage(err, 'Could not connect speaking room to Cloud.'), 'error');
-    } finally {
-      setBridgingCloud(false);
-    }
-  };
-
-  const handleSubmitRoomTurn = async () => {
-    if (!speakingRoom) return;
-    stopMicIfActive();
-    const evaluation = evaluateSpeakingTurn({
-      challenge: roomChallenge,
-      transcript: roomTranscript,
-      durationSec: speakingRoom.turnDurationSec,
-      selectedTargetWords: roomSelectedWords.length ? roomSelectedWords : roomChallenge.targetWords,
-      confidenceSamples: speechSnapshot.confidenceSamples,
-    });
-    if (evaluation.wordCount === 0) {
-      toast('Speak or type your response before submitting!', 'error');
-      return;
-    }
-    const turnPayload = {
-      id: `rm_spk_${Date.now()}`,
-      roundNumber: speakingRoom.roundNumber,
-      playerUid: currentUid,
-      playerName: profile.displayName || 'Speaker',
-      challengeId: roomChallenge.id,
-      challengeTitle: roomChallenge.title,
-      transcript: roomTranscript.trim(),
-      totalScore: evaluation.totalScore,
-      clarityScore: evaluation.clarityScore,
-      scenarioScore: evaluation.scenarioScore,
-      vocabBonusScore: evaluation.vocabBonusScore,
-      matchedTargetWords: evaluation.matchedTargetWords,
-      createdAtMs: Date.now(),
-    };
-
-    try {
-      await submitSpeakingRoomTurn(turnPayload);
-    } catch (err) {
-      toast(formatRoomErrorMessage(err, 'Could not submit speaking turn.'), 'error');
-      return;
-    }
-
-    setRoomLastEval(evaluation);
-    setRoomTranscript('');
-    setSpeechSnapshot({
-      ...EMPTY_SPEECH_SNAPSHOT,
-      speechApiSupported: isSpeechRecognitionAvailable(),
-    });
-    playEvent('game-win');
-    const roomCelebratePreset = shouldCelebrateSpeakingTurn({
-      totalScore: evaluation.totalScore,
-      pronunciationScore: evaluation.pronunciationScore,
-      matchedCount: evaluation.matchedTargetWords.length,
-      milestoneGoal,
-    });
-    if (roomCelebratePreset) {
-      triggerConfetti(roomCelebratePreset);
-    }
-    const turnXp = computeSpeakingTurnXp(evaluation.totalScore);
-    await awardActivity({
-      activityType: ActivityType.SPEAKING,
-      title: `Live Speaking Room · ${roomChallenge.title}`,
-      cefrLevel: roomChallenge.cefrLevel,
-      score: evaluation.totalScore,
-      xpDelta: turnXp,
-      accuracyPct: evaluation.pronunciationScore,
-      wordsPracticed: evaluation.wordCount,
-      highCombo: evaluation.matchedTargetWords.length,
-      roleplayCompleted: evaluation.totalScore >= 50,
-      publishLeaderboard: true,
-      gameMode: 'SPEAKING_CLASH',
-    });
-  };
-
-  const roomPlayersSorted = useMemo(() => {
-    if (!speakingRoom) return [];
-    return Object.values(speakingRoom.players).sort(
-      (a, b) => b.totalScore - a.totalScore || b.bestTurnScore - a.bestTurnScore
-    );
-  }, [speakingRoom]);
-
-  const speechEngineSupported = isSpeechRecognitionAvailable();
 
   return (
     <div className="stack-lg" dir={isArabic ? 'rtl' : 'ltr'} data-testid="speaking-view">
@@ -978,7 +770,6 @@ export const SpeakingView: React.FC = () => {
             />
           ) : null}
 
-          {/* ACTIVE TURN STAGE */}
           {duelPhase === 'TURN' ? (
             <SpeakingActiveTurnStage
               isArabic={isArabic}
@@ -994,7 +785,7 @@ export const SpeakingView: React.FC = () => {
               selectedTargetWords={selectedTargetWords}
               validationByWord={validationByWord}
               duelLiveAnalysis={duelLiveAnalysis}
-              speechEngineSupported={speechEngineSupported}
+              speechEngineSupported={roomCtrl.speechEngineSupported}
               speechSnapshot={speechSnapshot}
               listening={listening}
               micBands={micBands}
@@ -1061,101 +852,71 @@ export const SpeakingView: React.FC = () => {
       {/* ========================= LIVE PIN SPEAKING ROOM ========================= */}
       {arenaMode === 'ROOM' ? (
         <div key="speaking-room-mode" className="stage-enter">
-        <SpeakingRoomSection
-          isArabic={isArabic}
-          speakingRoom={speakingRoom}
-          speakingRoomMode={speakingRoomMode}
-          currentUid={currentUid}
-          roomModeChoice={roomModeChoice}
-          cefrFilter={cefrFilter}
-          categoryFilter={categoryFilter}
-          creatingRoom={creatingRoom}
-          joiningRoom={joiningRoom}
-          bridgingCloud={bridgingCloud}
-          signingInCloud={signingInCloud}
-          pinInput={pinInput}
-          cloudSpeakingRooms={cloudSpeakingRooms}
-          roomChallenge={roomChallenge}
-          showArabicCue={showArabicCue}
-          roomSelectedWords={roomSelectedWords}
-          roomValidationByWord={roomValidationByWord}
-          milestoneGoal={milestoneGoal}
-          listening={listening}
-          micBands={micBands}
-          roomTranscript={roomTranscript}
-          roomLiveAnalysis={roomLiveAnalysis}
-          roomLastEval={roomLastEval}
-          roomPlayersSorted={roomPlayersSorted}
-          cloudPromptAction={cloudPromptAction}
-          onSetRoomModeChoice={setRoomModeChoice}
-          onSetCefrFilter={setCefrFilter}
-          onSetCategoryFilter={setCategoryFilter}
-          onSetPinInput={setPinInput}
-          onSetMilestoneGoal={setMilestoneGoal}
-          onSetRoomTranscript={setRoomTranscript}
-          onSetSigningInCloud={setSigningInCloud}
-          onSetCloudPromptAction={setCloudPromptAction}
-          onCreateSpeakingRoom={handleCreateSpeakingRoom}
-          onCreateRoomInMode={createRoomInMode}
-          onJoinSpeakingRoom={handleJoinSpeakingRoom}
-          onJoinRoomByCode={joinRoomByCode}
-          onConnectCloud={handleConnectSpeakingRoomToCloud}
-          onNextRoundTopic={async () => {
-            if (!speakingRoom) return;
-            const next = pickRandomSpeakingChallenge({
-              cefrFilter: speakingRoom.cefrFilter,
-              categoryFilter: speakingRoom.categoryFilter,
-              excludeIds: [roomChallenge.id],
-            });
-            const nextRound = speakingRoom.roundNumber + 1;
-            try {
-              await updateSpeakingRoomChallenge({
-                challengeId: next.id,
-                challengeTitle: next.title,
-                nextRound,
-              });
-            } catch (err) {
-              toast(
-                formatRoomErrorMessage(
-                  err,
-                  isArabic ? 'تعذّر بدء الجولة التالية.' : 'Could not advance speaking round.'
+          <SpeakingRoomSection
+            isArabic={isArabic}
+            speakingRoom={speakingRoom}
+            speakingRoomMode={speakingRoomMode}
+            currentUid={currentUid}
+            roomModeChoice={roomCtrl.roomModeChoice}
+            cefrFilter={cefrFilter}
+            categoryFilter={categoryFilter}
+            creatingRoom={roomCtrl.creatingRoom}
+            joiningRoom={roomCtrl.joiningRoom}
+            bridgingCloud={roomCtrl.bridgingCloud}
+            signingInCloud={roomCtrl.signingInCloud}
+            pinInput={roomCtrl.pinInput}
+            cloudSpeakingRooms={cloudSpeakingRooms}
+            roomChallenge={roomCtrl.roomChallenge}
+            showArabicCue={showArabicCue}
+            roomSelectedWords={roomCtrl.roomSelectedWords}
+            roomValidationByWord={roomCtrl.roomValidationByWord}
+            milestoneGoal={milestoneGoal}
+            listening={listening}
+            micBands={micBands}
+            roomTranscript={roomCtrl.roomTranscript}
+            roomLiveAnalysis={roomCtrl.roomLiveAnalysis}
+            roomLastEval={roomCtrl.roomLastEval}
+            roomPlayersSorted={roomCtrl.roomPlayersSorted}
+            cloudPromptAction={roomCtrl.cloudPromptAction}
+            onSetRoomModeChoice={roomCtrl.setRoomModeChoice}
+            onSetCefrFilter={setCefrFilter}
+            onSetCategoryFilter={setCategoryFilter}
+            onSetPinInput={roomCtrl.setPinInput}
+            onSetMilestoneGoal={setMilestoneGoal}
+            onSetRoomTranscript={roomCtrl.setRoomTranscript}
+            onSetSigningInCloud={roomCtrl.setSigningInCloud}
+            onSetCloudPromptAction={roomCtrl.setCloudPromptAction}
+            onCreateSpeakingRoom={roomCtrl.handleCreateSpeakingRoom}
+            onCreateRoomInMode={roomCtrl.createRoomInMode}
+            onJoinSpeakingRoom={roomCtrl.handleJoinSpeakingRoom}
+            onJoinRoomByCode={roomCtrl.joinRoomByCode}
+            onConnectCloud={roomCtrl.handleConnectSpeakingRoomToCloud}
+            onNextRoundTopic={roomCtrl.handleNextRoundTopic}
+            onLeaveRoom={async () => {
+              stopMicIfActive();
+              await leaveSpeakingRoom();
+            }}
+            onSyncNow={() => void syncSpeakingRoomNow(false)}
+            onToggleLock={() => void toggleSpeakingRoomLock()}
+            onKickPlayer={(uid, nickname) => void kickSpeakingRoomPlayer(uid, nickname)}
+            onToggleTargetWord={roomCtrl.toggleRoomTargetWord}
+            onToggleMic={() => void toggleMic(roomCtrl.setRoomTranscript, roomCtrl.roomTranscript)}
+            onSubmitRoomTurn={roomCtrl.handleSubmitRoomTurn}
+            onOpenMilestoneCelebration={() => {
+              triggerConfetti('MILESTONE');
+              setMilestoneModal({
+                mode: 'ROOM',
+                summary: buildSpeakingMilestoneSummary(
+                  roomCtrl.roomLiveAnalysis,
+                  profile.displayName || (isArabic ? 'متحدث' : 'Speaker'),
+                  milestoneGoal
                 ),
-                'error'
-              );
-              return;
-            }
-            setRoomTranscript('');
-            setRoomLastEval(null);
-            setSpeechSnapshot({
-              ...EMPTY_SPEECH_SNAPSHOT,
-              speechApiSupported: isSpeechRecognitionAvailable(),
-            });
-          }}
-          onLeaveRoom={async () => {
-            stopMicIfActive();
-            await leaveSpeakingRoom();
-          }}
-          onSyncNow={() => void syncSpeakingRoomNow(false)}
-          onToggleLock={() => void toggleSpeakingRoomLock()}
-          onKickPlayer={(uid, nickname) => void kickSpeakingRoomPlayer(uid, nickname)}
-          onToggleTargetWord={(w) => toggleTargetWord(w, setRoomSelectedWords)}
-          onToggleMic={() => void toggleMic(setRoomTranscript, roomTranscript)}
-          onSubmitRoomTurn={handleSubmitRoomTurn}
-          onOpenMilestoneCelebration={() => {
-            triggerConfetti('MILESTONE');
-            setMilestoneModal({
-              mode: 'ROOM',
-              summary: buildSpeakingMilestoneSummary(
-                roomLiveAnalysis,
-                profile.displayName || (isArabic ? 'متحدث' : 'Speaker'),
-                milestoneGoal
-              ),
-            });
-          }}
-          onSignInWithGoogle={signInWithGoogle}
-          onPlayClick={() => sfx.playClick()}
-          onToast={toast}
-        />
+              });
+            }}
+            onSignInWithGoogle={signInWithGoogle}
+            onPlayClick={() => sfx.playClick()}
+            onToast={toast}
+          />
         </div>
       ) : null}
 
@@ -1178,7 +939,7 @@ export const SpeakingView: React.FC = () => {
           const mode = milestoneModal?.mode;
           setMilestoneModal(null);
           if (mode === 'ROOM') {
-            void handleSubmitRoomTurn();
+            void roomCtrl.handleSubmitRoomTurn();
           } else {
             handleSubmitTurn();
           }
