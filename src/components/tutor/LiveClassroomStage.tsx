@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import AgoraRTC, {
   type IAgoraRTCClient,
+  type IAgoraRTCRemoteUser,
   type IMicrophoneAudioTrack,
 } from 'agora-rtc-sdk-ng';
 import {
@@ -16,6 +17,7 @@ import {
   Send,
   SendHorizontal,
   Users,
+  Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
@@ -83,6 +85,7 @@ export const LiveClassroomStage: React.FC<{
   const [wsStatus, setWsStatus] = useState<'CONNECTING' | 'LIVE' | 'RECONNECTING'>('CONNECTING');
   const [audioStatus, setAudioStatus] = useState<AudioStatus>('CONNECTING');
   const [audioMessage, setAudioMessage] = useState('');
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [muted, setMuted] = useState(!isManager);
   const [sharedNotes, setSharedNotes] = useState(session.sharedNotes || '');
   const [strokes, setStrokes] = useState<BoardStroke[]>(() => parseBoardSnapshot(session.boardSnapshotJson));
@@ -143,12 +146,34 @@ export const LiveClassroomStage: React.FC<{
     }
   }, []);
 
+  const unlockRemoteAudio = useCallback(() => {
+    try {
+      AgoraRTC.resumeAudioContext();
+    } catch {
+      // ignore if browser already active
+    }
+    const client = agoraClientRef.current;
+    if (client) {
+      for (const remoteUser of client.remoteUsers) {
+        if (remoteUser.hasAudio && remoteUser.audioTrack) {
+          try {
+            remoteUser.audioTrack.setVolume(100);
+            remoteUser.audioTrack.play();
+          } catch {
+            // ignore transient playback error
+          }
+        }
+      }
+    }
+    setAutoplayBlocked(false);
+  }, []);
+
   const setLocalMicMuted = useCallback((nextMuted: boolean) => {
     mutedRef.current = nextMuted;
     setMuted(nextMuted);
     const track = localTrackRef.current;
     if (track) {
-      void track.setEnabled(!nextMuted).catch(() => {});
+      void track.setMuted(nextMuted).catch(() => {});
     }
     if (nextMuted && speakingRef.current) {
       speakingRef.current = false;
@@ -297,8 +322,21 @@ export const LiveClassroomStage: React.FC<{
   useEffect(() => {
     let cancelled = false;
 
+    const subscribeAndPlay = async (client: IAgoraRTCClient, user: IAgoraRTCRemoteUser) => {
+      if (cancelled) return;
+      try {
+        await client.subscribe(user, 'audio');
+        if (cancelled) return;
+        user.audioTrack?.setVolume(100);
+        user.audioTrack?.play();
+      } catch {
+        // Remote user may have left or unpublished before subscribe finished
+      }
+    };
+
     const connectAudio = async () => {
       setAudioStatus('CONNECTING');
+      setAutoplayBlocked(false);
       try {
         const res = await fetchAudioJoinToken({ chamberId: chamber.id, sessionId: session.id });
         if (cancelled) return;
@@ -309,23 +347,42 @@ export const LiveClassroomStage: React.FC<{
         }
 
         AgoraRTC.setLogLevel(3);
+        AgoraRTC.onAutoplayFailed = () => {
+          if (!cancelled) setAutoplayBlocked(true);
+        };
+        AgoraRTC.onAudioContextStateChanged = (currState) => {
+          if (cancelled) return;
+          if (currState === 'interrupted' || currState === 'suspended') {
+            setAutoplayBlocked(true);
+          } else if (currState === 'running') {
+            setAutoplayBlocked(false);
+          }
+        };
+
         const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
         agoraClientRef.current = client;
 
-        client.on('user-published', async (user, mediaType) => {
+        client.on('user-published', (user, mediaType) => {
           if (cancelled || mediaType !== 'audio') return;
-          try {
-            await client.subscribe(user, mediaType);
-            user.audioTrack?.play();
-          } catch {
-            // Remote user left before subscribe finished
+          void subscribeAndPlay(client, user);
+        });
+
+        client.on('connection-state-change', (curState, _prevState, reason) => {
+          if (cancelled) return;
+          if (curState === 'DISCONNECTED' && reason && reason !== 'LEAVE') {
+            setAudioStatus('ERROR');
+            setAudioMessage(
+              isArabic
+                ? `انقطع الاتصال الصوتي (${reason}).`
+                : `Audio disconnected (${reason}).`,
+            );
           }
         });
 
         client.on('volume-indicator', (volumes) => {
           if (cancelled) return;
           const selfUid = String(res.uid || currentUid);
-          const mine = volumes.find((v) => String(v.uid) === selfUid);
+          const mine = volumes.find((v) => String(v.uid) === selfUid || v.uid === 0);
           const isSpeakingNow = !mutedRef.current && Boolean(mine && mine.level >= 8);
           const now = Date.now();
           if (isSpeakingNow !== speakingRef.current && now - lastSpeakSentRef.current >= 900) {
@@ -346,28 +403,25 @@ export const LiveClassroomStage: React.FC<{
           return;
         }
 
+        // Catch up any speakers who were already publishing before join completed
+        for (const remoteUser of client.remoteUsers) {
+          if (remoteUser.hasAudio) {
+            void subscribeAndPlay(client, remoteUser);
+          }
+        }
+
         client.enableAudioVolumeIndicator();
 
+        let micTrack: IMicrophoneAudioTrack | null = null;
         try {
-          const micTrack = await AgoraRTC.createMicrophoneAudioTrack({
+          micTrack = await AgoraRTC.createMicrophoneAudioTrack({
             encoderConfig: 'speech_standard',
             AEC: true,
             ANS: true,
             AGC: true,
           });
-          if (cancelled) {
-            micTrack.stop();
-            micTrack.close();
-            await client.leave().catch(() => {});
-            return;
-          }
-          localTrackRef.current = micTrack;
-          await micTrack.setEnabled(isManager);
-          await client.publish([micTrack]);
-          setAudioStatus('CONNECTED');
-          setMuted(!isManager);
-          mutedRef.current = !isManager;
         } catch {
+          if (cancelled) return;
           // Graceful Listen-Only fallback when mic permission is denied or unavailable
           setAudioStatus('LISTEN_ONLY');
           setMuted(true);
@@ -377,7 +431,32 @@ export const LiveClassroomStage: React.FC<{
               ? 'لم يتم منح إذن الميكروفون — أنت الآن في وضع الاستماع.'
               : 'Mic permission unavailable — joined in Listen-Only mode.',
           );
+          return;
         }
+
+        if (cancelled) {
+          micTrack.stop();
+          micTrack.close();
+          await client.leave().catch(() => {});
+          return;
+        }
+
+        // Always publish while enabled first, then mute so remote peers receive clean audio once unmuted
+        localTrackRef.current = micTrack;
+        await client.publish([micTrack]);
+        if (cancelled) {
+          micTrack.stop();
+          micTrack.close();
+          await client.leave().catch(() => {});
+          return;
+        }
+
+        const shouldMute = mutedRef.current;
+        if (shouldMute) {
+          await micTrack.setMuted(true).catch(() => {});
+        }
+        setAudioStatus('CONNECTED');
+        setMuted(shouldMute);
       } catch (err) {
         if (!cancelled) {
           setAudioStatus('ERROR');
@@ -390,6 +469,8 @@ export const LiveClassroomStage: React.FC<{
 
     return () => {
       cancelled = true;
+      AgoraRTC.onAutoplayFailed = undefined;
+      AgoraRTC.onAudioContextStateChanged = undefined;
       const track = localTrackRef.current;
       localTrackRef.current = null;
       if (track) {
@@ -476,6 +557,7 @@ export const LiveClassroomStage: React.FC<{
   };
 
   const handleToggleMute = () => {
+    unlockRemoteAudio();
     if (!canSpeak && muted) {
       toast(
         isArabic ? 'ارفع يدك أولاً ليسمح لك المعلم بالتحدث.' : 'Raise your hand first so the tutor can invite you to speak.',
@@ -756,6 +838,17 @@ export const LiveClassroomStage: React.FC<{
         </div>
 
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {autoplayBlocked ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={unlockRemoteAudio}
+            >
+              <Volume2 size={15} />
+              <span>{copy.enableSound}</span>
+            </button>
+          ) : null}
+
           {audioStatus === 'CONNECTED' ? (
             <button
               type="button"
