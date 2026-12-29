@@ -503,6 +503,19 @@ test('formatRoomErrorMessage strips raw authInfo JSON and translates Firestore p
     CLOUD_JOIN_OFFLINE_ERROR
   );
   assert.equal(formatRoomErrorMessage(null, 'Custom fallback'), 'Custom fallback');
+
+  assert.match(
+    formatRoomErrorMessage(new Error('CLOUD_SIGN_IN_REQUIRED'), 'fallback', 'ar'),
+    /Google/
+  );
+  assert.match(
+    formatRoomErrorMessage(new Error(rawAuthInfo), 'fallback', 'ar'),
+    /تعذّر الوصول للغرفة/
+  );
+  assert.match(
+    formatRoomErrorMessage(new Error('Failed to get document from server.'), 'fallback', 'ar'),
+    /يلزم اتصال بالإنترنت/
+  );
 });
 
 test('isRoomNotFoundLikeError distinguishes missing rooms from closed or denied errors', () => {
