@@ -379,7 +379,6 @@ async function ensureDailyRoom(roomName: string, apiKey: string): Promise<{ url:
       privacy: 'private',
       properties: {
         exp,
-        max_participants: 60,
         enable_chat: false,
         enable_screenshare: false,
         enable_knocking: false,
