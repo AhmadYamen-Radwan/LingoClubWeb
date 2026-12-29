@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, Library, Pencil, Play, Plus, Trash2, X } from 'lucide-react';
+import { BookOpen, Calendar, CheckCircle2, Copy, Library, Pencil, Play, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { ActivityType, type QuizPack } from '../../types';
-import type { TutorQuiz, TutorQuizSubmission } from '../../types/tutor';
-import { QUIZ_PACKS } from '../../data/curatedContent';
+import type { TutorLanguageMode, TutorLesson, TutorQuiz, TutorQuizSubmission } from '../../types/tutor';
+import { ARABIC_QUIZ_PACKS, QUIZ_PACKS } from '../../data/curatedContent';
 import { useApp } from '../../context/AppContext';
 import { QuizEditorStudio } from '../QuizEditorStudio';
 import { getQuestionType } from '../../utils/quizLogic';
@@ -13,6 +13,7 @@ import {
   saveChamberQuiz,
   submitChamberQuizAttempt,
 } from '../../services/tutorChamberService';
+import { ChamberQuizBuilderModal } from './ChamberQuizBuilderModal';
 import { getTutorCopy } from './tutorCopy';
 
 export const ChamberQuizzesTab: React.FC<{
@@ -20,23 +21,53 @@ export const ChamberQuizzesTab: React.FC<{
   currentUid: string;
   displayName: string;
   cefrLevel: string;
+  languageMode?: TutorLanguageMode;
   isManager: boolean;
   isArabic: boolean;
+  lessons?: TutorLesson[];
   quizzes: TutorQuiz[];
   submissions: TutorQuizSubmission[];
   toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
-}> = ({ chamberId, currentUid, displayName, cefrLevel, isManager, isArabic, quizzes, submissions, toast }) => {
+}> = ({
+  chamberId,
+  currentUid,
+  displayName,
+  cefrLevel,
+  languageMode = 'BILINGUAL',
+  isManager,
+  isArabic,
+  lessons = [],
+  quizzes,
+  submissions,
+  toast,
+}) => {
   const copy = getTutorCopy(isArabic);
   const { customQuizzes, awardActivity } = useApp();
+  const [builderOpen, setBuilderOpen] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingQuiz, setEditingQuiz] = useState<TutorQuiz | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerFilter, setPickerFilter] = useState<'ALL' | 'AR' | 'EN'>(
+    languageMode === 'AR' ? 'AR' : languageMode === 'EN' ? 'EN' : 'ALL',
+  );
   const [activeQuiz, setActiveQuiz] = useState<TutorQuiz | null>(null);
 
-  const attachablePacks = useMemo(
-    () => [...customQuizzes, ...QUIZ_PACKS.slice(0, 12)],
-    [customQuizzes],
+  const lessonTitleById = useMemo(
+    () => new Map(lessons.map((l) => [l.id, l.title])),
+    [lessons],
   );
+
+  const attachablePacks = useMemo(() => {
+    const arPacks = ARABIC_QUIZ_PACKS.slice(0, 12);
+    const enPacks = QUIZ_PACKS.slice(0, 12);
+    const combined =
+      languageMode === 'AR'
+        ? [...customQuizzes, ...arPacks, ...enPacks]
+        : [...customQuizzes, ...enPacks, ...arPacks];
+    if (pickerFilter === 'AR') return combined.filter((p) => p.language === 'AR');
+    if (pickerFilter === 'EN') return combined.filter((p) => p.language !== 'AR');
+    return combined;
+  }, [customQuizzes, languageMode, pickerFilter]);
 
   const handleSavedFromStudio = async (pack: QuizPack) => {
     await saveChamberQuiz({
@@ -54,6 +85,7 @@ export const ChamberQuizzesTab: React.FC<{
       questions: pack.questions,
     });
     setEditingQuiz(null);
+    setStudioOpen(false);
     toast(isArabic ? 'تم حفظ الاختبار في القاعة!' : 'Quiz saved to chamber!', 'badge');
   };
 
@@ -73,6 +105,23 @@ export const ChamberQuizzesTab: React.FC<{
     });
     setPickerOpen(false);
     toast(isArabic ? 'تم إرفاق الاختبار بالقاعة!' : 'Quiz attached to chamber!', 'badge');
+  };
+
+  const handleDuplicate = async (qz: TutorQuiz) => {
+    await saveChamberQuiz({
+      chamberId,
+      authorUid: currentUid,
+      title: `${qz.title} (${isArabic ? 'نسخة' : 'Copy'})`.slice(0, 80),
+      topic: qz.topic,
+      cefrLevel: qz.cefrLevel,
+      language: qz.language,
+      dueDateKey: qz.dueDateKey,
+      maxAttempts: qz.maxAttempts,
+      linkedLessonId: qz.linkedLessonId,
+      status: 'DRAFT',
+      questions: qz.questions,
+    });
+    toast(isArabic ? 'تم نسخ الاختبار كمسودة.' : 'Quiz duplicated as draft.', 'badge');
   };
 
   if (studioOpen) {
@@ -103,98 +152,210 @@ export const ChamberQuizzesTab: React.FC<{
   }
 
   return (
-    <div className="stack-md">
-      <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
-        <div>
-          <h3 className="card-title" style={{ margin: 0 }}>{copy.tabs.quizzes}</h3>
-          <span className="xs muted">
-            {quizzes.length} {isArabic ? 'اختبارات' : quizzes.length === 1 ? 'quiz' : 'quizzes'}
-          </span>
-        </div>
-        {isManager ? (
-          <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-outline" onClick={() => setPickerOpen(true)}>
-              <Library size={15} />
-              <span>{copy.attachExistingQuiz}</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                setEditingQuiz(null);
-                setStudioOpen(true);
-              }}
-            >
-              <Plus size={16} />
-              <span>{copy.createQuiz}</span>
-            </button>
+    <div className="stack-md" data-testid="chamber-quizzes-tab">
+      <div className="card stack-sm" style={{ padding: '14px 16px' }}>
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div className="stack-xs" style={{ gap: 2 }}>
+            <h3 className="card-title" style={{ margin: 0 }}>{copy.tabs.quizzes}</h3>
+            <span className="xs muted">
+              {quizzes.length} {isArabic ? 'اختبارات' : quizzes.length === 1 ? 'quiz' : 'quizzes'}
+              {submissions.length > 0
+                ? ` · ${submissions.length} ${isArabic ? 'محاولة مسجلة' : 'submissions'}`
+                : ''}
+            </span>
           </div>
-        ) : null}
+          {isManager ? (
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                data-testid="open-quiz-builder-btn"
+                onClick={() => {
+                  setEditingQuiz(null);
+                  setBuilderOpen(true);
+                }}
+              >
+                <Plus size={16} />
+                <span>{isArabic ? 'إنشاء اختبار' : 'Build Quiz'}</span>
+              </button>
+              <button type="button" className="btn btn-outline" onClick={() => setPickerOpen(true)}>
+                <Library size={15} />
+                <span>{copy.attachExistingQuiz}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => {
+                  setEditingQuiz(null);
+                  setStudioOpen(true);
+                }}
+              >
+                <Sparkles size={15} />
+                <span>{isArabic ? 'الاستوديو الكامل' : 'Full Studio'}</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {quizzes.length === 0 ? (
-        <div className="card stack-sm" style={{ textAlign: 'center', padding: 28 }}>
+        <div className="card stack-sm" style={{ textAlign: 'center', padding: 30 }}>
           <p className="small muted" style={{ margin: 0 }}>{copy.noQuizzes}</p>
+          {isManager ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ alignSelf: 'center' }}
+              onClick={() => {
+                setEditingQuiz(null);
+                setBuilderOpen(true);
+              }}
+            >
+              <Plus size={15} />
+              <span>{isArabic ? 'أنشئ أول اختبار داخل القاعة' : 'Build First Quiz'}</span>
+            </button>
+          ) : null}
         </div>
       ) : (
         <div className="stack-sm">
           {quizzes.map((qz) => {
             const mySubs = submissions.filter((s) => s.quizId === qz.id && s.studentUid === currentUid);
+            const allQuizSubs = submissions.filter((s) => s.quizId === qz.id);
             const best = mySubs.length ? Math.max(...mySubs.map((s) => s.accuracyPct)) : null;
-            return (
-              <div key={qz.id} className="card row-between" style={{ gap: 12, flexWrap: 'wrap' }}>
-                <div className="stack-xs" style={{ gap: 3, flex: 1, minWidth: 200 }}>
-                  <strong dir="auto">{qz.title}</strong>
-                  <span className="xs muted">
-                    <bdi dir="ltr">{qz.cefrLevel}</bdi> · {qz.questions.length} {isArabic ? 'سؤال' : 'items'} · {qz.status === 'DRAFT' ? copy.draft : copy.published}
-                    {best !== null ? ` · ${isArabic ? 'الأفضل' : 'Best'} ${best}%` : ''}
-                    {!isManager ? ` · ${mySubs.length}/${qz.maxAttempts}` : ''}
-                  </span>
-                </div>
+            const classAvg =
+              isManager && allQuizSubs.length > 0
+                ? Math.round(allQuizSubs.reduce((sum, s) => sum + s.accuracyPct, 0) / allQuizSubs.length)
+                : null;
+            const linkedLessonTitle = qz.linkedLessonId ? lessonTitleById.get(qz.linkedLessonId) : undefined;
 
-                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={!isManager && mySubs.length >= qz.maxAttempts}
-                    onClick={() => setActiveQuiz(qz)}
-                  >
-                    <Play size={15} />
-                    <span>{copy.takeQuiz}</span>
-                  </button>
-                  {isManager ? (
-                    <>
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        aria-label={copy.edit}
-                        onClick={() => {
-                          setEditingQuiz(qz);
-                          setStudioOpen(true);
-                        }}
-                      >
-                        <Pencil size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-icon"
-                        aria-label={copy.delete}
-                        style={{ color: 'var(--secondary)' }}
-                        onClick={() => {
-                          void deleteChamberQuiz(chamberId, qz.id);
-                          toast(isArabic ? 'تم حذف الاختبار.' : 'Quiz removed.', 'info');
-                        }}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </>
-                  ) : null}
+            return (
+              <div key={qz.id} className="card stack-xs" style={{ gap: 10 }}>
+                <div className="row-between" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <div className="stack-xs" style={{ gap: 4, flex: 1, minWidth: 210 }}>
+                    <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <strong dir="auto">{qz.title}</strong>
+                      {qz.status === 'DRAFT' ? (
+                        <span className="badge-pill" style={{ background: 'var(--accent-soft)', color: 'var(--on-accent-soft)' }}>
+                          {copy.draft}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                      {qz.language !== 'AR' ? (
+                        <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                          <bdi dir="ltr">{qz.cefrLevel}</bdi>
+                        </span>
+                      ) : (
+                        <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                          {copy.langModes.AR}
+                        </span>
+                      )}
+                      <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                        {qz.questions.length} {isArabic ? 'سؤال' : 'items'}
+                      </span>
+                      {linkedLessonTitle ? (
+                        <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <BookOpen size={11} />
+                          <span dir="auto">{linkedLessonTitle}</span>
+                        </span>
+                      ) : null}
+                      {qz.dueDateKey ? (
+                        <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Calendar size={11} />
+                          <bdi dir="ltr">{qz.dueDateKey}</bdi>
+                        </span>
+                      ) : null}
+                      {best !== null ? (
+                        <span className="badge-pill" style={{ background: 'var(--tertiary-soft)', color: 'var(--on-tertiary-soft)' }}>
+                          {isArabic ? `أفضل نتيجة ${best}%` : `Best ${best}%`}
+                        </span>
+                      ) : null}
+                      {classAvg !== null ? (
+                        <span className="badge-pill" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
+                          {isArabic ? `متوسط الصف ${classAvg}% (${allQuizSubs.length})` : `Class avg ${classAvg}% (${allQuizSubs.length})`}
+                        </span>
+                      ) : null}
+                      {!isManager ? (
+                        <span className="xs muted mono tabular-nums">
+                          {mySubs.length}/{qz.maxAttempts} {isArabic ? 'محاولات' : 'tries'}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={!isManager && mySubs.length >= qz.maxAttempts}
+                      onClick={() => setActiveQuiz(qz)}
+                    >
+                      <Play size={15} />
+                      <span>{copy.takeQuiz}</span>
+                    </button>
+                    {isManager ? (
+                      <>
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          aria-label={isArabic ? 'نسخ الاختبار' : 'Duplicate quiz'}
+                          onClick={() => void handleDuplicate(qz)}
+                        >
+                          <Copy size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          aria-label={copy.edit}
+                          onClick={() => {
+                            setEditingQuiz(qz);
+                            setBuilderOpen(true);
+                          }}
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          aria-label={copy.delete}
+                          style={{ color: 'var(--secondary)' }}
+                          onClick={() => {
+                            void deleteChamberQuiz(chamberId, qz.id);
+                            toast(isArabic ? 'تم حذف الاختبار.' : 'Quiz removed.', 'info');
+                          }}
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
                 </div>
               </div>
             );
           })}
         </div>
       )}
+
+      {builderOpen ? (
+        <ChamberQuizBuilderModal
+          chamberId={chamberId}
+          authorUid={currentUid}
+          defaultCefr={cefrLevel}
+          languageMode={languageMode}
+          lessons={lessons}
+          initialQuiz={editingQuiz}
+          isArabic={isArabic}
+          onClose={() => {
+            setBuilderOpen(false);
+            setEditingQuiz(null);
+          }}
+          onSaved={() => {
+            setBuilderOpen(false);
+            setEditingQuiz(null);
+            toast(isArabic ? 'تم حفظ الاختبار داخل القاعة!' : 'Quiz saved to chamber!', 'badge');
+          }}
+        />
+      ) : null}
 
       {pickerOpen ? createPortal(
         <div className="modal-root" role="dialog" aria-modal="true" aria-labelledby="attach-quiz-title" dir={isArabic ? 'rtl' : 'ltr'}>
@@ -205,12 +366,40 @@ export const ChamberQuizzesTab: React.FC<{
                 <X size={18} />
               </button>
             </div>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {([
+                { id: 'ALL', label: isArabic ? 'الكل' : 'All' },
+                { id: 'AR', label: copy.langModes.AR },
+                { id: 'EN', label: copy.langModes.EN },
+              ] as Array<{ id: 'ALL' | 'AR' | 'EN'; label: string }>).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={pickerFilter === f.id ? 'btn btn-primary' : 'btn btn-outline'}
+                  style={{ minHeight: 34, padding: '4px 12px', fontSize: 12 }}
+                  onClick={() => setPickerFilter(f.id)}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
             <div className="stack-xs">
               {attachablePacks.map((pack) => (
                 <div key={pack.id} className="row-between" style={{ padding: '10px 12px', border: '1px solid var(--outline)', borderRadius: 12, gap: 10 }}>
                   <div className="stack-xs" style={{ gap: 2 }}>
                     <strong className="small" dir="auto">{pack.title}</strong>
-                    <span className="xs muted"><bdi dir="ltr">{pack.cefrLevel}</bdi> · {pack.questions.length} items</span>
+                    <span className="xs muted">
+                      {pack.language !== 'AR' ? (
+                        <>
+                          <bdi dir="ltr">{pack.cefrLevel}</bdi> ·{' '}
+                        </>
+                      ) : (
+                        <>
+                          {copy.langModes.AR} ·{' '}
+                        </>
+                      )}
+                      {pack.questions.length} {isArabic ? 'عنصر' : 'items'}
+                    </span>
                   </div>
                   <button type="button" className="btn btn-outline" onClick={() => void handleAttachPack(pack)}>
                     {isArabic ? 'إرفاق' : 'Attach'}

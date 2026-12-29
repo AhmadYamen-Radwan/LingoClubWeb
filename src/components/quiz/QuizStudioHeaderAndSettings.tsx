@@ -223,7 +223,8 @@ export const QuizStudioHeaderAndSettings: React.FC<QuizStudioHeaderAndSettingsPr
           <div className="row-wrap" style={{ gap: 10 }}>
             <strong className="small">{isArabic ? 'إعدادات المجموعة' : 'Deck Settings'}</strong>
             <span className="xs muted">
-              {stripRichTextFormatting(title) || (isArabic ? 'بدون عنوان' : 'Untitled Deck')} · {cefrLevel} · {language}
+              {stripRichTextFormatting(title) || (isArabic ? 'بدون عنوان' : 'Untitled Deck')}
+              {language !== 'AR' ? ` · ${cefrLevel}` : ''} · {language}
               {isStoryline ? (isArabic ? ' · تسلسل القصة' : ' · Storyline') : ''}
             </span>
           </div>
@@ -273,21 +274,23 @@ export const QuizStudioHeaderAndSettings: React.FC<QuizStudioHeaderAndSettingsPr
                   onChange={(e) => onTopicChange(e.target.value)}
                 />
               </div>
-              <div className="stack-xs">
-                <label htmlFor="builder-cefr" className="field-label">
-                  {isArabic ? 'المستوى' : 'Level'}
-                </label>
-                <select
-                  id="builder-cefr"
-                  className="field"
-                  value={cefrLevel}
-                  onChange={(e) => onCefrLevelChange(e.target.value)}
-                >
-                  {CEFR_LEVELS.map((l) => (
-                    <option key={l} value={l}>{l}</option>
-                  ))}
-                </select>
-              </div>
+              {language !== 'AR' ? (
+                <div className="stack-xs">
+                  <label htmlFor="builder-cefr" className="field-label">
+                    {isArabic ? 'المستوى' : 'Level'}
+                  </label>
+                  <select
+                    id="builder-cefr"
+                    className="field"
+                    value={cefrLevel}
+                    onChange={(e) => onCefrLevelChange(e.target.value)}
+                  >
+                    {CEFR_LEVELS.map((l) => (
+                      <option key={l} value={l}>{l}</option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
               <div className="stack-xs">
                 <span className="field-label">{isArabic ? 'اللغة' : 'Language'}</span>
                 <div className="quiz-studio-segmented" role="group" aria-label={isArabic ? 'لغة المجموعة' : 'Deck language'}>

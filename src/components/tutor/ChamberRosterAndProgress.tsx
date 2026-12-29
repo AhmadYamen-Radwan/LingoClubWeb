@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, History, Shield, UserMinus, X } from 'lucide-react';
+import { Check, ClipboardList, History, Search, Shield, Theater, UserMinus, X } from 'lucide-react';
 import type {
   TutorChamber,
   TutorEnrollment,
@@ -9,14 +9,17 @@ import type {
   TutorMemberRole,
   TutorQuiz,
   TutorQuizSubmission,
+  TutorRoleplay,
+  TutorStudentRecord,
 } from '../../types/tutor';
 import {
-  buildClassProgressRows,
+  buildStudentRecordSummary,
   canTransitionEnrollmentStatus,
   parseBoardSnapshot,
 } from '../../utils/tutorChamber';
 import { reviewChamberEnrollment } from '../../services/tutorChamberService';
-import { WhiteboardCanvas } from './WhiteboardCanvas';
+import { LazyWhiteboardCanvas } from './LazyWhiteboardCanvas';
+import { getStudentStatusLabel, StudentRecordModal } from './StudentRecordModal';
 import { getTutorCopy } from './tutorCopy';
 
 export const ChamberRosterTab: React.FC<{
@@ -24,18 +27,22 @@ export const ChamberRosterTab: React.FC<{
   actorRole: TutorMemberRole;
   roster: TutorEnrollment[];
   isArabic: boolean;
+  onOpenStudentRecord?: (studentUid: string) => void;
   toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
-}> = ({ chamber, actorRole, roster, isArabic, toast }) => {
+}> = ({ chamber, actorRole, roster, isArabic, onOpenStudentRecord, toast }) => {
   const copy = getTutorCopy(isArabic);
   const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'APPROVED'>('ALL');
+  const [search, setSearch] = useState('');
   const [busyUid, setBusyUid] = useState<string | null>(null);
 
   const pendingCount = roster.filter((r) => r.status === 'PENDING').length;
 
   const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
     const list = roster.filter((r) => {
-      if (filter === 'PENDING') return r.status === 'PENDING';
-      if (filter === 'APPROVED') return r.status === 'APPROVED';
+      if (filter === 'PENDING' && r.status !== 'PENDING') return false;
+      if (filter === 'APPROVED' && r.status !== 'APPROVED') return false;
+      if (q && !`${r.displayName} ${r.note}`.toLowerCase().includes(q)) return false;
       return true;
     });
     return list.sort((a, b) => {
@@ -45,7 +52,7 @@ export const ChamberRosterTab: React.FC<{
       if (b.role === 'TUTOR' && a.role !== 'TUTOR') return 1;
       return a.displayName.localeCompare(b.displayName);
     });
-  }, [filter, roster]);
+  }, [filter, roster, search]);
 
   const act = async (member: TutorEnrollment, nextStatus: TutorEnrollmentStatus, nextRole: TutorMemberRole) => {
     setBusyUid(member.memberUid);
@@ -66,31 +73,58 @@ export const ChamberRosterTab: React.FC<{
 
   return (
     <div className="stack-md">
-      <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
-        <div>
-          <h3 className="card-title" style={{ margin: 0 }}>{copy.tabs.roster}</h3>
-          <span className="xs muted">
-            {copy.membersCount(chamber.memberCount)}
-            {pendingCount > 0 ? ` · ${copy.pendingBadge(pendingCount)}` : ''}
-          </span>
+      <div className="card stack-sm" style={{ padding: '14px 16px' }}>
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h3 className="card-title" style={{ margin: 0 }}>{copy.tabs.roster}</h3>
+            <span className="xs muted">
+              {copy.membersCount(chamber.memberCount)}
+              {pendingCount > 0 ? ` · ${copy.pendingBadge(pendingCount)}` : ''}
+            </span>
+          </div>
+
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            {(['ALL', 'PENDING', 'APPROVED'] as const).map((tabId) => (
+              <button
+                key={tabId}
+                type="button"
+                className={filter === tabId ? 'tutor-tab-pill is-active' : 'tutor-tab-pill'}
+                style={{ minHeight: 36, padding: '4px 12px', fontSize: '0.8rem' }}
+                onClick={() => setFilter(tabId)}
+              >
+                {tabId === 'ALL'
+                  ? isArabic ? 'الكل' : 'All'
+                  : tabId === 'PENDING'
+                  ? `${copy.statuses.PENDING} (${pendingCount})`
+                  : copy.statuses.APPROVED}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="row" style={{ gap: 6 }}>
-          {(['ALL', 'PENDING', 'APPROVED'] as const).map((tabId) => (
-            <button
-              key={tabId}
-              type="button"
-              className={filter === tabId ? 'btn btn-primary' : 'btn btn-outline'}
-              onClick={() => setFilter(tabId)}
-            >
-              {tabId === 'ALL'
-                ? isArabic ? 'الكل' : 'All'
-                : tabId === 'PENDING'
-                ? `${copy.statuses.PENDING} (${pendingCount})`
-                : copy.statuses.APPROVED}
-            </button>
-          ))}
-        </div>
+        {roster.length > 0 ? (
+          <div style={{ position: 'relative' }}>
+            <Search
+              size={15}
+              style={{
+                position: 'absolute',
+                top: '50%',
+                insetInlineStart: 12,
+                transform: 'translateY(-50%)',
+                color: 'var(--muted)',
+                pointerEvents: 'none',
+              }}
+            />
+            <input
+              type="search"
+              className="field"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={isArabic ? 'ابحث باسم الطالب...' : 'Search member name...'}
+              style={{ paddingInlineStart: 36, minHeight: 40 }}
+            />
+          </div>
+        ) : null}
       </div>
 
       {filtered.length === 0 ? (
@@ -106,6 +140,7 @@ export const ChamberRosterTab: React.FC<{
             const canDecline = m.status === 'PENDING' && canTransitionEnrollmentStatus(actorRole, m.role, m.status, 'DECLINED');
             const canRemove = m.status === 'APPROVED' && canTransitionEnrollmentStatus(actorRole, m.role, m.status, 'REMOVED');
             const canToggleCoHost = actorRole === 'TUTOR' && m.status === 'APPROVED' && m.role !== 'TUTOR';
+            const canViewRecord = onOpenStudentRecord && m.status === 'APPROVED' && m.role === 'STUDENT';
             const busy = busyUid === m.memberUid;
 
             return (
@@ -123,6 +158,17 @@ export const ChamberRosterTab: React.FC<{
                 </div>
 
                 <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  {canViewRecord ? (
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ minHeight: 38 }}
+                      onClick={() => onOpenStudentRecord(m.memberUid)}
+                    >
+                      <ClipboardList size={14} />
+                      <span>{isArabic ? 'السجل' : 'Record'}</span>
+                    </button>
+                  ) : null}
                   {m.status === 'PENDING' && canApprove ? (
                     <button
                       type="button"
@@ -179,59 +225,208 @@ export const ChamberRosterTab: React.FC<{
 };
 
 export const ChamberProgressTab: React.FC<{
+  chamber: TutorChamber;
+  tutorUid: string;
   roster: TutorEnrollment[];
   lessons: TutorLesson[];
   quizzes: TutorQuiz[];
+  roleplays?: TutorRoleplay[];
   submissions: TutorQuizSubmission[];
+  studentRecords?: TutorStudentRecord[];
+  initialSelectedStudentUid?: string | null;
+  onClearSelectedStudent?: () => void;
   isArabic: boolean;
-}> = ({ roster, lessons, quizzes, submissions, isArabic }) => {
+  toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
+}> = ({
+  chamber,
+  tutorUid,
+  roster,
+  lessons,
+  quizzes,
+  roleplays = [],
+  submissions,
+  studentRecords = [],
+  initialSelectedStudentUid = null,
+  onClearSelectedStudent,
+  isArabic,
+  toast,
+}) => {
   const copy = getTutorCopy(isArabic);
-  const rows = useMemo(
-    () => buildClassProgressRows(roster, lessons, quizzes, submissions),
-    [roster, lessons, quizzes, submissions],
+  const [selectedUid, setSelectedUid] = useState<string | null>(initialSelectedStudentUid);
+
+  const activeUid = selectedUid || initialSelectedStudentUid;
+
+  const recordsByUid = useMemo(
+    () => new Map(studentRecords.map((r) => [r.studentUid, r])),
+    [studentRecords],
   );
 
+  const summaries = useMemo(() => {
+    const approvedStudents = roster
+      .filter((m) => m.status === 'APPROVED' && m.role === 'STUDENT')
+      .sort((a, b) => a.displayName.localeCompare(b.displayName));
+    return approvedStudents.map((student) =>
+      buildStudentRecordSummary({
+        student,
+        lessons,
+        quizzes,
+        submissions,
+        roleplays,
+        savedRecord: recordsByUid.get(student.memberUid) || null,
+      }),
+    );
+  }, [roster, lessons, quizzes, submissions, roleplays, recordsByUid]);
+
+  const classAvgAccuracy = useMemo(() => {
+    const withAcc = summaries.filter((s) => s.avgQuizAccuracyPct !== null);
+    if (withAcc.length === 0) return null;
+    return Math.round(withAcc.reduce((sum, s) => sum + (s.avgQuizAccuracyPct || 0), 0) / withAcc.length);
+  }, [summaries]);
+
+  const totalAttendance = useMemo(
+    () => summaries.reduce((sum, s) => sum + s.attendanceCount, 0),
+    [summaries],
+  );
+
+  const activeSummary = activeUid ? summaries.find((s) => s.studentUid === activeUid) || null : null;
+
   return (
-    <div className="stack-md">
-      <h3 className="card-title" style={{ margin: 0 }}>{copy.tabs.progress}</h3>
-      {rows.length === 0 ? (
-        <div className="card" style={{ textAlign: 'center', padding: 24 }}>
+    <div className="stack-md" data-testid="chamber-progress-tab">
+      <div className="card stack-sm" style={{ padding: '14px 16px' }}>
+        <div>
+          <h3 className="card-title" style={{ margin: 0 }}>
+            {isArabic ? 'سجلات المعلم والطلاب' : 'Tutor–Student Records'}
+          </h3>
+          <span className="xs muted">
+            {isArabic
+              ? 'اضغط على أي طالب لفتح سجله المحفوظ وتعديل التقييم والملاحظات والحضور ومراجعة أدواره.'
+              : 'Click any registered student to open their saved record, notes, attendance, quizzes, and assigned roles.'}
+          </span>
+        </div>
+
+        <div className="tutor-kpi-grid">
+          <div className="tutor-kpi-card">
+            <span className="xs muted">{isArabic ? 'الطلاب المقبولون' : 'Registered Students'}</span>
+            <strong className="tutor-kpi-value mono tabular-nums">{summaries.length}</strong>
+          </div>
+          <div className="tutor-kpi-card">
+            <span className="xs muted">{isArabic ? 'متوسط دقة الصف' : 'Class Avg Accuracy'}</span>
+            <strong className="tutor-kpi-value mono tabular-nums">
+              {classAvgAccuracy === null ? '—' : `${classAvgAccuracy}%`}
+            </strong>
+          </div>
+          <div className="tutor-kpi-card">
+            <span className="xs muted">{isArabic ? 'إجمالي الحضور' : 'Total Attendance'}</span>
+            <strong className="tutor-kpi-value mono tabular-nums">{totalAttendance}</strong>
+          </div>
+          <div className="tutor-kpi-card">
+            <span className="xs muted">{isArabic ? 'السجلات المحفوظة' : 'Saved Notes'}</span>
+            <strong className="tutor-kpi-value mono tabular-nums">
+              {summaries.filter((s) => s.hasSavedRecord).length}
+            </strong>
+          </div>
+        </div>
+      </div>
+
+      {summaries.length === 0 ? (
+        <div className="card" style={{ textAlign: 'center', padding: 28 }}>
           <p className="small muted" style={{ margin: 0 }}>{copy.noStudentsProgress}</p>
         </div>
       ) : (
-        <div className="card" style={{ overflowX: 'auto', padding: 0 }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 480 }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--outline)', textAlign: 'start' }}>
-                <th style={{ padding: '12px 14px', fontSize: 12, color: 'var(--muted)' }}>{isArabic ? 'الطالب' : 'Student'}</th>
-                <th style={{ padding: '12px 14px', fontSize: 12, color: 'var(--muted)' }}>{copy.tabs.lessons}</th>
-                <th style={{ padding: '12px 14px', fontSize: 12, color: 'var(--muted)' }}>{copy.tabs.quizzes}</th>
-                <th style={{ padding: '12px 14px', fontSize: 12, color: 'var(--muted)' }}>{isArabic ? 'الدقة' : 'Avg Accuracy'}</th>
-                <th style={{ padding: '12px 14px', fontSize: 12, color: 'var(--muted)' }}>{isArabic ? 'النقاط' : 'Points'}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.memberUid} style={{ borderBottom: '1px solid var(--outline-soft)' }}>
-                  <td style={{ padding: '12px 14px', fontWeight: 700 }} dir="auto">{r.displayName}</td>
-                  <td style={{ padding: '12px 14px' }} className="mono tabular-nums small">
-                    {r.lessonsCompleted}/{r.lessonsTotal} ({r.lessonsPct}%)
-                  </td>
-                  <td style={{ padding: '12px 14px' }} className="mono tabular-nums small">
-                    {r.quizzesAttempted}/{r.quizzesTotal}
-                  </td>
-                  <td style={{ padding: '12px 14px', fontWeight: 700 }} className="mono tabular-nums small">
-                    {r.avgAccuracyPct === null ? '—' : `${r.avgAccuracyPct}%`}
-                  </td>
-                  <td style={{ padding: '12px 14px' }} className="mono tabular-nums small">
-                    {r.totalPoints.toLocaleString()}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="grid-2" style={{ gap: 12 }}>
+          {summaries.map((s) => (
+            <button
+              key={s.studentUid}
+              type="button"
+              className="tutor-record-card"
+              onClick={() => setSelectedUid(s.studentUid)}
+            >
+              <div className="row-between" style={{ gap: 8, width: '100%' }}>
+                <strong style={{ fontSize: '1rem' }} dir="auto">{s.displayName}</strong>
+                <span className={`tutor-status-badge is-${s.statusTag.toLowerCase()}`}>
+                  {getStudentStatusLabel(s.statusTag, isArabic)}
+                </span>
+              </div>
+
+              <div className="stack-xs" style={{ width: '100%', gap: 4 }}>
+                <div className="row-between xs muted">
+                  <span>{copy.tabs.lessons}</span>
+                  <span className="mono tabular-nums">
+                    {s.lessonsCompleted}/{s.lessonsTotal} ({s.lessonsPct}%)
+                  </span>
+                </div>
+                <div className="tutor-progress-track">
+                  <div className="tutor-progress-fill" style={{ width: `${s.lessonsPct}%` }} />
+                </div>
+              </div>
+
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                  {copy.tabs.quizzes}: <strong className="mono tabular-nums">{s.quizzesAttempted}/{s.quizzesTotal}</strong>
+                </span>
+                <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                  {isArabic ? 'الدقة:' : 'Avg:'}{' '}
+                  <strong className="mono tabular-nums">
+                    {s.avgQuizAccuracyPct === null ? '—' : `${s.avgQuizAccuracyPct}%`}
+                  </strong>
+                </span>
+                <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                  {isArabic ? 'الحضور:' : 'Sessions:'}{' '}
+                  <strong className="mono tabular-nums">{s.attendanceCount}</strong>
+                </span>
+              </div>
+
+              {s.assignedRoleplayRoles.length > 0 ? (
+                <div className="row" style={{ gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <Theater size={13} style={{ color: 'var(--primary)' }} />
+                  {s.assignedRoleplayRoles.slice(0, 2).map((entry) => (
+                    <span key={`${entry.roleplayId}_${entry.roleId}`} className="xs muted" dir="auto">
+                      {entry.roleplayTitle}: <strong>{entry.roleName}</strong>
+                    </span>
+                  ))}
+                  {s.assignedRoleplayRoles.length > 2 ? (
+                    <span className="xs muted">+{s.assignedRoleplayRoles.length - 2}</span>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {s.tutorNotes ? (
+                <p
+                  className="xs muted"
+                  dir="auto"
+                  style={{
+                    margin: 0,
+                    overflow: 'hidden',
+                    display: '-webkit-box',
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: 'vertical',
+                  }}
+                >
+                  {s.tutorNotes}
+                </p>
+              ) : null}
+            </button>
+          ))}
         </div>
       )}
+
+      {activeSummary ? (
+        <StudentRecordModal
+          chamberId={chamber.id}
+          chamberTitle={chamber.title}
+          tutorUid={tutorUid}
+          summary={activeSummary}
+          savedRecord={recordsByUid.get(activeSummary.studentUid) || null}
+          lessons={lessons}
+          studentSubmissions={submissions.filter((sub) => sub.studentUid === activeSummary.studentUid)}
+          isArabic={isArabic}
+          onClose={() => {
+            setSelectedUid(null);
+            onClearSelectedStudent?.();
+          }}
+          toast={toast}
+        />
+      ) : null}
     </div>
   );
 };
@@ -291,7 +486,7 @@ export const ChamberHistoryTab: React.FC<{
                       </div>
                     ) : null}
                     {strokes.length > 0 ? (
-                      <WhiteboardCanvas
+                      <LazyWhiteboardCanvas
                         strokes={strokes}
                         canWrite={false}
                         canClear={false}

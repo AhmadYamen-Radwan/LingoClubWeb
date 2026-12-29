@@ -30,6 +30,12 @@ import type {
   TutorMembershipPointer,
   TutorQuiz,
   TutorQuizSubmission,
+  TutorRoleplay,
+  TutorRoleplayAssignmentEntry,
+  TutorRoleplayLine,
+  TutorRoleplayRole,
+  TutorStudentRecord,
+  TutorStudentRecordStatus,
   TutorVocabItem,
 } from '../types/tutor';
 import {
@@ -37,6 +43,8 @@ import {
   isValidJoinCode,
   normalizeJoinCode,
   sanitizeLessonResourceUrl,
+  sanitizeRoleplayAssignments,
+  sanitizeTutorRoleplayDraft,
   validateChamberInput,
 } from '../utils/tutorChamber';
 
@@ -736,6 +744,395 @@ export async function deleteChamberQuiz(chamberId: string, quizId: string): Prom
     await deleteDoc(doc(db, 'tutor_chambers', chamberId, 'quizzes', quizId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `tutor_chambers/${chamberId}/quizzes/${quizId}`);
+  }
+}
+
+function mapAssignedMap(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const rk = String(k || '').trim().slice(0, 48);
+    const rv = String(v || '').trim().slice(0, 128);
+    if (rk && rv) out[rk] = rv;
+  }
+  return out;
+}
+
+function mapRoleplay(id: string, d: Record<string, any>): TutorRoleplay {
+  return {
+    id,
+    chamberId: String(d.chamberId || ''),
+    authorUid: String(d.authorUid || ''),
+    title: String(d.title || 'Roleplay'),
+    goal: String(d.goal || ''),
+    language: (d.language === 'AR' || d.language === 'EN' ? d.language : 'BILINGUAL') as TutorLanguageMode,
+    roles: Array.isArray(d.roles) ? (d.roles as TutorRoleplayRole[]) : [],
+    lines: Array.isArray(d.lines) ? (d.lines as TutorRoleplayLine[]) : [],
+    plotTwists: Array.isArray(d.plotTwists) ? d.plotTwists.map(String) : [],
+    assignedStudents: mapAssignedMap(d.assignedStudents),
+    status: d.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT',
+    createdAtMs: tsToMs(d.createdAt),
+    updatedAtMs: tsToMs(d.updatedAt),
+  };
+}
+
+function mapStudentRecord(id: string, d: Record<string, any>): TutorStudentRecord {
+  const validStatuses = new Set<TutorStudentRecordStatus>(['NEW', 'ON_TRACK', 'STAR', 'NEEDS_SUPPORT']);
+  const rawStatus = String(d.statusTag || 'NEW') as TutorStudentRecordStatus;
+  const rawRoles = Array.isArray(d.assignedRoleplayRoles) ? d.assignedRoleplayRoles : [];
+  const assignedRoleplayRoles: TutorRoleplayAssignmentEntry[] = rawRoles
+    .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+    .map((entry) => ({
+      roleplayId: String(entry.roleplayId || '').slice(0, 80),
+      roleplayTitle: String(entry.roleplayTitle || '').slice(0, 90),
+      roleId: String(entry.roleId || '').slice(0, 48),
+      roleName: String(entry.roleName || '').slice(0, 48),
+      assignedAtMs: Number(entry.assignedAtMs) || 0,
+    }))
+    .filter((entry) => entry.roleplayId && entry.roleId)
+    .slice(0, 50);
+  return {
+    id,
+    chamberId: String(d.chamberId || ''),
+    tutorUid: String(d.tutorUid || ''),
+    studentUid: String(d.studentUid || id),
+    studentName: String(d.studentName || 'Student'),
+    tutorNotes: String(d.tutorNotes || ''),
+    statusTag: validStatuses.has(rawStatus) ? rawStatus : 'NEW',
+    attendanceCount: Math.max(0, Math.min(2000, Math.round(Number(d.attendanceCount) || 0))),
+    completedLessonIds: Array.isArray(d.completedLessonIds) ? d.completedLessonIds.map(String).slice(0, 100) : [],
+    quizAttemptsCount: Math.max(0, Math.round(Number(d.quizAttemptsCount) || 0)),
+    avgQuizAccuracyPct:
+      d.avgQuizAccuracyPct === null || d.avgQuizAccuracyPct === undefined
+        ? null
+        : Math.max(0, Math.min(100, Math.round(Number(d.avgQuizAccuracyPct) || 0))),
+    bestQuizAccuracyPct:
+      d.bestQuizAccuracyPct === null || d.bestQuizAccuracyPct === undefined
+        ? null
+        : Math.max(0, Math.min(100, Math.round(Number(d.bestQuizAccuracyPct) || 0))),
+    assignedRoleplayRoles,
+    lastSessionAtMs: Number(d.lastSessionAtMs) || 0,
+    createdAtMs: tsToMs(d.createdAt),
+    updatedAtMs: tsToMs(d.updatedAt),
+  };
+}
+
+export function subscribeChamberStudentRecords(
+  chamberId: string,
+  onData: (records: TutorStudentRecord[]) => void,
+): () => void {
+  return onSnapshot(
+    query(collection(db, 'tutor_chambers', chamberId, 'student_records'), limit(200)),
+    (snap) => {
+      onData(snap.docs.map((d) => mapStudentRecord(d.id, d.data())));
+    },
+    () => {
+      onData([]);
+    },
+  );
+}
+
+export function subscribeMyStudentRecord(
+  chamberId: string,
+  studentUid: string,
+  onData: (record: TutorStudentRecord | null) => void,
+): () => void {
+  return onSnapshot(
+    doc(db, 'tutor_chambers', chamberId, 'student_records', studentUid),
+    (snap) => {
+      onData(snap.exists() ? mapStudentRecord(snap.id, snap.data()) : null);
+    },
+    () => {
+      onData(null);
+    },
+  );
+}
+
+export async function upsertTutorStudentRecord(params: {
+  chamberId: string;
+  tutorUid: string;
+  studentUid: string;
+  studentName: string;
+  existing?: TutorStudentRecord | null;
+  tutorNotes?: string;
+  statusTag?: TutorStudentRecordStatus;
+  attendanceCount?: number;
+  completedLessonIds?: string[];
+  quizAttemptsCount?: number;
+  avgQuizAccuracyPct?: number | null;
+  bestQuizAccuracyPct?: number | null;
+  assignedRoleplayRoles?: TutorRoleplayAssignmentEntry[];
+  lastSessionAtMs?: number;
+}): Promise<void> {
+  const ref = doc(db, 'tutor_chambers', params.chamberId, 'student_records', params.studentUid);
+  const existing = params.existing;
+  const studentName = (params.studentName || existing?.studentName || 'Student').trim().slice(0, 60) || 'Student';
+  const payload = {
+    chamberId: params.chamberId,
+    tutorUid: params.tutorUid.slice(0, 128),
+    studentUid: params.studentUid,
+    studentName,
+    tutorNotes: String(params.tutorNotes ?? existing?.tutorNotes ?? '').slice(0, 2000),
+    statusTag: params.statusTag ?? existing?.statusTag ?? 'NEW',
+    attendanceCount: Math.max(
+      0,
+      Math.min(2000, Math.round(params.attendanceCount ?? existing?.attendanceCount ?? 0)),
+    ),
+    completedLessonIds: Array.from(
+      new Set(params.completedLessonIds ?? existing?.completedLessonIds ?? []),
+    ).slice(0, 100),
+    quizAttemptsCount: Math.max(
+      0,
+      Math.min(5000, Math.round(params.quizAttemptsCount ?? existing?.quizAttemptsCount ?? 0)),
+    ),
+    avgQuizAccuracyPct:
+      params.avgQuizAccuracyPct !== undefined
+        ? params.avgQuizAccuracyPct === null
+          ? null
+          : Math.max(0, Math.min(100, Math.round(params.avgQuizAccuracyPct)))
+        : existing?.avgQuizAccuracyPct ?? null,
+    bestQuizAccuracyPct:
+      params.bestQuizAccuracyPct !== undefined
+        ? params.bestQuizAccuracyPct === null
+          ? null
+          : Math.max(0, Math.min(100, Math.round(params.bestQuizAccuracyPct)))
+        : existing?.bestQuizAccuracyPct ?? null,
+    assignedRoleplayRoles: (params.assignedRoleplayRoles ?? existing?.assignedRoleplayRoles ?? []).slice(0, 50),
+    lastSessionAtMs: Math.max(0, Math.round(params.lastSessionAtMs ?? existing?.lastSessionAtMs ?? 0)),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (existing) {
+      await updateDoc(ref, {
+        tutorUid: payload.tutorUid,
+        studentName: payload.studentName,
+        tutorNotes: payload.tutorNotes,
+        statusTag: payload.statusTag,
+        attendanceCount: payload.attendanceCount,
+        completedLessonIds: payload.completedLessonIds,
+        quizAttemptsCount: payload.quizAttemptsCount,
+        avgQuizAccuracyPct: payload.avgQuizAccuracyPct,
+        bestQuizAccuracyPct: payload.bestQuizAccuracyPct,
+        assignedRoleplayRoles: payload.assignedRoleplayRoles,
+        lastSessionAtMs: payload.lastSessionAtMs,
+        updatedAt: payload.updatedAt,
+      });
+    } else {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      existing ? OperationType.UPDATE : OperationType.CREATE,
+      `tutor_chambers/${params.chamberId}/student_records/${params.studentUid}`,
+    );
+  }
+}
+
+export async function toggleChamberLessonStatus(
+  chamberId: string,
+  lessonId: string,
+  nextStatus: TutorContentStatus,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'tutor_chambers', chamberId, 'lessons', lessonId), {
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `tutor_chambers/${chamberId}/lessons/${lessonId}`);
+  }
+}
+
+export async function reorderChamberLessons(
+  chamberId: string,
+  orderedLessons: Array<{ id: string; orderIndex: number }>,
+): Promise<void> {
+  try {
+    const batch = writeBatch(db);
+    for (const item of orderedLessons.slice(0, 100)) {
+      batch.update(doc(db, 'tutor_chambers', chamberId, 'lessons', item.id), {
+        orderIndex: Math.max(0, Math.min(500, Math.round(item.orderIndex))),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `tutor_chambers/${chamberId}/lessons`);
+  }
+}
+
+export function subscribeChamberRoleplays(
+  chamberId: string,
+  isManager: boolean,
+  onData: (roleplays: TutorRoleplay[]) => void,
+): () => void {
+  const baseCol = collection(db, 'tutor_chambers', chamberId, 'roleplays');
+  const q = isManager
+    ? query(baseCol, limit(100))
+    : query(baseCol, where('status', '==', 'PUBLISHED'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapRoleplay(d.id, d.data()))
+        .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      onData(list);
+    },
+    () => {
+      onData([]);
+    },
+  );
+}
+
+export async function saveChamberRoleplay(params: {
+  chamberId: string;
+  authorUid: string;
+  roleplayId?: string;
+  title: string;
+  goal: string;
+  language: TutorLanguageMode;
+  roles: TutorRoleplayRole[];
+  lines: TutorRoleplayLine[];
+  plotTwists: string[];
+  assignedStudents?: Record<string, string>;
+  status: TutorContentStatus;
+}): Promise<string> {
+  const checked = sanitizeTutorRoleplayDraft({
+    id: params.roleplayId,
+    title: params.title,
+    goal: params.goal,
+    language: params.language,
+    roles: params.roles,
+    lines: params.lines,
+    plotTwists: params.plotTwists,
+  });
+  if (!checked.ok) throw new Error(checked.error);
+  const rp = checked.roleplay;
+  const cleanAssigned = sanitizeRoleplayAssignments(rp.roles, params.assignedStudents);
+  const isEdit = Boolean(params.roleplayId);
+  const id = params.roleplayId || makeDocId('rp');
+  const ref = doc(db, 'tutor_chambers', params.chamberId, 'roleplays', id);
+  const payload = {
+    title: rp.title,
+    goal: rp.goal,
+    language: rp.language,
+    roles: rp.roles,
+    lines: rp.lines,
+    plotTwists: rp.plotTwists,
+    assignedStudents: cleanAssigned,
+    status: params.status,
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    if (isEdit) {
+      await updateDoc(ref, payload);
+    } else {
+      await setDoc(ref, {
+        chamberId: params.chamberId,
+        authorUid: params.authorUid,
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, isEdit ? OperationType.UPDATE : OperationType.CREATE, `tutor_chambers/${params.chamberId}/roleplays/${id}`);
+  }
+}
+
+export async function saveRoleplayAssignmentsAndSyncRecords(params: {
+  chamberId: string;
+  tutorUid: string;
+  roleplay: TutorRoleplay;
+  assignedStudents: Record<string, string>;
+  roster: TutorEnrollment[];
+  existingRecords: TutorStudentRecord[];
+}): Promise<Record<string, string>> {
+  const approvedStudentUids = new Set(
+    params.roster
+      .filter((m) => m.status === 'APPROVED' && m.role === 'STUDENT')
+      .map((m) => m.memberUid),
+  );
+  const cleanAssigned = sanitizeRoleplayAssignments(
+    params.roleplay.roles,
+    params.assignedStudents,
+    approvedStudentUids,
+  );
+  const prevAssigned = params.roleplay.assignedStudents || {};
+  const affectedUids = new Set<string>([
+    ...Object.values(prevAssigned).filter(Boolean),
+    ...Object.values(cleanAssigned).filter(Boolean),
+  ]);
+
+  try {
+    await updateDoc(doc(db, 'tutor_chambers', params.chamberId, 'roleplays', params.roleplay.id), {
+      assignedStudents: cleanAssigned,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `tutor_chambers/${params.chamberId}/roleplays/${params.roleplay.id}`,
+    );
+  }
+
+  const nowMs = Date.now();
+  const recordByUid = new Map(params.existingRecords.map((r) => [r.studentUid, r]));
+  const rosterByUid = new Map(params.roster.map((m) => [m.memberUid, m]));
+
+  for (const studentUid of affectedUids) {
+    const member = rosterByUid.get(studentUid);
+    if (!member) continue;
+    const existing = recordByUid.get(studentUid) || null;
+    const otherRoles = (existing?.assignedRoleplayRoles || []).filter(
+      (entry) => entry.roleplayId !== params.roleplay.id,
+    );
+    const assignedRoleEntry = Object.entries(cleanAssigned).find(([, uid]) => uid === studentUid);
+    const roleObj = assignedRoleEntry
+      ? params.roleplay.roles.find((r) => r.id === assignedRoleEntry[0])
+      : undefined;
+    const nextRoles = roleObj
+      ? [
+          ...otherRoles,
+          {
+            roleplayId: params.roleplay.id,
+            roleplayTitle: params.roleplay.title,
+            roleId: roleObj.id,
+            roleName: roleObj.name,
+            assignedAtMs: nowMs,
+          },
+        ]
+      : otherRoles;
+
+    try {
+      await upsertTutorStudentRecord({
+        chamberId: params.chamberId,
+        tutorUid: params.tutorUid,
+        studentUid,
+        studentName: member.displayName,
+        existing,
+        completedLessonIds: existing?.completedLessonIds || member.completedLessonIds || [],
+        assignedRoleplayRoles: nextRoles,
+      });
+    } catch {
+      // Keep primary roleplay assignment persisted even if one student record sync fails offline
+    }
+  }
+
+  return cleanAssigned;
+}
+
+export async function deleteChamberRoleplay(chamberId: string, roleplayId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'tutor_chambers', chamberId, 'roleplays', roleplayId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `tutor_chambers/${chamberId}/roleplays/${roleplayId}`);
   }
 }
 

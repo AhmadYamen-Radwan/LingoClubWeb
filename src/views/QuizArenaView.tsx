@@ -1493,7 +1493,7 @@ export const QuizArenaView: React.FC = () => {
   const activePacks = rawPacks.filter((pack) => {
     const qText = searchQuery.trim().toLowerCase();
     if (qText) {
-      const hay = `${pack.title} ${pack.topic} ${pack.description || ''} ${pack.cefrLevel}`.toLowerCase();
+      const hay = `${pack.title} ${pack.topic} ${pack.description || ''}${pack.language !== 'AR' ? ` ${pack.cefrLevel}` : ''}`.toLowerCase();
       if (!hay.includes(qText)) return false;
     }
     if (typeFilter === 'STORYLINE') {

@@ -7923,10 +7923,253 @@ html.reduce-effects .shimmer-surface::after,
   gap: 8px;
 }
 
+/* Live Roleplay & Turn Quiz Animations */
+.rp-stage-panel {
+  animation: tutorPanelRise 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rp-turn-banner-active {
+  animation: tutorTurnGlow 1.9s ease-in-out infinite;
+}
+
+.rp-role-slot-active {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 24%, transparent);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+
+.rp-line-card {
+  animation: tutorLineSlideIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rp-twist-banner {
+  animation: tutorTwistPop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.quiz-option-revealed {
+  animation: tutorRevealPop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.tutor-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-variant);
+  overflow: hidden;
+}
+
+.tutor-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tutor-progress-fill.is-accent {
+  background: var(--accent);
+}
+
+.tutor-script-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-inline-end: 2px;
+}
+
+.tutor-script-row {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--outline-soft);
+  background: var(--surface);
+  text-align: start;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.tutor-script-row.is-active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.tutor-cue-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--outline-soft);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.tutor-cue-toggle.is-muted {
+  color: var(--muted);
+  background: var(--surface-soft);
+}
+
+.tutor-icon-action {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 4px;
+}
+
+@keyframes tutorPanelRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tutorLineSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes tutorTwistPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes tutorRevealPop {
+  0% {
+    transform: scale(0.96);
+  }
+  60% {
+    transform: scale(1.02);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes tutorTurnGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 32%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+
+/* Whiteboard polish & lazy chunk loading skeletons */
+.wb-stage-shell {
+  animation: tutorPanelRise 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wb-slide-frame {
+  animation: wbSlideFade 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.wb-toolbar-btn {
+  transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.wb-toolbar-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+.wb-swatch-btn {
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.15s ease;
+}
+
+.wb-swatch-btn.is-selected {
+  transform: scale(1.12);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 26%, transparent);
+}
+
+.wb-preview-bar {
+  animation: tutorTwistPop 0.26s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.wb-text-draft-pop {
+  animation: tutorLineSlideIn 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tutor-chunk-skeleton {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  border-radius: 14px;
+  border: 1px dashed var(--outline);
+  background: linear-gradient(
+    90deg,
+    var(--surface-soft) 0%,
+    var(--surface-variant) 50%,
+    var(--surface-soft) 100%
+  );
+  background-size: 220% 100%;
+  animation: tutorSkeletonShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes wbSlideFade {
+  from {
+    opacity: 0.72;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tutorSkeletonShimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .classroom-reaction-bubble,
-  .classroom-timer-chip.is-urgent {
+  .classroom-timer-chip.is-urgent,
+  .rp-stage-panel,
+  .rp-turn-banner-active,
+  .rp-line-card,
+  .rp-twist-banner,
+  .quiz-option-revealed,
+  .wb-stage-shell,
+  .wb-slide-frame,
+  .wb-preview-bar,
+  .wb-text-draft-pop,
+  .tutor-chunk-skeleton {
     animation: none !important;
+  }
+
+  .tutor-progress-fill,
+  .wb-toolbar-btn,
+  .wb-swatch-btn {
+    transition: none !important;
   }
 }
 
@@ -7980,5 +8223,222 @@ html.reduce-effects .shimmer-surface::after,
     white-space: nowrap;
   }
 }
+
+/* Tutor Chamber enhanced layout & student record styles */
+.tutor-chamber-hero {
+  position: relative;
+  overflow: hidden;
+  border-inline-start: 5px solid var(--primary);
+  background: linear-gradient(135deg, var(--surface) 0%, var(--surface-variant) 100%);
+}
+
+.tutor-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 12px;
+}
+
+.tutor-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid var(--outline-soft);
+  box-shadow: var(--shadow-sm);
+  text-align: start;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+button.tutor-kpi-card {
+  cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button.tutor-kpi-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--primary);
+  }
+}
+
+.tutor-kpi-value {
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--ink);
+}
+
+.tutor-quick-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tutor-hub-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 1.5px solid var(--outline-soft);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tutor-hub-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--primary);
+    box-shadow: var(--shadow-md);
+  }
+}
+
+.tutor-lesson-card {
+  border-inline-start: 4px solid var(--outline);
+  transition: border-color 0.15s ease, transform 0.14s ease;
+}
+
+.tutor-lesson-card.is-done {
+  border-inline-start-color: var(--tertiary);
+}
+
+.tutor-lesson-card.is-draft {
+  border-inline-start-color: var(--accent);
+}
+
+.tutor-tab-rail {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 2px 2px;
+  scrollbar-width: thin;
+}
+
+.tutor-tab-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--outline);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.tutor-tab-pill.is-active {
+  background: var(--primary);
+  color: var(--on-primary);
+  border-color: var(--primary);
+}
+
+.tutor-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tutor-status-badge.is-star {
+  background: var(--accent-soft);
+  color: var(--on-accent-soft);
+}
+
+.tutor-status-badge.is-on_track {
+  background: var(--tertiary-soft);
+  color: var(--on-tertiary-soft);
+}
+
+.tutor-status-badge.is-needs_support {
+  background: var(--secondary-soft);
+  color: var(--on-secondary-soft);
+}
+
+.tutor-status-badge.is-new {
+  background: var(--primary-soft);
+  color: var(--on-primary-soft);
+}
+
+.tutor-assign-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--surface-variant);
+  border: 1px solid var(--outline-soft);
+}
+
+.tutor-record-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1.5px solid var(--outline-soft);
+  cursor: pointer;
+  text-align: start;
+  width: 100%;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tutor-record-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--primary);
+  }
+}
+
+.tutor-q-card {
+  padding: 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--outline-soft);
+  background: var(--surface-variant);
+}
+
+.tutor-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #ef4444;
+  display: inline-block;
+  box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+  animation: tutorLivePulse 1.6s infinite;
+}
+
+@keyframes tutorLivePulse {
+  0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.6); }
+  70% { box-shadow: 0 0 0 7px rgba(239, 68, 68, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tutor-live-dot {
+    animation: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .tutor-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tutor-quick-strip > .btn {
+    flex: 1 1 calc(50% - 4px);
+    justify-content: center;
+  }
+}
+
 
 

@@ -83,16 +83,7 @@ export const CreateChamberModal: React.FC<{
             />
           </label>
 
-          <div className="grid-2" style={{ gap: 10 }}>
-            <label className="stack-xs">
-              <span className="small strong">{isArabic ? 'المستوى' : 'CEFR Level'}</span>
-              <select className="field" value={cefrLevel} onChange={(e) => setCefrLevel(e.target.value)}>
-                {CEFR_LEVELS.map((lvl) => (
-                  <option key={lvl} value={lvl}>{lvl}</option>
-                ))}
-              </select>
-            </label>
-
+          <div className={languageMode === 'AR' ? 'stack-xs' : 'grid-2'} style={{ gap: 10 }}>
             <label className="stack-xs">
               <span className="small strong">{isArabic ? 'لغة الشرح' : 'Language Focus'}</span>
               <select
@@ -105,6 +96,17 @@ export const CreateChamberModal: React.FC<{
                 <option value="AR">{copy.langModes.AR}</option>
               </select>
             </label>
+
+            {languageMode !== 'AR' ? (
+              <label className="stack-xs">
+                <span className="small strong">{isArabic ? 'المستوى' : 'CEFR Level'}</span>
+                <select className="field" value={cefrLevel} onChange={(e) => setCefrLevel(e.target.value)}>
+                  {CEFR_LEVELS.map((lvl) => (
+                    <option key={lvl} value={lvl}>{lvl}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
           </div>
 
           <label className="stack-xs">
@@ -263,7 +265,15 @@ export const JoinChamberModal: React.FC<{
             <div className="stack-xs" style={{ gap: 3 }}>
               <strong dir="auto">{preview.title}</strong>
               <span className="xs muted">
-                {preview.tutorName} · <bdi dir="ltr">{preview.cefrLevel}</bdi> · {copy.langModes[preview.languageMode]}
+                {preview.tutorName}
+                {preview.languageMode !== 'AR' ? (
+                  <>
+                    {' · '}
+                    <bdi dir="ltr">{preview.cefrLevel}</bdi>
+                  </>
+                ) : null}
+                {' · '}
+                {copy.langModes[preview.languageMode]}
               </span>
             </div>
 
