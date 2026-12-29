@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Search, Radio } from 'lucide-react';
+import { X, Search, Radio, Trash2 } from 'lucide-react';
 import type { TutorJoinCodePreview, TutorLanguageMode } from '../../types/tutor';
 import { CEFR_LEVELS } from '../../utils/constants';
 import { isValidJoinCode, normalizeJoinCode } from '../../utils/tutorChamber';
@@ -384,6 +384,92 @@ export const StartSessionModal: React.FC<{
             </button>
           </div>
         </form>
+      </div>
+    </div>,
+    document.body,
+  );
+};
+
+export const ConfirmDeleteModal: React.FC<{
+  isArabic: boolean;
+  title: string;
+  description: string;
+  confirmLabel?: string;
+  busy?: boolean;
+  testId?: string;
+  onCancel: () => void;
+  onConfirm: () => void | Promise<void>;
+}> = ({
+  isArabic,
+  title,
+  description,
+  confirmLabel,
+  busy = false,
+  testId = 'confirm-delete-modal',
+  onCancel,
+  onConfirm,
+}) => {
+  const copy = getTutorCopy(isArabic);
+  return createPortal(
+    <div
+      className="modal-root"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="confirm-delete-title"
+      dir={isArabic ? 'rtl' : 'ltr'}
+      data-testid={testId}
+    >
+      <div className="modal-card stack-md" style={{ maxWidth: 440, width: '100%' }}>
+        <div className="row-between">
+          <div className="row" style={{ gap: 10, alignItems: 'center' }}>
+            <div
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 12,
+                background: 'var(--secondary-soft)',
+                color: 'var(--secondary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Trash2 size={18} />
+            </div>
+            <h2 id="confirm-delete-title" className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+              {title}
+            </h2>
+          </div>
+          <button type="button" className="btn-icon" aria-label={copy.cancel} disabled={busy} onClick={onCancel}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <p className="small muted" style={{ margin: 0, lineHeight: 1.6 }} dir="auto">
+          {description}
+        </p>
+
+        <div className="row-end" style={{ gap: 8 }}>
+          <button type="button" className="btn btn-outline" disabled={busy} onClick={onCancel}>
+            {copy.cancel}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            data-testid={`${testId}-confirm-btn`}
+            disabled={busy}
+            style={{
+              background: 'var(--secondary)',
+              color: '#FFFFFF',
+              borderColor: 'var(--secondary)',
+            }}
+            onClick={() => void onConfirm()}
+          >
+            <Trash2 size={15} />
+            <span>{busy ? (isArabic ? 'جارٍ الحذف...' : 'Removing...') : confirmLabel || copy.delete}</span>
+          </button>
+        </div>
       </div>
     </div>,
     document.body,

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,18 +6,22 @@ import {
   ClipboardList,
   Copy,
   FileQuestion,
+  Gamepad2,
   GraduationCap,
   KeyRound,
   LogOut,
   Plus,
   Radio,
   Theater,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type {
   TutorChamber,
   TutorEnrollment,
+  TutorGamePack,
+  TutorGameScore,
   TutorJoinCodePreview,
   TutorLanguageMode,
   TutorLesson,
@@ -38,10 +42,13 @@ import {
 import {
   createLiveSessionRecord,
   createTutorChamber,
+  deleteTutorChamber,
   leaveChamber,
   requestToJoinChamber,
   startServerLiveSession,
   subscribeChamber,
+  subscribeChamberGameScores,
+  subscribeChamberGames,
   subscribeChamberLessons,
   subscribeChamberQuizzes,
   subscribeChamberRoleplays,
@@ -55,26 +62,47 @@ import {
 } from '../services/tutorChamberService';
 import { getTutorCopy } from '../components/tutor/tutorCopy';
 import {
+  ConfirmDeleteModal,
   CreateChamberModal,
   JoinChamberModal,
   StartSessionModal,
 } from '../components/tutor/ChamberModals';
-import { ChamberLessonsTab } from '../components/tutor/ChamberLessonsTab';
-import { ChamberQuizzesTab } from '../components/tutor/ChamberQuizzesTab';
-import { ChamberRoleplaysTab } from '../components/tutor/ChamberRoleplaysTab';
-import {
-  ChamberHistoryTab,
-  ChamberProgressTab,
-  ChamberRosterTab,
-} from '../components/tutor/ChamberRosterAndProgress';
 import { getStudentStatusLabel } from '../components/tutor/StudentRecordModal';
+
+const ChamberLessonsTab = lazy(() =>
+  import('../components/tutor/ChamberLessonsTab').then((m) => ({ default: m.ChamberLessonsTab })),
+);
+const ChamberQuizzesTab = lazy(() =>
+  import('../components/tutor/ChamberQuizzesTab').then((m) => ({ default: m.ChamberQuizzesTab })),
+);
+const ChamberGamesTab = lazy(() =>
+  import('../components/tutor/ChamberGamesTab').then((m) => ({ default: m.ChamberGamesTab })),
+);
+const ChamberRoleplaysTab = lazy(() =>
+  import('../components/tutor/ChamberRoleplaysTab').then((m) => ({ default: m.ChamberRoleplaysTab })),
+);
+const ChamberRosterTab = lazy(() =>
+  import('../components/tutor/ChamberRosterAndProgress').then((m) => ({ default: m.ChamberRosterTab })),
+);
+const ChamberProgressTab = lazy(() =>
+  import('../components/tutor/ChamberRosterAndProgress').then((m) => ({ default: m.ChamberProgressTab })),
+);
+const ChamberHistoryTab = lazy(() =>
+  import('../components/tutor/ChamberRosterAndProgress').then((m) => ({ default: m.ChamberHistoryTab })),
+);
 const LiveClassroomStage = lazy(() =>
   import('../components/tutor/LiveClassroomStage').then((m) => ({
     default: m.LiveClassroomStage,
   })),
 );
 
-type ChamberTab = 'OVERVIEW' | 'LESSONS' | 'QUIZZES' | 'ROLEPLAYS' | 'ROSTER' | 'PROGRESS' | 'HISTORY';
+const TabLoadingFallback: React.FC = () => (
+  <div className="card tutor-chunk-skeleton" style={{ minHeight: 160, padding: 24 }} role="status" aria-live="polite">
+    <span className="small muted">...</span>
+  </div>
+);
+
+type ChamberTab = 'OVERVIEW' | 'LESSONS' | 'QUIZZES' | 'GAMES' | 'ROLEPLAYS' | 'ROSTER' | 'PROGRESS' | 'HISTORY';
 
 export const TutorChamberView: React.FC = () => {
   const { currentUid, profile, isOfflineMode, isArabic, toast, signInWithGoogle } = useApp();
@@ -88,6 +116,8 @@ export const TutorChamberView: React.FC = () => {
   const [roster, setRoster] = useState<TutorEnrollment[]>([]);
   const [lessons, setLessons] = useState<TutorLesson[]>([]);
   const [quizzes, setQuizzes] = useState<TutorQuiz[]>([]);
+  const [games, setGames] = useState<TutorGamePack[]>([]);
+  const [gameScores, setGameScores] = useState<TutorGameScore[]>([]);
   const [roleplays, setRoleplays] = useState<TutorRoleplay[]>([]);
   const [submissions, setSubmissions] = useState<TutorQuizSubmission[]>([]);
   const [sessions, setSessions] = useState<TutorLiveSession[]>([]);
@@ -100,6 +130,12 @@ export const TutorChamberView: React.FC = () => {
   const [joinOpen, setJoinOpen] = useState(false);
   const [joinInitialCode, setJoinInitialCode] = useState('');
   const [startSessionOpen, setStartSessionOpen] = useState(false);
+  const [chamberToDelete, setChamberToDelete] = useState<{
+    chamberId: string;
+    title: string;
+    joinCode: string;
+  } | null>(null);
+  const [deletingChamber, setDeletingChamber] = useState(false);
   const [pendingRoleplay, setPendingRoleplay] = useState<Pick<
     TutorRoleplay,
     'id' | 'title' | 'goal' | 'language' | 'roles' | 'lines' | 'plotTwists' | 'assignedStudents'
@@ -143,6 +179,8 @@ export const TutorChamberView: React.FC = () => {
       setRoster([]);
       setLessons([]);
       setQuizzes([]);
+      setGames([]);
+      setGameScores([]);
       setRoleplays([]);
       setSubmissions([]);
       setSessions([]);
@@ -155,6 +193,8 @@ export const TutorChamberView: React.FC = () => {
     const unsubMine = subscribeMyEnrollment(selectedChamberId, currentUid, setMyEnrollment);
     const unsubLessons = subscribeChamberLessons(selectedChamberId, isManager, setLessons);
     const unsubQuizzes = subscribeChamberQuizzes(selectedChamberId, isManager, setQuizzes);
+    const unsubGames = subscribeChamberGames(selectedChamberId, isManager, setGames);
+    const unsubGameScores = subscribeChamberGameScores(selectedChamberId, setGameScores);
     const unsubRoleplays = subscribeChamberRoleplays(selectedChamberId, isManager, setRoleplays);
     const unsubSubs = subscribeQuizSubmissions(selectedChamberId, currentUid, isManager, setSubmissions);
     const unsubSessions = subscribeLiveSessions(selectedChamberId, setSessions);
@@ -171,6 +211,8 @@ export const TutorChamberView: React.FC = () => {
       unsubMine();
       unsubLessons();
       unsubQuizzes();
+      unsubGames();
+      unsubGameScores();
       unsubRoleplays();
       unsubSubs();
       unsubSessions();
@@ -214,7 +256,7 @@ export const TutorChamberView: React.FC = () => {
     return live.length > 0 ? live : myStudentRecord?.assignedRoleplayRoles || [];
   }, [currentUid, isManager, roleplays, myStudentRecord]);
 
-  const handleCopyInvite = async (code: string) => {
+  const handleCopyInvite = useCallback(async (code: string) => {
     const url = buildChamberInviteUrl(window.location.origin, code);
     try {
       await navigator.clipboard.writeText(url || code);
@@ -222,16 +264,50 @@ export const TutorChamberView: React.FC = () => {
     } catch {
       toast(code, 'info');
     }
-  };
+  }, [copy.inviteCopied, toast]);
 
-  const handleCopyCode = async (code: string) => {
+  const handleCopyCode = useCallback(async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);
       toast(copy.codeCopied, 'info');
     } catch {
       toast(code, 'info');
     }
+  }, [copy.codeCopied, toast]);
+
+  const handleConfirmDeleteChamber = async () => {
+    if (!chamberToDelete || !currentUid) return;
+    setDeletingChamber(true);
+    try {
+      await deleteTutorChamber({
+        chamberId: chamberToDelete.chamberId,
+        ownerUid: currentUid,
+        joinCode: chamberToDelete.joinCode,
+      });
+      if (selectedChamberId === chamberToDelete.chamberId) {
+        setSelectedChamberId(null);
+      }
+      setChamberToDelete(null);
+      toast(isArabic ? 'تم حذف القاعة بنجاح.' : 'Chamber removed.', 'info');
+    } catch {
+      toast(isArabic ? 'تعذّر حذف القاعة.' : 'Could not remove chamber.', 'error');
+    } finally {
+      setDeletingChamber(false);
+    }
   };
+
+  const myCompletionPct = useMemo(() => {
+    const completedIds = new Set(myEnrollment?.completedLessonIds || []);
+    let pub = 0;
+    let done = 0;
+    for (const l of lessons) {
+      if (l.status === 'PUBLISHED') {
+        pub += 1;
+        if (completedIds.has(l.id)) done += 1;
+      }
+    }
+    return pub > 0 ? Math.round((done / pub) * 100) : 0;
+  }, [lessons, myEnrollment?.completedLessonIds]);
 
   const handleCreateChamber = async (input: {
     title: string;
@@ -383,12 +459,7 @@ export const TutorChamberView: React.FC = () => {
   // Inside a Selected Chamber
   if (selectedChamberId && activeChamber) {
     const BackIcon = isArabic ? ArrowRight : ArrowLeft;
-    const completedPublishedLessons = lessons.filter(
-      (l) => l.status === 'PUBLISHED' && (myEnrollment?.completedLessonIds || []).includes(l.id),
-    ).length;
-    const publishedLessonsTotal = lessons.filter((l) => l.status === 'PUBLISHED').length;
-    const myCompletionPct =
-      publishedLessonsTotal > 0 ? Math.round((completedPublishedLessons / publishedLessonsTotal) * 100) : 0;
+    const isOwner = activeChamber.ownerUid === currentUid;
 
     return (
       <div className="stack-md" dir={isArabic ? 'rtl' : 'ltr'} data-testid="tutor-chamber-detail">
@@ -445,6 +516,24 @@ export const TutorChamberView: React.FC = () => {
                   <span>{copy.startLiveSession}</span>
                 </button>
               ) : null}
+              {isOwner ? (
+                <button
+                  type="button"
+                  className="btn-icon"
+                  data-testid="detail-delete-chamber-btn"
+                  aria-label={copy.deleteChamber}
+                  style={{ color: 'var(--secondary)' }}
+                  onClick={() =>
+                    setChamberToDelete({
+                      chamberId: activeChamber.id,
+                      title: activeChamber.title,
+                      joinCode: activeChamber.joinCode,
+                    })
+                  }
+                >
+                  <Trash2 size={16} />
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -481,6 +570,7 @@ export const TutorChamberView: React.FC = () => {
               { id: 'OVERVIEW', label: copy.tabs.overview },
               { id: 'LESSONS', label: `${copy.tabs.lessons} (${lessons.length})` },
               { id: 'QUIZZES', label: `${copy.tabs.quizzes} (${quizzes.length})` },
+              { id: 'GAMES', label: games.length > 0 ? `${copy.tabs.games} (${games.length})` : copy.tabs.games },
               { id: 'ROLEPLAYS', label: `${copy.tabs.roleplays} (${roleplays.length})` },
               ...(isManager
                 ? [
@@ -527,6 +617,14 @@ export const TutorChamberView: React.FC = () => {
                 <strong className="tutor-kpi-value mono tabular-nums">{quizzes.length}</strong>
               </button>
 
+              <button type="button" className="tutor-kpi-card" onClick={() => setTab('GAMES')}>
+                <div className="row" style={{ gap: 6, alignItems: 'center', color: 'var(--accent)' }}>
+                  <Gamepad2 size={16} />
+                  <span className="xs muted">{copy.tabs.games}</span>
+                </div>
+                <strong className="tutor-kpi-value mono tabular-nums">{games.length}</strong>
+              </button>
+
               <button type="button" className="tutor-kpi-card" onClick={() => setTab('ROLEPLAYS')}>
                 <div className="row" style={{ gap: 6, alignItems: 'center', color: 'var(--secondary)' }}>
                   <Theater size={16} />
@@ -562,6 +660,10 @@ export const TutorChamberView: React.FC = () => {
                   <button type="button" className="btn btn-outline" onClick={() => setTab('QUIZZES')}>
                     <FileQuestion size={15} />
                     <span>{isArabic ? 'إنشاء اختبار' : 'Build Quiz'}</span>
+                  </button>
+                  <button type="button" className="btn btn-outline" onClick={() => setTab('GAMES')}>
+                    <Gamepad2 size={15} />
+                    <span>{copy.createGame}</span>
                   </button>
                   <button type="button" className="btn btn-outline" onClick={() => setTab('ROLEPLAYS')}>
                     <Theater size={15} />
@@ -674,98 +776,133 @@ export const TutorChamberView: React.FC = () => {
                     <LogOut size={14} />
                     <span>{copy.leaveChamber}</span>
                   </button>
+                ) : isOwner ? (
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ color: 'var(--secondary)', alignSelf: 'flex-start' }}
+                    onClick={() =>
+                      setChamberToDelete({
+                        chamberId: activeChamber.id,
+                        title: activeChamber.title,
+                        joinCode: activeChamber.joinCode,
+                      })
+                    }
+                  >
+                    <Trash2 size={14} />
+                    <span>{copy.deleteChamber}</span>
+                  </button>
                 ) : null}
               </div>
             </div>
           </div>
         ) : null}
 
-        {tab === 'LESSONS' ? (
-          <ChamberLessonsTab
-            chamberId={activeChamber.id}
-            currentUid={currentUid!}
-            displayName={profile.displayName || 'Learner'}
-            isManager={isManager}
-            isArabic={isArabic}
-            lessons={lessons}
-            quizzes={quizzes}
-            completedLessonIds={myEnrollment?.completedLessonIds || []}
-            onOpenQuizzes={() => setTab('QUIZZES')}
-            toast={toast}
-          />
-        ) : null}
+        {tab !== 'OVERVIEW' ? (
+          <Suspense fallback={<TabLoadingFallback />}>
+            {tab === 'LESSONS' ? (
+              <ChamberLessonsTab
+                chamberId={activeChamber.id}
+                currentUid={currentUid!}
+                displayName={profile.displayName || 'Learner'}
+                isManager={isManager}
+                isArabic={isArabic}
+                lessons={lessons}
+                quizzes={quizzes}
+                completedLessonIds={myEnrollment?.completedLessonIds || []}
+                onOpenQuizzes={() => setTab('QUIZZES')}
+                toast={toast}
+              />
+            ) : null}
 
-        {tab === 'QUIZZES' ? (
-          <ChamberQuizzesTab
-            chamberId={activeChamber.id}
-            currentUid={currentUid!}
-            displayName={profile.displayName || 'Learner'}
-            cefrLevel={activeChamber.cefrLevel}
-            languageMode={activeChamber.languageMode}
-            isManager={isManager}
-            isArabic={isArabic}
-            lessons={lessons}
-            quizzes={quizzes}
-            submissions={submissions}
-            toast={toast}
-          />
-        ) : null}
+            {tab === 'QUIZZES' ? (
+              <ChamberQuizzesTab
+                chamberId={activeChamber.id}
+                currentUid={currentUid!}
+                displayName={profile.displayName || 'Learner'}
+                cefrLevel={activeChamber.cefrLevel}
+                languageMode={activeChamber.languageMode}
+                isManager={isManager}
+                isArabic={isArabic}
+                lessons={lessons}
+                quizzes={quizzes}
+                submissions={submissions}
+                toast={toast}
+              />
+            ) : null}
 
-        {tab === 'ROLEPLAYS' ? (
-          <ChamberRoleplaysTab
-            chamberId={activeChamber.id}
-            currentUid={currentUid!}
-            languageMode={activeChamber.languageMode}
-            isManager={isManager}
-            isArabic={isArabic}
-            roleplays={roleplays}
-            roster={roster}
-            studentRecords={studentRecords}
-            onStartLiveWithRoleplay={(rp) => {
-              setPendingRoleplay(rp);
-              if (activeLiveSession) {
-                setInLiveSession(activeLiveSession);
-              } else {
-                setStartSessionOpen(true);
-              }
-            }}
-            toast={toast}
-          />
-        ) : null}
+            {tab === 'GAMES' ? (
+              <ChamberGamesTab
+                chamberId={activeChamber.id}
+                currentUid={currentUid!}
+                displayName={profile.displayName || 'Learner'}
+                languageMode={activeChamber.languageMode}
+                isManager={isManager}
+                isArabic={isArabic}
+                lessons={lessons}
+                games={games}
+                gameScores={gameScores}
+                toast={toast}
+              />
+            ) : null}
 
-        {tab === 'ROSTER' && isManager ? (
-          <ChamberRosterTab
-            chamber={activeChamber}
-            actorRole={effectiveRole}
-            roster={roster}
-            isArabic={isArabic}
-            onOpenStudentRecord={(studentUid) => {
-              setRecordFocusUid(studentUid);
-              setTab('PROGRESS');
-            }}
-            toast={toast}
-          />
-        ) : null}
+            {tab === 'ROLEPLAYS' ? (
+              <ChamberRoleplaysTab
+                chamberId={activeChamber.id}
+                currentUid={currentUid!}
+                languageMode={activeChamber.languageMode}
+                isManager={isManager}
+                isArabic={isArabic}
+                roleplays={roleplays}
+                roster={roster}
+                studentRecords={studentRecords}
+                onStartLiveWithRoleplay={(rp) => {
+                  setPendingRoleplay(rp);
+                  if (activeLiveSession) {
+                    setInLiveSession(activeLiveSession);
+                  } else {
+                    setStartSessionOpen(true);
+                  }
+                }}
+                toast={toast}
+              />
+            ) : null}
 
-        {tab === 'PROGRESS' && isManager ? (
-          <ChamberProgressTab
-            chamber={activeChamber}
-            tutorUid={currentUid!}
-            roster={roster}
-            lessons={lessons}
-            quizzes={quizzes}
-            roleplays={roleplays}
-            submissions={submissions}
-            studentRecords={studentRecords}
-            initialSelectedStudentUid={recordFocusUid}
-            onClearSelectedStudent={() => setRecordFocusUid(null)}
-            isArabic={isArabic}
-            toast={toast}
-          />
-        ) : null}
+            {tab === 'ROSTER' && isManager ? (
+              <ChamberRosterTab
+                chamber={activeChamber}
+                actorRole={effectiveRole}
+                roster={roster}
+                isArabic={isArabic}
+                onOpenStudentRecord={(studentUid) => {
+                  setRecordFocusUid(studentUid);
+                  setTab('PROGRESS');
+                }}
+                toast={toast}
+              />
+            ) : null}
 
-        {tab === 'HISTORY' ? (
-          <ChamberHistoryTab sessions={sessions} isArabic={isArabic} />
+            {tab === 'PROGRESS' && isManager ? (
+              <ChamberProgressTab
+                chamber={activeChamber}
+                tutorUid={currentUid!}
+                roster={roster}
+                lessons={lessons}
+                quizzes={quizzes}
+                roleplays={roleplays}
+                submissions={submissions}
+                studentRecords={studentRecords}
+                initialSelectedStudentUid={recordFocusUid}
+                onClearSelectedStudent={() => setRecordFocusUid(null)}
+                isArabic={isArabic}
+                toast={toast}
+              />
+            ) : null}
+
+            {tab === 'HISTORY' ? (
+              <ChamberHistoryTab sessions={sessions} isArabic={isArabic} />
+            ) : null}
+          </Suspense>
         ) : null}
 
         {startSessionOpen ? (
@@ -778,6 +915,19 @@ export const TutorChamberView: React.FC = () => {
               setPendingRoleplay(null);
             }}
             onStart={handleStartLive}
+          />
+        ) : null}
+
+        {chamberToDelete ? (
+          <ConfirmDeleteModal
+            isArabic={isArabic}
+            title={copy.deleteChamberTitle}
+            description={copy.deleteChamberDesc(chamberToDelete.title)}
+            confirmLabel={copy.deleteChamberConfirm}
+            busy={deletingChamber}
+            testId="confirm-delete-chamber-modal"
+            onCancel={() => setChamberToDelete(null)}
+            onConfirm={handleConfirmDeleteChamber}
           />
         ) : null}
       </div>
@@ -836,7 +986,7 @@ export const TutorChamberView: React.FC = () => {
                     {copy.langModes[m.languageMode]} · <bdi dir="ltr" className="mono">{m.joinCode}</bdi>
                   </span>
                 </div>
-                <div className="row" style={{ gap: 8 }}>
+                <div className="row" style={{ gap: 8, alignItems: 'center' }}>
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -847,9 +997,32 @@ export const TutorChamberView: React.FC = () => {
                   >
                     {copy.openChamber}
                   </button>
-                  <button type="button" className="btn btn-outline" onClick={() => void handleCopyInvite(m.joinCode)}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    aria-label={copy.copyInviteLink}
+                    onClick={() => void handleCopyInvite(m.joinCode)}
+                  >
                     <Copy size={14} />
                   </button>
+                  {m.role === 'TUTOR' ? (
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      data-testid={`hub-delete-chamber-btn-${m.chamberId}`}
+                      aria-label={`${copy.deleteChamber} ${m.title}`}
+                      style={{ color: 'var(--secondary)', marginInlineStart: 'auto' }}
+                      onClick={() =>
+                        setChamberToDelete({
+                          chamberId: m.chamberId,
+                          title: m.title,
+                          joinCode: m.joinCode,
+                        })
+                      }
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  ) : null}
                 </div>
               </div>
             ))}
@@ -948,6 +1121,19 @@ export const TutorChamberView: React.FC = () => {
             setJoinInitialCode('');
           }}
           onRequestJoin={handleRequestJoin}
+        />
+      ) : null}
+
+      {chamberToDelete ? (
+        <ConfirmDeleteModal
+          isArabic={isArabic}
+          title={copy.deleteChamberTitle}
+          description={copy.deleteChamberDesc(chamberToDelete.title)}
+          confirmLabel={copy.deleteChamberConfirm}
+          busy={deletingChamber}
+          testId="confirm-delete-chamber-modal"
+          onCancel={() => setChamberToDelete(null)}
+          onConfirm={handleConfirmDeleteChamber}
         />
       ) : null}
     </div>

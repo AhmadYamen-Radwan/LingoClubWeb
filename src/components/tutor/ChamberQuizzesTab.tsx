@@ -1,11 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, Calendar, CheckCircle2, Copy, Library, Pencil, Play, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { ActivityType, type QuizPack } from '../../types';
 import type { TutorLanguageMode, TutorLesson, TutorQuiz, TutorQuizSubmission } from '../../types/tutor';
-import { ARABIC_QUIZ_PACKS, QUIZ_PACKS } from '../../data/curatedContent';
 import { useApp } from '../../context/AppContext';
-import { QuizEditorStudio } from '../QuizEditorStudio';
 import { getQuestionType } from '../../utils/quizLogic';
 import {
   countMyExistingAttempts,
@@ -13,8 +11,14 @@ import {
   saveChamberQuiz,
   submitChamberQuizAttempt,
 } from '../../services/tutorChamberService';
-import { ChamberQuizBuilderModal } from './ChamberQuizBuilderModal';
 import { getTutorCopy } from './tutorCopy';
+
+const QuizEditorStudio = lazy(() =>
+  import('../QuizEditorStudio').then((m) => ({ default: m.QuizEditorStudio })),
+);
+const ChamberQuizBuilderModal = lazy(() =>
+  import('./ChamberQuizBuilderModal').then((m) => ({ default: m.ChamberQuizBuilderModal })),
+);
 
 export const ChamberQuizzesTab: React.FC<{
   chamberId: string;
@@ -51,15 +55,48 @@ export const ChamberQuizzesTab: React.FC<{
     languageMode === 'AR' ? 'AR' : languageMode === 'EN' ? 'EN' : 'ALL',
   );
   const [activeQuiz, setActiveQuiz] = useState<TutorQuiz | null>(null);
+  const [curatedPacks, setCuratedPacks] = useState<{ ar: QuizPack[]; en: QuizPack[] } | null>(null);
+
+  useEffect(() => {
+    if (!pickerOpen || curatedPacks) return;
+    let active = true;
+    void import('../../data/curatedContent').then((m) => {
+      if (!active) return;
+      setCuratedPacks({
+        ar: m.ARABIC_QUIZ_PACKS.slice(0, 12),
+        en: m.QUIZ_PACKS.slice(0, 12),
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [pickerOpen, curatedPacks]);
 
   const lessonTitleById = useMemo(
     () => new Map(lessons.map((l) => [l.id, l.title])),
     [lessons],
   );
 
+  const submissionsByQuiz = useMemo(() => {
+    const map = new Map<string, { all: TutorQuizSubmission[]; mine: TutorQuizSubmission[] }>();
+    for (const sub of submissions) {
+      let bucket = map.get(sub.quizId);
+      if (!bucket) {
+        bucket = { all: [], mine: [] };
+        map.set(sub.quizId, bucket);
+      }
+      bucket.all.push(sub);
+      if (sub.studentUid === currentUid) {
+        bucket.mine.push(sub);
+      }
+    }
+    return map;
+  }, [submissions, currentUid]);
+
   const attachablePacks = useMemo(() => {
-    const arPacks = ARABIC_QUIZ_PACKS.slice(0, 12);
-    const enPacks = QUIZ_PACKS.slice(0, 12);
+    if (!pickerOpen) return [];
+    const arPacks = curatedPacks?.ar || [];
+    const enPacks = curatedPacks?.en || [];
     const combined =
       languageMode === 'AR'
         ? [...customQuizzes, ...arPacks, ...enPacks]
@@ -67,7 +104,7 @@ export const ChamberQuizzesTab: React.FC<{
     if (pickerFilter === 'AR') return combined.filter((p) => p.language === 'AR');
     if (pickerFilter === 'EN') return combined.filter((p) => p.language !== 'AR');
     return combined;
-  }, [customQuizzes, languageMode, pickerFilter]);
+  }, [pickerOpen, curatedPacks, customQuizzes, languageMode, pickerFilter]);
 
   const handleSavedFromStudio = async (pack: QuizPack) => {
     await saveChamberQuiz({
@@ -139,14 +176,16 @@ export const ChamberQuizzesTab: React.FC<{
 
     return (
       <div className="stack-sm">
-        <QuizEditorStudio
-          initialPack={initialPack}
-          onClose={() => {
-            setStudioOpen(false);
-            setEditingQuiz(null);
-          }}
-          onSaved={handleSavedFromStudio}
-        />
+        <Suspense fallback={<div className="card" style={{ padding: 24, textAlign: 'center' }}><span className="small muted">...</span></div>}>
+          <QuizEditorStudio
+            initialPack={initialPack}
+            onClose={() => {
+              setStudioOpen(false);
+              setEditingQuiz(null);
+            }}
+            onSaved={handleSavedFromStudio}
+          />
+        </Suspense>
       </div>
     );
   }
@@ -219,8 +258,9 @@ export const ChamberQuizzesTab: React.FC<{
       ) : (
         <div className="stack-sm">
           {quizzes.map((qz) => {
-            const mySubs = submissions.filter((s) => s.quizId === qz.id && s.studentUid === currentUid);
-            const allQuizSubs = submissions.filter((s) => s.quizId === qz.id);
+            const bucket = submissionsByQuiz.get(qz.id);
+            const mySubs = bucket?.mine || [];
+            const allQuizSubs = bucket?.all || [];
             const best = mySubs.length ? Math.max(...mySubs.map((s) => s.accuracyPct)) : null;
             const classAvg =
               isManager && allQuizSubs.length > 0
@@ -337,24 +377,26 @@ export const ChamberQuizzesTab: React.FC<{
       )}
 
       {builderOpen ? (
-        <ChamberQuizBuilderModal
-          chamberId={chamberId}
-          authorUid={currentUid}
-          defaultCefr={cefrLevel}
-          languageMode={languageMode}
-          lessons={lessons}
-          initialQuiz={editingQuiz}
-          isArabic={isArabic}
-          onClose={() => {
-            setBuilderOpen(false);
-            setEditingQuiz(null);
-          }}
-          onSaved={() => {
-            setBuilderOpen(false);
-            setEditingQuiz(null);
-            toast(isArabic ? 'تم حفظ الاختبار داخل القاعة!' : 'Quiz saved to chamber!', 'badge');
-          }}
-        />
+        <Suspense fallback={null}>
+          <ChamberQuizBuilderModal
+            chamberId={chamberId}
+            authorUid={currentUid}
+            defaultCefr={cefrLevel}
+            languageMode={languageMode}
+            lessons={lessons}
+            initialQuiz={editingQuiz}
+            isArabic={isArabic}
+            onClose={() => {
+              setBuilderOpen(false);
+              setEditingQuiz(null);
+            }}
+            onSaved={() => {
+              setBuilderOpen(false);
+              setEditingQuiz(null);
+              toast(isArabic ? 'تم حفظ الاختبار داخل القاعة!' : 'Quiz saved to chamber!', 'badge');
+            }}
+          />
+        </Suspense>
       ) : null}
 
       {pickerOpen ? createPortal(

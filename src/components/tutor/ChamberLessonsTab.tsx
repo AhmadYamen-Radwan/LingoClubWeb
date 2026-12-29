@@ -30,8 +30,14 @@ import {
   toggleChamberLessonStatus,
   toggleLessonCompleted,
 } from '../../services/tutorChamberService';
+import { ConfirmDeleteModal } from './ChamberModals';
 import { LazyWhiteboardCanvas } from './LazyWhiteboardCanvas';
 import { getTutorCopy } from './tutorCopy';
+
+function hasBoardData(raw?: string | null): boolean {
+  if (!raw || raw.length < 15) return false;
+  return raw.includes('"points"') || raw.includes('"tool"');
+}
 
 function speakWord(text: string): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -78,6 +84,7 @@ export const ChamberLessonsTab: React.FC<{
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<LessonFilter>('ALL');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmDeleteLesson, setConfirmDeleteLesson] = useState<TutorLesson | null>(null);
 
   const quizCountByLesson = useMemo(() => {
     const map = new Map<string, number>();
@@ -89,6 +96,14 @@ export const ChamberLessonsTab: React.FC<{
     return map;
   }, [quizzes]);
 
+  const boardPresenceByLesson = useMemo(() => {
+    const map = new Map<string, boolean>();
+    for (const l of lessons) {
+      map.set(l.id, hasBoardData(l.boardSnapshotJson));
+    }
+    return map;
+  }, [lessons]);
+
   const sortedAll = useMemo(
     () => filterAndSortChamberLessons(lessons, completedLessonIds, {}),
     [lessons, completedLessonIds],
@@ -99,12 +114,22 @@ export const ChamberLessonsTab: React.FC<{
     [lessons, completedLessonIds, search, filter],
   );
 
-  const publishedCount = lessons.filter((l) => l.status === 'PUBLISHED').length;
-  const completedPublishedCount = lessons.filter(
-    (l) => l.status === 'PUBLISHED' && completedLessonIds.includes(l.id),
-  ).length;
-  const completionPct =
-    publishedCount > 0 ? Math.round((completedPublishedCount / publishedCount) * 100) : 0;
+  const { publishedCount, completedPublishedCount, completionPct } = useMemo(() => {
+    const completedSet = new Set(completedLessonIds);
+    let pub = 0;
+    let done = 0;
+    for (const l of lessons) {
+      if (l.status === 'PUBLISHED') {
+        pub += 1;
+        if (completedSet.has(l.id)) done += 1;
+      }
+    }
+    return {
+      publishedCount: pub,
+      completedPublishedCount: done,
+      completionPct: pub > 0 ? Math.round((done / pub) * 100) : 0,
+    };
+  }, [lessons, completedLessonIds]);
 
   const openNew = () => {
     setEditingLesson(null);
@@ -116,12 +141,21 @@ export const ChamberLessonsTab: React.FC<{
     setEditorOpen(true);
   };
 
-  const handleDelete = async (lesson: TutorLesson) => {
-    setBusyId(lesson.id);
+  const handleConfirmDelete = async () => {
+    const target = confirmDeleteLesson;
+    if (!target) return;
+    setBusyId(target.id);
     try {
-      await deleteChamberLesson(chamberId, lesson.id);
-      if (selectedLesson?.id === lesson.id) setSelectedLesson(null);
+      await deleteChamberLesson(chamberId, target.id);
+      if (selectedLesson?.id === target.id) setSelectedLesson(null);
+      if (editingLesson?.id === target.id) {
+        setEditorOpen(false);
+        setEditingLesson(null);
+      }
+      setConfirmDeleteLesson(null);
       toast(isArabic ? 'تم حذف الدرس.' : 'Lesson removed.', 'info');
+    } catch {
+      toast(isArabic ? 'تعذّر حذف الدرس.' : 'Could not remove lesson.', 'error');
     } finally {
       setBusyId(null);
     }
@@ -307,7 +341,7 @@ export const ChamberLessonsTab: React.FC<{
         <div className="stack-sm">
           {visibleLessons.map((lesson, idx) => {
             const isDone = completedLessonIds.includes(lesson.id);
-            const hasBoard = parseBoardSnapshot(lesson.boardSnapshotJson).length > 0;
+            const hasBoard = boardPresenceByLesson.get(lesson.id) || false;
             const linkedQuizCount = quizCountByLesson.get(lesson.id) || 0;
             const busy = busyId === lesson.id;
             const cardTone = isDone ? 'is-done' : lesson.status === 'DRAFT' ? 'is-draft' : '';
@@ -460,10 +494,11 @@ export const ChamberLessonsTab: React.FC<{
                       <button
                         type="button"
                         className="btn-icon"
-                        aria-label={copy.delete}
+                        data-testid={`delete-lesson-btn-${lesson.id}`}
+                        aria-label={`${copy.delete} ${lesson.title}`}
                         style={{ color: 'var(--secondary)' }}
                         disabled={busy}
-                        onClick={() => void handleDelete(lesson)}
+                        onClick={() => setConfirmDeleteLesson(lesson)}
                       >
                         <Trash2 size={15} />
                       </button>
@@ -492,6 +527,7 @@ export const ChamberLessonsTab: React.FC<{
                 }
               : undefined
           }
+          onDelete={isManager ? () => setConfirmDeleteLesson(selectedLesson) : undefined}
           onToggleComplete={() => void handleToggleComplete(selectedLesson)}
         />
       ) : null}
@@ -504,10 +540,28 @@ export const ChamberLessonsTab: React.FC<{
           nextOrderIndex={lessons.length}
           isArabic={isArabic}
           onClose={() => setEditorOpen(false)}
+          onDelete={
+            editingLesson
+              ? () => setConfirmDeleteLesson(editingLesson)
+              : undefined
+          }
           onSaved={() => {
             setEditorOpen(false);
             toast(isArabic ? 'تم حفظ الدرس بنجاح!' : 'Lesson saved!', 'badge');
           }}
+        />
+      ) : null}
+
+      {confirmDeleteLesson ? (
+        <ConfirmDeleteModal
+          isArabic={isArabic}
+          title={copy.deleteLessonTitle}
+          description={copy.deleteLessonDesc(confirmDeleteLesson.title)}
+          confirmLabel={copy.deleteLessonConfirm}
+          busy={busyId === confirmDeleteLesson.id}
+          testId="confirm-delete-lesson-modal"
+          onCancel={() => setConfirmDeleteLesson(null)}
+          onConfirm={handleConfirmDelete}
         />
       ) : null}
     </div>
@@ -521,8 +575,9 @@ const LessonReaderModal: React.FC<{
   isManager: boolean;
   onClose: () => void;
   onEdit?: () => void;
+  onDelete?: () => void;
   onToggleComplete: () => void;
-}> = ({ lesson, isArabic, isDone, isManager, onClose, onEdit, onToggleComplete }) => {
+}> = ({ lesson, isArabic, isDone, isManager, onClose, onEdit, onDelete, onToggleComplete }) => {
   const copy = getTutorCopy(isArabic);
   const safeUrl = sanitizeLessonResourceUrl(lesson.resourceUrl);
   const boardStrokes = parseBoardSnapshot(lesson.boardSnapshotJson);
@@ -635,6 +690,17 @@ const LessonReaderModal: React.FC<{
         ) : null}
 
         <div className="row-end" style={{ gap: 8, flexWrap: 'wrap' }}>
+          {onDelete ? (
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ color: 'var(--secondary)', marginInlineEnd: 'auto' }}
+              onClick={onDelete}
+            >
+              <Trash2 size={15} />
+              <span>{copy.delete}</span>
+            </button>
+          ) : null}
           {onEdit ? (
             <button type="button" className="btn btn-outline" onClick={onEdit}>
               <Pencil size={15} />
@@ -664,8 +730,9 @@ const LessonEditorModal: React.FC<{
   nextOrderIndex: number;
   isArabic: boolean;
   onClose: () => void;
+  onDelete?: () => void;
   onSaved: () => void;
-}> = ({ chamberId, authorUid, initialLesson, nextOrderIndex, isArabic, onClose, onSaved }) => {
+}> = ({ chamberId, authorUid, initialLesson, nextOrderIndex, isArabic, onClose, onDelete, onSaved }) => {
   const copy = getTutorCopy(isArabic);
   const [title, setTitle] = useState(initialLesson?.title || '');
   const [summary, setSummary] = useState(initialLesson?.summary || '');
@@ -808,7 +875,19 @@ const LessonEditorModal: React.FC<{
             </label>
           </div>
 
-          <div className="row-end" style={{ gap: 8, marginTop: 6 }}>
+          <div className="row-end" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+            {onDelete ? (
+              <button
+                type="button"
+                className="btn btn-outline"
+                disabled={saving}
+                style={{ color: 'var(--secondary)', marginInlineEnd: 'auto' }}
+                onClick={onDelete}
+              >
+                <Trash2 size={15} />
+                <span>{copy.delete}</span>
+              </button>
+            ) : null}
             <button type="button" className="btn btn-outline" onClick={onClose} disabled={saving}>{copy.cancel}</button>
             <button type="submit" className="btn btn-primary" disabled={saving}>
               {saving ? '...' : copy.save}

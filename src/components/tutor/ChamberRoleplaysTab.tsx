@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Pencil, Play, Plus, Save, Theater, Trash2, UserCheck, Users, X } from 'lucide-react';
 import type {
@@ -9,7 +9,6 @@ import type {
   TutorRoleplayRole,
   TutorStudentRecord,
 } from '../../types/tutor';
-import { ROLEPLAY_SCENARIOS } from '../../data/curatedContent';
 import {
   BUILT_IN_ROLEPLAY_TEMPLATES,
   MAX_ROLEPLAY_LINES,
@@ -26,26 +25,6 @@ import {
 import { getTutorCopy } from './tutorCopy';
 
 type RoleplayTemplateItem = Omit<TutorRoleplay, 'chamberId' | 'authorUid' | 'status'>;
-
-function buildEnglishScenarioTemplates(): RoleplayTemplateItem[] {
-  return ROLEPLAY_SCENARIOS.slice(0, 6).map((sc) => {
-    const roleA = { id: 'role_a', name: sc.roleAName || 'Role A' };
-    const roleB = { id: 'role_b', name: sc.roleBName || 'Role B' };
-    return {
-      id: `sc_${sc.id}`,
-      title: sc.title,
-      goal: sc.goal,
-      language: 'EN' as TutorLanguageMode,
-      roles: [roleA, roleB],
-      lines: sc.lines.slice(0, 12).map((l) => ({
-        roleId: l.speakerRole === 'B' ? roleB.id : roleA.id,
-        text: l.text,
-        ...(l.keyHint || l.arabic ? { hint: l.keyHint || l.arabic } : {}),
-      })),
-      plotTwists: (sc.plotTwists || []).slice(0, 4),
-    };
-  });
-}
 
 export const ChamberRoleplaysTab: React.FC<{
   chamberId: string;
@@ -105,16 +84,46 @@ export const ChamberRoleplaysTab: React.FC<{
     [approvedStudents],
   );
 
+  const [enTemplates, setEnTemplates] = useState<RoleplayTemplateItem[]>([]);
+
+  useEffect(() => {
+    if (languageMode === 'AR') return;
+    let active = true;
+    void import('../../data/curatedContent').then((m) => {
+      if (!active) return;
+      const mapped: RoleplayTemplateItem[] = m.ROLEPLAY_SCENARIOS.slice(0, 6).map((sc) => {
+        const roleA = { id: 'role_a', name: sc.roleAName || 'Role A' };
+        const roleB = { id: 'role_b', name: sc.roleBName || 'Role B' };
+        return {
+          id: `sc_${sc.id}`,
+          title: sc.title,
+          goal: sc.goal,
+          language: 'EN' as TutorLanguageMode,
+          roles: [roleA, roleB],
+          lines: sc.lines.slice(0, 12).map((l) => ({
+            roleId: l.speakerRole === 'B' ? roleB.id : roleA.id,
+            text: l.text,
+            ...(l.keyHint || l.arabic ? { hint: l.keyHint || l.arabic } : {}),
+          })),
+          plotTwists: (sc.plotTwists || []).slice(0, 4),
+        };
+      });
+      setEnTemplates(mapped);
+    });
+    return () => {
+      active = false;
+    };
+  }, [languageMode]);
+
   const templates = useMemo(() => {
-    const enScenarios = buildEnglishScenarioTemplates();
     if (languageMode === 'AR') {
       return [
         ...BUILT_IN_ROLEPLAY_TEMPLATES.filter((t) => t.language === 'AR'),
         ...BUILT_IN_ROLEPLAY_TEMPLATES.filter((t) => t.language !== 'AR'),
       ];
     }
-    return [...BUILT_IN_ROLEPLAY_TEMPLATES, ...enScenarios];
-  }, [languageMode]);
+    return [...BUILT_IN_ROLEPLAY_TEMPLATES, ...enTemplates];
+  }, [languageMode, enTemplates]);
 
   const openNewEditor = (seed?: RoleplayTemplateItem, existingId?: string) => {
     setEditingId(existingId);

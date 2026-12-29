@@ -8,8 +8,8 @@ import {
   SpeakingCompetitor,
 } from '../../utils/speakingCompetition';
 import { resolveTextDirection } from '../../utils/gameLogic';
-import { ttsSpeaker } from '../../services/speechMedia';
 import { CefrBadge } from '../CefrBadge';
+import { SpeakingTargetWordGrid } from './SpeakingTargetWordGrid';
 
 export interface SpeakingDuelSetupPanelProps {
   isArabic: boolean;
@@ -204,7 +204,7 @@ export const SpeakingDuelSetupPanel: React.FC<SpeakingDuelSetupPanelProps> = ({
                   className={`chip ${turnSec === sec ? 'selected' : ''} tabular-nums`}
                   onClick={() => onSetTurnSec(sec)}
                 >
-                  {isArabic ? `${sec} ث` : `${sec}s`}
+                  {isArabic ? <><bdi dir="ltr">{sec}</bdi> ث</> : `${sec}s`}
                 </button>
               ))}
             </div>
@@ -273,43 +273,13 @@ export const SpeakingDuelSetupPanel: React.FC<SpeakingDuelSetupPanelProps> = ({
               'كلمات النطق المستهدفة (اضغط للاختيار أو الاستماع قبل البدء):'
             )}
           </span>
-          <div className="target-word-grid" dir="ltr">
-            {currentChallenge.targetWords.map((w) => {
-              const isSelected = selectedTargetWords.includes(w);
-              return (
-                <div
-                  key={w}
-                  className={`target-word-item ${isSelected ? 'is-selected' : 'is-muted'}`}
-                >
-                  <button
-                    type="button"
-                    className="target-word-toggle"
-                    aria-pressed={isSelected}
-                    onClick={() => onToggleTargetWord(w)}
-                  >
-                    <span>{isSelected ? '✓' : '+'}</span>
-                    <span>{w}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="target-word-tts"
-                    aria-label={tr(`Hear pronunciation of ${w}`, `استمع لنطق ${w}`)}
-                    onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.95 })}
-                  >
-                    🔊
-                  </button>
-                  <button
-                    type="button"
-                    className="target-word-replay-slow"
-                    aria-label={tr(`Hear slow pronunciation of ${w}`, `استمع لنطق ${w} ببطء`)}
-                    onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.72 })}
-                  >
-                    🐢 0.72x
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+          <SpeakingTargetWordGrid
+            words={currentChallenge.targetWords}
+            selectedWords={selectedTargetWords}
+            isArabic={isArabic}
+            onToggleWord={onToggleTargetWord}
+            showValidation={false}
+          />
         </div>
       </section>
 

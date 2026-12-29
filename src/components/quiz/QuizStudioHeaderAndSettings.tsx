@@ -272,6 +272,7 @@ export const QuizStudioHeaderAndSettings: React.FC<QuizStudioHeaderAndSettingsPr
                   className="field"
                   value={topic}
                   onChange={(e) => onTopicChange(e.target.value)}
+                  placeholder={isArabic ? 'مثال: مفردات، سفر...' : 'e.g., Vocabulary, Travel...'}
                 />
               </div>
               {language !== 'AR' ? (

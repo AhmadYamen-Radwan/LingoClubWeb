@@ -203,6 +203,38 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidTutorGame(data, chamberId) {
+      return isValidTutorId(chamberId) &&
+             data.chamberId is string && data.chamberId == chamberId &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+             data.gameKind in ['VOCAB_MATCH', 'WORD_SCRAMBLE', 'SPEED_BLITZ', 'MISSING_WORD'] &&
+             data.language in ['EN', 'AR', 'BILINGUAL'] &&
+             data.linkedLessonId is string && data.linkedLessonId.size() <= 128 &&
+             data.pairs is list && data.pairs.size() >= 2 && data.pairs.size() <= 30 &&
+             data.timeLimitSec is int && data.timeLimitSec >= 30 && data.timeLimitSec <= 300 &&
+             data.status in ['DRAFT', 'PUBLISHED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTutorGameScore(data, chamberId) {
+      return isValidTutorId(chamberId) &&
+             data.chamberId is string && data.chamberId == chamberId &&
+             data.gameId is string && data.gameId.size() >= 1 && data.gameId.size() <= 128 &&
+             data.gameTitle is string && data.gameTitle.size() >= 1 && data.gameTitle.size() <= 80 &&
+             data.gameKind in ['VOCAB_MATCH', 'WORD_SCRAMBLE', 'SPEED_BLITZ', 'MISSING_WORD'] &&
+             data.studentUid is string && data.studentUid.size() >= 1 && data.studentUid.size() <= 128 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 50 &&
+             data.score is int && data.score >= 0 && data.score <= 100000 &&
+             data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 100 &&
+             data.accuracyPct is int && data.accuracyPct >= 0 && data.accuracyPct <= 100 &&
+             data.timeTakenSec is int && data.timeTakenSec >= 0 && data.timeTakenSec <= 3600 &&
+             data.playedAtMs is int && data.playedAtMs >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId} {
       allow get, list, delete: if request.auth != null && request.auth.uid == userId;
 
@@ -1250,6 +1282,52 @@ service cloud.firestore {
                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tutorUid', 'studentName', 'tutorNotes', 'statusTag', 'attendanceCount', 'completedLessonIds', 'quizAttemptsCount', 'avgQuizAccuracyPct', 'bestQuizAccuracyPct', 'assignedRoleplayRoles', 'lastSessionAtMs', 'updatedAt']);
 
         allow delete: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(studentUid) && isTutorChamberOwner(chamberId);
+      }
+
+      match /games/{gameId} {
+        allow get: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(gameId) && (
+          isTutorChamberManager(chamberId) ||
+          (isApprovedTutorMember(chamberId) && resource.data.status == 'PUBLISHED')
+        );
+        allow list: if request.auth != null && (
+          isTutorChamberManager(chamberId) ||
+          (isApprovedTutorMember(chamberId) && resource.data.status == 'PUBLISHED')
+        );
+
+        allow create: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(gameId) &&
+                         request.resource.data.authorUid == request.auth.uid &&
+                         request.resource.data.keys().hasAll(['chamberId', 'authorUid', 'title', 'gameKind', 'language', 'linkedLessonId', 'pairs', 'timeLimitSec', 'status', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'authorUid', 'title', 'gameKind', 'language', 'linkedLessonId', 'pairs', 'timeLimitSec', 'status', 'createdAt', 'updatedAt']) &&
+                         isValidTutorGame(request.resource.data, chamberId) &&
+                         isTutorChamberManager(chamberId);
+
+        allow update: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(gameId) &&
+                         isValidTutorGame(request.resource.data, chamberId) &&
+                         isTutorChamberManager(chamberId) &&
+                         request.resource.data.chamberId == resource.data.chamberId &&
+                         request.resource.data.authorUid == resource.data.authorUid &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'gameKind', 'language', 'linkedLessonId', 'pairs', 'timeLimitSec', 'status', 'updatedAt']);
+
+        allow delete: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(gameId) && isTutorChamberManager(chamberId);
+      }
+
+      match /game_scores/{scoreId} {
+        allow get: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(scoreId) && isApprovedTutorMember(chamberId);
+        allow list: if request.auth != null && isApprovedTutorMember(chamberId);
+
+        allow create: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(scoreId) &&
+                         request.resource.data.studentUid == request.auth.uid &&
+                         request.resource.data.keys().hasAll(['chamberId', 'gameId', 'gameTitle', 'gameKind', 'studentUid', 'studentName', 'score', 'bestStreak', 'accuracyPct', 'timeTakenSec', 'playedAtMs', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'gameId', 'gameTitle', 'gameKind', 'studentUid', 'studentName', 'score', 'bestStreak', 'accuracyPct', 'timeTakenSec', 'playedAtMs', 'createdAt', 'updatedAt']) &&
+                         isValidTutorGameScore(request.resource.data, chamberId) &&
+                         isApprovedTutorMember(chamberId);
+
+        allow update: if false;
+        allow delete: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(scoreId) && (
+          isTutorChamberOwner(chamberId) ||
+          resource.data.studentUid == request.auth.uid
+        );
       }
     }
   }

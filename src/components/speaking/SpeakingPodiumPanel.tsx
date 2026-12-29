@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   SpeakingCompetitor,
   SpeakingStanding,
@@ -48,7 +48,25 @@ export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
   onBackHome,
   duelXpEarned,
 }) => {
+  const [speakingWord, setSpeakingWord] = useState<string | null>(null);
   const champion = standings[0];
+
+  const handleListenWord = (word: string) => {
+    if (!onSpeak) return;
+    setSpeakingWord(word);
+    onSpeak(word);
+    window.setTimeout(() => {
+      setSpeakingWord((prev) => (prev === word ? null : prev));
+    }, 950);
+  };
+
+  const turnTier = lastTurnEval
+    ? lastTurnEval.totalScore >= 85
+      ? { key: 'gold', label: isArabic ? '🌟 أداء مذهل!' : '🌟 Outstanding!' }
+      : lastTurnEval.totalScore >= 68
+      ? { key: 'mint', label: isArabic ? '🎯 وضوح رائع' : '🎯 Strong Clarity' }
+      : { key: 'primary', label: isArabic ? '💪 محاولة جيدة' : '💪 Solid Effort' }
+    : null;
 
   const topVocabPlayerId = (() => {
     let bestId = '';
@@ -113,16 +131,23 @@ export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
     <div className="stack-md" dir={isArabic ? 'rtl' : 'ltr'}>
       {/* TURN REVIEW */}
       {duelPhase === 'REVIEW' && lastTurnEval ? (
-        <section className="card stack-md" data-testid="speaking-turn-review">
+        <section className="card speaking-review-card stack-md" data-testid="speaking-turn-review">
           <div className="row-between row-wrap">
             <div className="stack-xs" style={{ gap: 2 }}>
-              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
-                {isArabic ? (
-                  <>نتيجة دور الجولة <bdi dir="ltr">{roundNumber}</bdi></>
-                ) : (
-                  `ROUND ${roundNumber} TURN RESULT`
-                )}
-              </span>
+              <div className="row-wrap" style={{ gap: 8, alignItems: 'center' }}>
+                <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
+                  {isArabic ? (
+                    <>نتيجة دور الجولة <bdi dir="ltr">{roundNumber}</bdi></>
+                  ) : (
+                    `ROUND ${roundNumber} TURN RESULT`
+                  )}
+                </span>
+                {turnTier ? (
+                  <span className={`speaking-score-tier is-${turnTier.key} ${isArabic ? 'arabic-text' : ''}`}>
+                    {turnTier.label}
+                  </span>
+                ) : null}
+              </div>
               <h2 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
                 {isArabic ? (
                   <>
@@ -183,22 +208,32 @@ export const SpeakingPodiumPanel: React.FC<SpeakingPodiumPanelProps> = ({
 
           <div className="stack-xs">
             <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
-              {isArabic ? 'تقييم الكلمات المستهدفة:' : 'Selected Target Word Validation:'}
+              {isArabic
+                ? 'تقييم الكلمات المستهدفة (اضغط للاستماع للنطق الصحيح):'
+                : 'Selected Target Word Validation (tap any word to hear it):'}
             </span>
             <div className="target-word-grid" dir="ltr">
               {lastTurnEval.wordValidations.map((wv) => (
-                <span
+                <button
                   key={wv.word}
-                  className={`target-word-token ${wv.status === 'MATCHED' ? 'hit' : ''} ${
-                    wv.status === 'CLOSE' ? 'speaking-word-close' : ''
+                  type="button"
+                  onClick={() => handleListenWord(wv.word)}
+                  aria-label={isArabic ? `استمع لنطق ${wv.word}` : `Listen to ${wv.word}`}
+                  className={`target-word-token target-word-token-btn ${
+                    wv.status === 'MATCHED' ? 'hit' : ''
+                  } ${wv.status === 'CLOSE' ? 'speaking-word-close' : ''} ${
+                    speakingWord === wv.word ? 'is-speaking' : ''
                   }`}
                 >
-                  {wv.status === 'MATCHED'
-                    ? `✓ ${wv.word} (${wv.similarityPct}%)`
-                    : wv.status === 'CLOSE'
-                    ? `~ ${wv.word} (heard "${wv.heardAs}")`
-                    : `○ ${wv.word}`}
-                </span>
+                  <span>
+                    {wv.status === 'MATCHED'
+                      ? `✓ ${wv.word} (${wv.similarityPct}%)`
+                      : wv.status === 'CLOSE'
+                      ? `~ ${wv.word} (heard "${wv.heardAs}")`
+                      : `○ ${wv.word}`}
+                  </span>
+                  {onSpeak ? <span aria-hidden="true" className="xs">🔊</span> : null}
+                </button>
               ))}
             </div>
           </div>

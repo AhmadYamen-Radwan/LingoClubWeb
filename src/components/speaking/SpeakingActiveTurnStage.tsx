@@ -13,6 +13,8 @@ import { buildSentenceStarters } from '../../utils/speakingCoaching';
 import { resolveTextDirection } from '../../utils/gameLogic';
 import type { LiveSpeechSnapshot } from '../../services/speechMedia';
 import { ttsSpeaker } from '../../services/speechMedia';
+import { SpeakingTargetWordGrid } from './SpeakingTargetWordGrid';
+import { SpeakingWaveformMeter } from './SpeakingWaveformMeter';
 
 export interface SpeakingActiveTurnStageProps {
   isArabic: boolean;
@@ -96,11 +98,16 @@ export const SpeakingActiveTurnStage: React.FC<SpeakingActiveTurnStageProps> = (
     onTranscriptChange(next);
   };
 
+  const isTimerUrgent = timerRunning && timeLeftSec > 0 && timeLeftSec <= 10;
+  const isTimerEnded = timeLeftSec <= 0;
+
   return (
     <div className="stack-md" dir={isArabic ? 'rtl' : 'ltr'} data-testid="speaking-active-turn">
-      <div className="speaker-turn-banner row-between row-wrap">
+      <div
+        className={`speaker-turn-banner row-between row-wrap ${isTimerUrgent ? 'is-urgent' : ''}`}
+      >
         <div className="stack-xs" style={{ gap: 2 }}>
-          <span className="xs" style={{ opacity: 0.88, fontWeight: 800 }}>
+          <span className={`xs ${isArabic ? 'arabic-text' : ''}`} style={{ opacity: 0.9, fontWeight: 800 }}>
             {isArabic ? (
               <>
                 الجولة <bdi dir="ltr">{roundNumber}/{totalRounds}</bdi> · المتحدث{' '}
@@ -122,18 +129,13 @@ export const SpeakingActiveTurnStage: React.FC<SpeakingActiveTurnStageProps> = (
         </div>
         <div className="row" style={{ gap: 10 }}>
           <span
-            className="mono tabular-nums"
+            className={`mono tabular-nums speaker-timer-pill ${
+              isTimerUrgent ? 'is-urgent' : isTimerEnded ? 'is-ended' : ''
+            }`}
             dir="ltr"
-            style={{
-              fontSize: '1.45rem',
-              fontWeight: 900,
-              padding: '6px 14px',
-              borderRadius: 12,
-              background: 'rgba(255,255,255,0.2)',
-              color: '#FFFFFF',
-            }}
+            aria-live={isTimerUrgent ? 'polite' : 'off'}
           >
-            {timeLeftSec}s
+            {isTimerEnded ? (isArabic ? 'انتهى!' : '0s!') : `${timeLeftSec}s`}
           </span>
           <button
             type="button"
@@ -274,66 +276,14 @@ export const SpeakingActiveTurnStage: React.FC<SpeakingActiveTurnStageProps> = (
               {isArabic ? 'تحديد الكل' : 'Select All'}
             </button>
           </div>
-          <div className="target-word-grid" dir="ltr" data-testid="target-words-selector">
-            {currentChallenge.targetWords.map((w) => {
-              const isSelected = selectedTargetWords.includes(w);
-              const validation = validationByWord.get(w);
-              const statusClass =
-                isSelected && validation
-                  ? `status-${validation.status}`
-                  : '';
-              return (
-                <div
-                  key={w}
-                  className={`target-word-item ${isSelected ? 'is-selected' : 'is-muted'} ${statusClass}`}
-                  data-testid={`target-word-${w}`}
-                >
-                  <button
-                    type="button"
-                    className="target-word-toggle"
-                    aria-pressed={isSelected}
-                    onClick={() => onToggleTargetWord(w)}
-                  >
-                    <span>
-                      {!isSelected
-                        ? '+'
-                        : validation?.status === 'MATCHED'
-                        ? '✓'
-                        : validation?.status === 'CLOSE'
-                        ? '~'
-                        : '○'}
-                    </span>
-                    <span>{w}</span>
-                    {isSelected && validation?.status === 'MATCHED' ? (
-                      <span className="xs mono tabular-nums">
-                        {validation.similarityPct}%
-                      </span>
-                    ) : isSelected && validation?.status === 'CLOSE' && validation.heardAs ? (
-                      <span className="xs muted">
-                        ({validation.heardAs})
-                      </span>
-                    ) : null}
-                  </button>
-                  <button
-                    type="button"
-                    className="target-word-tts"
-                    aria-label={isArabic ? `نطق ${w}` : `Pronounce ${w}`}
-                    onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.95 })}
-                  >
-                    🔊
-                  </button>
-                  <button
-                    type="button"
-                    className="target-word-replay-slow"
-                    aria-label={isArabic ? `نطق ${w} ببطء` : `Pronounce ${w} slowly`}
-                    onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.72 })}
-                  >
-                    🐢 0.72x
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+          <SpeakingTargetWordGrid
+            words={currentChallenge.targetWords}
+            selectedWords={selectedTargetWords}
+            validationByWord={validationByWord}
+            isArabic={isArabic}
+            onToggleWord={onToggleTargetWord}
+            testId="target-words-selector"
+          />
         </div>
       </section>
 
@@ -388,22 +338,18 @@ export const SpeakingActiveTurnStage: React.FC<SpeakingActiveTurnStageProps> = (
           </div>
         </div>
 
-        <div className="voice-waveform" aria-hidden="true" data-testid="voice-waveform">
-          {micBands.map((band, idx) => {
-            const effective = listening
-              ? Math.max(0.14, band)
-              : transcript.trim()
-              ? 0.22 + ((idx % 3) * 0.14)
-              : 0.14 + ((idx % 2) * 0.08);
-            return (
-              <div
-                key={idx}
-                className="voice-wave-bar"
-                style={{ height: `${Math.max(4, Math.round(effective * 24))}px` }}
-              />
-            );
-          })}
-        </div>
+        <SpeakingWaveformMeter
+          micBands={micBands}
+          listening={listening}
+          hasTranscript={Boolean(transcript.trim())}
+          isArabic={isArabic}
+          wpm={duelLiveAnalysis.wpm}
+          wordCount={duelLiveAnalysis.wordCount}
+          matchedCount={duelLiveAnalysis.matchedCount}
+          milestoneGoal={milestoneGoal}
+          pronunciationAccuracyPct={duelLiveAnalysis.pronunciationAccuracyPct}
+          testId="voice-waveform"
+        />
 
         <div className="pronunciation-lab">
           <div className="kpi-strip">
@@ -518,7 +464,7 @@ export const SpeakingActiveTurnStage: React.FC<SpeakingActiveTurnStageProps> = (
           <div className="row-wrap" style={{ gap: 6 }}>
             <button
               type="button"
-              className={`btn ${listening ? 'btn-secondary' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
+              className={`btn ${listening ? 'btn-secondary mic-btn-live' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
               onClick={onToggleMic}
             >
               {listening

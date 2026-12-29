@@ -13,9 +13,10 @@ import {
 } from '../../utils/speakingCompetition';
 import { filterActiveCloudRooms, formatRoomErrorMessage } from '../../utils/roomAccess';
 import { resolveTextDirection } from '../../utils/gameLogic';
-import { ttsSpeaker } from '../../services/speechMedia';
 import { CefrBadge } from '../CefrBadge';
 import { HostRoomControlDrawer } from '../HostRoomControlDrawer';
+import { SpeakingTargetWordGrid } from './SpeakingTargetWordGrid';
+import { SpeakingWaveformMeter } from './SpeakingWaveformMeter';
 
 export interface SpeakingRoomSectionProps {
   isArabic: boolean;
@@ -44,6 +45,7 @@ export interface SpeakingRoomSectionProps {
     matchedCount: number;
     selectedWords: string[];
     wpm: number;
+    wordCount?: number;
     projectedScore: number;
     liveCoachCue: string;
   };
@@ -435,56 +437,15 @@ export const SpeakingRoomSection: React.FC<SpeakingRoomSectionProps> = ({
                   </p>
                 ) : null}
 
-                <div className="target-word-grid" dir="ltr">
-                  {roomChallenge.targetWords.map((w) => {
-                    const isSelected = (
-                      roomSelectedWords.length ? roomSelectedWords : roomChallenge.targetWords
-                    ).includes(w);
-                    const validation = roomValidationByWord.get(w);
-                    const statusClass =
-                      isSelected && validation ? `status-${validation.status}` : '';
-                    return (
-                      <div
-                        key={w}
-                        className={`target-word-item ${isSelected ? 'is-selected' : 'is-muted'} ${statusClass}`}
-                      >
-                        <button
-                          type="button"
-                          className="target-word-toggle"
-                          aria-pressed={isSelected}
-                          onClick={() => onToggleTargetWord(w)}
-                        >
-                          <span>
-                            {!isSelected
-                              ? '+'
-                              : validation?.status === 'MATCHED'
-                              ? '✓'
-                              : validation?.status === 'CLOSE'
-                              ? '~'
-                              : '○'}
-                          </span>
-                          <span>{w}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="target-word-tts"
-                          aria-label={tr(`Pronounce ${w}`, `نطق ${w}`)}
-                          onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.95 })}
-                        >
-                          🔊
-                        </button>
-                        <button
-                          type="button"
-                          className="target-word-replay-slow"
-                          aria-label={tr(`Pronounce ${w} slowly`, `نطق ${w} ببطء`)}
-                          onClick={() => ttsSpeaker.speak(w, { lang: 'en-US', rate: 0.72 })}
-                        >
-                          🐢 0.72x
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+                <SpeakingTargetWordGrid
+                  words={roomChallenge.targetWords}
+                  selectedWords={
+                    roomSelectedWords.length ? roomSelectedWords : roomChallenge.targetWords
+                  }
+                  validationByWord={roomValidationByWord}
+                  isArabic={isArabic}
+                  onToggleWord={onToggleTargetWord}
+                />
               </section>
 
               <section className="card stack-sm">
@@ -509,45 +470,48 @@ export const SpeakingRoomSection: React.FC<SpeakingRoomSectionProps> = ({
                   </div>
                 </div>
 
-                <div className="voice-waveform" aria-hidden="true">
-                  {micBands.map((band, idx) => {
-                    const effective = listening
-                      ? Math.max(0.14, band)
-                      : roomTranscript.trim()
-                      ? 0.22 + (idx % 3) * 0.14
-                      : 0.14 + (idx % 2) * 0.08;
-                    return (
-                      <div
-                        key={idx}
-                        className="voice-wave-bar"
-                        style={{ height: `${Math.max(4, Math.round(effective * 24))}px` }}
-                      />
-                    );
-                  })}
-                </div>
+                <SpeakingWaveformMeter
+                  micBands={micBands}
+                  listening={listening}
+                  hasTranscript={Boolean(roomTranscript.trim())}
+                  isArabic={isArabic}
+                  wpm={roomLiveAnalysis.wpm}
+                  wordCount={roomLiveAnalysis.wordCount || 0}
+                  matchedCount={roomLiveAnalysis.matchedCount}
+                  milestoneGoal={milestoneGoal}
+                  pronunciationAccuracyPct={roomLiveAnalysis.pronunciationAccuracyPct}
+                />
 
                 <div className="pronunciation-lab">
                   <div className="kpi-strip">
                     <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                      <span className="xs muted">{tr('Pronunciation', 'النطق')}</span>
-                      <strong className="section-title mono tabular-nums">
+                      <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                        {tr('Pronunciation', 'النطق')}
+                      </span>
+                      <strong className="section-title mono tabular-nums" dir="ltr">
                         {roomLiveAnalysis.pronunciationAccuracyPct}%
                       </strong>
                     </div>
                     <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                      <span className="xs muted">{tr('Target Hit', 'الكلمات المطابقة')}</span>
-                      <strong className="section-title mono tabular-nums">
+                      <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                        {tr('Target Hit', 'الكلمات المطابقة')}
+                      </span>
+                      <strong className="section-title mono tabular-nums" dir="ltr">
                         {roomLiveAnalysis.matchedCount}/{roomLiveAnalysis.selectedWords.length}
                       </strong>
                     </div>
                     <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                      <span className="xs muted">{tr('Pace', 'السرعة')}</span>
+                      <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                        {tr('Pace', 'السرعة')}
+                      </span>
                       <strong className="section-title mono tabular-nums" dir="ltr">
                         {roomLiveAnalysis.wpm} WPM
                       </strong>
                     </div>
                     <div className="kpi-cell" style={{ background: 'var(--surface)' }}>
-                      <span className="xs muted">{tr('Projected', 'النتيجة المتوقعة')}</span>
+                      <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                        {tr('Projected', 'النتيجة المتوقعة')}
+                      </span>
                       <strong className="section-title mono tabular-nums" dir="ltr">
                         {roomLiveAnalysis.projectedScore}/100
                       </strong>
@@ -559,10 +523,15 @@ export const SpeakingRoomSection: React.FC<SpeakingRoomSectionProps> = ({
 
                   {roomLiveAnalysis.matchedCount >= milestoneGoal ? (
                     <div className="lab-milestone-banner" data-testid="room-lab-milestone-banner">
-                      <span className="small" style={{ fontWeight: 800 }}>
-                        {isArabic
-                          ? `${roomLiveAnalysis.matchedCount}/${milestoneGoal} كلمات مطابقة — إنجاز ${getSpeakingMilestoneTier(milestoneGoal, roomLiveAnalysis.pronunciationAccuracyPct)}!`
-                          : `${roomLiveAnalysis.matchedCount}/${milestoneGoal} Target Words Matched — ${getSpeakingMilestoneTier(milestoneGoal, roomLiveAnalysis.pronunciationAccuracyPct)} Milestone!`}
+                      <span className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 800 }}>
+                        {isArabic ? (
+                          <>
+                            <bdi dir="ltr">{roomLiveAnalysis.matchedCount}/{milestoneGoal}</bdi> كلمات مطابقة — إنجاز{' '}
+                            {getSpeakingMilestoneTier(milestoneGoal, roomLiveAnalysis.pronunciationAccuracyPct)}!
+                          </>
+                        ) : (
+                          `${roomLiveAnalysis.matchedCount}/${milestoneGoal} Target Words Matched — ${getSpeakingMilestoneTier(milestoneGoal, roomLiveAnalysis.pronunciationAccuracyPct)} Milestone!`
+                        )}
                       </span>
                       <button
                         type="button"
@@ -590,7 +559,7 @@ export const SpeakingRoomSection: React.FC<SpeakingRoomSectionProps> = ({
                 <div className="row-between row-wrap">
                   <button
                     type="button"
-                    className={`btn ${listening ? 'btn-secondary' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
+                    className={`btn ${listening ? 'btn-secondary mic-btn-live' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
                     onClick={onToggleMic}
                   >
                     {listening
@@ -602,16 +571,27 @@ export const SpeakingRoomSection: React.FC<SpeakingRoomSectionProps> = ({
                     className={`btn btn-primary ${isArabic ? 'arabic-text' : ''}`}
                     onClick={() => void onSubmitRoomTurn()}
                   >
-                    {tr('Submit Turn (15–55 XP)', 'إرسال الدور (15–55 XP)')}
+                    {isArabic ? (
+                      <>
+                        إرسال الدور (<bdi dir="ltr">15–55 XP</bdi>)
+                      </>
+                    ) : (
+                      'Submit Turn (15–55 XP)'
+                    )}
                   </button>
                 </div>
 
                 {roomLastEval ? (
-                  <div className="card card-soft-mint stack-xs" style={{ padding: 12 }}>
-                    <strong className="tabular-nums">
-                      {tr(
-                        `Scored ${roomLastEval.totalScore}/100 · ${roomLastEval.pronunciationScore}% pronunciation (${roomLastEval.wordCount} words)`,
-                        `النتيجة ${roomLastEval.totalScore}/100 · دقة النطق ${roomLastEval.pronunciationScore}% (${roomLastEval.wordCount} كلمة)`
+                  <div className="card card-soft-mint speaking-review-card stack-xs" style={{ padding: 12 }}>
+                    <strong className={`tabular-nums ${isArabic ? 'arabic-text' : ''}`}>
+                      {isArabic ? (
+                        <>
+                          النتيجة <bdi dir="ltr">{roomLastEval.totalScore}/100</bdi> · دقة النطق{' '}
+                          <bdi dir="ltr">{roomLastEval.pronunciationScore}%</bdi> (
+                          <bdi dir="ltr">{roomLastEval.wordCount}</bdi> كلمة)
+                        </>
+                      ) : (
+                        `Scored ${roomLastEval.totalScore}/100 · ${roomLastEval.pronunciationScore}% pronunciation (${roomLastEval.wordCount} words)`
                       )}
                     </strong>
                     <span className="xs muted" dir={resolveTextDirection(roomLastEval.feedbackSummary)}>
@@ -632,20 +612,31 @@ export const SpeakingRoomSection: React.FC<SpeakingRoomSectionProps> = ({
               {roomPlayersSorted.map((pl, idx) => (
                 <div key={pl.playerUid} className="reveal-lb-row">
                   <div className="row" style={{ minWidth: 0 }}>
-                    <span className="reveal-lb-rank">#{idx + 1}</span>
+                    <span className="reveal-lb-rank" dir="ltr">#{idx + 1}</span>
                     <div className="stack-xs" style={{ gap: 1 }}>
                       <strong className="small" dir={resolveTextDirection(pl.nickname)}>
                         {pl.nickname}
                       </strong>
-                      <span className="xs muted tabular-nums">
-                        {isArabic
-                          ? `${pl.turnsPlayed} جولة · الأفضل ${pl.bestTurnScore}/100`
-                          : `${pl.turnsPlayed} turn(s) · Best ${pl.bestTurnScore}/100`}
+                      <span className={`xs muted tabular-nums ${isArabic ? 'arabic-text' : ''}`}>
+                        {isArabic ? (
+                          <>
+                            <bdi dir="ltr">{pl.turnsPlayed}</bdi> جولة · الأفضل{' '}
+                            <bdi dir="ltr">{pl.bestTurnScore}/100</bdi>
+                          </>
+                        ) : (
+                          `${pl.turnsPlayed} turn(s) · Best ${pl.bestTurnScore}/100`
+                        )}
                       </span>
                     </div>
                   </div>
-                  <strong className="mono tabular-nums">
-                    {pl.totalScore} {tr('pts', 'نقطة')}
+                  <strong className={`tabular-nums ${isArabic ? 'arabic-text' : 'mono'}`}>
+                    {isArabic ? (
+                      <>
+                        <bdi dir="ltr" className="mono">{pl.totalScore}</bdi> نقطة
+                      </>
+                    ) : (
+                      `${pl.totalScore} pts`
+                    )}
                   </strong>
                 </div>
               ))}

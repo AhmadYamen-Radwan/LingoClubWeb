@@ -16,9 +16,18 @@ import { saveChamberQuiz } from '../../services/tutorChamberService';
 import { getQuestionType } from '../../utils/quizLogic';
 import { getTutorCopy } from './tutorCopy';
 
-function makeBlankQuestion(kind: BuiltInQuizQuestionDraft['questionType']): BuiltInQuizQuestionDraft {
+function makeBlankQuestion(
+  kind: BuiltInQuizQuestionDraft['questionType'],
+  lang: 'EN' | 'AR' = 'EN',
+): BuiltInQuizQuestionDraft {
   if (kind === 'TRUE_FALSE') {
-    return { questionType: 'TRUE_FALSE', prompt: '', options: ['True', 'False'], correctIndex: 0, tip: '' };
+    return {
+      questionType: 'TRUE_FALSE',
+      prompt: '',
+      options: lang === 'AR' ? ['صح', 'خطأ'] : ['True', 'False'],
+      correctIndex: 0,
+      tip: '',
+    };
   }
   if (kind === 'TYPE_ANSWER') {
     return { questionType: 'TYPE_ANSWER', prompt: '', options: [''], correctIndex: 0, acceptedAnswers: [''], tip: '' };
@@ -100,7 +109,7 @@ export const ChamberQuizBuilderModal: React.FC<{
       const converted = quizToDraftQuestions(initialQuiz);
       if (converted.length > 0) return converted;
     }
-    return [makeBlankQuestion('MCQ')];
+    return [makeBlankQuestion('MCQ', initialLang)];
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -113,7 +122,7 @@ export const ChamberQuizBuilderModal: React.FC<{
     setQuestions((prev) =>
       prev.map((q, i) => {
         if (i !== idx) return q;
-        const fresh = makeBlankQuestion(nextType);
+        const fresh = makeBlankQuestion(nextType, language);
         return { ...fresh, prompt: q.prompt, tip: q.tip };
       }),
     );
@@ -317,7 +326,7 @@ export const ChamberQuizBuilderModal: React.FC<{
                   type="button"
                   className="btn btn-outline"
                   style={{ minHeight: 36, fontSize: 12 }}
-                  onClick={() => setQuestions((prev) => [...prev, makeBlankQuestion('MCQ')])}
+                  onClick={() => setQuestions((prev) => [...prev, makeBlankQuestion('MCQ', language)])}
                 >
                   <Plus size={13} />
                   <span>{isArabic ? 'اختيار من متعدد' : 'MCQ'}</span>
@@ -326,7 +335,7 @@ export const ChamberQuizBuilderModal: React.FC<{
                   type="button"
                   className="btn btn-outline"
                   style={{ minHeight: 36, fontSize: 12 }}
-                  onClick={() => setQuestions((prev) => [...prev, makeBlankQuestion('TRUE_FALSE')])}
+                  onClick={() => setQuestions((prev) => [...prev, makeBlankQuestion('TRUE_FALSE', language)])}
                 >
                   <Plus size={13} />
                   <span>{isArabic ? 'صح / خطأ' : 'True / False'}</span>
@@ -335,7 +344,7 @@ export const ChamberQuizBuilderModal: React.FC<{
                   type="button"
                   className="btn btn-outline"
                   style={{ minHeight: 36, fontSize: 12 }}
-                  onClick={() => setQuestions((prev) => [...prev, makeBlankQuestion('TYPE_ANSWER')])}
+                  onClick={() => setQuestions((prev) => [...prev, makeBlankQuestion('TYPE_ANSWER', language)])}
                 >
                   <Plus size={13} />
                   <span>{isArabic ? 'إجابة مكتوبة' : 'Type Answer'}</span>

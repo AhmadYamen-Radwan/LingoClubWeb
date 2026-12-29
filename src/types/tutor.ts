@@ -371,3 +371,47 @@ export interface ClassroomSnapshot {
   updatedAtMs: number;
 }
 
+export type TutorGameKind =
+  | 'VOCAB_MATCH'
+  | 'WORD_SCRAMBLE'
+  | 'SPEED_BLITZ'
+  | 'MISSING_WORD';
+
+export interface TutorGamePair {
+  term: string;
+  clue: string;
+  example?: string;
+}
+
+export interface TutorGamePack {
+  id: string;
+  chamberId: string;
+  authorUid: string;
+  title: string;
+  gameKind: TutorGameKind;
+  language: TutorLanguageMode;
+  linkedLessonId: string;
+  pairs: TutorGamePair[];
+  timeLimitSec: number;
+  status: TutorContentStatus;
+  createdAtMs?: number;
+  updatedAtMs?: number;
+}
+
+export interface TutorGameScore {
+  id: string;
+  chamberId: string;
+  gameId: string;
+  gameTitle: string;
+  gameKind: TutorGameKind;
+  studentUid: string;
+  studentName: string;
+  score: number;
+  bestStreak: number;
+  accuracyPct: number;
+  timeTakenSec: number;
+  playedAtMs: number;
+  createdAtMs?: number;
+}
+
+

@@ -53,25 +53,34 @@ const ActiveRouteView: React.FC = () => {
     }
   }, [route]);
 
-  // Preload core tabs during browser idle time for instant view switching
+  // Preload core tabs during browser idle time for instant view switching (respecting Data Saver / slow links)
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const nav = navigator as Navigator & {
+      connection?: { saveData?: boolean; effectiveType?: string };
+    };
+    const conn = nav.connection;
+    if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') {
+      return;
+    }
     const prefetchCore = () => {
       void loadHomeView();
-      void loadQuizArenaView();
-      void loadArcadeView();
       void loadCurriculumView();
       void loadSpeakingView();
+      if (conn?.effectiveType !== '3g') {
+        void loadQuizArenaView();
+        void loadArcadeView();
+      }
     };
     const w = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof w.requestIdleCallback === 'function') {
-      const id = w.requestIdleCallback(prefetchCore, { timeout: 1800 });
+      const id = w.requestIdleCallback(prefetchCore, { timeout: 2200 });
       return () => w.cancelIdleCallback?.(id);
     }
-    const timer = window.setTimeout(prefetchCore, 900);
+    const timer = window.setTimeout(prefetchCore, 1200);
     return () => window.clearTimeout(timer);
   }, []);
 
