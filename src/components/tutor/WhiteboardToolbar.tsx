@@ -75,18 +75,7 @@ export const WhiteboardSlideBar: React.FC<{
 }) => {
   const copy = getTutorCopy(isArabic);
   return (
-    <div
-      className="row-between wb-scroll-rail"
-      style={{
-        flexWrap: 'wrap',
-        gap: 6,
-        padding: '6px 10px',
-        borderRadius: 10,
-        border: '1px solid var(--outline-soft)',
-        background: 'var(--surface-variant)',
-        flexShrink: 0,
-      }}
-    >
+    <div className="wb-slide-bar wb-scroll-rail">
       <div className="row" style={{ gap: 4, alignItems: 'center' }}>
         <button
           type="button"
@@ -277,7 +266,7 @@ export const WhiteboardToolbar: React.FC<{
     isFullscreen && hasStudentsPopup && onToggleStudents ? (
       <button
         type="button"
-        className={`btn ${studentsOpen || raisedCount > 0 ? 'btn-primary' : 'btn-outline'} wb-toolbar-btn`}
+        className={`btn ${studentsOpen || raisedCount > 0 ? 'btn-primary' : 'btn-outline'} wb-toolbar-btn ${studentsOpen ? 'is-active' : ''}`}
         aria-expanded={studentsOpen}
         aria-label={
           isArabic
@@ -313,11 +302,22 @@ export const WhiteboardToolbar: React.FC<{
   const fullscreenToggleBtn = (
     <button
       type="button"
-      className={isFullscreen ? 'btn btn-primary wb-toolbar-btn' : 'btn btn-outline wb-toolbar-btn'}
+      className={
+        isFullscreen
+          ? 'btn btn-primary wb-toolbar-btn is-active'
+          : 'btn btn-outline wb-toolbar-btn'
+      }
       aria-label={isFullscreen ? copy.exitFullscreen : copy.fullscreen}
       title={isFullscreen ? copy.exitFullscreen : copy.fullscreen}
       data-testid="tutor-whiteboard-fullscreen-toggle"
-      style={{ minHeight: 34, padding: '4px 10px', fontSize: 12, gap: 5 }}
+      style={{
+        minHeight: 34,
+        padding: '4px 10px',
+        fontSize: 12,
+        gap: 5,
+        whiteSpace: 'nowrap',
+        flexShrink: 0,
+      }}
       onClick={onToggleFullscreen}
     >
       {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
@@ -326,21 +326,10 @@ export const WhiteboardToolbar: React.FC<{
   );
 
   return (
-    <div
-      className="row-between"
-      style={{
-        flexWrap: 'wrap',
-        gap: 8,
-        padding: '8px 10px',
-        borderRadius: 12,
-        border: '1px solid var(--outline)',
-        background: 'var(--surface)',
-        flexShrink: 0,
-      }}
-    >
+    <div className="wb-toolbar-shell">
       {canWrite ? (
         <>
-          <div className="row wb-scroll-rail" style={{ gap: 3, flexWrap: 'wrap', maxWidth: '100%' }}>
+          <div className="wb-toolbar-tools">
             {toolItems.map((item) => {
               const active = tool === item.id;
               const isTextTool = item.id === 'text';
@@ -348,7 +337,7 @@ export const WhiteboardToolbar: React.FC<{
                 <button
                   key={item.id}
                   type="button"
-                  className={`${isTextTool ? 'btn btn-outline' : 'btn-icon'} wb-toolbar-btn ${active ? 'is-active' : ''}`}
+                  className={`${isTextTool ? 'btn btn-outline' : 'btn-icon'} wb-toolbar-btn ${active ? (item.id === 'laser' ? 'is-active is-laser' : 'is-active') : ''}`}
                   aria-label={item.label}
                   title={item.label}
                   aria-pressed={active}
@@ -411,11 +400,11 @@ export const WhiteboardToolbar: React.FC<{
             />
           </div>
 
-          <div className="row" style={{ gap: 3 }}>
+          <div className="wb-toolbar-actions">
             {onToggleOverlay ? (
               <button
                 type="button"
-                className={`btn ${overlayActive ? 'btn-primary' : 'btn-outline'} wb-toolbar-btn`}
+                className={`btn ${overlayActive ? 'btn-primary' : 'btn-outline'} wb-toolbar-btn ${overlayActive ? 'is-active is-overlay' : ''}`}
                 aria-pressed={overlayActive}
                 title={
                   isArabic
@@ -584,7 +573,7 @@ export const WhiteboardTypingBar: React.FC<{
         onPlaceText();
       }}
     >
-      <div className="row" style={{ gap: 5, alignItems: 'center', flexShrink: 0 }}>
+      <div className="row wb-scroll-rail" style={{ gap: 5, alignItems: 'center', maxWidth: '100%' }}>
         <Type size={14} style={{ color: 'var(--primary)' }} />
         <span className="xs strong">
           {isArabic ? 'أدوات الكتابة:' : 'Typing:'}
@@ -706,7 +695,7 @@ export const WhiteboardOverlayBar: React.FC<{
       role="region"
       aria-label={isArabic ? 'طبقة إبراز المفاهيم' : 'Concept highlight overlay'}
     >
-      <div className="row" style={{ gap: 5, flexWrap: 'wrap', alignItems: 'center' }}>
+      <div className="row wb-scroll-rail" style={{ gap: 5, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' }}>
         <span className="xs strong row" style={{ gap: 4, color: '#92400e', marginInlineEnd: 2 }}>
           <Layers size={14} />
           <span>{isArabic ? 'طبقة الإبراز:' : 'Highlight Overlay:'}</span>
@@ -754,7 +743,7 @@ export const WhiteboardOverlayBar: React.FC<{
         })}
       </div>
 
-      <div className="row" style={{ gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+      <div className="row wb-scroll-rail" style={{ gap: 4, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' }}>
         <button
           type="button"
           className="btn btn-outline wb-toolbar-btn"

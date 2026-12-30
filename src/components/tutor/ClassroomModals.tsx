@@ -1,12 +1,20 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
-import { BarChart3, BookOpen, Play, Plus, Save, Send, Timer, X } from 'lucide-react';
+import { BarChart3, BookOpen, Gamepad2, Play, Plus, Save, Send, Timer, X } from 'lucide-react';
 import type {
   ClassroomPresenceUser,
+  TutorGameKind,
+  TutorGamePack,
+  TutorLanguageMode,
   TutorLesson,
   TutorQuiz,
   TutorRoleplay,
 } from '../../types/tutor';
+import {
+  TUTOR_GAME_KINDS,
+  buildAutoLessonGamePack,
+  buildVocabPairsFromLessons,
+} from '../../utils/chamberGames';
 import {
   BUILT_IN_ROLEPLAY_TEMPLATES,
   MAX_POLL_OPTIONS,
@@ -23,7 +31,7 @@ export const SaveBoardToLessonModal: React.FC<{
   const copy = getTutorCopy(isArabic);
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card stack-md" style={{ maxWidth: 460, width: '100%' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 460 }}>
         <div className="row-between">
           <h3 className="card-title" style={{ margin: 0 }}>{copy.saveSnapshotToLesson}</h3>
           <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={onClose}>
@@ -67,7 +75,7 @@ export const LessonCardPickerModal: React.FC<{
   const copy = getTutorCopy(isArabic);
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card stack-md" style={{ maxWidth: 460, width: '100%' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 460 }}>
         <div className="row-between">
           <h3 className="card-title" style={{ margin: 0 }}>{copy.lessonCard}</h3>
           <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={onClose}>
@@ -110,7 +118,7 @@ export const QuizPickerModal: React.FC<{
   const copy = getTutorCopy(isArabic);
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card stack-md" style={{ maxWidth: 480, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 480 }}>
         <div className="row-between">
           <h3 className="card-title" style={{ margin: 0 }}>{copy.pushQuiz}</h3>
           <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={onClose}>
@@ -124,17 +132,16 @@ export const QuizPickerModal: React.FC<{
             {quizzes.map((q) => (
               <div
                 key={q.id}
-                className="row-between"
-                style={{ gap: 8, padding: '10px 12px', border: '1px solid var(--outline)', borderRadius: 12, flexWrap: 'wrap' }}
+                className="tutor-picker-row"
               >
-                <div className="stack-xs" style={{ gap: 2, minWidth: 0, flex: '1 1 160px' }}>
+                <div className="tutor-picker-row-info">
                   <strong className="small" dir="auto">{q.title}</strong>
                   <span className="xs muted">
                     {q.language !== 'AR' ? <><bdi dir="ltr">{q.cefrLevel}</bdi> · </> : `${copy.langModes.AR} · `}
                     <bdi dir="ltr" className="mono tabular-nums">{q.questions.length}</bdi> {isArabic ? 'سؤال' : 'items'}
                   </span>
                 </div>
-                <div className="row" style={{ gap: 6 }}>
+                <div className="tutor-picker-row-actions">
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -182,7 +189,7 @@ export const RoleplayPickerModal: React.FC<{
   const copy = getTutorCopy(isArabic);
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card stack-md" style={{ maxWidth: 500, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 500 }}>
         <div className="row-between">
           <h3 className="card-title" style={{ margin: 0 }}>{copy.startLiveRoleplay}</h3>
           <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={onClose}>
@@ -235,7 +242,7 @@ export const QuickPollModal: React.FC<{
   const copy = getTutorCopy(isArabic);
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card stack-md" style={{ maxWidth: 460, width: '100%' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 460 }}>
         <div className="row-between">
           <h3 className="card-title" style={{ margin: 0 }}>{copy.quickPoll}</h3>
           <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={onClose}>
@@ -300,7 +307,7 @@ export const QuickPollModal: React.FC<{
                   onOptionsChange((prev) => prev.map((v, i) => (i === idx ? e.target.value : v)))
                 }
                 placeholder={copy.pollOptionPlaceholder(idx + 1)}
-                style={{ flex: 1 }}
+                style={{ flex: 1, minWidth: 0 }}
               />
               {pollOptions.length > 2 ? (
                 <button
@@ -326,7 +333,7 @@ export const QuickPollModal: React.FC<{
             </button>
           ) : null}
         </div>
-        <div className="row-end">
+        <div className="tutor-modal-footer">
           <button type="button" className="btn btn-outline" onClick={onClose}>
             {copy.cancel}
           </button>
@@ -351,7 +358,7 @@ export const ClassTimerModal: React.FC<{
   const copy = getTutorCopy(isArabic);
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card stack-md" style={{ maxWidth: 420, width: '100%' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 420 }}>
         <div className="row-between">
           <h3 className="card-title" style={{ margin: 0 }}>{copy.classTimer}</h3>
           <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={onClose}>
@@ -384,3 +391,108 @@ export const ClassTimerModal: React.FC<{
     document.body,
   );
 };
+
+export const GamePickerModal: React.FC<{
+  chamberId: string;
+  languageMode: TutorLanguageMode;
+  lessons: TutorLesson[];
+  games: TutorGamePack[];
+  isArabic: boolean;
+  onLaunch: (game: TutorGamePack, startNow: boolean) => void;
+  onClose: () => void;
+}> = ({ chamberId, languageMode, lessons, games, isArabic, onLaunch, onClose }) => {
+  const copy = getTutorCopy(isArabic);
+  const autoPairsCount = buildVocabPairsFromLessons(lessons, undefined, 12).length;
+
+  const handleQuickLaunch = (kind: TutorGameKind) => {
+    const pack = buildAutoLessonGamePack({
+      chamberId,
+      gameKind: kind,
+      language: languageMode,
+      lessons,
+      title: copy.gameKinds[kind].title,
+    });
+    if (pack) onLaunch(pack, false);
+  };
+
+  return createPortal(
+    <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'} data-testid="live-game-picker-modal">
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 520 }}>
+        <div className="row-between">
+          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+            <Gamepad2 size={18} style={{ color: 'var(--primary)' }} />
+            <h3 className="card-title" style={{ margin: 0 }}>{copy.liveGame}</h3>
+          </div>
+          <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="stack-xs">
+          <strong className="xs muted">{copy.playFromLessons}</strong>
+          <div className="grid-2" style={{ gap: 8 }}>
+            {TUTOR_GAME_KINDS.map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                className="btn btn-outline"
+                disabled={autoPairsCount < 2}
+                style={{ justifyContent: 'space-between', textAlign: 'start', minHeight: 48 }}
+                onClick={() => handleQuickLaunch(kind)}
+              >
+                <span className="xs strong">{copy.gameKinds[kind].title}</span>
+                <Play size={14} />
+              </button>
+            ))}
+          </div>
+          {autoPairsCount < 2 ? (
+            <span className="xs muted">{copy.needLessonVocab}</span>
+          ) : null}
+        </div>
+
+        <div className="stack-xs">
+          <strong className="xs muted">{copy.savedGamesHeading} ({games.length})</strong>
+          {games.length === 0 ? (
+            <p className="xs muted" style={{ margin: 0 }}>{copy.noGamesYet}</p>
+          ) : (
+            games.map((gm) => (
+              <div
+                key={gm.id}
+                className="tutor-picker-row"
+              >
+                <div className="tutor-picker-row-info">
+                  <strong className="small" dir="auto">{gm.title}</strong>
+                  <span className="xs muted">
+                    {copy.gameKinds[gm.gameKind].title} · {copy.pairsCount(gm.pairs.length)} ·{' '}
+                    <bdi dir="ltr" className="mono tabular-nums">{gm.timeLimitSec}s</bdi>
+                  </span>
+                </div>
+                <div className="tutor-picker-row-actions">
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ minHeight: 40, padding: '4px 10px', fontSize: 12 }}
+                    onClick={() => onLaunch(gm, false)}
+                  >
+                    {isArabic ? 'صالة' : 'Lobby'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ minHeight: 40, padding: '4px 12px', fontSize: 12 }}
+                    onClick={() => onLaunch(gm, true)}
+                  >
+                    <Play size={13} />
+                    <span>{isArabic ? 'ابدأ فوراً' : 'Start'}</span>
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+};
+

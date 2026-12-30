@@ -44,14 +44,13 @@ export const LiveQuizQueuePanel: React.FC<{
 
   return (
     <section
-      className="card stack-sm rp-stage-panel"
+      className="card stack-sm rp-stage-panel tutor-live-panel tutor-live-panel--accent"
       dir={isArQuiz ? 'rtl' : 'ltr'}
       data-testid="live-quiz-queue-panel"
-      style={{ borderColor: 'var(--accent)', padding: '14px 16px' }}
     >
       {/* Header */}
-      <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <div className="row" style={{ gap: 8, alignItems: 'center', minWidth: 0 }}>
+      <div className="tutor-live-panel-head">
+        <div className="tutor-live-panel-identity">
           <ListOrdered size={18} style={{ color: 'var(--accent)', flexShrink: 0 }} />
           <div className="stack-xs" style={{ gap: 1, minWidth: 0 }}>
             <strong className="small" dir="auto">{state.title}</strong>
@@ -70,7 +69,7 @@ export const LiveQuizQueuePanel: React.FC<{
           </div>
         </div>
 
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <div className="tutor-live-panel-actions">
           {!isManager ? (
             amInQueue ? (
               <button
@@ -223,10 +222,9 @@ export const LiveQuizQueuePanel: React.FC<{
             {copy.turnQueue} (<bdi dir="ltr" className="mono tabular-nums">{state.queue.length}</bdi>)
           </span>
           {isManager && unqueued.length > 0 ? (
-            <div className="row" style={{ gap: 4 }}>
+            <div className="tutor-live-panel-add-row" style={{ flex: '1 1 200px', justifyContent: 'flex-end' }}>
               <select
                 className="field"
-                style={{ minHeight: 34, fontSize: 12, padding: '2px 8px' }}
                 value={pickUid}
                 onChange={(e) => setPickUid(e.target.value)}
               >
@@ -260,19 +258,10 @@ export const LiveQuizQueuePanel: React.FC<{
             return (
               <span
                 key={entry.uid}
-                className="row"
-                style={{
-                  gap: 5,
-                  padding: '4px 10px',
-                  borderRadius: 999,
-                  fontSize: 12,
-                  border: active ? '1.5px solid var(--accent)' : '1px solid var(--outline)',
-                  background: active ? 'var(--accent-soft)' : 'var(--surface-soft)',
-                  fontWeight: active ? 700 : 500,
-                }}
+                className={`tutor-live-queue-chip${active ? ' is-active' : ''}${isManager ? ' has-remove' : ''}`}
               >
                 <bdi dir="ltr" className="mono tabular-nums">#{idx + 1}</bdi>
-                <span dir="auto">{entry.displayName}</span>
+                <span dir="auto" style={{ overflowWrap: 'anywhere' }}>{entry.displayName}</span>
                 {isManager ? (
                   <button
                     type="button"
@@ -286,12 +275,14 @@ export const LiveQuizQueuePanel: React.FC<{
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      minWidth: 24,
-                      minHeight: 24,
+                      minWidth: 28,
+                      minHeight: 28,
+                      borderRadius: 999,
+                      flexShrink: 0,
                     }}
                     onClick={() => sendWs({ type: 'quiz:turn:queue', action: 'REMOVE', uid: entry.uid })}
                   >
-                    <Trash2 size={12} />
+                    <Trash2 size={13} />
                   </button>
                 ) : null}
               </span>

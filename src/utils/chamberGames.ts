@@ -1,8 +1,11 @@
 import type {
+  ClassroomGamePlayerState,
+  ClassroomGameState,
   TutorGameKind,
   TutorGamePack,
   TutorGamePair,
   TutorGameScore,
+  TutorLanguageMode,
   TutorLesson,
 } from '../types/tutor';
 
@@ -379,3 +382,118 @@ export function computeChamberGameLeaderboard(
       return b.bestStreak - a.bestStreak;
     });
 }
+
+export const MAX_LIVE_GAME_PLAYERS = 80;
+
+/**
+ * Deterministic mulberry32 PRNG so every participant in a live multiplayer
+ * chamber game receives the exact same shuffled board / question sequence.
+ */
+export function createSeededRng(seed: number): () => number {
+  let state = (Math.floor(seed) || 1) >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function sanitizeClassroomGameStartPayload(raw: unknown):
+  | {
+      ok: true;
+      gameId: string;
+      title: string;
+      gameKind: TutorGameKind;
+      language: TutorLanguageMode;
+      pairs: TutorGamePair[];
+      timeLimitSec: number;
+      seed: number;
+      startNow: boolean;
+    }
+  | { ok: false; error: string } {
+  const input = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const rawKind = input.gameKind;
+  if (!isValidTutorGameKind(rawKind)) {
+    return { ok: false, error: 'Invalid game mode.' };
+  }
+  const rawPairs = Array.isArray(input.pairs) ? (input.pairs as TutorGamePair[]) : [];
+  const pairs = sanitizeGamePairs(rawPairs);
+  if (pairs.length < MIN_GAME_PAIRS) {
+    return { ok: false, error: `Add at least ${MIN_GAME_PAIRS} valid vocab pairs.` };
+  }
+  const rawLang = input.language;
+  const language: TutorLanguageMode =
+    rawLang === 'AR' || rawLang === 'EN' || rawLang === 'BILINGUAL' ? rawLang : 'BILINGUAL';
+  const gameId = String(input.gameId || '').trim().slice(0, 128) || `live_${Date.now().toString(36)}`;
+  const title = String(input.title || 'Live Game').trim().slice(0, 80) || 'Live Game';
+  const timeLimitSec = clampGameTimeLimit(input.timeLimitSec);
+  const seedRaw = Number(input.seed);
+  const seed = Number.isFinite(seedRaw) && seedRaw > 0
+    ? Math.floor(seedRaw) >>> 0
+    : (Math.floor(Math.random() * 0x7fffffff) + 1) >>> 0;
+  return {
+    ok: true,
+    gameId,
+    title,
+    gameKind: rawKind,
+    language,
+    pairs,
+    timeLimitSec,
+    seed,
+    startNow: Boolean(input.startNow),
+  };
+}
+
+export function sanitizeClassroomGameProgress(
+  raw: unknown,
+  meta: { uid: string; displayName: string; nowMs: number },
+  prev?: ClassroomGamePlayerState,
+): ClassroomGamePlayerState {
+  const input = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const clampInt = (val: unknown, min: number, max: number, fallback: number): number => {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.round(n)));
+  };
+  const totalSteps = clampInt(input.totalSteps, 1, 60, prev?.totalSteps ?? 1);
+  const score = clampInt(input.score, 0, 100_000, prev?.score ?? 0);
+  const streak = clampInt(input.streak, 0, 100, prev?.streak ?? 0);
+  const bestStreak = Math.max(prev?.bestStreak ?? 0, streak, clampInt(input.bestStreak, 0, 100, streak));
+  const attemptCount = clampInt(input.attemptCount, 0, 300, prev?.attemptCount ?? 0);
+  const correctCount = clampInt(input.correctCount, 0, attemptCount, Math.min(prev?.correctCount ?? 0, attemptCount));
+  const progress = clampInt(input.progress, 0, totalSteps, prev?.progress ?? 0);
+  const finished = Boolean(prev?.finished || input.finished);
+  const finishedAtMs = finished ? prev?.finishedAtMs || meta.nowMs : undefined;
+  return {
+    uid: meta.uid,
+    displayName: meta.displayName.slice(0, 50) || 'Learner',
+    score,
+    streak,
+    bestStreak,
+    correctCount,
+    attemptCount,
+    progress,
+    totalSteps,
+    finished,
+    ...(finishedAtMs ? { finishedAtMs } : {}),
+    updatedAtMs: meta.nowMs,
+  };
+}
+
+export function computeLiveGameStandings(
+  liveGame: ClassroomGameState | null | undefined,
+): ClassroomGamePlayerState[] {
+  if (!liveGame || !liveGame.players) return [];
+  return Object.values(liveGame.players).sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (b.correctCount !== a.correctCount) return b.correctCount - a.correctCount;
+    if (a.finished !== b.finished) return a.finished ? -1 : 1;
+    if (a.finished && b.finished) {
+      return (a.finishedAtMs || 0) - (b.finishedAtMs || 0);
+    }
+    return b.progress - a.progress;
+  });
+}
+

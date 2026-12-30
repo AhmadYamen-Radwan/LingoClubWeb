@@ -139,6 +139,12 @@ export default defineConfig({
             if (id.includes('/node_modules/lucide-react/')) {
               return 'vendor-icons';
             }
+            if (id.includes('/node_modules/konva/') || id.includes('/node_modules/react-konva/')) {
+              return 'vendor-konva';
+            }
+            if (id.includes('/node_modules/agora-rtc-sdk-ng/')) {
+              return 'vendor-agora';
+            }
           }
           if (id.includes('/src/data/curatedContent')) {
             return 'data-curated';

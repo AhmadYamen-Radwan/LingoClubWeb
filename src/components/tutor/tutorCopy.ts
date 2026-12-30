@@ -218,6 +218,19 @@ export function getTutorCopy(isArabic: boolean) {
       skipLabel: 'تخطّي',
       scoreSaved: 'تم حفظ نتيجتك في لوحة متصدري القاعة!',
       pairsCount: (n: number) => `${n} مفردات`,
+      liveGame: 'لعبة جماعية مباشرة',
+      launchLiveGame: 'تشغيل مباشر للطلاب',
+      joinGameLobby: 'انضم للعبة',
+      joinedGameLobby: 'أنت جاهز في الصالة',
+      startGameNow: 'ابدأ الجولة للجميع',
+      endLiveGame: 'إنهاء وعرض النتائج',
+      closeLiveGame: 'إغلاق اللعبة',
+      waitingForHostGame: 'بانتظار بدء المعلم للجولة...',
+      playersInLobby: (n: number) => `${n} ${n === 1 ? 'لاعب' : 'لاعبين'} في الجولة`,
+      liveStandings: 'الترتيب المباشر',
+      finishedLabel: 'أنهى',
+      youLabel: 'أنت',
+      liveRaceSubtitle: 'يتنافس الجميع على نفس الأسئلة في الوقت الحقيقي!',
     };
   }
 
@@ -437,5 +450,18 @@ export function getTutorCopy(isArabic: boolean) {
     skipLabel: 'Skip',
     scoreSaved: 'Score saved to the chamber leaderboard!',
     pairsCount: (n: number) => `${n} pairs`,
+    liveGame: 'Live Game',
+    launchLiveGame: 'Launch Live',
+    joinGameLobby: 'Join Game',
+    joinedGameLobby: "You're in the lobby",
+    startGameNow: 'Start for Everyone',
+    endLiveGame: 'End & Show Podium',
+    closeLiveGame: 'Close Game',
+    waitingForHostGame: 'Waiting for the tutor to start the round...',
+    playersInLobby: (n: number) => `${n} ${n === 1 ? 'player' : 'players'} ready`,
+    liveStandings: 'Live Standings',
+    finishedLabel: 'Done',
+    youLabel: 'You',
+    liveRaceSubtitle: 'Everyone plays the exact same deck in real time!',
   };
 }

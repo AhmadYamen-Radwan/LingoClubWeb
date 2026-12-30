@@ -78,7 +78,7 @@ export const ChamberStarterPackModal: React.FC<{
 
   return (
     <div
-      className="modal-backdrop"
+      className="modal-root"
       role="dialog"
       aria-modal="true"
       aria-labelledby="starter-pack-modal-title"
@@ -87,7 +87,7 @@ export const ChamberStarterPackModal: React.FC<{
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >
-      <div className="modal-card stack-md" dir={isArabic ? 'rtl' : 'ltr'} style={{ maxWidth: 520, width: '100%' }}>
+      <div className="modal-card tutor-modal-card stack-md" dir={isArabic ? 'rtl' : 'ltr'} style={{ maxWidth: 520 }}>
         <div className="row-between" style={{ gap: 8 }}>
           <div className="row" style={{ gap: 8, alignItems: 'center' }}>
             <Sparkles size={18} style={{ color: 'var(--primary)' }} />
@@ -137,9 +137,9 @@ export const ChamberStarterPackModal: React.FC<{
                   onClose();
                 }}
               >
-                <span className="row" style={{ gap: 8 }}>
-                  <BookOpen size={16} style={{ color: 'var(--primary)' }} />
-                  <span className="small strong" dir="auto">{createdPack.lesson.title}</span>
+                <span className="row" style={{ gap: 8, minWidth: 0, flex: '1 1 160px' }}>
+                  <BookOpen size={16} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+                  <span className="small strong" dir="auto" style={{ overflowWrap: 'anywhere' }}>{createdPack.lesson.title}</span>
                 </span>
                 <span className="xs muted">
                   {createdPack.lesson.vocab.length} {isArabic ? 'مفردة · مسودة' : 'words · Draft'}
@@ -149,15 +149,15 @@ export const ChamberStarterPackModal: React.FC<{
               <button
                 type="button"
                 className="card row-between tactile-card"
-                style={{ padding: '10px 14px', width: '100%', textAlign: 'start' }}
+                style={{ padding: '10px 14px', width: '100%', textAlign: 'start', gap: 10, flexWrap: 'wrap' }}
                 onClick={() => {
                   onNavigateTab('QUIZZES');
                   onClose();
                 }}
               >
-                <span className="row" style={{ gap: 8 }}>
-                  <FileQuestion size={16} style={{ color: 'var(--tertiary)' }} />
-                  <span className="small strong" dir="auto">{createdPack.quiz.title}</span>
+                <span className="row" style={{ gap: 8, minWidth: 0, flex: '1 1 160px' }}>
+                  <FileQuestion size={16} style={{ color: 'var(--tertiary)', flexShrink: 0 }} />
+                  <span className="small strong" dir="auto" style={{ overflowWrap: 'anywhere' }}>{createdPack.quiz.title}</span>
                 </span>
                 <span className="xs muted">
                   {createdPack.quiz.questions.length} {isArabic ? 'سؤال · مسودة' : 'Qs · Draft'}
@@ -167,15 +167,15 @@ export const ChamberStarterPackModal: React.FC<{
               <button
                 type="button"
                 className="card row-between tactile-card"
-                style={{ padding: '10px 14px', width: '100%', textAlign: 'start' }}
+                style={{ padding: '10px 14px', width: '100%', textAlign: 'start', gap: 10, flexWrap: 'wrap' }}
                 onClick={() => {
                   onNavigateTab('GAMES');
                   onClose();
                 }}
               >
-                <span className="row" style={{ gap: 8 }}>
-                  <Gamepad2 size={16} style={{ color: 'var(--accent)' }} />
-                  <span className="small strong" dir="auto">{createdPack.game.title}</span>
+                <span className="row" style={{ gap: 8, minWidth: 0, flex: '1 1 160px' }}>
+                  <Gamepad2 size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                  <span className="small strong" dir="auto" style={{ overflowWrap: 'anywhere' }}>{createdPack.game.title}</span>
                 </span>
                 <span className="xs muted">
                   {createdPack.game.pairs.length} {isArabic ? 'بطاقة · مسودة' : 'pairs · Draft'}
@@ -183,7 +183,7 @@ export const ChamberStarterPackModal: React.FC<{
               </button>
             </div>
 
-            <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
+            <div className="tutor-modal-footer">
               <button type="button" className="btn btn-primary" onClick={onClose}>
                 {isArabic ? 'تم' : 'Done'}
               </button>
@@ -252,7 +252,7 @@ export const ChamberStarterPackModal: React.FC<{
               </div>
             ) : null}
 
-            <div className="row" style={{ justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+            <div className="tutor-modal-footer">
               <button type="button" className="btn btn-outline" disabled={busy} onClick={onClose}>
                 {isArabic ? 'إلغاء' : 'Cancel'}
               </button>

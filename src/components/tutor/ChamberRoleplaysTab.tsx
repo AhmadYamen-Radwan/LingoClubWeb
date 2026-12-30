@@ -309,7 +309,7 @@ export const ChamberRoleplaysTab: React.FC<{
 
   return (
     <div className="stack-md" data-testid="chamber-roleplays-tab">
-      <div className="card stack-xs" style={{ padding: '14px 16px' }}>
+      <div className="card stack-xs tutor-section-head">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div>
             <h3 className="card-title" style={{ margin: 0 }}>{copy.tabs.roleplays}</h3>
@@ -337,8 +337,8 @@ export const ChamberRoleplaysTab: React.FC<{
       <section className="stack-sm">
         <strong className="small">{copy.savedRoleplaysHeading}</strong>
         {roleplays.length === 0 ? (
-          <div className="card stack-xs" style={{ textAlign: 'center', padding: 26 }}>
-            <Theater size={28} style={{ margin: '0 auto', color: 'var(--primary)' }} />
+          <div className="card tutor-empty-card" style={{ padding: 26 }}>
+            <Theater size={28} style={{ color: 'var(--primary)' }} />
             <p className="small muted" style={{ margin: 0 }}>{copy.noRoleplays}</p>
           </div>
         ) : (
@@ -355,14 +355,14 @@ export const ChamberRoleplaysTab: React.FC<{
                 : null;
 
               return (
-                <div key={rp.id} className="card stack-sm">
+                <div key={rp.id} className="card tutor-hub-card">
                   <div className="stack-xs" style={{ gap: 4 }}>
-                    <div className="row-between" style={{ gap: 8, alignItems: 'center' }}>
-                      <strong dir="auto">{rp.title}</strong>
-                      <span className="badge-pill">{copy.langModes[rp.language]}</span>
+                    <div className="row-between" style={{ gap: 8, alignItems: 'flex-start' }}>
+                      <strong dir="auto" style={{ overflowWrap: 'anywhere' }}>{rp.title}</strong>
+                      <span className="badge-pill" style={{ flexShrink: 0 }}>{copy.langModes[rp.language]}</span>
                     </div>
                     {rp.goal ? (
-                      <p className="xs muted" style={{ margin: 0 }} dir="auto">{rp.goal}</p>
+                      <p className="xs muted" style={{ margin: 0, lineHeight: 1.5 }} dir="auto">{rp.goal}</p>
                     ) : null}
                   </div>
 
@@ -429,7 +429,7 @@ export const ChamberRoleplaysTab: React.FC<{
                               </span>
                               <select
                                 className="field"
-                                style={{ flex: '1.3 1 130px', minHeight: 36, padding: '4px 10px', fontSize: 12 }}
+                                style={{ flex: '1.3 1 130px', minHeight: 36, paddingBlock: 4, paddingInlineStart: 10, paddingInlineEnd: 34, fontSize: 12 }}
                                 value={assignedUid}
                                 aria-label={`${r.name} ${isArabic ? 'طالب' : 'student'}`}
                                 onChange={(e) => handleInlineAssignChange(rp, r.id, e.target.value)}
@@ -472,7 +472,7 @@ export const ChamberRoleplaysTab: React.FC<{
                     </div>
                   )}
 
-                  <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 'auto' }}>
+                  <div className="tutor-card-footer">
                     <button
                       type="button"
                       className="btn btn-outline"
@@ -535,16 +535,16 @@ export const ChamberRoleplaysTab: React.FC<{
         <strong className="small">{copy.templatesHeading}</strong>
         <div className="grid-2" style={{ gap: 12 }}>
           {templates.map((tpl) => (
-            <div key={tpl.id} className="card stack-sm">
-              <div className="stack-xs" style={{ gap: 4 }}>
-                <div className="row-between" style={{ gap: 8 }}>
-                  <strong dir="auto">{tpl.title}</strong>
-                  <span className="badge-pill">{copy.langModes[tpl.language]}</span>
+            <div key={tpl.id} className="card tutor-hub-card">
+              <div className="stack-xs" style={{ gap: 6 }}>
+                <div className="row-between" style={{ gap: 8, alignItems: 'flex-start' }}>
+                  <strong dir="auto" style={{ overflowWrap: 'anywhere' }}>{tpl.title}</strong>
+                  <span className="badge-pill" style={{ flexShrink: 0 }}>{copy.langModes[tpl.language]}</span>
                 </div>
-                <p className="xs muted" style={{ margin: 0 }} dir="auto">{tpl.goal}</p>
-                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <p className="xs muted" style={{ margin: 0, lineHeight: 1.5 }} dir="auto">{tpl.goal}</p>
+                <div className="tutor-meta-chips">
                   {tpl.roles.map((r) => (
-                    <span key={r.id} className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                    <span key={r.id} className="tutor-meta-chip">
                       <span dir="auto">{r.name}</span>
                     </span>
                   ))}
@@ -553,7 +553,7 @@ export const ChamberRoleplaysTab: React.FC<{
                   </span>
                 </div>
               </div>
-              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              <div className="tutor-card-footer">
                 <button
                   type="button"
                   className="btn btn-outline"
@@ -582,7 +582,7 @@ export const ChamberRoleplaysTab: React.FC<{
       {previewItem
         ? createPortal(
             <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'}>
-              <div className="modal-card stack-md" style={{ maxWidth: 560, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
+              <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 560 }}>
                 <div className="row-between">
                   <div className="stack-xs" style={{ gap: 2 }}>
                     <h2 className="card-title" style={{ margin: 0 }} dir="auto">{previewItem.title}</h2>
@@ -639,7 +639,7 @@ export const ChamberRoleplaysTab: React.FC<{
       {editorOpen
         ? createPortal(
             <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'}>
-              <div className="modal-card stack-md" style={{ maxWidth: 680, width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
+              <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 680 }}>
                 <div className="row-between">
                   <h2 className="card-title" style={{ margin: 0 }}>
                     {editingId ? copy.edit : copy.newRoleplay}
@@ -750,7 +750,7 @@ export const ChamberRoleplaysTab: React.FC<{
                             <span className="xs muted">{isArabic ? 'الطالب المعيّن:' : 'Assigned student:'}</span>
                             <select
                               className="field"
-                              style={{ flex: 1, minHeight: 36, padding: '4px 10px', fontSize: 13 }}
+                              style={{ flex: 1, minHeight: 36, paddingBlock: 4, paddingInlineStart: 10, paddingInlineEnd: 34, fontSize: 13 }}
                               value={draftAssignments[r.id] || ''}
                               onChange={(e) => handleSetDraftAssignment(r.id, e.target.value)}
                             >
@@ -837,7 +837,7 @@ export const ChamberRoleplaysTab: React.FC<{
                     <p className="small" style={{ color: 'var(--secondary)', margin: 0 }} role="alert">{error}</p>
                   ) : null}
 
-                  <div className="row-end" style={{ gap: 8 }}>
+                  <div className="tutor-modal-footer">
                     <button type="button" className="btn btn-outline" onClick={() => setEditorOpen(false)} disabled={saving}>
                       {copy.cancel}
                     </button>

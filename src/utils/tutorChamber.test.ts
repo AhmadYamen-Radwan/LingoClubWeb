@@ -1504,6 +1504,7 @@ test('computeAttendanceUpdateTargets only increments approved students who actua
   ];
   const existingRecords = [
     {
+      id: 'rec_1',
       chamberId: 'ch_1',
       tutorUid: 'tutor_1',
       studentUid: 'stu_1',

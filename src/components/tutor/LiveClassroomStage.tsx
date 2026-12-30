@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type {
   IAgoraRTC,
@@ -11,6 +11,7 @@ import {
   BarChart3,
   Bell,
   BellOff,
+  Gamepad2,
   Hand,
   Headphones,
   Mic,
@@ -36,6 +37,7 @@ import type {
   BoardPage,
   BoardStroke,
   ClassroomChatEntry,
+  ClassroomGameState,
   ClassroomPoll,
   ClassroomPresenceUser,
   ClassroomQuizState,
@@ -47,6 +49,7 @@ import type {
   LiveSessionRecapPayload,
   TutorChamber,
   TutorEnrollment,
+  TutorGamePack,
   TutorLesson,
   TutorLiveSession,
   TutorMemberRole,
@@ -94,6 +97,7 @@ import { LiveQuizQueuePanel } from './LiveQuizQueuePanel';
 import { ClassroomChatPane, ClassroomPeoplePane } from './ClassroomSidePanels';
 import {
   ClassTimerModal,
+  GamePickerModal,
   LessonCardPickerModal,
   QuickPollModal,
   QuizPickerModal,
@@ -110,6 +114,10 @@ import {
   setClassroomCuesMuted,
 } from './classroomCues';
 import { getTutorCopy } from './tutorCopy';
+
+const LiveGamePanel = lazy(() =>
+  import('./LiveGamePanel').then((m) => ({ default: m.LiveGamePanel })),
+);
 
 type FloatingReactionItem = ClassroomReaction & { leftPct: number };
 
@@ -137,11 +145,16 @@ export const LiveClassroomStage: React.FC<{
   isArabic: boolean;
   lessons: TutorLesson[];
   quizzes: TutorQuiz[];
+  games?: TutorGamePack[];
   roleplays?: TutorRoleplay[];
   roster?: TutorEnrollment[];
   studentRecords?: TutorStudentRecord[];
   initialRoleplay?: Pick<TutorRoleplay, 'id' | 'title' | 'goal' | 'language' | 'roles' | 'lines' | 'plotTwists' | 'assignedStudents'> | null;
   onInitialRoleplayLaunched?: () => void;
+  initialGame?: TutorGamePack | null;
+  onInitialGameLaunched?: () => void;
+  initialTool?: 'POLL' | 'QUIZ' | 'GAME' | null;
+  onInitialToolHandled?: () => void;
   onSessionEndedRecap?: (recap: LiveSessionRecapPayload) => void;
   onExit: () => void;
   toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
@@ -154,11 +167,16 @@ export const LiveClassroomStage: React.FC<{
   isArabic,
   lessons,
   quizzes,
+  games = [],
   roleplays = [],
   roster = [],
   studentRecords = [],
   initialRoleplay = null,
   onInitialRoleplayLaunched,
+  initialGame = null,
+  onInitialGameLaunched,
+  initialTool = null,
+  onInitialToolHandled,
   onSessionEndedRecap,
   onExit,
   toast,
@@ -174,6 +192,19 @@ export const LiveClassroomStage: React.FC<{
   const [audioRetryNonce, setAudioRetryNonce] = useState(0);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [muted, setMuted] = useState(!isManager);
+  const [isDesktopLayout, setIsDesktopLayout] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+    return window.matchMedia('(min-width: 900px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 900px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktopLayout(e.matches);
+    setIsDesktopLayout(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   const [pttEnabled, setPttEnabled] = useState<boolean>(() => loadPttPreference());
   const [pttHolding, setPttHolding] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
@@ -181,10 +212,9 @@ export const LiveClassroomStage: React.FC<{
     uplink: 0,
     downlink: 0,
     rttMs: 0,
-    sendBitrateKbps: 0,
-    recvBitrateKbps: 0,
-    level: 'UNKNOWN',
-    updatedAtMs: 0,
+    sendKbps: 0,
+    recvKbps: 0,
+    quality: 'UNKNOWN',
   });
   const [cuesMuted, setCuesMuted] = useState(() => isClassroomCuesMuted());
   const initialBoardState = useMemo(() => parseBoardState(session.boardSnapshotJson), [session.boardSnapshotJson]);
@@ -203,7 +233,9 @@ export const LiveClassroomStage: React.FC<{
   const [activeQuizId, setActiveQuizId] = useState(session.activeQuizId || '');
   const [liveQuiz, setLiveQuiz] = useState<ClassroomQuizState | null>(null);
   const [liveRoleplay, setLiveRoleplay] = useState<ClassroomRoleplayState | null>(null);
+  const [liveGame, setLiveGame] = useState<ClassroomGameState | null>(null);
   const [roleplayPickerOpen, setRoleplayPickerOpen] = useState(false);
+  const [gamePickerOpen, setGamePickerOpen] = useState(false);
   const [activePoll, setActivePoll] = useState<ClassroomPoll | null>(null);
   const [classTimer, setClassTimer] = useState<ClassroomTimer | null>(null);
   const [timerNowMs, setTimerNowMs] = useState(() => Date.now());
@@ -248,7 +280,10 @@ export const LiveClassroomStage: React.FC<{
   const prevRpTwistRef = useRef<string>('');
   const prevQuizTurnRef = useRef<string>('');
   const prevQuizRevealedRef = useRef<boolean>(false);
+  const prevGameStatusRef = useRef<string>('');
   const autoLaunchedRpIdRef = useRef<string>('');
+  const autoLaunchedGameIdRef = useRef<string>('');
+  const autoLaunchedToolRef = useRef<string>('');
   const remoteUpdateRef = useRef(false);
   const notesTimerRef = useRef<number | null>(null);
   const dirtyRef = useRef(false);
@@ -405,6 +440,65 @@ export const LiveClassroomStage: React.FC<{
     return () => window.clearTimeout(timer);
   }, [isManager, initialRoleplay, wsStatus, sendWs, toast, isArabic, onInitialRoleplayLaunched]);
 
+  // Subtle audio cues when live multiplayer game begins or ends
+  useEffect(() => {
+    const nextStatus = liveGame?.status || '';
+    const prevStatus = prevGameStatusRef.current;
+    if (nextStatus === 'ACTIVE' && prevStatus !== 'ACTIVE') {
+      playTurnChime();
+    } else if (nextStatus === 'ENDED' && prevStatus === 'ACTIVE') {
+      playRevealChime();
+    }
+    prevGameStatusRef.current = nextStatus;
+  }, [liveGame?.status]);
+
+  // Auto-launch a game chosen from the Games tab once the live socket is open
+  useEffect(() => {
+    if (!isManager || !initialGame || wsStatus !== 'LIVE') return;
+    if (autoLaunchedGameIdRef.current === initialGame.id) return;
+    autoLaunchedGameIdRef.current = initialGame.id;
+    const timer = window.setTimeout(() => {
+      sendWs({
+        type: 'game:start',
+        gameId: initialGame.id,
+        title: initialGame.title,
+        gameKind: initialGame.gameKind,
+        language: initialGame.language,
+        pairs: initialGame.pairs,
+        timeLimitSec: initialGame.timeLimitSec,
+        startNow: false,
+      });
+      toast(
+        isArabic ? `تم فتح صالة اللعبة: ${initialGame.title}` : `Opened live game lobby: "${initialGame.title}"`,
+        'badge',
+      );
+      onInitialGameLaunched?.();
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [isManager, initialGame, wsStatus, sendWs, toast, isArabic, onInitialGameLaunched]);
+
+  // Auto-open Poll, Quiz, or Game picker when launched from the chamber hero quick actions bar
+  useEffect(() => {
+    if (!initialTool) {
+      autoLaunchedToolRef.current = '';
+      return;
+    }
+    if (!isManager || wsStatus !== 'LIVE') return;
+    if (autoLaunchedToolRef.current === initialTool) return;
+    autoLaunchedToolRef.current = initialTool;
+    const timer = window.setTimeout(() => {
+      if (initialTool === 'POLL') {
+        setPollModalOpen(true);
+      } else if (initialTool === 'QUIZ') {
+        setQuizPickerOpen(true);
+      } else if (initialTool === 'GAME') {
+        setGamePickerOpen(true);
+      }
+      onInitialToolHandled?.();
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [isManager, initialTool, wsStatus, onInitialToolHandled]);
+
   const handleToggleCuesMute = () => {
     const next = !cuesMuted;
     setCuesMuted(next);
@@ -524,6 +618,7 @@ export const LiveClassroomStage: React.FC<{
               setActiveQuizId(String(snap.activeQuizId || ''));
               setLiveQuiz(snap.liveQuiz ?? null);
               setLiveRoleplay(snap.liveRoleplay ?? null);
+              setLiveGame(snap.liveGame ?? null);
               setActivePoll(snap.activePoll ?? null);
               setClassTimer(snap.timer ?? null);
               setTimerNowMs(Date.now());
@@ -681,6 +776,8 @@ export const LiveClassroomStage: React.FC<{
             if (Array.isArray(msg.users)) {
               setPresence(msg.users as ClassroomPresenceUser[]);
             }
+          } else if (t === 'game:update') {
+            setLiveGame((msg.liveGame as ClassroomGameState | null) ?? null);
           } else if (t === 'poll:update') {
             setActivePoll((msg.poll as ClassroomPoll | null) ?? null);
           } else if (t === 'timer:update') {
@@ -919,16 +1016,15 @@ export const LiveClassroomStage: React.FC<{
             const stats = client.getRTCStats();
             const nq = networkQualityRef.current;
             const rttMs = Math.max(0, Math.round(Number(stats.RTT) || 0));
-            const sendBitrateKbps = Math.max(0, Math.round((Number(stats.SendBitrate) || 0) / 1000));
-            const recvBitrateKbps = Math.max(0, Math.round((Number(stats.RecvBitrate) || 0) / 1000));
+            const sendKbps = Math.max(0, Math.round((Number(stats.SendBitrate) || 0) / 1000));
+            const recvKbps = Math.max(0, Math.round((Number(stats.RecvBitrate) || 0) / 1000));
             setAudioDiag({
               uplink: nq.uplink,
               downlink: nq.downlink,
               rttMs,
-              sendBitrateKbps,
-              recvBitrateKbps,
-              level: classifyAudioNetworkQuality(nq.uplink, nq.downlink, rttMs),
-              updatedAtMs: Date.now(),
+              sendKbps,
+              recvKbps,
+              quality: classifyAudioNetworkQuality(nq.uplink, nq.downlink, rttMs),
             });
           } catch {
             // ignore transient stats error before first media frame
@@ -1443,324 +1539,344 @@ export const LiveClassroomStage: React.FC<{
 
   return (
     <div className="stack-md" dir={isArabic ? 'rtl' : 'ltr'} data-testid="live-classroom-stage">
-      {/* Compact Sticky Classroom Audio Bar (<= 15% mobile height) */}
-      <div
-        className="card row-between tutor-stage-header"
-        style={{
-          position: 'sticky',
-          top: 8,
-          zIndex: 20,
-          padding: '10px 14px',
-          gap: 10,
-          flexWrap: 'wrap',
-          borderColor: 'var(--primary)',
-        }}
-      >
-        <div className="row" style={{ gap: 10, minWidth: 0, flex: '1 1 160px' }}>
-          <Radio size={18} style={{ color: 'var(--tertiary)', flexShrink: 0 }} />
-          <div className="stack-xs" style={{ gap: 1, minWidth: 0 }}>
-            <strong className="small" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} dir="auto">
-              {session.title}
-            </strong>
-            <span className="xs muted">
-              {wsStatus === 'LIVE'
-                ? copy.liveNow
-                : wsStatus === 'ERROR'
-                ? isArabic ? 'خطأ في المزامنة' : 'Sync error'
-                : wsStatus === 'CONNECTING'
-                ? isArabic ? 'جارٍ الاتصال...' : 'Connecting...'
-                : isArabic ? 'جارٍ إعادة الاتصال...' : 'Reconnecting...'}
-              {' · '}
-              <span className="mono tabular-nums">{Math.max(1, presence.length)}</span>
-              {raisedCount > 0 ? ` · ${raisedCount} ✋` : ''}
-              {audioStatus === 'LISTEN_ONLY' ? ` · ${copy.listenOnly}` : ''}
+      {/* Two-Tier Sticky Classroom Header */}
+      <div className="card tutor-stage-header">
+        {/* Tier 1: Identity, Timer & Exit */}
+        <div className="tutor-stage-topbar">
+          <div className="tutor-stage-identity">
+            <span className="tutor-stage-icon-emblem" aria-hidden="true">
+              <Radio size={18} />
             </span>
+            <div className="stack-xs" style={{ gap: 1, minWidth: 0 }}>
+              <strong
+                className="small"
+                style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                dir="auto"
+              >
+                {session.title}
+              </strong>
+              <span className="xs muted">
+                {wsStatus === 'LIVE'
+                  ? copy.liveNow
+                  : wsStatus === 'ERROR'
+                  ? isArabic ? 'خطأ في المزامنة' : 'Sync error'
+                  : wsStatus === 'CONNECTING'
+                  ? isArabic ? 'جارٍ الاتصال...' : 'Connecting...'
+                  : isArabic ? 'جارٍ إعادة الاتصال...' : 'Reconnecting...'}
+                {' · '}
+                <span className="mono tabular-nums">{Math.max(1, presence.length)}</span>
+                {raisedCount > 0 ? ` · ${raisedCount} ✋` : ''}
+                {audioStatus === 'LISTEN_ONLY' ? ` · ${copy.listenOnly}` : ''}
+              </span>
+            </div>
+          </div>
+
+          <div className="tutor-stage-topbar-end">
+            {classTimer ? (
+              <div
+                className={`classroom-timer-chip ${!classTimer.paused && timerRemainingMs <= 10_000 ? 'is-urgent' : ''}`}
+                data-testid="classroom-timer-chip"
+              >
+                <Timer size={14} />
+                <span className="mono tabular-nums">{formatCountdownMmSs(timerRemainingMs)}</span>
+                {classTimer.label ? <span className="hide-mobile xs" dir="auto">· {classTimer.label}</span> : null}
+                {isManager ? (
+                  <>
+                    <button
+                      type="button"
+                      className="classroom-timer-btn"
+                      aria-label={classTimer.paused ? copy.resumeTimer : copy.pauseTimer}
+                      onClick={() => sendWs({ type: 'timer:pause' })}
+                    >
+                      {classTimer.paused ? <Play size={13} /> : <Pause size={13} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="classroom-timer-btn"
+                      aria-label="+1m"
+                      title="+1m"
+                      onClick={() => sendWs({ type: 'timer:start', addSeconds: 60 })}
+                    >
+                      <Plus size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="classroom-timer-btn"
+                      aria-label={copy.cancel}
+                      onClick={() => sendWs({ type: 'timer:clear' })}
+                    >
+                      <X size={13} />
+                    </button>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+
+            {autoplayBlocked ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ minHeight: 38 }}
+                onClick={unlockRemoteAudio}
+              >
+                <Volume2 size={15} />
+                <span>{copy.enableSound}</span>
+              </button>
+            ) : null}
+
+            {isManager ? (
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ minHeight: 38, color: 'var(--secondary)', borderColor: 'var(--secondary)' }}
+                disabled={ending}
+                onClick={() => void handleEndSession()}
+              >
+                <PhoneOff size={15} />
+                <span className="hide-mobile">{ending ? '...' : copy.endSession}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ minHeight: 38 }}
+                onClick={onExit}
+              >
+                <PhoneOff size={15} />
+                <span className="hide-mobile">{copy.leaveCall}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          {classTimer ? (
-            <div
-              className={`classroom-timer-chip ${!classTimer.paused && timerRemainingMs <= 10_000 ? 'is-urgent' : ''}`}
-              data-testid="classroom-timer-chip"
-            >
-              <Timer size={14} />
-              <span className="mono tabular-nums">{formatCountdownMmSs(timerRemainingMs)}</span>
-              {classTimer.label ? <span className="hide-mobile xs" dir="auto">· {classTimer.label}</span> : null}
-              {isManager ? (
-                <>
+        {/* Tier 2: Audio Controls (Start) & Class Tools (End) */}
+        <div className="tutor-stage-toolbar">
+          <div className="tutor-stage-tool-group">
+            {audioStatus === 'CONNECTED' ? (
+              <>
+                {pttEnabled ? (
                   <button
                     type="button"
-                    className="btn-icon"
-                    style={{ width: 22, height: 22, minHeight: 22, padding: 0 }}
-                    aria-label={classTimer.paused ? copy.resumeTimer : copy.pauseTimer}
-                    onClick={() => sendWs({ type: 'timer:pause' })}
+                    data-testid="live-ptt-hold-btn"
+                    className={pttHolding ? 'btn btn-primary' : 'btn btn-outline'}
+                    aria-pressed={pttHolding}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      beginPttHold();
+                    }}
+                    onPointerUp={endPttHold}
+                    onPointerLeave={endPttHold}
+                    onPointerCancel={endPttHold}
                   >
-                    {classTimer.paused ? <Play size={12} /> : <Pause size={12} />}
+                    {pttHolding ? <Mic size={15} /> : <MicOff size={15} />}
+                    <span>
+                      {pttHolding
+                        ? isArabic ? 'جارٍ التحدث...' : 'Speaking...'
+                        : isArabic ? 'اضغط للتحدث' : 'Hold to Talk'}
+                    </span>
                   </button>
+                ) : (
                   <button
                     type="button"
-                    className="btn-icon"
-                    style={{ width: 22, height: 22, minHeight: 22, padding: 0 }}
-                    aria-label="+1m"
-                    title="+1m"
-                    onClick={() => sendWs({ type: 'timer:start', addSeconds: 60 })}
+                    className={muted ? 'btn btn-outline' : 'btn btn-primary'}
+                    onClick={handleToggleMute}
+                    aria-pressed={!muted}
                   >
-                    <Plus size={12} />
+                    {muted ? <MicOff size={15} /> : <Mic size={15} />}
+                    <span>{muted ? copy.unmute : copy.mute}</span>
                   </button>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    style={{ width: 22, height: 22, minHeight: 22, padding: 0 }}
-                    aria-label={copy.cancel}
-                    onClick={() => sendWs({ type: 'timer:clear' })}
-                  >
-                    <X size={12} />
-                  </button>
-                </>
-              ) : null}
-            </div>
-          ) : null}
+                )}
 
-          {autoplayBlocked ? (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={unlockRemoteAudio}
-            >
-              <Volume2 size={15} />
-              <span>{copy.enableSound}</span>
-            </button>
-          ) : null}
-
-          {audioStatus === 'CONNECTED' ? (
-            <div className="row" style={{ gap: 6, alignItems: 'center', position: 'relative' }}>
-              {pttEnabled ? (
                 <button
                   type="button"
-                  data-testid="live-ptt-hold-btn"
-                  className={pttHolding ? 'btn btn-primary' : 'btn btn-outline'}
-                  aria-pressed={pttHolding}
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    beginPttHold();
-                  }}
-                  onPointerUp={endPttHold}
-                  onPointerLeave={endPttHold}
-                  onPointerCancel={endPttHold}
+                  data-testid="live-ptt-toggle-btn"
+                  className={pttEnabled ? 'btn btn-soft' : 'btn btn-outline'}
+                  style={{ padding: '0 10px', fontSize: 11, fontWeight: 800 }}
+                  aria-pressed={pttEnabled}
+                  title={isArabic ? 'تبديل وضع اضغط للتحدث (مسافة)' : 'Toggle Push-to-Talk (Space)'}
+                  onClick={handleTogglePttMode}
                 >
-                  {pttHolding ? <Mic size={15} /> : <MicOff size={15} />}
-                  <span>
-                    {pttHolding
-                      ? isArabic ? 'جارٍ التحدث...' : 'Speaking...'
-                      : isArabic ? 'اضغط للتحدث' : 'Hold to Talk'}
+                  PTT
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="live-audio-diag-btn"
+                  className="btn btn-outline"
+                  style={{ padding: '0 10px', gap: 5, fontSize: 11, fontWeight: 700 }}
+                  aria-expanded={diagOpen}
+                  title={isArabic ? 'تشخيص جودة الصوت' : 'Audio quality diagnostics'}
+                  onClick={() => setDiagOpen((o) => !o)}
+                >
+                  <span
+                    aria-hidden="true"
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 999,
+                      background:
+                        audioDiag.quality === 'GOOD'
+                          ? '#10B981'
+                          : audioDiag.quality === 'FAIR'
+                          ? '#F59E0B'
+                          : audioDiag.quality === 'POOR'
+                          ? '#EF4444'
+                          : 'var(--muted)',
+                    }}
+                  />
+                  <Signal size={13} />
+                  <span className="mono tabular-nums" dir="ltr">
+                    {audioDiag.rttMs > 0 ? `${audioDiag.rttMs}ms` : '--'}
                   </span>
                 </button>
-              ) : (
+              </>
+            ) : (
+              <span className="row xs muted" style={{ gap: 5, paddingInline: 6 }}>
+                <Headphones size={14} />
+                <span>{audioStatus === 'CONNECTING' ? '...' : copy.listenOnly}</span>
+              </span>
+            )}
+          </div>
+
+          <div className="tutor-stage-tool-group">
+            {!isManager ? (
+              <button
+                type="button"
+                className={myHandRaised ? 'btn btn-primary' : 'btn btn-outline'}
+                onClick={() => sendWs({ type: 'hand:toggle', raised: !myHandRaised })}
+              >
+                <Hand size={15} />
+                <span>{myHandRaised ? copy.lowerHand : copy.raiseHand}</span>
+              </button>
+            ) : (
+              <>
                 <button
                   type="button"
-                  className={muted ? 'btn btn-outline' : 'btn btn-primary'}
-                  onClick={handleToggleMute}
-                  aria-pressed={!muted}
+                  className="btn btn-outline"
+                  aria-label={copy.quickPoll}
+                  title={copy.quickPoll}
+                  data-testid="tutor-open-poll-btn"
+                  onClick={() => setPollModalOpen(true)}
                 >
-                  {muted ? <MicOff size={15} /> : <Mic size={15} />}
-                  <span>{muted ? copy.unmute : copy.mute}</span>
+                  <BarChart3 size={15} />
+                  <span className="hide-mobile">{copy.quickPoll}</span>
                 </button>
-              )}
-
-              <button
-                type="button"
-                data-testid="live-ptt-toggle-btn"
-                className={pttEnabled ? 'btn btn-soft' : 'btn btn-outline'}
-                style={{ minHeight: 36, padding: '0 9px', fontSize: 11, fontWeight: 800 }}
-                aria-pressed={pttEnabled}
-                title={isArabic ? 'تبديل وضع اضغط للتحدث (مسافة)' : 'Toggle Push-to-Talk (Space)'}
-                onClick={handleTogglePttMode}
-              >
-                PTT
-              </button>
-
-              <button
-                type="button"
-                data-testid="live-audio-diag-btn"
-                className="btn btn-outline"
-                style={{ minHeight: 36, padding: '0 9px', gap: 5, fontSize: 11, fontWeight: 700 }}
-                aria-expanded={diagOpen}
-                title={isArabic ? 'تشخيص جودة الصوت' : 'Audio quality diagnostics'}
-                onClick={() => setDiagOpen((o) => !o)}
-              >
-                <span
-                  aria-hidden="true"
-                  style={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: 999,
-                    background:
-                      audioDiag.level === 'GOOD'
-                        ? '#10B981'
-                        : audioDiag.level === 'FAIR'
-                        ? '#F59E0B'
-                        : audioDiag.level === 'POOR'
-                        ? '#EF4444'
-                        : 'var(--muted)',
-                  }}
-                />
-                <Signal size={13} />
-                <span className="mono tabular-nums" dir="ltr">
-                  {audioDiag.rttMs > 0 ? `${audioDiag.rttMs}ms` : '--'}
-                </span>
-              </button>
-
-              {diagOpen ? (
-                <div
-                  className="card stack-xs"
-                  data-testid="live-audio-diag-popover"
-                  dir={isArabic ? 'rtl' : 'ltr'}
-                  style={{
-                    position: 'absolute',
-                    top: 'calc(100% + 6px)',
-                    insetInlineEnd: 0,
-                    zIndex: 60,
-                    minWidth: 230,
-                    padding: '12px 14px',
-                    boxShadow: '0 10px 28px rgba(0,0,0,0.2)',
-                  }}
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  aria-label={copy.classTimer}
+                  title={copy.classTimer}
+                  data-testid="tutor-open-timer-btn"
+                  onClick={() => setTimerModalOpen(true)}
                 >
-                  <div className="row-between" style={{ gap: 8 }}>
-                    <strong className="xs">{isArabic ? 'جودة الصوت المباشر' : 'Audio Diagnostics'}</strong>
-                    <button
-                      type="button"
-                      className="btn-icon"
-                      style={{ width: 22, height: 22, minHeight: 22, padding: 0 }}
-                      aria-label={isArabic ? 'إغلاق' : 'Close'}
-                      onClick={() => setDiagOpen(false)}
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                  <div className="row-between xs">
-                    <span className="muted">{isArabic ? 'الحالة' : 'Quality'}</span>
-                    <strong>{audioDiag.level}</strong>
-                  </div>
-                  <div className="row-between xs">
-                    <span className="muted">{isArabic ? 'الاستجابة (RTT)' : 'RTT'}</span>
-                    <span className="mono tabular-nums" dir="ltr">{audioDiag.rttMs} ms</span>
-                  </div>
-                  <div className="row-between xs">
-                    <span className="muted">{isArabic ? 'الرفع / التنزيل' : 'Up / Down'}</span>
-                    <span className="mono tabular-nums" dir="ltr">
-                      {audioDiag.uplink || '-'} / {audioDiag.downlink || '-'}
-                    </span>
-                  </div>
-                  <div className="row-between xs">
-                    <span className="muted">{isArabic ? 'معدل البث' : 'Send / Recv'}</span>
-                    <span className="mono tabular-nums" dir="ltr">
-                      {audioDiag.sendBitrateKbps} / {audioDiag.recvBitrateKbps} kbps
-                    </span>
-                  </div>
-                  <div className="row-between xs">
-                    <span className="muted">{isArabic ? 'وضع المايك' : 'Mic Mode'}</span>
-                    <span>
-                      {pttEnabled
-                        ? isArabic ? 'اضغط للتحدث' : 'Push-to-Talk'
-                        : isArabic ? 'تبديل' : 'Toggle'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    style={{ minHeight: 32, marginTop: 4, fontSize: 12 }}
-                    onClick={() => {
-                      setDiagOpen(false);
-                      setAudioRetryNonce((n) => n + 1);
-                    }}
-                  >
-                    <RefreshCw size={13} />
-                    <span>{isArabic ? 'إعادة توصيل الصوت' : 'Reconnect Audio'}</span>
-                  </button>
-                </div>
-              ) : null}
+                  <Timer size={15} />
+                  <span className="hide-mobile">{copy.classTimer}</span>
+                </button>
+                <button type="button" className="btn btn-outline" aria-label={copy.saveSnapshotToLesson} title={copy.saveSnapshotToLesson} onClick={() => setSaveModalOpen(true)}>
+                  <Save size={15} />
+                  <span className="hide-mobile">{copy.saveSnapshotToLesson}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  aria-label={copy.startLiveRoleplay}
+                  title={copy.startLiveRoleplay}
+                  data-testid="tutor-open-roleplay-btn"
+                  onClick={() => setRoleplayPickerOpen(true)}
+                >
+                  <Theater size={15} />
+                  <span className="hide-mobile">{copy.startLiveRoleplay}</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  aria-label={copy.liveGame}
+                  title={copy.liveGame}
+                  data-testid="tutor-open-game-btn"
+                  onClick={() => setGamePickerOpen(true)}
+                >
+                  <Gamepad2 size={15} />
+                  <span className="hide-mobile">{copy.tabs.games}</span>
+                </button>
+                <button type="button" className="btn btn-outline" aria-label={copy.pushQuiz} title={copy.pushQuiz} onClick={() => setQuizPickerOpen(true)}>
+                  <Send size={15} />
+                  <span className="hide-mobile">{copy.pushQuiz}</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Audio diagnostics popover anchored to header card so horizontal scroll never clips it */}
+        {diagOpen && audioStatus === 'CONNECTED' ? (
+          <div
+            className="card stack-xs"
+            data-testid="live-audio-diag-popover"
+            dir={isArabic ? 'rtl' : 'ltr'}
+            style={{
+              position: 'absolute',
+              top: 'calc(100% + 6px)',
+              insetInlineStart: 12,
+              zIndex: 60,
+              minWidth: 236,
+              padding: '12px 14px',
+              boxShadow: '0 10px 28px rgba(0,0,0,0.2)',
+            }}
+          >
+            <div className="row-between" style={{ gap: 8 }}>
+              <strong className="xs">{isArabic ? 'جودة الصوت المباشر' : 'Audio Diagnostics'}</strong>
+              <button
+                type="button"
+                className="btn-icon"
+                style={{ width: 32, height: 32, minHeight: 32, padding: 0 }}
+                aria-label={isArabic ? 'إغلاق' : 'Close'}
+                onClick={() => setDiagOpen(false)}
+              >
+                <X size={14} />
+              </button>
             </div>
-          ) : (
-            <span className="row xs muted" style={{ gap: 4, padding: '0 6px' }}>
-              <Headphones size={14} />
-              <span>{audioStatus === 'CONNECTING' ? '...' : copy.listenOnly}</span>
-            </span>
-          )}
-
-          {!isManager ? (
-            <button
-              type="button"
-              className={myHandRaised ? 'btn btn-primary' : 'btn btn-outline'}
-              onClick={() => sendWs({ type: 'hand:toggle', raised: !myHandRaised })}
-            >
-              <Hand size={15} />
-              <span>{myHandRaised ? copy.lowerHand : copy.raiseHand}</span>
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="btn btn-outline"
-                aria-label={copy.quickPoll}
-                title={copy.quickPoll}
-                data-testid="tutor-open-poll-btn"
-                onClick={() => setPollModalOpen(true)}
-              >
-                <BarChart3 size={15} />
-                <span className="hide-mobile">{copy.quickPoll}</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline"
-                aria-label={copy.classTimer}
-                title={copy.classTimer}
-                data-testid="tutor-open-timer-btn"
-                onClick={() => setTimerModalOpen(true)}
-              >
-                <Timer size={15} />
-                <span className="hide-mobile">{copy.classTimer}</span>
-              </button>
-              <button type="button" className="btn btn-outline" aria-label={copy.saveSnapshotToLesson} title={copy.saveSnapshotToLesson} onClick={() => setSaveModalOpen(true)}>
-                <Save size={15} />
-                <span className="hide-mobile">{copy.saveSnapshotToLesson}</span>
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline"
-                aria-label={copy.startLiveRoleplay}
-                title={copy.startLiveRoleplay}
-                data-testid="tutor-open-roleplay-btn"
-                onClick={() => setRoleplayPickerOpen(true)}
-              >
-                <Theater size={15} />
-                <span className="hide-mobile">{copy.startLiveRoleplay}</span>
-              </button>
-              <button type="button" className="btn btn-outline" aria-label={copy.pushQuiz} title={copy.pushQuiz} onClick={() => setQuizPickerOpen(true)}>
-                <Send size={15} />
-                <span className="hide-mobile">{copy.pushQuiz}</span>
-              </button>
-            </>
-          )}
-
-          {isManager ? (
+            <div className="row-between xs">
+              <span className="muted">{isArabic ? 'الحالة' : 'Quality'}</span>
+              <strong>{audioDiag.quality}</strong>
+            </div>
+            <div className="row-between xs">
+              <span className="muted">{isArabic ? 'الاستجابة (RTT)' : 'RTT'}</span>
+              <span className="mono tabular-nums" dir="ltr">{audioDiag.rttMs} ms</span>
+            </div>
+            <div className="row-between xs">
+              <span className="muted">{isArabic ? 'الرفع / التنزيل' : 'Up / Down'}</span>
+              <span className="mono tabular-nums" dir="ltr">
+                {audioDiag.uplink || '-'} / {audioDiag.downlink || '-'}
+              </span>
+            </div>
+            <div className="row-between xs">
+              <span className="muted">{isArabic ? 'معدل البث' : 'Send / Recv'}</span>
+              <span className="mono tabular-nums" dir="ltr">
+                {audioDiag.sendKbps} / {audioDiag.recvKbps} kbps
+              </span>
+            </div>
+            <div className="row-between xs">
+              <span className="muted">{isArabic ? 'وضع المايك' : 'Mic Mode'}</span>
+              <span>
+                {pttEnabled
+                  ? isArabic ? 'اضغط للتحدث' : 'Push-to-Talk'
+                  : isArabic ? 'تبديل' : 'Toggle'}
+              </span>
+            </div>
             <button
               type="button"
               className="btn btn-outline"
-              style={{ color: 'var(--secondary)', borderColor: 'var(--secondary)' }}
-              disabled={ending}
-              onClick={() => void handleEndSession()}
+              style={{ minHeight: 34, marginTop: 4, fontSize: 12 }}
+              onClick={() => {
+                setDiagOpen(false);
+                setAudioRetryNonce((n) => n + 1);
+              }}
             >
-              <PhoneOff size={15} />
-              <span className="hide-mobile">{ending ? '...' : copy.endSession}</span>
+              <RefreshCw size={13} />
+              <span>{isArabic ? 'إعادة توصيل الصوت' : 'Reconnect Audio'}</span>
             </button>
-          ) : (
-            <button type="button" className="btn btn-outline" onClick={onExit}>
-              <PhoneOff size={15} />
-              <span className="hide-mobile">{copy.leaveCall}</span>
-            </button>
-          )}
-        </div>
+          </div>
+        ) : null}
       </div>
 
       {wsStatus === 'ERROR' || audioStatus === 'ERROR' ? (
@@ -1888,7 +2004,7 @@ export const LiveClassroomStage: React.FC<{
                 <button
                   type="button"
                   className="btn-icon"
-                  style={{ width: 28, height: 28, minHeight: 28 }}
+                  style={{ width: 32, height: 32, minHeight: 32, padding: 0 }}
                   aria-label={copy.cancel}
                   onClick={() => sendWs({ type: 'poll:clear' })}
                 >
@@ -1967,6 +2083,27 @@ export const LiveClassroomStage: React.FC<{
         />
       ) : null}
 
+      {liveGame ? (
+        <Suspense
+          fallback={
+            <div className="card tutor-chunk-skeleton" style={{ minHeight: 140, padding: 20 }} role="status">
+              <span className="small muted">...</span>
+            </div>
+          }
+        >
+          <LiveGamePanel
+            chamberId={chamber.id}
+            state={liveGame}
+            currentUid={currentUid}
+            displayName={displayName}
+            isManager={isManager}
+            isArabic={isArabic}
+            sendWs={sendWs}
+            toast={toast}
+          />
+        </Suspense>
+      ) : null}
+
       {liveQuiz ? (
         <LiveQuizQueuePanel
           state={liveQuiz}
@@ -1979,75 +2116,77 @@ export const LiveClassroomStage: React.FC<{
         />
       ) : null}
 
-      {!liveRoleplay ? (
+      {!liveRoleplay && (!liveGame || liveGame.status !== 'ACTIVE') ? (
         <>
-          {/* Desktop Two-Zone Studio Grid (>= 900px) */}
-          <div className="tutor-stage-desktop">
-            <div className="card stack-sm" style={{ flex: '1 1 65%', minWidth: 0 }}>
-              <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-                <div className="row" style={{ gap: 6 }}>
-                  {(['SPLIT', 'BOARD', 'NOTES'] as DesktopSurface[]).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      className={desktopSurface === mode ? 'btn btn-primary' : 'btn btn-outline'}
-                      style={{ minHeight: 36, padding: '4px 12px', fontSize: 13 }}
-                      onClick={() => setDesktopSurface(mode)}
-                    >
-                      {mode === 'SPLIT' ? copy.splitView : mode === 'BOARD' ? copy.boardView : copy.notesView}
-                    </button>
-                  ))}
+          {isDesktopLayout ? (
+            /* Desktop Two-Zone Studio Grid (>= 900px) */
+            <div className="tutor-stage-desktop">
+              <div className="card stack-sm" style={{ minWidth: 0 }}>
+                <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    {(['SPLIT', 'BOARD', 'NOTES'] as DesktopSurface[]).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={desktopSurface === mode ? 'btn btn-primary' : 'btn btn-outline'}
+                        style={{ minHeight: 36, padding: '4px 12px', fontSize: 13 }}
+                        onClick={() => setDesktopSurface(mode)}
+                      >
+                        {mode === 'SPLIT' ? copy.splitView : mode === 'BOARD' ? copy.boardView : copy.notesView}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="xs muted row" style={{ gap: 4 }}>
+                    <PenTool size={13} />
+                    <span>{strokes.length} {isArabic ? 'خطوط' : 'strokes'}</span>
+                  </span>
                 </div>
-                <span className="xs muted row" style={{ gap: 4 }}>
-                  <PenTool size={13} />
-                  <span>{strokes.length} {isArabic ? 'خطوط' : 'strokes'}</span>
-                </span>
+
+                {desktopSurface === 'SPLIT' ? (
+                  <div className="tutor-stage-split-inner">
+                    {boardPane}
+                    {notesPane}
+                  </div>
+                ) : desktopSurface === 'BOARD' ? (
+                  boardPane
+                ) : (
+                  notesPane
+                )}
               </div>
 
-              {desktopSurface === 'SPLIT' ? (
-                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)', gap: 14, alignItems: 'stretch' }}>
-                  {boardPane}
-                  {notesPane}
-                </div>
-              ) : desktopSurface === 'BOARD' ? (
-                boardPane
-              ) : (
-                notesPane
-              )}
+              <aside className="card stack-md tutor-stage-aside">
+                {peoplePane}
+                <hr style={{ border: 'none', borderTop: '1px solid var(--outline-soft)', margin: 0 }} />
+                {chatPane}
+              </aside>
             </div>
+          ) : (
+            /* Mobile Tabbed View (< 900px) */
+            <div className="tutor-stage-mobile stack-sm">
+              <div className="row wb-scroll-rail" style={{ gap: 6, overflowX: 'auto' }}>
+                {([
+                  { id: 'BOARD', label: copy.boardView },
+                  { id: 'NOTES', label: copy.notesView },
+                  { id: 'PEOPLE', label: `${copy.peopleView} (${Math.max(1, presence.length)})` },
+                  { id: 'CHAT', label: copy.chatView },
+                ] as Array<{ id: MobileTab; label: string }>).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={mobileTab === tab.id ? 'btn btn-primary' : 'btn btn-outline'}
+                    style={{ flex: '1 0 auto', minHeight: 40, fontSize: 13, whiteSpace: 'nowrap' }}
+                    onClick={() => setMobileTab(tab.id)}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
 
-            <aside className="card stack-md" style={{ width: 320, flexShrink: 0 }}>
-              {peoplePane}
-              <hr style={{ border: 'none', borderTop: '1px solid var(--outline-soft)', margin: 0 }} />
-              {chatPane}
-            </aside>
-          </div>
-
-          {/* Mobile Tabbed View (< 900px) */}
-          <div className="tutor-stage-mobile stack-sm">
-            <div className="row" style={{ gap: 6, overflowX: 'auto' }}>
-              {([
-                { id: 'BOARD', label: copy.boardView },
-                { id: 'NOTES', label: copy.notesView },
-                { id: 'PEOPLE', label: `${copy.peopleView} (${Math.max(1, presence.length)})` },
-                { id: 'CHAT', label: copy.chatView },
-              ] as Array<{ id: MobileTab; label: string }>).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  className={mobileTab === tab.id ? 'btn btn-primary' : 'btn btn-outline'}
-                  style={{ flex: '1 0 auto', minHeight: 40, fontSize: 13 }}
-                  onClick={() => setMobileTab(tab.id)}
-                >
-                  {tab.label}
-                </button>
-              ))}
+              <div className="card" style={{ padding: 14 }}>
+                {mobileTab === 'BOARD' ? boardPane : mobileTab === 'NOTES' ? notesPane : mobileTab === 'PEOPLE' ? peoplePane : chatPane}
+              </div>
             </div>
-
-            <div className="card">
-              {mobileTab === 'BOARD' ? boardPane : mobileTab === 'NOTES' ? notesPane : mobileTab === 'PEOPLE' ? peoplePane : chatPane}
-            </div>
-          </div>
+          )}
         </>
       ) : null}
 
@@ -2126,6 +2265,36 @@ export const LiveClassroomStage: React.FC<{
             );
           }}
           onClose={() => setRoleplayPickerOpen(false)}
+        />
+      ) : null}
+
+      {gamePickerOpen ? (
+        <GamePickerModal
+          chamberId={chamber.id}
+          languageMode={chamber.languageMode}
+          lessons={lessons}
+          games={games}
+          isArabic={isArabic}
+          onLaunch={(gm, startNow) => {
+            sendWs({
+              type: 'game:start',
+              gameId: gm.id,
+              title: gm.title,
+              gameKind: gm.gameKind,
+              language: gm.language,
+              pairs: gm.pairs,
+              timeLimitSec: gm.timeLimitSec,
+              startNow,
+            });
+            setGamePickerOpen(false);
+            toast(
+              startNow
+                ? isArabic ? `بدأت اللعبة الجماعية: ${gm.title}` : `Live game started: "${gm.title}"`
+                : isArabic ? `تم فتح صالة اللعبة: ${gm.title}` : `Opened live game lobby: "${gm.title}"`,
+              'badge',
+            );
+          }}
+          onClose={() => setGamePickerOpen(false)}
         />
       ) : null}
 

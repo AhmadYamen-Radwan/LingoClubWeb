@@ -130,10 +130,10 @@ export const StudentRecordModal: React.FC<{
       dir={isArabic ? 'rtl' : 'ltr'}
       data-testid="student-record-modal"
     >
-      <div className="modal-card stack-md" style={{ maxWidth: 680, width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
-        <div className="row-between" style={{ alignItems: 'flex-start', gap: 10 }}>
-          <div className="stack-xs" style={{ gap: 4 }}>
-            <h2 id="student-record-title" className="card-title" style={{ margin: 0 }} dir="auto">
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 680 }}>
+        <div className="row-between" style={{ alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+          <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: '1 1 180px' }}>
+            <h2 id="student-record-title" className="card-title" style={{ margin: 0, overflowWrap: 'anywhere' }} dir="auto">
               {summary.displayName}
             </h2>
             <span className="xs muted">
@@ -143,7 +143,7 @@ export const StudentRecordModal: React.FC<{
                 : ''}
             </span>
           </div>
-          <div className="row" style={{ gap: 4 }}>
+          <div className="row" style={{ gap: 6, flexShrink: 0, alignItems: 'center' }}>
             <button type="button" className="btn btn-outline" style={{ minHeight: 38 }} onClick={() => void handleCopySummary()}>
               <Copy size={14} />
               <span>{isArabic ? 'نسخ الملخص' : 'Copy'}</span>
@@ -155,7 +155,7 @@ export const StudentRecordModal: React.FC<{
         </div>
 
         {/* Summary KPIs */}
-        <div className="tutor-kpi-grid">
+        <div className="tutor-kpi-grid tutor-kpi-grid--4">
           <div className="tutor-kpi-card">
             <span className="xs muted">{copy.tabs.lessons}</span>
             <strong className="tutor-kpi-value mono tabular-nums">
@@ -339,7 +339,7 @@ export const StudentRecordModal: React.FC<{
           )}
         </div>
 
-        <div className="row-end" style={{ gap: 8 }}>
+        <div className="tutor-modal-footer">
           <button type="button" className="btn btn-outline" onClick={onClose} disabled={saving}>
             {copy.cancel}
           </button>

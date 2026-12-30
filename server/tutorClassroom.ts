@@ -8,6 +8,7 @@ import type {
   BoardPage,
   BoardStroke,
   ClassroomChatEntry,
+  ClassroomGameState,
   ClassroomPoll,
   ClassroomPresenceUser,
   ClassroomQuizState,
@@ -47,6 +48,11 @@ import {
   buildAgoraRtcToken006,
   sanitizeAgoraChannelName,
 } from '../src/utils/agoraToken.ts';
+import {
+  MAX_LIVE_GAME_PLAYERS,
+  sanitizeClassroomGameProgress,
+  sanitizeClassroomGameStartPayload,
+} from '../src/utils/chamberGames.ts';
 
 interface FirebaseConfigLite {
   projectId?: string;
@@ -91,6 +97,7 @@ interface LiveRoomState {
   activeQuizId: string;
   liveQuiz: ClassroomQuizState | null;
   liveRoleplay: ClassroomRoleplayState | null;
+  liveGame: ClassroomGameState | null;
   activePoll: ClassroomPoll | null;
   timer: ClassroomTimer | null;
   raisedHands: Record<string, { displayName: string; atMs: number }>;
@@ -311,6 +318,7 @@ function getOrCreateRoom(chamberId: string, sessionId: string): LiveRoomState {
     activeQuizId: '',
     liveQuiz: null,
     liveRoleplay: null,
+    liveGame: null,
     activePoll: null,
     timer: null,
     raisedHands: {},
@@ -338,6 +346,7 @@ function buildSnapshot(room: LiveRoomState): ClassroomSnapshot {
     activeQuizId: room.activeQuizId,
     liveQuiz: room.liveQuiz,
     liveRoleplay: room.liveRoleplay,
+    liveGame: room.liveGame,
     activePoll: room.activePoll,
     timer: room.timer,
     raisedHands: { ...room.raisedHands },
@@ -1182,6 +1191,106 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
         room.liveRoleplay = null;
         room.updatedAtMs = Date.now();
         broadcast(room, { type: 'roleplay:update', liveRoleplay: null });
+        return;
+      }
+
+      if (type === 'game:start' && isManager) {
+        const checked = sanitizeClassroomGameStartPayload(msg);
+        if (!checked.ok) {
+          sendError('INVALID_GAME', checked.error);
+          return;
+        }
+        const now = Date.now();
+        const startNow = checked.startNow;
+        room.liveGame = {
+          gameId: checked.gameId,
+          title: checked.title,
+          gameKind: checked.gameKind,
+          language: checked.language,
+          pairs: checked.pairs,
+          timeLimitSec: checked.timeLimitSec,
+          seed: checked.seed,
+          status: startNow ? 'ACTIVE' : 'LOBBY',
+          startedAtMs: startNow ? now : 0,
+          endsAtMs: startNow ? now + checked.timeLimitSec * 1000 : 0,
+          hostUid: clientMeta.uid,
+          players: {},
+          updatedAtMs: now,
+        };
+        room.updatedAtMs = now;
+        broadcast(room, { type: 'game:update', liveGame: room.liveGame });
+        return;
+      }
+
+      if (type === 'game:begin' && isManager && room.liveGame) {
+        const now = Date.now();
+        room.liveGame = {
+          ...room.liveGame,
+          status: 'ACTIVE',
+          startedAtMs: now,
+          endsAtMs: now + room.liveGame.timeLimitSec * 1000,
+          updatedAtMs: now,
+        };
+        room.updatedAtMs = now;
+        broadcast(room, { type: 'game:update', liveGame: room.liveGame });
+        return;
+      }
+
+      if (type === 'game:join' && room.liveGame && room.liveGame.status !== 'ENDED') {
+        const existing = room.liveGame.players[clientMeta.uid];
+        if (!existing && Object.keys(room.liveGame.players).length >= MAX_LIVE_GAME_PLAYERS) {
+          sendError('GAME_FULL', 'This live game lobby is full.');
+          return;
+        }
+        const now = Date.now();
+        const playerState = sanitizeClassroomGameProgress(
+          { totalSteps: Math.max(1, room.liveGame.pairs.length) },
+          { uid: clientMeta.uid, displayName: clientMeta.displayName, nowMs: now },
+          existing,
+        );
+        room.liveGame = {
+          ...room.liveGame,
+          players: { ...room.liveGame.players, [clientMeta.uid]: playerState },
+          updatedAtMs: now,
+        };
+        room.updatedAtMs = now;
+        broadcast(room, { type: 'game:update', liveGame: room.liveGame });
+        return;
+      }
+
+      if (type === 'game:progress' && room.liveGame && room.liveGame.status === 'ACTIVE') {
+        const existing = room.liveGame.players[clientMeta.uid];
+        if (!existing && Object.keys(room.liveGame.players).length >= MAX_LIVE_GAME_PLAYERS) {
+          return;
+        }
+        const now = Date.now();
+        const playerState = sanitizeClassroomGameProgress(
+          msg,
+          { uid: clientMeta.uid, displayName: clientMeta.displayName, nowMs: now },
+          existing,
+        );
+        room.liveGame = {
+          ...room.liveGame,
+          players: { ...room.liveGame.players, [clientMeta.uid]: playerState },
+          updatedAtMs: now,
+        };
+        room.updatedAtMs = now;
+        broadcast(room, { type: 'game:update', liveGame: room.liveGame });
+        return;
+      }
+
+      if (type === 'game:end' && isManager && room.liveGame) {
+        const now = Date.now();
+        room.liveGame = { ...room.liveGame, status: 'ENDED', updatedAtMs: now };
+        room.updatedAtMs = now;
+        broadcast(room, { type: 'game:update', liveGame: room.liveGame });
+        return;
+      }
+
+      if (type === 'game:clear' && isManager) {
+        room.liveGame = null;
+        room.updatedAtMs = Date.now();
+        broadcast(room, { type: 'game:update', liveGame: null });
         return;
       }
 

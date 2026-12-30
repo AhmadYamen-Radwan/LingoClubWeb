@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from
 import {
   ArrowLeft,
   ArrowRight,
+  BarChart3,
   BookOpen,
   ClipboardList,
   Copy,
@@ -161,6 +162,8 @@ export const TutorChamberView: React.FC = () => {
     TutorRoleplay,
     'id' | 'title' | 'goal' | 'language' | 'roles' | 'lines' | 'plotTwists' | 'assignedStudents'
   > | null>(null);
+  const [pendingGame, setPendingGame] = useState<TutorGamePack | null>(null);
+  const [pendingLiveTool, setPendingLiveTool] = useState<'POLL' | 'QUIZ' | 'GAME' | null>(null);
 
   // Detect invite URL ?view=tutor&join=ABCDEF
   useEffect(() => {
@@ -438,11 +441,33 @@ export const TutorChamberView: React.FC = () => {
     setPendingRoleplay(null);
   }, []);
 
+  const handleInitialGameLaunched = useCallback(() => {
+    setPendingGame(null);
+  }, []);
+
+  const handleInitialToolHandled = useCallback(() => {
+    setPendingLiveTool(null);
+  }, []);
+
+  const handleQuickLaunchTool = useCallback(
+    (tool: 'POLL' | 'QUIZ' | 'GAME') => {
+      setPendingLiveTool(tool);
+      if (activeLiveSession) {
+        setInLiveSession(activeLiveSession);
+      } else {
+        setStartSessionOpen(true);
+      }
+    },
+    [activeLiveSession],
+  );
+
   const [starterPackOpen, setStarterPackOpen] = useState(false);
   const [latestRecap, setLatestRecap] = useState<LiveSessionRecapPayload | null>(null);
 
   const handleExitLiveSession = useCallback(() => {
     setPendingRoleplay(null);
+    setPendingGame(null);
+    setPendingLiveTool(null);
     setInLiveSession(null);
   }, []);
 
@@ -527,12 +552,12 @@ export const TutorChamberView: React.FC = () => {
           </button>
         </section>
 
-        <section className="grid-2" style={{ gap: 14 }}>
+        <section className="tutor-cards-grid">
           {copy.featureCards.map((fc) => (
-            <div key={fc.title} className="card stack-xs" style={{ gap: 8, padding: 18 }}>
+            <div key={fc.title} className="card tutor-feature-card">
               <div className="row" style={{ gap: 10, alignItems: 'center' }}>
-                <span style={{ fontSize: '1.35rem', lineHeight: 1 }} aria-hidden="true">{fc.icon}</span>
-                <strong className="small">{fc.title}</strong>
+                <span className="tutor-feature-icon" aria-hidden="true">{fc.icon}</span>
+                <strong className="small" style={{ overflowWrap: 'anywhere', minWidth: 0 }}>{fc.title}</strong>
               </div>
               <p className="xs muted" style={{ margin: 0, lineHeight: 1.55 }}>{fc.desc}</p>
             </div>
@@ -573,11 +598,16 @@ export const TutorChamberView: React.FC = () => {
           isArabic={isArabic}
           lessons={lessons}
           quizzes={quizzes}
+          games={games}
           roleplays={roleplays}
           roster={roster}
           studentRecords={studentRecords}
           initialRoleplay={pendingRoleplay}
           onInitialRoleplayLaunched={handleInitialRoleplayLaunched}
+          initialGame={pendingGame}
+          onInitialGameLaunched={handleInitialGameLaunched}
+          initialTool={pendingLiveTool}
+          onInitialToolHandled={handleInitialToolHandled}
           onSessionEndedRecap={handleSessionEndedRecap}
           onExit={handleExitLiveSession}
           toast={toast}
@@ -592,7 +622,7 @@ export const TutorChamberView: React.FC = () => {
     if (chamberLoadState === 'ERROR') {
       return (
         <div className="stack-md" dir={isArabic ? 'rtl' : 'ltr'} data-testid="tutor-chamber-error">
-          <div className="card stack-sm" style={{ padding: 28, textAlign: 'center', alignItems: 'center' }}>
+          <div className="card tutor-empty-card">
             <AlertCircle size={32} style={{ color: 'var(--secondary)' }} />
             <h2 className="card-title" style={{ margin: 0 }}>
               {isArabic ? 'تعذّر تحميل القاعة' : 'Could not load classroom'}
@@ -629,7 +659,7 @@ export const TutorChamberView: React.FC = () => {
 
     return (
       <div className="stack-md" dir={isArabic ? 'rtl' : 'ltr'} data-testid="tutor-chamber-loading" role="status" aria-live="polite">
-        <div className="card stack-sm" style={{ padding: 28, textAlign: 'center', alignItems: 'center' }}>
+        <div className="card tutor-empty-card">
           <GraduationCap size={30} style={{ color: 'var(--primary)' }} />
           <strong className="small">
             {isArabic ? 'جارٍ تحميل القاعة ومزامنة البيانات...' : 'Loading classroom and syncing data...'}
@@ -656,22 +686,21 @@ export const TutorChamberView: React.FC = () => {
     return (
       <div className="stack-md" dir={isArabic ? 'rtl' : 'ltr'} data-testid="tutor-chamber-detail">
         <div className="card tutor-chamber-hero stack-sm">
-          <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div className="tutor-detail-topbar">
             <button
               type="button"
               className="btn btn-outline"
-              style={{ minHeight: 38 }}
+              style={{ minHeight: 40 }}
               onClick={() => setSelectedChamberId(null)}
             >
               <BackIcon size={15} />
               <span>{copy.backToHub}</span>
             </button>
 
-            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <div className="tutor-detail-actions">
               <button
                 type="button"
                 className="btn btn-outline"
-                style={{ minHeight: 38 }}
                 onClick={() => void handleCopyCode(activeChamber.joinCode)}
               >
                 <span className="mono tabular-nums" dir="ltr" style={{ fontWeight: 800, letterSpacing: '0.1em' }}>
@@ -682,16 +711,14 @@ export const TutorChamberView: React.FC = () => {
               <button
                 type="button"
                 className="btn btn-outline"
-                style={{ minHeight: 38 }}
                 onClick={() => void handleCopyInvite(activeChamber.joinCode)}
               >
-                {copy.copyInviteLink}
+                <span>{copy.copyInviteLink}</span>
               </button>
               {activeLiveSession ? (
                 <button
                   type="button"
                   className="btn btn-primary"
-                  style={{ minHeight: 38 }}
                   onClick={() => setInLiveSession(activeLiveSession)}
                 >
                   <span className="tutor-live-dot" aria-hidden="true" />
@@ -701,7 +728,6 @@ export const TutorChamberView: React.FC = () => {
                 <button
                   type="button"
                   className="btn btn-primary"
-                  style={{ minHeight: 38 }}
                   onClick={() => setStartSessionOpen(true)}
                 >
                   <Radio size={15} />
@@ -714,7 +740,7 @@ export const TutorChamberView: React.FC = () => {
                   className="btn-icon"
                   data-testid="detail-delete-chamber-btn"
                   aria-label={copy.deleteChamber}
-                  style={{ color: 'var(--secondary)' }}
+                  style={{ color: 'var(--secondary)', width: 40, height: 40, minHeight: 40 }}
                   onClick={() =>
                     setChamberToDelete({
                       chamberId: activeChamber.id,
@@ -729,9 +755,13 @@ export const TutorChamberView: React.FC = () => {
             </div>
           </div>
 
-          <div className="stack-xs" style={{ gap: 5 }}>
+          <div className="stack-xs" style={{ gap: 6 }}>
             <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <h1 className="display-title" style={{ margin: 0, fontSize: '1.5rem' }} dir="auto">
+              <h1
+                className="display-title"
+                style={{ margin: 0, fontSize: '1.48rem', overflowWrap: 'anywhere' }}
+                dir="auto"
+              >
                 {activeChamber.title}
               </h1>
               <span className="badge-pill" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
@@ -743,18 +773,134 @@ export const TutorChamberView: React.FC = () => {
                 </span>
               ) : null}
             </div>
-            <span className="xs muted">
+            <div className="tutor-meta-chips">
               {activeChamber.languageMode !== 'AR' ? (
-                <>
-                  <bdi dir="ltr">{activeChamber.cefrLevel}</bdi> ·{' '}
-                </>
+                <span className="tutor-meta-chip">
+                  <bdi dir="ltr">{activeChamber.cefrLevel}</bdi>
+                </span>
               ) : null}
-              {copy.langModes[activeChamber.languageMode]} · {copy.membersCount(activeChamber.memberCount)}
-              {activeChamber.scheduleNote ? ` · ${activeChamber.scheduleNote}` : ''}
-            </span>
+              <span className="tutor-meta-chip">{copy.langModes[activeChamber.languageMode]}</span>
+              <span className="tutor-meta-chip">
+                <Users size={12} />
+                <span>{copy.membersCount(activeChamber.memberCount)}</span>
+              </span>
+              {activeChamber.scheduleNote ? (
+                <span className="tutor-meta-chip" dir="auto">{activeChamber.scheduleNote}</span>
+              ) : null}
+            </div>
             {activeChamber.description ? (
               <p className="small muted" style={{ margin: '2px 0 0', lineHeight: 1.55 }} dir="auto">{activeChamber.description}</p>
             ) : null}
+          </div>
+
+          {/* Quick Actions Bar for instant live polls, quizzes & games */}
+          <div
+            className="tutor-hero-quickbar"
+            role="toolbar"
+            aria-label={isArabic ? 'إجراءات سريعة للبث المباشر' : 'Quick live actions'}
+            data-testid="tutor-hero-quick-actions"
+          >
+            <span className="tutor-hero-quick-label">
+              <Sparkles size={13} aria-hidden="true" />
+              <span>{isArabic ? 'وصول سريع' : 'Quick Live'}</span>
+            </span>
+
+            {isManager ? (
+              <>
+                <button
+                  type="button"
+                  className="tutor-hero-quick-btn is-poll"
+                  data-testid="hero-quick-poll-btn"
+                  onClick={() => handleQuickLaunchTool('POLL')}
+                >
+                  <BarChart3 size={15} aria-hidden="true" />
+                  <span>{isArabic ? 'تصويت مباشر' : 'Live Poll'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="tutor-hero-quick-btn is-quiz"
+                  data-testid="hero-quick-quiz-btn"
+                  onClick={() => handleQuickLaunchTool('QUIZ')}
+                >
+                  <FileQuestion size={15} aria-hidden="true" />
+                  <span>{isArabic ? 'اختبار مباشر' : 'Live Quiz'}</span>
+                  {quizzes.length > 0 ? (
+                    <bdi dir="ltr" className="tutor-hero-quick-count mono tabular-nums">
+                      {quizzes.length}
+                    </bdi>
+                  ) : null}
+                </button>
+                <button
+                  type="button"
+                  className="tutor-hero-quick-btn is-game"
+                  data-testid="hero-quick-game-btn"
+                  onClick={() => handleQuickLaunchTool('GAME')}
+                >
+                  <Gamepad2 size={15} aria-hidden="true" />
+                  <span>{isArabic ? 'لعبة مباشرة' : 'Live Game'}</span>
+                  {games.length > 0 ? (
+                    <bdi dir="ltr" className="tutor-hero-quick-count mono tabular-nums">
+                      {games.length}
+                    </bdi>
+                  ) : null}
+                </button>
+                <span className="tutor-hero-quick-hint">
+                  {activeLiveSession ? (
+                    <>
+                      <span className="tutor-live-dot" aria-hidden="true" />
+                      <span>{isArabic ? 'يفتح داخل الجلسة النشطة' : 'Opens in active class'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Radio size={12} aria-hidden="true" />
+                      <span>{isArabic ? 'يبدأ جلسة مباشرة فوراً' : 'Starts a live session'}</span>
+                    </>
+                  )}
+                </span>
+              </>
+            ) : (
+              <>
+                {activeLiveSession ? (
+                  <button
+                    type="button"
+                    className="tutor-hero-quick-btn is-poll"
+                    data-testid="hero-quick-join-live-btn"
+                    onClick={() => setInLiveSession(activeLiveSession)}
+                  >
+                    <span className="tutor-live-dot" aria-hidden="true" />
+                    <span>{isArabic ? 'انضم للتصويت والجلسة' : 'Join Live Polls & Class'}</span>
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  className="tutor-hero-quick-btn is-quiz"
+                  data-testid="hero-quick-quiz-tab-btn"
+                  onClick={() => setTab('QUIZZES')}
+                >
+                  <FileQuestion size={15} aria-hidden="true" />
+                  <span>{copy.tabs.quizzes}</span>
+                  {quizzes.length > 0 ? (
+                    <bdi dir="ltr" className="tutor-hero-quick-count mono tabular-nums">
+                      {quizzes.length}
+                    </bdi>
+                  ) : null}
+                </button>
+                <button
+                  type="button"
+                  className="tutor-hero-quick-btn is-game"
+                  data-testid="hero-quick-game-tab-btn"
+                  onClick={() => setTab('GAMES')}
+                >
+                  <Gamepad2 size={15} aria-hidden="true" />
+                  <span>{copy.tabs.games}</span>
+                  {games.length > 0 ? (
+                    <bdi dir="ltr" className="tutor-hero-quick-count mono tabular-nums">
+                      {games.length}
+                    </bdi>
+                  ) : null}
+                </button>
+              </>
+            )}
           </div>
 
           <div className="tutor-tab-rail" role="tablist">
@@ -817,7 +963,7 @@ export const TutorChamberView: React.FC = () => {
         {tab === 'OVERVIEW' ? (
           <div className="stack-md">
             {/* KPI summary row */}
-            <div className="tutor-kpi-grid">
+            <div className="tutor-kpi-grid tutor-kpi-grid--5">
               <button type="button" className="tutor-kpi-card" onClick={() => setTab('LESSONS')}>
                 <div className="row" style={{ gap: 6, alignItems: 'center', color: 'var(--primary)' }}>
                   <BookOpen size={16} />
@@ -860,14 +1006,17 @@ export const TutorChamberView: React.FC = () => {
                 </button>
               ) : (
                 <button type="button" className="tutor-kpi-card" onClick={() => setTab('LESSONS')}>
-                  <span className="xs muted">{isArabic ? 'نسبة إكمال الدروس' : 'My Progress'}</span>
+                  <div className="row" style={{ gap: 6, alignItems: 'center', color: 'var(--primary)' }}>
+                    <GraduationCap size={16} />
+                    <span className="xs muted">{isArabic ? 'نسبة إكمال الدروس' : 'My Progress'}</span>
+                  </div>
                   <strong className="tutor-kpi-value mono tabular-nums">{myCompletionPct}%</strong>
                 </button>
               )}
             </div>
 
             {isManager ? (
-              <div className="card stack-sm">
+              <div className="card tutor-overview-card">
                 <strong className="small">{isArabic ? 'إجراءات سريعة للمعلم' : 'Quick Create'}</strong>
                 <div className="tutor-quick-strip">
                   <button
@@ -903,23 +1052,63 @@ export const TutorChamberView: React.FC = () => {
               </div>
             ) : null}
 
-            <div className="grid-2" style={{ gap: 14 }}>
-              <div className="card stack-sm">
-                <strong className="small">
-                  {isManager
-                    ? isArabic ? 'حالة الجلسة المباشرة' : 'Live Classroom'
-                    : isArabic ? 'سجلي مع المعلم' : 'My Saved Tutor Record'}
-                </strong>
+            <div className="tutor-cards-grid">
+              <div className="card tutor-overview-card">
+                <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <strong className="small">
+                    {isManager
+                      ? isArabic ? 'حالة الجلسة المباشرة' : 'Live Classroom'
+                      : isArabic ? 'سجلي مع المعلم' : 'My Saved Tutor Record'}
+                  </strong>
+                  {activeLiveSession ? (
+                    <span className="badge-pill" style={{ background: 'var(--secondary-soft)', color: 'var(--on-secondary-soft)' }}>
+                      <span className="tutor-live-dot" aria-hidden="true" /> {copy.liveNow}
+                    </span>
+                  ) : null}
+                </div>
 
-                {!isManager ? (
+                {isManager ? (
                   <div className="stack-xs" style={{ gap: 8 }}>
-                    <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span className="xs muted" style={{ lineHeight: 1.55 }}>
+                      {activeLiveSession
+                        ? isArabic
+                          ? `جلسة "${activeLiveSession.title}" نشطة الآن ويمكن للطلاب الانضمام فوراً.`
+                          : `"${activeLiveSession.title}" is live right now for students to join.`
+                        : isArabic
+                        ? 'ابدأ حصة مباشرة بالصوت والسبورة والألعاب التفاعلية مع طلابك.'
+                        : 'Start a live audio session with the whiteboard, roleplays, and synced games.'}
+                    </span>
+                    <div className="tutor-meta-chips">
+                      <span className="tutor-meta-chip">
+                        <Users size={12} />
+                        <span>{approvedStudentsCount} {isArabic ? 'طالب' : approvedStudentsCount === 1 ? 'student' : 'students'}</span>
+                      </span>
+                      {pendingRosterCount > 0 ? (
+                        <button
+                          type="button"
+                          className="tutor-meta-chip"
+                          style={{
+                            cursor: 'pointer',
+                            borderColor: 'var(--accent)',
+                            background: 'var(--accent-soft)',
+                            color: 'var(--on-accent-soft)',
+                          }}
+                          onClick={() => setTab('ROSTER')}
+                        >
+                          <span>{copy.pendingBadge(pendingRosterCount)}</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="stack-xs" style={{ gap: 8 }}>
+                    <div className="tutor-meta-chips">
                       {myStudentRecord ? (
                         <span className={`tutor-status-badge is-${myStudentRecord.statusTag.toLowerCase()}`}>
                           {getStudentStatusLabel(myStudentRecord.statusTag, isArabic)}
                         </span>
                       ) : null}
-                      <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                      <span className="tutor-meta-chip">
                         {isArabic ? 'الحضور:' : 'Sessions:'}{' '}
                         <strong className="mono tabular-nums">{myStudentRecord?.attendanceCount || 0}</strong>
                       </span>
@@ -949,12 +1138,13 @@ export const TutorChamberView: React.FC = () => {
                           <button
                             key={`${entry.roleplayId}_${entry.roleId}`}
                             type="button"
-                            className="row-between surface-soft"
-                            style={{ padding: '7px 10px', borderRadius: 10, border: 'none', cursor: 'pointer', width: '100%' }}
+                            className="surface-soft tutor-role-assignment-btn"
                             onClick={() => setTab('ROLEPLAYS')}
                           >
-                            <span className="xs strong" dir="auto">{entry.roleplayTitle}</span>
-                            <span className="badge-pill" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }} dir="auto">
+                            <span className="xs strong" dir="auto" style={{ minWidth: 0, flex: '1 1 120px', overflowWrap: 'anywhere' }}>
+                              {entry.roleplayTitle}
+                            </span>
+                            <span className="badge-pill" style={{ background: 'var(--primary-soft)', color: 'var(--primary)', flexShrink: 0 }} dir="auto">
                               {entry.roleName}
                             </span>
                           </button>
@@ -962,58 +1152,76 @@ export const TutorChamberView: React.FC = () => {
                       </div>
                     ) : null}
                   </div>
-                ) : null}
+                )}
 
-                {activeLiveSession ? (
-                  <button type="button" className="btn btn-primary" onClick={() => setInLiveSession(activeLiveSession)}>
-                    <span className="tutor-live-dot" aria-hidden="true" />
-                    <span>{copy.liveNow}: {activeLiveSession.title}</span>
-                  </button>
-                ) : isManager ? (
-                  <button type="button" className="btn btn-primary" onClick={() => setStartSessionOpen(true)}>
-                    <Radio size={15} />
-                    <span>{copy.startLiveSession}</span>
-                  </button>
+                {activeLiveSession || isManager ? (
+                  <div className="tutor-card-footer">
+                    {activeLiveSession ? (
+                      <button type="button" className="btn btn-primary" onClick={() => setInLiveSession(activeLiveSession)}>
+                        <span className="tutor-live-dot" aria-hidden="true" />
+                        <span>{copy.liveNow}: {activeLiveSession.title}</span>
+                      </button>
+                    ) : (
+                      <button type="button" className="btn btn-primary" onClick={() => setStartSessionOpen(true)}>
+                        <Radio size={15} />
+                        <span>{copy.startLiveSession}</span>
+                      </button>
+                    )}
+                  </div>
                 ) : null}
               </div>
 
-              <div className="card stack-sm">
+              <div className="card tutor-overview-card">
                 <strong className="small">{isArabic ? 'مشاركة القاعة' : 'Invite Students'}</strong>
-                <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <div className="surface-soft tutor-invite-code-box">
                   <span className="mono tabular-nums" dir="ltr" style={{ fontSize: '1.35rem', fontWeight: 800, letterSpacing: '0.16em' }}>
                     {activeChamber.joinCode}
                   </span>
-                  <button type="button" className="btn btn-outline" onClick={() => void handleCopyInvite(activeChamber.joinCode)}>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    style={{ minHeight: 38 }}
+                    onClick={() => void handleCopyInvite(activeChamber.joinCode)}
+                  >
                     <Copy size={14} />
                     <span>{copy.copyInviteLink}</span>
                   </button>
                 </div>
-                {!isManager ? (
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    style={{ color: 'var(--secondary)', alignSelf: 'flex-start' }}
-                    onClick={() => void handleLeaveChamber(activeChamber.id, false)}
-                  >
-                    <LogOut size={14} />
-                    <span>{copy.leaveChamber}</span>
-                  </button>
-                ) : isOwner ? (
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    style={{ color: 'var(--secondary)', alignSelf: 'flex-start' }}
-                    onClick={() =>
-                      setChamberToDelete({
-                        chamberId: activeChamber.id,
-                        title: activeChamber.title,
-                        joinCode: activeChamber.joinCode,
-                      })
-                    }
-                  >
-                    <Trash2 size={14} />
-                    <span>{copy.deleteChamber}</span>
-                  </button>
+                <span className="xs muted" style={{ lineHeight: 1.5 }}>
+                  {isArabic
+                    ? 'شارك رمز الدخول أو رابط الدعوة مع طلابك لإرسال طلبات الانضمام.'
+                    : 'Share the join code or invite link so learners can request access.'}
+                </span>
+                {!isManager || isOwner ? (
+                  <div className="tutor-card-footer">
+                    {!isManager ? (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ color: 'var(--secondary)' }}
+                        onClick={() => void handleLeaveChamber(activeChamber.id, false)}
+                      >
+                        <LogOut size={14} />
+                        <span>{copy.leaveChamber}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ color: 'var(--secondary)' }}
+                        onClick={() =>
+                          setChamberToDelete({
+                            chamberId: activeChamber.id,
+                            title: activeChamber.title,
+                            joinCode: activeChamber.joinCode,
+                          })
+                        }
+                      >
+                        <Trash2 size={14} />
+                        <span>{copy.deleteChamber}</span>
+                      </button>
+                    )}
+                  </div>
                 ) : null}
               </div>
             </div>
@@ -1064,6 +1272,14 @@ export const TutorChamberView: React.FC = () => {
                 lessons={lessons}
                 games={games}
                 gameScores={gameScores}
+                onStartLiveWithGame={(gm) => {
+                  setPendingGame(gm);
+                  if (activeLiveSession) {
+                    setInLiveSession(activeLiveSession);
+                  } else {
+                    setStartSessionOpen(true);
+                  }
+                }}
                 toast={toast}
               />
             ) : null}
@@ -1140,6 +1356,8 @@ export const TutorChamberView: React.FC = () => {
             onClose={() => {
               setStartSessionOpen(false);
               setPendingRoleplay(null);
+              setPendingGame(null);
+              setPendingLiveTool(null);
             }}
             onStart={handleStartLive}
           />
@@ -1194,11 +1412,16 @@ export const TutorChamberView: React.FC = () => {
   // Main Tutor Chamber Hub
   return (
     <div className="stack-lg" dir={isArabic ? 'rtl' : 'ltr'} data-testid="tutor-chamber-hub">
-      <section className="card tutor-chamber-hero stack-md">
-        <div className="row-between" style={{ gap: 14, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          <div className="stack-xs" style={{ flex: '1 1 300px', gap: 4 }}>
-            <h1 className="display-title" style={{ margin: 0, fontSize: '1.65rem' }}>{copy.hubTitle}</h1>
-            <p className="small muted" style={{ margin: 0, lineHeight: 1.55 }}>{copy.hubSubtitle}</p>
+      <section className="card tutor-chamber-hero">
+        <div className="tutor-hub-hero-row">
+          <div className="tutor-hub-hero-identity">
+            <div className="tutor-hub-icon-emblem" aria-hidden="true">
+              <GraduationCap size={24} />
+            </div>
+            <div className="stack-xs" style={{ gap: 4, minWidth: 0 }}>
+              <h1 className="display-title" style={{ margin: 0, fontSize: '1.55rem' }}>{copy.hubTitle}</h1>
+              <p className="small muted" style={{ margin: 0, lineHeight: 1.55 }}>{copy.hubSubtitle}</p>
+            </div>
           </div>
           <div className="row tutor-hub-actions" style={{ gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-outline" onClick={() => setJoinOpen(true)}>
@@ -1239,36 +1462,39 @@ export const TutorChamberView: React.FC = () => {
       ) : null}
 
       {teachingList.length === 0 && enrolledList.length === 0 && pendingList.length === 0 ? (
-        <div className="card stack-sm" style={{ textAlign: 'center', padding: 36 }}>
-          <Users size={34} style={{ margin: '0 auto', color: 'var(--primary)' }} />
+        <div className="card tutor-empty-card">
+          <Users size={34} style={{ color: 'var(--primary)' }} />
           <strong className="card-title" style={{ margin: 0 }}>{copy.emptyChambersTitle}</strong>
-          <p className="small muted" style={{ margin: '0 auto', maxWidth: 440 }}>{copy.emptyChambersDesc}</p>
+          <p className="small muted" style={{ margin: 0, maxWidth: 440, lineHeight: 1.55 }}>{copy.emptyChambersDesc}</p>
         </div>
       ) : null}
 
       {teachingList.length > 0 ? (
         <section className="stack-sm">
           <h2 className="card-title" style={{ margin: 0 }}>{copy.teachingHeading}</h2>
-          <div className="grid-2" style={{ gap: 12 }}>
+          <div className="tutor-cards-grid">
             {teachingList.map((m) => (
-              <div key={m.chamberId} className="card tutor-hub-card">
-                <div className="stack-xs" style={{ gap: 3 }}>
-                  <div className="row-between" style={{ gap: 8 }}>
-                    <strong dir="auto">{m.title}</strong>
-                    <span className="badge-pill" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
+              <div key={m.chamberId} className="card tutor-hub-card is-teaching">
+                <div className="stack-xs" style={{ gap: 8 }}>
+                  <div className="tutor-hub-card-head">
+                    <strong className="tutor-hub-card-title" dir="auto">{m.title}</strong>
+                    <span className="badge-pill" style={{ background: 'var(--primary-soft)', color: 'var(--primary)', flexShrink: 0 }}>
                       {copy.roles[m.role]}
                     </span>
                   </div>
-                  <span className="xs muted">
+                  <div className="tutor-meta-chips">
                     {m.languageMode !== 'AR' ? (
-                      <>
-                        <bdi dir="ltr">{m.cefrLevel}</bdi> ·{' '}
-                      </>
+                      <span className="tutor-meta-chip">
+                        <bdi dir="ltr">{m.cefrLevel}</bdi>
+                      </span>
                     ) : null}
-                    {copy.langModes[m.languageMode]} · <bdi dir="ltr" className="mono">{m.joinCode}</bdi>
-                  </span>
+                    <span className="tutor-meta-chip">{copy.langModes[m.languageMode]}</span>
+                    <span className="tutor-meta-chip mono tabular-nums">
+                      <bdi dir="ltr">{m.joinCode}</bdi>
+                    </span>
+                  </div>
                 </div>
-                <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                <div className="tutor-card-footer">
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -1283,6 +1509,7 @@ export const TutorChamberView: React.FC = () => {
                     type="button"
                     className="btn btn-outline"
                     aria-label={copy.copyInviteLink}
+                    title={copy.copyInviteLink}
                     onClick={() => void handleCopyInvite(m.joinCode)}
                   >
                     <Copy size={14} />
@@ -1315,37 +1542,36 @@ export const TutorChamberView: React.FC = () => {
       {enrolledList.length > 0 ? (
         <section className="stack-sm">
           <h2 className="card-title" style={{ margin: 0 }}>{copy.enrolledHeading}</h2>
-          <div className="grid-2" style={{ gap: 12 }}>
+          <div className="tutor-cards-grid">
             {enrolledList.map((m) => (
-              <div key={m.chamberId} className="card tutor-hub-card">
-                <div className="stack-xs" style={{ gap: 3 }}>
-                  <div className="row-between" style={{ gap: 8 }}>
-                    <strong dir="auto">{m.title}</strong>
-                    <span className="badge-pill">{copy.roles[m.role]}</span>
+              <div key={m.chamberId} className="card tutor-hub-card is-enrolled">
+                <div className="stack-xs" style={{ gap: 8 }}>
+                  <div className="tutor-hub-card-head">
+                    <strong className="tutor-hub-card-title" dir="auto">{m.title}</strong>
+                    <span className="badge-pill" style={{ flexShrink: 0 }}>{copy.roles[m.role]}</span>
                   </div>
-                  <span className="xs muted">
-                    {m.tutorName}
+                  <div className="tutor-meta-chips">
+                    <span className="tutor-meta-chip" dir="auto">{m.tutorName}</span>
                     {m.languageMode !== 'AR' ? (
-                      <>
-                        {' · '}
+                      <span className="tutor-meta-chip">
                         <bdi dir="ltr">{m.cefrLevel}</bdi>
-                      </>
+                      </span>
                     ) : null}
-                    {' · '}
-                    {copy.langModes[m.languageMode]}
-                  </span>
+                    <span className="tutor-meta-chip">{copy.langModes[m.languageMode]}</span>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ alignSelf: 'flex-start' }}
-                  onClick={() => {
-                    setSelectedChamberId(m.chamberId);
-                    setTab('OVERVIEW');
-                  }}
-                >
-                  {copy.openChamber}
-                </button>
+                <div className="tutor-card-footer">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      setSelectedChamberId(m.chamberId);
+                      setTab('OVERVIEW');
+                    }}
+                  >
+                    {copy.openChamber}
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -1357,8 +1583,8 @@ export const TutorChamberView: React.FC = () => {
           <h2 className="card-title" style={{ margin: 0 }}>{copy.pendingHeading}</h2>
           <div className="stack-xs">
             {pendingList.map((m) => (
-              <div key={m.chamberId} className="card row-between" style={{ gap: 10, padding: '12px 14px' }}>
-                <div className="stack-xs" style={{ gap: 2 }}>
+              <div key={m.chamberId} className="card tutor-pending-card">
+                <div className="tutor-pending-identity">
                   <strong className="small" dir="auto">{m.title}</strong>
                   <span className="xs muted">
                     {m.tutorName} ·{' '}
@@ -1372,6 +1598,7 @@ export const TutorChamberView: React.FC = () => {
                 <button
                   type="button"
                   className="btn btn-outline"
+                  style={{ flexShrink: 0 }}
                   onClick={() => void handleLeaveChamber(m.chamberId, true)}
                 >
                   {isArabic ? 'إلغاء' : 'Cancel'}

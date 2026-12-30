@@ -19,6 +19,7 @@ import {
   computeGameAccuracyPct,
   computeGameRoundPoints,
   computeStreakMultiplier,
+  createSeededRng,
   generateScrambleTiles,
   isMultiWordScramble,
   normalizeGameAnswer,
@@ -28,6 +29,22 @@ import {
 } from '../../utils/chamberGames';
 import { submitChamberGameScore } from '../../services/tutorChamberService';
 import { getTutorCopy } from './tutorCopy';
+
+export interface ChamberGameLiveSyncProps {
+  seed: number;
+  endsAtMs: number;
+  onProgress: (progress: {
+    score: number;
+    streak: number;
+    bestStreak: number;
+    correctCount: number;
+    attemptCount: number;
+    progress: number;
+    totalSteps: number;
+    finished: boolean;
+  }) => void;
+  hideExitActions?: boolean;
+}
 
 interface GameSummary {
   score: number;
@@ -45,6 +62,7 @@ export const ChamberGamePlayer: React.FC<{
   onExit: () => void;
   onScoreSaved: () => void;
   toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
+  liveSync?: ChamberGameLiveSyncProps;
 }> = ({
   chamberId,
   game,
@@ -54,13 +72,18 @@ export const ChamberGamePlayer: React.FC<{
   onExit,
   onScoreSaved,
   toast,
+  liveSync,
 }) => {
   const copy = getTutorCopy(isArabic);
   const { sfx, triggerConfetti } = useApp();
   const BackIcon = isArabic ? ArrowRight : ArrowLeft;
 
   const [runSeed, setRunSeed] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(game.timeLimitSec);
+  const [timeLeft, setTimeLeft] = useState(() =>
+    liveSync?.endsAtMs
+      ? Math.max(0, Math.ceil((liveSync.endsAtMs - Date.now()) / 1000))
+      : game.timeLimitSec,
+  );
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
   const [bestStreak, setBestStreak] = useState(0);
@@ -73,11 +96,16 @@ export const ChamberGamePlayer: React.FC<{
   const finishedRef = useRef(false);
   const lastTickRef = useRef<number>(game.timeLimitSec);
 
+  const liveSeed = liveSync?.seed;
+  const activeRng = useCallback(
+    () => (liveSeed ? createSeededRng(liveSeed + runSeed) : Math.random),
+    [liveSeed, runSeed],
+  );
+
   // VOCAB_MATCH state
   const matchBoard = useMemo(
-    () => (game.gameKind === 'VOCAB_MATCH' ? buildMatchBoard(game.pairs, 8) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [game, runSeed],
+    () => (game.gameKind === 'VOCAB_MATCH' ? buildMatchBoard(game.pairs, 8, activeRng()) : []),
+    [game, activeRng],
   );
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
   const [matchedPairs, setMatchedPairs] = useState<number[]>([]);
@@ -85,9 +113,8 @@ export const ChamberGamePlayer: React.FC<{
 
   // WORD_SCRAMBLE state
   const scrambleQueue = useMemo(
-    () => (game.gameKind === 'WORD_SCRAMBLE' ? shuffleItems(game.pairs) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [game, runSeed],
+    () => (game.gameKind === 'WORD_SCRAMBLE' ? shuffleItems(game.pairs, activeRng()) : []),
+    [game, activeRng],
   );
   const [scrambleIdx, setScrambleIdx] = useState(0);
   const currentScramblePair = scrambleQueue[scrambleIdx] || null;
@@ -98,21 +125,42 @@ export const ChamberGamePlayer: React.FC<{
 
   // SPEED_BLITZ state
   const blitzQuestions = useMemo(
-    () => (game.gameKind === 'SPEED_BLITZ' ? buildBlitzQuestions(game.pairs) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [game, runSeed],
+    () => (game.gameKind === 'SPEED_BLITZ' ? buildBlitzQuestions(game.pairs, activeRng()) : []),
+    [game, activeRng],
   );
   const [blitzIdx, setBlitzIdx] = useState(0);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
 
   // MISSING_WORD state
   const missingPrompts = useMemo(
-    () => (game.gameKind === 'MISSING_WORD' ? buildMissingWordPrompts(game.pairs) : []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [game, runSeed],
+    () => (game.gameKind === 'MISSING_WORD' ? buildMissingWordPrompts(game.pairs, activeRng()) : []),
+    [game, activeRng],
   );
   const [missingIdx, setMissingIdx] = useState(0);
   const [pickedMissingWord, setPickedMissingWord] = useState<string | null>(null);
+
+  const totalSteps =
+    game.gameKind === 'VOCAB_MATCH'
+      ? Math.max(1, matchBoard.length / 2)
+      : game.gameKind === 'WORD_SCRAMBLE'
+      ? Math.max(1, scrambleQueue.length)
+      : game.gameKind === 'SPEED_BLITZ'
+      ? Math.max(1, blitzQuestions.length)
+      : Math.max(1, missingPrompts.length);
+
+  const completedSteps =
+    game.gameKind === 'VOCAB_MATCH'
+      ? matchedPairs.length
+      : game.gameKind === 'WORD_SCRAMBLE'
+      ? scrambleIdx
+      : game.gameKind === 'SPEED_BLITZ'
+      ? blitzIdx
+      : missingIdx;
+
+  const liveProgressRef = useRef(liveSync?.onProgress);
+  useEffect(() => {
+    liveProgressRef.current = liveSync?.onProgress;
+  }, [liveSync?.onProgress]);
 
   const finishGame = useCallback(
     async (finalScore: number, finalBestStreak: number, finalCorrect: number, finalAttempts: number) => {
@@ -123,6 +171,19 @@ export const ChamberGamePlayer: React.FC<{
       setSummary({ score: finalScore, bestStreak: finalBestStreak, accuracyPct, timeTakenSec: elapsedSec });
       sfx.playFanfare();
       if (accuracyPct >= 70) triggerConfetti('MILESTONE');
+
+      if (liveProgressRef.current) {
+        liveProgressRef.current({
+          score: finalScore,
+          streak: 0,
+          bestStreak: finalBestStreak,
+          correctCount: finalCorrect,
+          attemptCount: finalAttempts,
+          progress: totalSteps,
+          totalSteps,
+          finished: true,
+        });
+      }
 
       setSavingScore(true);
       try {
@@ -149,33 +210,60 @@ export const ChamberGamePlayer: React.FC<{
         setSavingScore(false);
       }
     },
-    [chamberId, game, studentUid, studentName, sfx, triggerConfetti, toast, copy.scoreSaved, onScoreSaved, isArabic],
+    [chamberId, game, studentUid, studentName, sfx, triggerConfetti, toast, copy.scoreSaved, onScoreSaved, isArabic, totalSteps],
   );
+
+  // Report live multiplayer progress whenever score/progress updates
+  useEffect(() => {
+    if (!liveProgressRef.current || summary || finishedRef.current) return;
+    if (attemptCount === 0 && completedSteps === 0 && score === 0) return;
+    liveProgressRef.current({
+      score,
+      streak,
+      bestStreak,
+      correctCount,
+      attemptCount,
+      progress: completedSteps,
+      totalSteps,
+      finished: false,
+    });
+  }, [score, streak, bestStreak, correctCount, attemptCount, completedSteps, totalSteps, summary]);
 
   // Initialize scramble tiles whenever question changes
   useEffect(() => {
     if (game.gameKind !== 'WORD_SCRAMBLE' || !currentScramblePair) return;
-    setScramblePool(generateScrambleTiles(currentScramblePair.term));
+    const rng = liveSeed ? createSeededRng(liveSeed + scrambleIdx * 97 + runSeed) : Math.random;
+    setScramblePool(generateScrambleTiles(currentScramblePair.term, rng));
     setPickedTiles([]);
     setUsedHint(false);
     setRoundFeedback('NONE');
-  }, [game.gameKind, currentScramblePair, runSeed]);
+  }, [game.gameKind, currentScramblePair, runSeed, liveSeed, scrambleIdx]);
 
-  // Countdown timer
+  // Countdown timer (synced to server endsAtMs in live multiplayer mode)
+  const liveEndsAtMs = liveSync?.endsAtMs || 0;
   useEffect(() => {
     if (summary) return;
     const id = window.setInterval(() => {
-      setTimeLeft((prev) => {
-        const next = Math.max(0, prev - 1);
+      if (liveEndsAtMs > 0) {
+        const next = Math.max(0, Math.ceil((liveEndsAtMs - Date.now()) / 1000));
         if (next <= 10 && next > 0 && next !== lastTickRef.current) {
           lastTickRef.current = next;
           sfx.playTick(next <= 5);
         }
-        return next;
-      });
-    }, 1000);
+        setTimeLeft(next);
+      } else {
+        setTimeLeft((prev) => {
+          const next = Math.max(0, prev - 1);
+          if (next <= 10 && next > 0 && next !== lastTickRef.current) {
+            lastTickRef.current = next;
+            sfx.playTick(next <= 5);
+          }
+          return next;
+        });
+      }
+    }, liveEndsAtMs > 0 ? 500 : 1000);
     return () => window.clearInterval(id);
-  }, [summary, sfx]);
+  }, [summary, sfx, liveEndsAtMs]);
 
   useEffect(() => {
     if (timeLeft === 0 && !summary && !finishedRef.current) {
@@ -205,25 +293,6 @@ export const ChamberGamePlayer: React.FC<{
     setRoundFeedback('NONE');
     setRunSeed((n) => n + 1);
   };
-
-  // --- Progress calculation ---
-  const totalSteps =
-    game.gameKind === 'VOCAB_MATCH'
-      ? Math.max(1, matchBoard.length / 2)
-      : game.gameKind === 'WORD_SCRAMBLE'
-      ? Math.max(1, scrambleQueue.length)
-      : game.gameKind === 'SPEED_BLITZ'
-      ? Math.max(1, blitzQuestions.length)
-      : Math.max(1, missingPrompts.length);
-
-  const completedSteps =
-    game.gameKind === 'VOCAB_MATCH'
-      ? matchedPairs.length
-      : game.gameKind === 'WORD_SCRAMBLE'
-      ? scrambleIdx
-      : game.gameKind === 'SPEED_BLITZ'
-      ? blitzIdx
-      : missingIdx;
 
   const progressPct = Math.min(100, Math.round((completedSteps / totalSteps) * 100));
   const multiplier = computeStreakMultiplier(streak);
@@ -476,7 +545,7 @@ export const ChamberGamePlayer: React.FC<{
           <span className="xs muted">{copy.gameKinds[game.gameKind].title}</span>
         </div>
 
-        <div className="tutor-kpi-grid">
+        <div className="tutor-kpi-grid tutor-kpi-grid--4">
           <div className="tutor-kpi-card">
             <span className="xs muted">{copy.scoreLabel}</span>
             <strong className="tutor-kpi-value mono tabular-nums">{summary.score}</strong>
@@ -503,16 +572,24 @@ export const ChamberGamePlayer: React.FC<{
           </span>
         ) : null}
 
-        <div className="row" style={{ gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-outline" onClick={onExit}>
-            <BackIcon size={15} />
-            <span>{copy.backToGames}</span>
-          </button>
-          <button type="button" className="btn btn-primary" data-testid="game-play-again-btn" onClick={handleRestart}>
-            <RotateCcw size={15} />
-            <span>{copy.playAgain}</span>
-          </button>
-        </div>
+        {!liveSync?.hideExitActions ? (
+          <div className="row" style={{ gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-outline" onClick={onExit}>
+              <BackIcon size={15} />
+              <span>{copy.backToGames}</span>
+            </button>
+            <button type="button" className="btn btn-primary" data-testid="game-play-again-btn" onClick={handleRestart}>
+              <RotateCcw size={15} />
+              <span>{copy.playAgain}</span>
+            </button>
+          </div>
+        ) : (
+          <span className="xs muted" style={{ textAlign: 'center' }}>
+            {isArabic
+              ? 'أنهيت جولتك! تابع الترتيب المباشر في الأعلى حتى ينتهي الجميع.'
+              : 'Round complete! Watch the live standings above as classmates finish.'}
+          </span>
+        )}
       </div>
     );
   }
@@ -521,10 +598,16 @@ export const ChamberGamePlayer: React.FC<{
     <div className="card tutor-game-stage stack-md" dir={isArabic ? 'rtl' : 'ltr'} data-testid="chamber-game-player">
       {/* Top HUD */}
       <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" className="btn btn-outline" style={{ minHeight: 40 }} onClick={onExit}>
-          <BackIcon size={15} />
-          <span>{copy.backToGames}</span>
-        </button>
+        {!liveSync?.hideExitActions ? (
+          <button type="button" className="btn btn-outline" style={{ minHeight: 40 }} onClick={onExit}>
+            <BackIcon size={15} />
+            <span>{copy.backToGames}</span>
+          </button>
+        ) : (
+          <span className="badge-pill" style={{ background: 'var(--accent-soft)', color: 'var(--on-accent-soft)' }}>
+            {copy.gameKinds[game.gameKind].title}
+          </span>
+        )}
 
         <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <span className="badge-pill" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
@@ -546,13 +629,20 @@ export const ChamberGamePlayer: React.FC<{
 
       {/* Title & progress bar */}
       <div className="stack-xs" style={{ gap: 6 }}>
-        <div className="row-between" style={{ gap: 8 }}>
-          <strong className="small" dir="auto">{game.title}</strong>
-          <span className="xs muted mono tabular-nums">
+        <div className="row-between" style={{ gap: 8, alignItems: 'baseline' }}>
+          <strong className="small" dir="auto" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{game.title}</strong>
+          <span className="xs muted mono tabular-nums" style={{ flexShrink: 0 }}>
             {completedSteps}/{totalSteps}
           </span>
         </div>
-        <div className="tutor-game-progress">
+        <div
+          className="tutor-game-progress"
+          role="progressbar"
+          aria-valuenow={progressPct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label={copy.roundProgress}
+        >
           <div className="tutor-game-progress-fill" style={{ width: `${progressPct}%` }} />
         </div>
       </div>

@@ -59,7 +59,7 @@ export const CreateChamberModal: React.FC<{
 
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" aria-labelledby="create-chamber-title" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card stack-md" style={{ maxWidth: 520, width: '100%' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 520 }}>
         <div className="row-between">
           <h2 id="create-chamber-title" className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
             {copy.createChamber}
@@ -146,7 +146,7 @@ export const CreateChamberModal: React.FC<{
             <p className="small" style={{ color: 'var(--secondary)', margin: 0 }} role="alert">{error}</p>
           ) : null}
 
-          <div className="row-end" style={{ gap: 8, marginTop: 6 }}>
+          <div className="tutor-modal-footer">
             <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
               {copy.cancel}
             </button>
@@ -238,7 +238,7 @@ export const JoinChamberModal: React.FC<{
 
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" aria-labelledby="join-chamber-title" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card stack-md" style={{ maxWidth: 460, width: '100%' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 460 }}>
         <div className="row-between">
           <h2 id="join-chamber-title" className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
             {copy.joinWithCode}
@@ -248,7 +248,7 @@ export const JoinChamberModal: React.FC<{
           </button>
         </div>
 
-        <div className="row" style={{ gap: 8 }}>
+        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <input
             type="text"
             dir="ltr"
@@ -261,7 +261,7 @@ export const JoinChamberModal: React.FC<{
               setError('');
             }}
             placeholder="AB12CD"
-            style={{ fontSize: '1.15rem', letterSpacing: '0.18em', fontWeight: 800, textAlign: 'center', flex: 1 }}
+            style={{ fontSize: '1.15rem', letterSpacing: '0.18em', fontWeight: 800, textAlign: 'center', flex: '1 1 160px', minWidth: 0 }}
             maxLength={6}
           />
           <button
@@ -352,7 +352,7 @@ export const StartSessionModal: React.FC<{
 
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" aria-labelledby="start-ses-title" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card stack-md" style={{ maxWidth: 440, width: '100%' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 440 }}>
         <div className="row-between">
           <h2 id="start-ses-title" className="card-title" style={{ margin: 0 }}>
             {copy.startLiveSession}
@@ -390,7 +390,7 @@ export const StartSessionModal: React.FC<{
               : 'Students join muted by default and raise hands to speak so 10+ participant calls stay echo-free.'}
           </p>
 
-          <div className="row-end" style={{ gap: 8 }}>
+          <div className="tutor-modal-footer">
             <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
               {copy.cancel}
             </button>
@@ -435,7 +435,7 @@ export const ConfirmDeleteModal: React.FC<{
       dir={isArabic ? 'rtl' : 'ltr'}
       data-testid={testId}
     >
-      <div className="modal-card stack-md" style={{ maxWidth: 440, width: '100%' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 440 }}>
         <div className="row-between">
           <div className="row" style={{ gap: 10, alignItems: 'center' }}>
             <div
@@ -466,7 +466,7 @@ export const ConfirmDeleteModal: React.FC<{
           {description}
         </p>
 
-        <div className="row-end" style={{ gap: 8 }}>
+        <div className="tutor-modal-footer">
           <button type="button" className="btn btn-outline" disabled={busy} onClick={onCancel}>
             {copy.cancel}
           </button>

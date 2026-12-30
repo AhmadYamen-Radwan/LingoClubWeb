@@ -70,14 +70,13 @@ export const LiveRoleplayPanel: React.FC<{
 
   return (
     <section
-      className="card stack-sm rp-stage-panel"
+      className="card stack-sm rp-stage-panel tutor-live-panel tutor-live-panel--primary"
       dir={isArContent ? 'rtl' : 'ltr'}
       data-testid="live-roleplay-panel"
-      style={{ borderColor: 'var(--primary)', padding: '14px 16px' }}
     >
       {/* Header */}
-      <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <div className="row" style={{ gap: 8, minWidth: 0, alignItems: 'center' }}>
+      <div className="tutor-live-panel-head">
+        <div className="tutor-live-panel-identity">
           <Theater size={18} style={{ color: 'var(--primary)', flexShrink: 0 }} />
           <div className="stack-xs" style={{ gap: 1, minWidth: 0 }}>
             <strong className="small" dir="auto">{state.title}</strong>
@@ -92,7 +91,7 @@ export const LiveRoleplayPanel: React.FC<{
           </div>
         </div>
 
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        <div className="tutor-live-panel-actions">
           {!isManager ? (
             amInQueue ? (
               <button
@@ -405,10 +404,9 @@ export const LiveRoleplayPanel: React.FC<{
             {copy.turnQueue} (<bdi dir="ltr" className="mono tabular-nums">{state.turnQueue.length}</bdi>)
           </span>
           {isManager && unqueuedUsers.length > 0 ? (
-            <div className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
+            <div className="tutor-live-panel-add-row" style={{ flex: '1 1 240px', justifyContent: 'flex-end' }}>
               <select
                 className="field"
-                style={{ minHeight: 34, fontSize: 12, padding: '2px 8px' }}
                 value={selectedAddUid}
                 onChange={(e) => setSelectedAddUid(e.target.value)}
               >
@@ -419,7 +417,6 @@ export const LiveRoleplayPanel: React.FC<{
               </select>
               <select
                 className="field"
-                style={{ minHeight: 34, fontSize: 12, padding: '2px 8px' }}
                 value={selectedAddRoleId}
                 onChange={(e) => setSelectedAddRoleId(e.target.value)}
               >
@@ -461,12 +458,12 @@ export const LiveRoleplayPanel: React.FC<{
                   className="surface-soft row-between"
                   style={{ padding: '6px 10px', borderRadius: 10, gap: 6 }}
                 >
-                  <span className="xs strong" dir="auto">
+                  <span className="xs strong" dir="auto" style={{ minWidth: 0, flex: 1, overflowWrap: 'anywhere' }}>
                     <bdi dir="ltr" className="mono tabular-nums">#{idx + 1}</bdi> {entry.displayName}
                     {roleName ? <span className="muted"> · {roleName}</span> : null}
                   </span>
                   {isManager ? (
-                    <div className="row" style={{ gap: 2 }}>
+                    <div className="row" style={{ gap: 2, flexShrink: 0 }}>
                       <button
                         type="button"
                         className="btn-icon tutor-icon-action"

@@ -150,7 +150,7 @@ export const ChamberGameBuilderModal: React.FC<{
       dir={isArabic ? 'rtl' : 'ltr'}
       data-testid="chamber-game-builder-modal"
     >
-      <div className="modal-card stack-md" style={{ maxWidth: 620, width: '100%', maxHeight: '90dvh', overflowY: 'auto' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 620 }}>
         <div className="row-between">
           <h2 id="game-builder-title" className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
             {editingGame ? copy.editGame : copy.createGame}
@@ -345,7 +345,7 @@ export const ChamberGameBuilderModal: React.FC<{
             </p>
           ) : null}
 
-          <div className="row-end" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+          <div className="tutor-modal-footer">
             <button type="button" className="btn btn-outline" onClick={onClose} disabled={busy}>
               {copy.cancel}
             </button>

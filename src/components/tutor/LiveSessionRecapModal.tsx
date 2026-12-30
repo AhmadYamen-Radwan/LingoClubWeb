@@ -34,7 +34,7 @@ export const LiveSessionRecapModal: React.FC<{
 
   return (
     <div
-      className="modal-backdrop"
+      className="modal-root"
       role="dialog"
       aria-modal="true"
       aria-labelledby="session-recap-modal-title"
@@ -43,7 +43,7 @@ export const LiveSessionRecapModal: React.FC<{
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal-card stack-md" dir={isArabic ? 'rtl' : 'ltr'} style={{ maxWidth: 500, width: '100%' }}>
+      <div className="modal-card tutor-modal-card stack-md" dir={isArabic ? 'rtl' : 'ltr'} style={{ maxWidth: 500 }}>
         <div className="row-between" style={{ gap: 8 }}>
           <div className="row" style={{ gap: 8, alignItems: 'center' }}>
             <CheckCircle2 size={20} style={{ color: 'var(--tertiary)' }} />
@@ -135,7 +135,7 @@ export const LiveSessionRecapModal: React.FC<{
           </div>
         ) : null}
 
-        <div className="row-wrap" style={{ gap: 8, justifyContent: 'flex-end' }}>
+        <div className="tutor-modal-footer">
           <button type="button" className="btn btn-outline" onClick={() => void handleCopy()}>
             <Copy size={14} />
             <span>{isArabic ? 'نسخ الملخص' : 'Copy Recap'}</span>

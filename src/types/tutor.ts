@@ -350,6 +350,39 @@ export interface ClassroomRoleplayState {
   updatedAtMs: number;
 }
 
+export type ClassroomGameStatus = 'LOBBY' | 'ACTIVE' | 'ENDED';
+
+export interface ClassroomGamePlayerState {
+  uid: string;
+  displayName: string;
+  score: number;
+  streak: number;
+  bestStreak: number;
+  correctCount: number;
+  attemptCount: number;
+  progress: number;
+  totalSteps: number;
+  finished: boolean;
+  finishedAtMs?: number;
+  updatedAtMs: number;
+}
+
+export interface ClassroomGameState {
+  gameId: string;
+  title: string;
+  gameKind: TutorGameKind;
+  language: TutorLanguageMode;
+  pairs: TutorGamePair[];
+  timeLimitSec: number;
+  seed: number;
+  status: ClassroomGameStatus;
+  startedAtMs: number;
+  endsAtMs: number;
+  hostUid: string;
+  players: Record<string, ClassroomGamePlayerState>;
+  updatedAtMs: number;
+}
+
 export interface ClassroomSnapshot {
   chamberId: string;
   sessionId: string;
@@ -362,6 +395,7 @@ export interface ClassroomSnapshot {
   activeQuizId: string;
   liveQuiz?: ClassroomQuizState | null;
   liveRoleplay?: ClassroomRoleplayState | null;
+  liveGame?: ClassroomGameState | null;
   activePoll?: ClassroomPoll | null;
   timer?: ClassroomTimer | null;
   raisedHands: Record<string, { displayName: string; atMs: number }>;

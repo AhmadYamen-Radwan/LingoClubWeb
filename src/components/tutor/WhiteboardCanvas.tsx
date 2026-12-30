@@ -149,11 +149,18 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     };
   }, [activePage?.backgroundImageUrl]);
 
+  const textDraftRef = useRef(textDraft);
+  textDraftRef.current = textDraft;
+  const studentsOpenRef = useRef(studentsOpen);
+  studentsOpenRef.current = studentsOpen;
+  const nativeFsEnteredRef = useRef(false);
+
   const toggleFullscreen = () => {
     setIsFullscreen((prev) => {
       const next = !prev;
       if (!next) {
         setStudentsOpen(false);
+        nativeFsEnteredRef.current = false;
         if (document.fullscreenElement) {
           void document.exitFullscreen?.().catch(() => undefined);
         }
@@ -167,26 +174,25 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    // Best-effort native browser fullscreen on top of the fixed full-viewport portal
     const shellEl = shellRef.current;
 
     const onFullscreenChange = () => {
-      // If user exited native fullscreen via browser Esc, close our overlay cleanly too
-      if (!document.fullscreenElement && shellEl && shellEl.dataset.nativeFsEntered === '1') {
-        delete shellEl.dataset.nativeFsEntered;
+      if (!document.fullscreenElement && nativeFsEnteredRef.current) {
+        nativeFsEnteredRef.current = false;
         setIsFullscreen(false);
         setStudentsOpen(false);
-      } else if (document.fullscreenElement && shellEl) {
-        shellEl.dataset.nativeFsEntered = '1';
+      } else if (document.fullscreenElement) {
+        nativeFsEnteredRef.current = true;
       }
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !textDraft) {
-        if (studentsOpen) {
+      if (e.key === 'Escape' && !textDraftRef.current) {
+        if (studentsOpenRef.current) {
           setStudentsOpen(false);
           return;
         }
+        nativeFsEnteredRef.current = false;
         setIsFullscreen(false);
         if (document.fullscreenElement) {
           void document.exitFullscreen?.().catch(() => undefined);
@@ -205,7 +211,7 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
       document.removeEventListener('fullscreenchange', onFullscreenChange);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [isFullscreen, textDraft, studentsOpen]);
+  }, [isFullscreen]);
 
   useEffect(() => {
     const el = wrapRef.current;

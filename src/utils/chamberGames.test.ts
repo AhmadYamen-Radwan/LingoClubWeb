@@ -11,10 +11,14 @@ import {
   computeChamberGameLeaderboard,
   computeGameAccuracyPct,
   computeGameRoundPoints,
+  computeLiveGameStandings,
   computeStreakMultiplier,
+  createSeededRng,
   generateScrambleTiles,
   isMultiWordScramble,
   normalizeGameAnswer,
+  sanitizeClassroomGameProgress,
+  sanitizeClassroomGameStartPayload,
   sanitizeGamePairs,
 } from './chamberGames';
 
@@ -198,5 +202,125 @@ describe('chamberGames utils', () => {
 
     const blitzOnly = computeChamberGameLeaderboard(scores, { gameKind: 'SPEED_BLITZ' });
     assert.equal(blitzOnly[0].studentUid, 'u2');
+  });
+
+  it('produces identical shuffled decks for the same seeded PRNG', () => {
+    const boardA = buildMatchBoard(samplePairs, 4, createSeededRng(1337));
+    const boardB = buildMatchBoard(samplePairs, 4, createSeededRng(1337));
+    const boardC = buildMatchBoard(samplePairs, 4, createSeededRng(9999));
+    assert.deepEqual(
+      boardA.map((c) => c.id),
+      boardB.map((c) => c.id),
+    );
+    assert.notDeepEqual(
+      boardA.map((c) => c.id),
+      boardC.map((c) => c.id),
+    );
+  });
+
+  it('sanitizes live multiplayer game start payloads and progress updates', () => {
+    const bad = sanitizeClassroomGameStartPayload({ gameKind: 'UNKNOWN', pairs: samplePairs });
+    assert.equal(bad.ok, false);
+
+    const tooFew = sanitizeClassroomGameStartPayload({ gameKind: 'VOCAB_MATCH', pairs: [samplePairs[0]] });
+    assert.equal(tooFew.ok, false);
+
+    const ok = sanitizeClassroomGameStartPayload({
+      gameId: 'g_live_1',
+      title: '  Unit 1 Match  ',
+      gameKind: 'VOCAB_MATCH',
+      language: 'BILINGUAL',
+      pairs: samplePairs,
+      timeLimitSec: 999,
+      seed: 4242,
+      startNow: true,
+    });
+    assert.equal(ok.ok, true);
+    if (ok.ok) {
+      assert.equal(ok.title, 'Unit 1 Match');
+      assert.equal(ok.timeLimitSec, 300);
+      assert.equal(ok.seed, 4242);
+      assert.equal(ok.startNow, true);
+    }
+
+    const prev = sanitizeClassroomGameProgress(
+      { score: 200, streak: 2, bestStreak: 2, correctCount: 2, attemptCount: 2, progress: 2, totalSteps: 4, finished: false },
+      { uid: 'u1', displayName: 'Amina', nowMs: 1000 },
+    );
+    const next = sanitizeClassroomGameProgress(
+      { score: 500000, streak: 3, bestStreak: 1, correctCount: 99, attemptCount: 5, progress: 10, totalSteps: 4, finished: true },
+      { uid: 'u1', displayName: 'Amina', nowMs: 2500 },
+      prev,
+    );
+    assert.equal(next.score, 100_000);
+    assert.equal(next.bestStreak, 3);
+    assert.equal(next.correctCount, 5);
+    assert.equal(next.progress, 4);
+    assert.equal(next.finished, true);
+    assert.equal(next.finishedAtMs, 2500);
+  });
+
+  it('sorts live game standings by score, accuracy, and completion time', () => {
+    const standings = computeLiveGameStandings({
+      gameId: 'g1',
+      title: 'Race',
+      gameKind: 'SPEED_BLITZ',
+      language: 'EN',
+      pairs: samplePairs,
+      timeLimitSec: 60,
+      seed: 10,
+      status: 'ACTIVE',
+      startedAtMs: 1000,
+      endsAtMs: 61000,
+      hostUid: 'tutor',
+      updatedAtMs: 5000,
+      players: {
+        u1: {
+          uid: 'u1',
+          displayName: 'Sara',
+          score: 400,
+          streak: 0,
+          bestStreak: 2,
+          correctCount: 3,
+          attemptCount: 4,
+          progress: 4,
+          totalSteps: 4,
+          finished: true,
+          finishedAtMs: 9000,
+          updatedAtMs: 9000,
+        },
+        u2: {
+          uid: 'u2',
+          displayName: 'Ali',
+          score: 400,
+          streak: 0,
+          bestStreak: 3,
+          correctCount: 3,
+          attemptCount: 3,
+          progress: 4,
+          totalSteps: 4,
+          finished: true,
+          finishedAtMs: 8000,
+          updatedAtMs: 8000,
+        },
+        u3: {
+          uid: 'u3',
+          displayName: 'Noor',
+          score: 650,
+          streak: 4,
+          bestStreak: 4,
+          correctCount: 4,
+          attemptCount: 4,
+          progress: 3,
+          totalSteps: 4,
+          finished: false,
+          updatedAtMs: 7000,
+        },
+      },
+    });
+    assert.deepEqual(
+      standings.map((p) => p.uid),
+      ['u3', 'u2', 'u1'],
+    );
   });
 });

@@ -7,6 +7,7 @@ import {
   Play,
   Plus,
   Puzzle,
+  Radio,
   Shuffle,
   Trash2,
   Trophy,
@@ -48,6 +49,7 @@ export const ChamberGamesTab: React.FC<{
   lessons: TutorLesson[];
   games: TutorGamePack[];
   gameScores: TutorGameScore[];
+  onStartLiveWithGame?: (game: TutorGamePack) => void;
   toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
 }> = ({
   chamberId,
@@ -59,6 +61,7 @@ export const ChamberGamesTab: React.FC<{
   lessons,
   games,
   gameScores,
+  onStartLiveWithGame,
   toast,
 }) => {
   const copy = getTutorCopy(isArabic);
@@ -165,7 +168,7 @@ export const ChamberGamesTab: React.FC<{
   return (
     <div className="stack-md" data-testid="chamber-games-tab">
       {/* Header card */}
-      <div className="card stack-sm" style={{ padding: '14px 16px' }}>
+      <div className="card stack-sm tutor-section-head">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div className="stack-xs" style={{ gap: 2 }}>
             <div className="row" style={{ gap: 8, alignItems: 'center' }}>
@@ -250,13 +253,12 @@ export const ChamberGamesTab: React.FC<{
         </div>
 
         {games.length === 0 ? (
-          <div className="card stack-xs" style={{ textAlign: 'center', padding: 24 }}>
+          <div className="card tutor-empty-card" style={{ padding: 26 }}>
             <p className="small muted" style={{ margin: 0 }}>{copy.noGamesYet}</p>
             {isManager ? (
               <button
                 type="button"
                 className="btn btn-outline"
-                style={{ alignSelf: 'center', marginTop: 6 }}
                 onClick={() => {
                   setEditingGame(null);
                   setBuilderOpen(true);
@@ -291,25 +293,25 @@ export const ChamberGamesTab: React.FC<{
                       ) : null}
                     </div>
 
-                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                      <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                    <div className="tutor-meta-chips">
+                      <span className="tutor-meta-chip">
                         {copy.gameKinds[gm.gameKind].title}
                       </span>
-                      <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                      <span className="tutor-meta-chip">
                         {copy.pairsCount(gm.pairs.length)}
                       </span>
-                      <span className="xs surface-soft mono tabular-nums" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                      <span className="tutor-meta-chip mono tabular-nums">
                         <bdi dir="ltr">{gm.timeLimitSec}s</bdi>
                       </span>
                       {linkedTitle ? (
-                        <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }} dir="auto">
+                        <span className="tutor-meta-chip" dir="auto">
                           {linkedTitle}
                         </span>
                       ) : null}
                     </div>
                   </div>
 
-                  <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <div className="tutor-card-footer">
                     <button
                       type="button"
                       className="btn btn-primary"
@@ -319,6 +321,18 @@ export const ChamberGamesTab: React.FC<{
                       <Play size={14} />
                       <span>{copy.playGame}</span>
                     </button>
+
+                    {isManager && onStartLiveWithGame ? (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        data-testid={`launch-live-game-${gm.id}`}
+                        onClick={() => onStartLiveWithGame(gm)}
+                      >
+                        <Radio size={14} />
+                        <span>{copy.launchLiveGame}</span>
+                      </button>
+                    ) : null}
 
                     {isManager ? (
                       <div className="row" style={{ gap: 4, marginInlineStart: 'auto' }}>

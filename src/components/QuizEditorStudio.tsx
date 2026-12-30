@@ -227,7 +227,7 @@ export const QuizEditorStudio: React.FC<{
       }
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [title, topic, language, cefrLevel, isStoryline, items, draftKey, pendingDraft]);
+  }, [title, topic, language, cefrLevel, isStoryline, items, draftKey, pendingDraft, initialPack]);
 
   const restoreSavedDraft = () => {
     if (!pendingDraft) return;

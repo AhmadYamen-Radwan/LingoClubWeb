@@ -190,7 +190,7 @@ export const ChamberQuizBuilderModal: React.FC<{
       dir={isArabic ? 'rtl' : 'ltr'}
       data-testid="chamber-quiz-builder-modal"
     >
-      <div className="modal-card stack-md" style={{ maxWidth: 740, width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 740 }}>
         <div className="row-between">
           <div className="stack-xs" style={{ gap: 2 }}>
             <h2 id="chamber-quiz-builder-title" className="card-title" style={{ margin: 0 }}>
@@ -361,7 +361,7 @@ export const ChamberQuizBuilderModal: React.FC<{
                     </span>
                     <select
                       className="field"
-                      style={{ minHeight: 36, padding: '4px 10px', width: 'auto', fontSize: 13 }}
+                      style={{ minHeight: 36, paddingBlock: 4, paddingInlineStart: 10, paddingInlineEnd: 34, width: 'auto', fontSize: 13 }}
                       value={q.questionType}
                       onChange={(e) =>
                         changeQuestionType(qIdx, e.target.value as BuiltInQuizQuestionDraft['questionType'])
@@ -510,7 +510,7 @@ export const ChamberQuizBuilderModal: React.FC<{
             <p className="small" style={{ color: 'var(--secondary)', margin: 0 }} role="alert">{error}</p>
           ) : null}
 
-          <div className="row-end" style={{ gap: 8 }}>
+          <div className="tutor-modal-footer">
             <button type="button" className="btn btn-outline" onClick={onClose} disabled={saving}>
               {copy.cancel}
             </button>

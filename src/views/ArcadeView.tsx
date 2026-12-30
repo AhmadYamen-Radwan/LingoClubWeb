@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityType,
   DifficultyLevel,
@@ -33,28 +33,13 @@ import {
 } from '../utils/randomization';
 import { ttsSpeaker } from '../services/speechMedia';
 import { isGenericVisitorName } from '../utils/visitorTracking';
-import { WordStageCanvas } from '../components/Canvas3D';
-import { InGameChatModal } from '../components/InGameChatModal';
-import { ArcadeTeamProgress } from '../components/ArcadeTeamProgress';
-import { AnimatedArcadeCanvas, type CanvasWave } from '../components/arcade/AnimatedArcadeCanvas';
+import type { CanvasWave } from '../components/arcade/AnimatedArcadeCanvas';
 import { ArcadeCatalogSection } from '../components/arcade/ArcadeCatalogSection';
-import { ArcadeHostLobbySection } from '../components/arcade/ArcadeHostLobbySection';
-import { ArcadeRoundRecapSection } from '../components/arcade/ArcadeRoundRecapSection';
 import { ArcadeStageHeader } from '../components/arcade/ArcadeStageHeader';
 import { computeNextArcadeModeSuggestion } from '../utils/quizArenaInsights';
-import { RobloxArcadeStage, RobloxModeId } from '../components/RobloxArcadeStages';
 import { ArcadeHostChatCard } from '../components/arcade/ArcadeHostChatCard';
-import { ArcadeCrimeStage } from '../components/arcade/ArcadeCrimeStage';
-import { ArcadeEvidenceStage } from '../components/arcade/ArcadeEvidenceStage';
-import { ArcadeVaultStage } from '../components/arcade/ArcadeVaultStage';
-import { ArcadeMemoryStage } from '../components/arcade/ArcadeMemoryStage';
-import { ArcadeMazeStage } from '../components/arcade/ArcadeMazeStage';
-import { ArcadeDetectiveStage } from '../components/arcade/ArcadeDetectiveStage';
-import { ArcadeDuelStage } from '../components/arcade/ArcadeDuelStage';
-import { ArcadeWheelStage } from '../components/arcade/ArcadeWheelStage';
 import { ArcadeGamificationHud } from '../components/arcade/ArcadeGamificationHud';
 import { ArcadeActiveHud, type ScorePopEvent } from '../components/arcade/ArcadeActiveHud';
-import { ArcadeTabletopSection } from '../components/arcade/ArcadeTabletopSection';
 import { formatRoomErrorMessage } from '../utils/roomAccess';
 import { computeArcadeMiniGamePoints } from '../utils/activityRewards';
 import {
@@ -72,62 +57,95 @@ import {
   saveArcadeGamificationState,
   todayDateKey,
 } from '../utils/arcadeGamification';
+import {
+  ARABIC_ALPHABET,
+  type ArcadeModeId,
+  EN_ALPHABET,
+  type PoolWord,
+  buildLetterPool,
+  computeRobloxFinishStats,
+  filterArcadeCards,
+  isRobloxArcadeMode,
+  isSelfPacedArcadeMode,
+  shuffle,
+} from '../utils/arcadeHelpers';
 
-type ArcadeModeId =
-  | 'BALLOON'
-  | 'METEOR'
-  | 'ROCKET'
-  | 'DASH'
-  | 'DETECTIVE'
-  | 'CRIME'
-  | 'EVIDENCE'
-  | 'VAULT'
-  | 'DUEL'
-  | 'MEMORY'
-  | 'WHEEL'
-  | 'AR_RUNNER'
-  | 'AR_METEOR'
-  | 'AR_MAZE'
-  | 'AR_BLITZ'
-  | 'AR_DETECTIVE'
-  | 'AR_VAULT'
-  | 'AR_DUEL'
-  | 'TEAM_BUILDER'
-  | RobloxModeId;
+const WordStageCanvas = lazy(() =>
+  import('../components/Canvas3D').then((m) => ({ default: m.WordStageCanvas }))
+);
+const InGameChatModal = lazy(() =>
+  import('../components/InGameChatModal').then((m) => ({ default: m.InGameChatModal }))
+);
+const ArcadeTeamProgress = lazy(() =>
+  import('../components/ArcadeTeamProgress').then((m) => ({ default: m.ArcadeTeamProgress }))
+);
+const AnimatedArcadeCanvas = lazy(() =>
+  import('../components/arcade/AnimatedArcadeCanvas').then((m) => ({
+    default: m.AnimatedArcadeCanvas,
+  }))
+);
+const ArcadeHostLobbySection = lazy(() =>
+  import('../components/arcade/ArcadeHostLobbySection').then((m) => ({
+    default: m.ArcadeHostLobbySection,
+  }))
+);
+const ArcadeRoundRecapSection = lazy(() =>
+  import('../components/arcade/ArcadeRoundRecapSection').then((m) => ({
+    default: m.ArcadeRoundRecapSection,
+  }))
+);
+const RobloxArcadeStage = lazy(() =>
+  import('../components/RobloxArcadeStages').then((m) => ({ default: m.RobloxArcadeStage }))
+);
+const ArcadeCrimeStage = lazy(() =>
+  import('../components/arcade/ArcadeCrimeStage').then((m) => ({ default: m.ArcadeCrimeStage }))
+);
+const ArcadeEvidenceStage = lazy(() =>
+  import('../components/arcade/ArcadeEvidenceStage').then((m) => ({
+    default: m.ArcadeEvidenceStage,
+  }))
+);
+const ArcadeVaultStage = lazy(() =>
+  import('../components/arcade/ArcadeVaultStage').then((m) => ({ default: m.ArcadeVaultStage }))
+);
+const ArcadeMemoryStage = lazy(() =>
+  import('../components/arcade/ArcadeMemoryStage').then((m) => ({ default: m.ArcadeMemoryStage }))
+);
+const ArcadeMazeStage = lazy(() =>
+  import('../components/arcade/ArcadeMazeStage').then((m) => ({ default: m.ArcadeMazeStage }))
+);
+const ArcadeDetectiveStage = lazy(() =>
+  import('../components/arcade/ArcadeDetectiveStage').then((m) => ({
+    default: m.ArcadeDetectiveStage,
+  }))
+);
+const ArcadeDuelStage = lazy(() =>
+  import('../components/arcade/ArcadeDuelStage').then((m) => ({ default: m.ArcadeDuelStage }))
+);
+const ArcadeWheelStage = lazy(() =>
+  import('../components/arcade/ArcadeWheelStage').then((m) => ({ default: m.ArcadeWheelStage }))
+);
+const ArcadeTabletopSection = lazy(() =>
+  import('../components/arcade/ArcadeTabletopSection').then((m) => ({
+    default: m.ArcadeTabletopSection,
+  }))
+);
 
-const SELF_PACED_MODES = new Set<ArcadeModeId>(['TEAM_BUILDER']);
-
-interface PoolWord {
-  english: string;
-  arabic: string;
-  exampleSentence: string;
-  cefrLevel: string;
-}
-
-const ARABIC_ALPHABET = [
-  'ا', 'أ', 'إ', 'ب', 'ت', 'ة', 'ث', 'ج', 'ح', 'خ',
-  'د', 'ذ', 'ر', 'ز', 'س', 'ش', 'ص', 'ض', 'ط', 'ظ',
-  'ع', 'غ', 'ف', 'ق', 'ك', 'ل', 'م', 'ن', 'ه', 'و',
-  'ي', 'ى', 'ئ', 'ؤ',
-];
-
-const EN_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
-
-function shuffle<T>(arr: readonly T[]): T[] {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-function buildLetterPool(target: string, alphabet: string[], decoyCount = 6): string[] {
-  const needed = [...new Set(Array.from(target.trim()).filter((c) => /\S/.test(c)))];
-  const neededSet = new Set(needed);
-  const decoys = shuffle(alphabet.filter((c) => !neededSet.has(c))).slice(0, decoyCount);
-  return shuffle([...needed, ...decoys]);
-}
+const ArcadeStageFallback: React.FC<{ isArabic: boolean; minHeight?: number }> = ({
+  isArabic,
+  minHeight = 220,
+}) => (
+  <div
+    className="card tutor-chunk-skeleton"
+    style={{ minHeight, padding: 24 }}
+    role="status"
+    aria-live="polite"
+  >
+    <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+      {isArabic ? 'جارٍ تحميل اللعبة...' : 'Loading game...'}
+    </span>
+  </div>
+);
 
 function buildWordsPool(): PoolWord[] {
   return WEEKLY_CURRICULUM.flatMap((wk) =>
@@ -400,17 +418,14 @@ export const ArcadeView: React.FC = () => {
   );
 
   const visibleCards = useMemo(
-    () =>
-      cards.filter(
-        (c) => (hubLang === 'ALL' || c.lang === hubLang) && (hubCat === 'ALL' || c.cat === hubCat)
-      ),
+    () => filterArcadeCards(cards, hubLang, hubCat),
     [cards, hubCat, hubLang]
   );
 
   const featuredModeId = useMemo(
     () =>
       getDailyFeaturedModeId(
-        cards.filter((c) => !SELF_PACED_MODES.has(c.id)).map((c) => c.id),
+        cards.filter((c) => !isSelfPacedArcadeMode(c.id)).map((c) => c.id),
         todayDateKey()
       ),
     [cards]
@@ -550,7 +565,7 @@ export const ArcadeView: React.FC = () => {
       setScorePop(null);
       setHiddenIndices([]);
       setFrozenUntilMs(0);
-      if (SELF_PACED_MODES.has(modeId)) {
+      if (isSelfPacedArcadeMode(modeId)) {
         setTabletopResetKey((k) => k + 1);
       }
       playGameSound('button-click');
@@ -1300,20 +1315,22 @@ export const ArcadeView: React.FC = () => {
         {showRoomChatInGame ? renderHostRoomChatCard() : null}
 
         {showLiveDashInGame ? (
-          <ArcadeTeamProgress
-            title={
-              isArabic
-                ? `${hostArcadeRoom.gameTitle} · ترتيب الغرفة المباشر`
-                : `${hostArcadeRoom.gameTitle} · Live Room Standings`
-            }
-            roomCode={hostArcadeRoom.roomCode}
-            hostName={hostArcadeRoom.hostName}
-            status={hostArcadeRoom.status}
-            teams={hostArcadeRoom.teams}
-            teamMetrics={hostArcadeRoom.teamMetrics}
-            myTeamId={myRoomTeamId}
-            isArabic={isArabic}
-          />
+          <Suspense fallback={null}>
+            <ArcadeTeamProgress
+              title={
+                isArabic
+                  ? `${hostArcadeRoom.gameTitle} · ترتيب الغرفة المباشر`
+                  : `${hostArcadeRoom.gameTitle} · Live Room Standings`
+              }
+              roomCode={hostArcadeRoom.roomCode}
+              hostName={hostArcadeRoom.hostName}
+              status={hostArcadeRoom.status}
+              teams={hostArcadeRoom.teams}
+              teamMetrics={hostArcadeRoom.teamMetrics}
+              myTeamId={myRoomTeamId}
+              isArabic={isArabic}
+            />
+          </Suspense>
         ) : null}
       </div>
     );
@@ -1397,7 +1414,7 @@ export const ArcadeView: React.FC = () => {
       }
 
       // 0) Roblox Animated Mini-Games (ROBLOX_OBBY, ROBLOX_MM2, ROBLOX_DOORS)
-      if (activeMode === 'ROBLOX_OBBY' || activeMode === 'ROBLOX_MM2' || activeMode === 'ROBLOX_DOORS') {
+      if (isRobloxArcadeMode(activeMode)) {
         return (
           <RobloxArcadeStage
             mode={activeMode}
@@ -1415,11 +1432,18 @@ export const ArcadeView: React.FC = () => {
               })
             }
             onFinish={(title, finalScore, accuracyPct, tasksTotal, bestS) => {
+              const stats = computeRobloxFinishStats(accuracyPct, tasksTotal);
               setScore(finalScore);
-              setCorrectCount(Math.round((accuracyPct / 100) * Math.max(1, tasksTotal)));
-              setTotalAnswered(Math.max(1, tasksTotal));
+              setCorrectCount(stats.correctCount);
+              setTotalAnswered(stats.totalAnswered);
               setBestCombo(bestS);
-              void completeArcadeRun(title, finalScore, accuracyPct, tasksTotal, bestS);
+              void completeArcadeRun(
+                title,
+                finalScore,
+                stats.clampedAccuracyPct,
+                stats.totalAnswered,
+                bestS
+              );
             }}
             sfx={sfx}
             toast={toast}
@@ -2234,7 +2258,7 @@ export const ArcadeView: React.FC = () => {
         />
 
         {renderHostLiveHud()}
-        {!finished && activeMode !== 'WHEEL' && !SELF_PACED_MODES.has(activeMode) ? (
+        {!finished && activeMode !== 'WHEEL' && !isSelfPacedArcadeMode(activeMode) ? (
           <ArcadeActiveHud
             modeId={activeMode}
             combo={combo}
@@ -2246,8 +2270,14 @@ export const ArcadeView: React.FC = () => {
             onUsePowerUp={handleUsePowerUp}
           />
         ) : null}
-        {renderBody()}
-        <InGameChatModal open={chatOpen} onClose={() => setChatOpen(false)} />
+        <Suspense fallback={<ArcadeStageFallback isArabic={isArabic} />}>
+          {renderBody()}
+        </Suspense>
+        {chatOpen ? (
+          <Suspense fallback={null}>
+            <InGameChatModal open={chatOpen} onClose={() => setChatOpen(false)} />
+          </Suspense>
+        ) : null}
       </div>
     );
   }
@@ -2295,7 +2325,8 @@ export const ArcadeView: React.FC = () => {
       />
 
       {/* Host Multiplayer Lobby + Solo/Host/Join Controls (extracted module) */}
-      <ArcadeHostLobbySection
+      <Suspense fallback={<ArcadeStageFallback isArabic={isArabic} minHeight={96} />}>
+        <ArcadeHostLobbySection
         hostArcadeRoom={hostArcadeRoom}
         hostArcadeMode={hostArcadeMode}
         isHostOfRoom={isHostOfRoom}
@@ -2345,6 +2376,7 @@ export const ArcadeView: React.FC = () => {
         onKickPlayer={kickArcadeRoomPlayer}
         onSignInWithGoogle={signInWithGoogle}
       />
+      </Suspense>
 
       <section className="card stack-sm">
 
@@ -2382,7 +2414,11 @@ export const ArcadeView: React.FC = () => {
         />
       </section>
 
-      <InGameChatModal open={chatOpen} onClose={() => setChatOpen(false)} />
+      {chatOpen ? (
+        <Suspense fallback={null}>
+          <InGameChatModal open={chatOpen} onClose={() => setChatOpen(false)} />
+        </Suspense>
+      ) : null}
     </div>
   );
 };

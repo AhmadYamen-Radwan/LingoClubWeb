@@ -1,12 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityType } from '../types';
 import { useApp } from '../context/AppContext';
-import { SpeakingMilestoneModal } from '../components/SpeakingMilestoneModal';
-import { SpeakingPodiumPanel } from '../components/speaking/SpeakingPodiumPanel';
 import { SpeakingDuelSetupPanel } from '../components/speaking/SpeakingDuelSetupPanel';
-import { SpeakingRoomSection } from '../components/speaking/SpeakingRoomSection';
 import { SpeakingCoachHud } from '../components/speaking/SpeakingCoachHud';
-import { SpeakingActiveTurnStage } from '../components/speaking/SpeakingActiveTurnStage';
 import { useSpeakingRoomController } from '../hooks/useSpeakingRoomController';
 import {
   HOST_EXTEND_TURN_STEP_SEC,
@@ -45,6 +41,33 @@ import {
   remixSpeakingChallenge,
   shouldTriggerSpeakingMilestone,
 } from '../utils/speakingCompetition';
+
+const SpeakingMilestoneModal = lazy(() =>
+  import('../components/SpeakingMilestoneModal').then((m) => ({
+    default: m.SpeakingMilestoneModal,
+  }))
+);
+const SpeakingPodiumPanel = lazy(() =>
+  import('../components/speaking/SpeakingPodiumPanel').then((m) => ({
+    default: m.SpeakingPodiumPanel,
+  }))
+);
+const SpeakingRoomSection = lazy(() =>
+  import('../components/speaking/SpeakingRoomSection').then((m) => ({
+    default: m.SpeakingRoomSection,
+  }))
+);
+const SpeakingActiveTurnStage = lazy(() =>
+  import('../components/speaking/SpeakingActiveTurnStage').then((m) => ({
+    default: m.SpeakingActiveTurnStage,
+  }))
+);
+
+const SpeakingPanelFallback: React.FC = () => (
+  <div className="card stack-sm" style={{ minHeight: 160, padding: 24 }} role="status" aria-live="polite">
+    <span className="small muted">...</span>
+  </div>
+);
 
 type ArenaMode = 'DUEL' | 'ROOM';
 type DuelPhase = 'SETUP' | 'TURN' | 'REVIEW' | 'PODIUM';
@@ -883,7 +906,8 @@ export const SpeakingView: React.FC = () => {
           ) : null}
 
           {duelPhase === 'TURN' ? (
-            <SpeakingActiveTurnStage
+            <Suspense fallback={<SpeakingPanelFallback />}>
+              <SpeakingActiveTurnStage
               isArabic={isArabic}
               roundNumber={roundNumber}
               totalRounds={totalRounds}
@@ -909,7 +933,7 @@ export const SpeakingView: React.FC = () => {
               onExtendTimer={handleExtendTimer}
               onSkipTurn={handleSkipTurn}
               pronunciationStreak={profile.pronunciationStreak || 0}
-              dailyStreakDays={coachState.dailyStreakDays}
+              dailyStreakDays={coachState.streakDays}
               onRerollScenario={() => {
                 rollChallenge();
                 setTranscript('');
@@ -935,9 +959,11 @@ export const SpeakingView: React.FC = () => {
               onToggleMic={() => void toggleMic(setTranscript, transcript)}
               onSubmitTurn={handleSubmitTurn}
             />
+            </Suspense>
           ) : null}
 
-          <SpeakingPodiumPanel
+          <Suspense fallback={null}>
+            <SpeakingPodiumPanel
             duelPhase={duelPhase}
             roundNumber={roundNumber}
             totalRounds={totalRounds}
@@ -954,7 +980,7 @@ export const SpeakingView: React.FC = () => {
             )}
             lastTurnTranscript={lastTurnTranscript}
             pronunciationStreak={profile.pronunciationStreak || 0}
-            dailyStreakDays={coachState.dailyStreakDays}
+            dailyStreakDays={coachState.streakDays}
             onSpeak={(txt) => void ttsSpeaker.speak(txt)}
             onCopySuccess={(msg) => toast(msg, 'info')}
             onAdvanceTurn={() => handleAdvanceTurn()}
@@ -965,13 +991,15 @@ export const SpeakingView: React.FC = () => {
             }}
             onBackHome={() => navigate('home')}
           />
+          </Suspense>
         </div>
       ) : null}
 
       {/* ========================= LIVE PIN SPEAKING ROOM ========================= */}
       {arenaMode === 'ROOM' ? (
         <div key="speaking-room-mode" className="stage-enter">
-          <SpeakingRoomSection
+          <Suspense fallback={<SpeakingPanelFallback />}>
+            <SpeakingRoomSection
             isArabic={isArabic}
             speakingRoom={speakingRoom}
             speakingRoomMode={speakingRoomMode}
@@ -1000,7 +1028,7 @@ export const SpeakingView: React.FC = () => {
             roomTimeLeftSec={roomTimeLeftSec}
             roomTimerRunning={roomTimerRunning}
             pronunciationStreak={profile.pronunciationStreak || 0}
-            dailyStreakDays={coachState.dailyStreakDays}
+            dailyStreakDays={coachState.streakDays}
             onToggleRoomTimer={() => setRoomTimerRunning((r) => !r)}
             onExtendRoomTimer={handleExtendRoomTimer}
             onSetRoomModeChoice={roomCtrl.setRoomModeChoice}
@@ -1042,10 +1070,13 @@ export const SpeakingView: React.FC = () => {
             onPlayClick={() => sfx.playClick()}
             onToast={toast}
           />
+          </Suspense>
         </div>
       ) : null}
 
-      <SpeakingMilestoneModal
+      {milestoneModal ? (
+        <Suspense fallback={null}>
+          <SpeakingMilestoneModal
         open={Boolean(milestoneModal)}
         summary={milestoneModal?.summary || null}
         pronunciationStreak={profile.pronunciationStreak || 0}
@@ -1070,6 +1101,8 @@ export const SpeakingView: React.FC = () => {
           }
         }}
       />
+        </Suspense>
+      ) : null}
     </div>
   );
 };

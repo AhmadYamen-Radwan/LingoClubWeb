@@ -109,7 +109,7 @@ describe('speakingCoaching helpers', () => {
     const tokens = buildSpeakingWordHighlights('I think balance and inovation help teams', [
       { word: 'balance', status: 'MATCHED', similarityPct: 100, matchedToken: 'balance', heardAs: 'balance' },
       { word: 'innovation', status: 'CLOSE', similarityPct: 82, matchedToken: null, heardAs: 'inovation' },
-      { word: 'strategy', status: 'MISSING', similarityPct: 0, matchedToken: null, heardAs: null },
+      { word: 'strategy', status: 'PENDING', similarityPct: 0, matchedToken: null, heardAs: null },
     ]);
     assert.equal(tokens.length, 7);
     assert.equal(tokens[2].status, 'MATCHED');
@@ -128,7 +128,7 @@ describe('speakingCoaching helpers', () => {
       wordCount: 12,
       wordValidations: [
         { word: 'schedule', status: 'CLOSE', similarityPct: 79, matchedToken: null, heardAs: 'skedule' },
-        { word: 'budget', status: 'MISSING', similarityPct: 0, matchedToken: null, heardAs: null },
+        { word: 'budget', status: 'PENDING', similarityPct: 0, matchedToken: null, heardAs: null },
       ],
     });
     assert.equal(closeTip.tone, 'COACH');

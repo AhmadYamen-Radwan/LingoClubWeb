@@ -464,7 +464,7 @@ export const TeamFormationGame: React.FC<TeamFormationGameProps> = ({
                       </span>
                       <select
                         className="field field-compact xs"
-                        style={{ maxWidth: 118, minHeight: 32, padding: '2px 6px' }}
+                        style={{ maxWidth: 132, minHeight: 32, paddingBlock: 2, paddingInlineStart: 8, paddingInlineEnd: 30 }}
                         value={t.id}
                         aria-label={tr(`Move ${m.name} to another team`, `نقل ${m.name} إلى فريق آخر`)}
                         onChange={(e) => handleMoveMember(m.id, t.id, e.target.value)}

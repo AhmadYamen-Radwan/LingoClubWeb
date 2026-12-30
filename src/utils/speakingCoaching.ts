@@ -560,7 +560,7 @@ export function buildSpeakingStreakTip(input: {
     .filter((w) => w.status === 'CLOSE')
     .map((w) => w.word);
   const missingWords = input.wordValidations
-    .filter((w) => w.status === 'MISSING')
+    .filter((w) => w.status === 'PENDING')
     .map((w) => w.word);
   const retryWords = Array.from(new Set([...closeWords, ...missingWords])).slice(0, 3);
   const acc = Math.max(0, Math.min(100, Math.round(input.pronunciationAccuracyPct || 0)));

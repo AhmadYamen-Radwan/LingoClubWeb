@@ -240,7 +240,7 @@ export const ChamberLessonsTab: React.FC<{
 
   return (
     <div className="stack-md" data-testid="chamber-lessons-tab">
-      <div className="card stack-sm" style={{ padding: '14px 16px' }}>
+      <div className="card stack-sm tutor-section-head">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div className="stack-xs" style={{ gap: 2 }}>
             <h3 className="card-title" style={{ margin: 0 }}>{copy.tabs.lessons}</h3>
@@ -321,18 +321,18 @@ export const ChamberLessonsTab: React.FC<{
       </div>
 
       {lessons.length === 0 ? (
-        <div className="card stack-sm" style={{ textAlign: 'center', padding: 32 }}>
-          <BookOpen size={30} style={{ margin: '0 auto', color: 'var(--primary)' }} />
+        <div className="card tutor-empty-card">
+          <BookOpen size={30} style={{ color: 'var(--primary)' }} />
           <p className="small muted" style={{ margin: 0 }}>{copy.noLessons}</p>
           {isManager ? (
-            <button type="button" className="btn btn-primary" style={{ alignSelf: 'center' }} onClick={openNew}>
+            <button type="button" className="btn btn-primary" onClick={openNew}>
               <Plus size={15} />
               <span>{copy.addLesson}</span>
             </button>
           ) : null}
         </div>
       ) : visibleLessons.length === 0 ? (
-        <div className="card" style={{ textAlign: 'center', padding: 24 }}>
+        <div className="card tutor-empty-card" style={{ padding: 24 }}>
           <p className="small muted" style={{ margin: 0 }}>
             {isArabic ? 'لا توجد دروس مطابقة لبحثك.' : 'No lessons match your filter.'}
           </p>
@@ -349,10 +349,10 @@ export const ChamberLessonsTab: React.FC<{
             return (
               <div
                 key={lesson.id}
-                className={`card tutor-lesson-card ${cardTone} row-between`}
-                style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center', opacity: busy ? 0.65 : 1 }}
+                className={`card tutor-lesson-card ${cardTone}`}
+                style={{ opacity: busy ? 0.65 : 1 }}
               >
-                <div className="stack-xs" style={{ flex: 1, minWidth: 220, gap: 4 }}>
+                <div className="stack-xs" style={{ flex: 1, minWidth: 0, gap: 6 }}>
                   <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                     <span className="badge-pill mono tabular-nums" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
                       #{idx + 1}
@@ -368,6 +368,7 @@ export const ChamberLessonsTab: React.FC<{
                         padding: 0,
                         cursor: 'pointer',
                         color: 'var(--ink)',
+                        overflowWrap: 'anywhere',
                       }}
                       onClick={() => setSelectedLesson(lesson)}
                     >
@@ -388,40 +389,35 @@ export const ChamberLessonsTab: React.FC<{
                     <p className="small muted" style={{ margin: 0, lineHeight: 1.5 }} dir="auto">{lesson.summary}</p>
                   ) : null}
 
-                  <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                  <div className="tutor-meta-chips">
                     {lesson.vocab.length > 0 ? (
-                      <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                      <span className="tutor-meta-chip">
                         {lesson.vocab.length} {isArabic ? 'مفردات' : 'vocab'}
                       </span>
                     ) : null}
                     {lesson.bodyAr ? (
-                      <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                      <span className="tutor-meta-chip">
                         {isArabic ? 'شرح عربي' : 'AR notes'}
                       </span>
                     ) : null}
                     {lesson.bodyEn ? (
-                      <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                      <span className="tutor-meta-chip">
                         {isArabic ? 'شرح إنجليزي' : 'EN notes'}
                       </span>
                     ) : null}
                     {hasBoard ? (
-                      <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                      <span className="tutor-meta-chip">
                         {isArabic ? 'لقطة سبورة' : 'Board attached'}
                       </span>
                     ) : null}
                     {linkedQuizCount > 0 ? (
                       <button
                         type="button"
-                        className="xs"
+                        className="tutor-meta-chip"
                         style={{
-                          padding: '2px 8px',
-                          borderRadius: 999,
-                          border: '1px solid var(--outline)',
+                          borderColor: 'var(--outline)',
                           background: 'var(--surface)',
                           cursor: onOpenQuizzes ? 'pointer' : 'default',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 4,
                           color: 'var(--primary)',
                         }}
                         onClick={() => onOpenQuizzes?.()}
@@ -584,7 +580,7 @@ const LessonReaderModal: React.FC<{
 
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" aria-labelledby="lesson-reader-title" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card stack-md" style={{ maxWidth: 760, width: '100%', maxHeight: '88vh', overflowY: 'auto' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 760 }}>
         <div className="row-between">
           <div className="stack-xs" style={{ gap: 2 }}>
             <h2 id="lesson-reader-title" className="card-title" style={{ margin: 0 }} dir="auto">{lesson.title}</h2>
@@ -689,7 +685,7 @@ const LessonReaderModal: React.FC<{
           </a>
         ) : null}
 
-        <div className="row-end" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <div className="tutor-modal-footer">
           {onDelete ? (
             <button
               type="button"
@@ -779,7 +775,7 @@ const LessonEditorModal: React.FC<{
 
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" aria-labelledby="lesson-editor-title" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card stack-md" style={{ maxWidth: 720, width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 720 }}>
         <div className="row-between">
           <h2 id="lesson-editor-title" className="card-title" style={{ margin: 0 }}>
             {initialLesson ? copy.edit : copy.addLesson}
@@ -875,7 +871,7 @@ const LessonEditorModal: React.FC<{
             </label>
           </div>
 
-          <div className="row-end" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+          <div className="tutor-modal-footer">
             {onDelete ? (
               <button
                 type="button"

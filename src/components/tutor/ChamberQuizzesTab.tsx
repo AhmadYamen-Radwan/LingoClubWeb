@@ -192,7 +192,7 @@ export const ChamberQuizzesTab: React.FC<{
 
   return (
     <div className="stack-md" data-testid="chamber-quizzes-tab">
-      <div className="card stack-sm" style={{ padding: '14px 16px' }}>
+      <div className="card stack-sm tutor-section-head">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div className="stack-xs" style={{ gap: 2 }}>
             <h3 className="card-title" style={{ margin: 0 }}>{copy.tabs.quizzes}</h3>
@@ -238,13 +238,12 @@ export const ChamberQuizzesTab: React.FC<{
       </div>
 
       {quizzes.length === 0 ? (
-        <div className="card stack-sm" style={{ textAlign: 'center', padding: 30 }}>
+        <div className="card tutor-empty-card">
           <p className="small muted" style={{ margin: 0 }}>{copy.noQuizzes}</p>
           {isManager ? (
             <button
               type="button"
               className="btn btn-primary"
-              style={{ alignSelf: 'center' }}
               onClick={() => {
                 setEditingQuiz(null);
                 setBuilderOpen(true);
@@ -269,38 +268,38 @@ export const ChamberQuizzesTab: React.FC<{
             const linkedLessonTitle = qz.linkedLessonId ? lessonTitleById.get(qz.linkedLessonId) : undefined;
 
             return (
-              <div key={qz.id} className="card stack-xs" style={{ gap: 10 }}>
+              <div key={qz.id} className="card stack-xs" style={{ gap: 10, padding: '16px 18px', borderInlineStart: '4px solid var(--tertiary)' }}>
                 <div className="row-between" style={{ gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <div className="stack-xs" style={{ gap: 4, flex: 1, minWidth: 210 }}>
+                  <div className="stack-xs" style={{ gap: 6, flex: 1, minWidth: 200 }}>
                     <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <strong dir="auto">{qz.title}</strong>
+                      <strong dir="auto" style={{ overflowWrap: 'anywhere' }}>{qz.title}</strong>
                       {qz.status === 'DRAFT' ? (
                         <span className="badge-pill" style={{ background: 'var(--accent-soft)', color: 'var(--on-accent-soft)' }}>
                           {copy.draft}
                         </span>
                       ) : null}
                     </div>
-                    <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    <div className="tutor-meta-chips">
                       {qz.language !== 'AR' ? (
-                        <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                        <span className="tutor-meta-chip">
                           <bdi dir="ltr">{qz.cefrLevel}</bdi>
                         </span>
                       ) : (
-                        <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                        <span className="tutor-meta-chip">
                           {copy.langModes.AR}
                         </span>
                       )}
-                      <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999 }}>
+                      <span className="tutor-meta-chip">
                         {qz.questions.length} {isArabic ? 'سؤال' : 'items'}
                       </span>
                       {linkedLessonTitle ? (
-                        <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <span className="tutor-meta-chip">
                           <BookOpen size={11} />
                           <span dir="auto">{linkedLessonTitle}</span>
                         </span>
                       ) : null}
                       {qz.dueDateKey ? (
-                        <span className="xs surface-soft" style={{ padding: '2px 8px', borderRadius: 999, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <span className="tutor-meta-chip">
                           <Calendar size={11} />
                           <bdi dir="ltr">{qz.dueDateKey}</bdi>
                         </span>
@@ -401,7 +400,7 @@ export const ChamberQuizzesTab: React.FC<{
 
       {pickerOpen ? createPortal(
         <div className="modal-root" role="dialog" aria-modal="true" aria-labelledby="attach-quiz-title" dir={isArabic ? 'rtl' : 'ltr'}>
-          <div className="modal-card stack-md" style={{ maxWidth: 540, width: '100%', maxHeight: '85vh', overflowY: 'auto' }}>
+          <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 540 }}>
             <div className="row-between">
               <h2 id="attach-quiz-title" className="card-title" style={{ margin: 0 }}>{copy.attachExistingQuiz}</h2>
               <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={() => setPickerOpen(false)}>
@@ -427,7 +426,7 @@ export const ChamberQuizzesTab: React.FC<{
             </div>
             <div className="stack-xs">
               {attachablePacks.map((pack) => (
-                <div key={pack.id} className="row-between" style={{ padding: '10px 12px', border: '1px solid var(--outline)', borderRadius: 12, gap: 10 }}>
+                <div key={pack.id} className="tutor-picker-row">
                   <div className="stack-xs" style={{ gap: 2 }}>
                     <strong className="small" dir="auto">{pack.title}</strong>
                     <span className="xs muted">
@@ -553,7 +552,7 @@ export const ChamberQuizRunnerModal: React.FC<{
 
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" aria-labelledby="runner-quiz-title" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card stack-md" style={{ maxWidth: 660, width: '100%', maxHeight: '88vh', overflowY: 'auto' }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 660 }}>
         <div className="row-between">
           <h2 id="runner-quiz-title" className="card-title" style={{ margin: 0 }} dir="auto">{quiz.title}</h2>
           <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={onClose}>
@@ -620,7 +619,7 @@ export const ChamberQuizRunnerModal: React.FC<{
               );
             })}
 
-            <div className="row-end" style={{ gap: 8 }}>
+            <div className="tutor-modal-footer">
               <button type="button" className="btn btn-outline" onClick={onClose} disabled={submitting}>
                 {copy.cancel}
               </button>

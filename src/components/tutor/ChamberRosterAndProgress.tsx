@@ -75,7 +75,7 @@ export const ChamberRosterTab: React.FC<{
 
   return (
     <div className="stack-md">
-      <div className="card stack-sm" style={{ padding: '14px 16px' }}>
+      <div className="card stack-sm tutor-section-head">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
           <div>
             <h3 className="card-title" style={{ margin: 0 }}>{copy.tabs.roster}</h3>
@@ -130,7 +130,7 @@ export const ChamberRosterTab: React.FC<{
       </div>
 
       {filtered.length === 0 ? (
-        <div className="card" style={{ textAlign: 'center', padding: 24 }}>
+        <div className="card tutor-empty-card" style={{ padding: 26 }}>
           <p className="small muted" style={{ margin: 0 }}>
             {filter === 'PENDING' ? copy.noPending : isArabic ? 'لا يوجد أعضاء في هذا التصنيف.' : 'No members in this filter yet.'}
           </p>
@@ -148,10 +148,9 @@ export const ChamberRosterTab: React.FC<{
             return (
               <div
                 key={m.memberUid}
-                className="card row-between"
-                style={{ gap: 10, flexWrap: 'wrap', padding: '12px 14px' }}
+                className="card row-between tutor-roster-row"
               >
-                <div className="stack-xs" style={{ gap: 2 }}>
+                <div className="stack-xs tutor-roster-identity" style={{ gap: 2 }}>
                   <strong dir="auto">{m.displayName}</strong>
                   <span className="xs muted">
                     {copy.roles[m.role]} · {copy.statuses[m.status]}
@@ -294,7 +293,7 @@ export const ChamberProgressTab: React.FC<{
 
   return (
     <div className="stack-md" data-testid="chamber-progress-tab">
-      <div className="card stack-sm" style={{ padding: '14px 16px' }}>
+      <div className="card stack-sm tutor-section-head">
         <div>
           <h3 className="card-title" style={{ margin: 0 }}>
             {isArabic ? 'سجلات المعلم والطلاب' : 'Tutor–Student Records'}
@@ -306,7 +305,7 @@ export const ChamberProgressTab: React.FC<{
           </span>
         </div>
 
-        <div className="tutor-kpi-grid">
+        <div className="tutor-kpi-grid tutor-kpi-grid--4">
           <div className="tutor-kpi-card">
             <span className="xs muted">{isArabic ? 'الطلاب المقبولون' : 'Registered Students'}</span>
             <strong className="tutor-kpi-value mono tabular-nums">{summaries.length}</strong>
@@ -331,7 +330,7 @@ export const ChamberProgressTab: React.FC<{
       </div>
 
       {summaries.length === 0 ? (
-        <div className="card" style={{ textAlign: 'center', padding: 28 }}>
+        <div className="card tutor-empty-card" style={{ padding: 28 }}>
           <p className="small muted" style={{ margin: 0 }}>{copy.noStudentsProgress}</p>
         </div>
       ) : (
@@ -343,8 +342,8 @@ export const ChamberProgressTab: React.FC<{
               className="tutor-record-card"
               onClick={() => setSelectedUid(s.studentUid)}
             >
-              <div className="row-between" style={{ gap: 8, width: '100%' }}>
-                <strong style={{ fontSize: '1rem' }} dir="auto">{s.displayName}</strong>
+              <div className="row-between" style={{ gap: 8, width: '100%', flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: '1rem', overflowWrap: 'anywhere', minWidth: 0, flex: '1 1 120px', textAlign: 'start' }} dir="auto">{s.displayName}</strong>
                 <span className={`tutor-status-badge is-${s.statusTag.toLowerCase()}`}>
                   {getStudentStatusLabel(s.statusTag, isArabic)}
                 </span>
@@ -465,10 +464,16 @@ export const ChamberHistoryTab: React.FC<{
 
   return (
     <div className="stack-md">
-      <h3 className="card-title" style={{ margin: 0 }}>{copy.tabs.history}</h3>
+      <div className="card stack-xs tutor-section-head">
+        <h3 className="card-title" style={{ margin: 0 }}>{copy.tabs.history}</h3>
+        <span className="xs muted">
+          {sessions.length}{' '}
+          {isArabic ? 'جلسات مسجلة' : sessions.length === 1 ? 'recorded session' : 'recorded sessions'}
+        </span>
+      </div>
       {sessions.length === 0 ? (
-        <div className="card stack-xs" style={{ textAlign: 'center', padding: 24 }}>
-          <History size={26} style={{ margin: '0 auto', color: 'var(--muted)' }} />
+        <div className="card tutor-empty-card" style={{ padding: 26 }}>
+          <History size={26} style={{ color: 'var(--muted)' }} />
           <p className="small muted" style={{ margin: 0 }}>{copy.noSessions}</p>
         </div>
       ) : (
@@ -491,9 +496,9 @@ export const ChamberHistoryTab: React.FC<{
             return (
               <div key={ses.id} className="card stack-sm">
                 <div className="row-between" style={{ gap: 10, flexWrap: 'wrap' }}>
-                  <div className="stack-xs" style={{ gap: 4 }}>
+                  <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: '1 1 180px' }}>
                     <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <strong dir="auto">{ses.title}</strong>
+                      <strong dir="auto" style={{ overflowWrap: 'anywhere' }}>{ses.title}</strong>
                       {durationLabel ? (
                         <span className="xs surface-soft row" style={{ gap: 4, padding: '2px 8px', borderRadius: 999 }}>
                           <Clock size={11} />
