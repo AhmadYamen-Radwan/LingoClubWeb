@@ -179,20 +179,23 @@ export const DailyQuestsCard: React.FC<DailyQuestsCardProps> = ({ open, onToggle
         data-testid="toggle-quests-section"
         onClick={onToggle}
       >
-        <span className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+        <span className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'baseline' }}>
           <span className={`section-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
             {isArabic ? 'مهام اليوم' : "Today's Quests"}
           </span>
-          <span className={`badge-pill card-soft-primary ${isArabic ? 'arabic-text' : 'mono'}`}>
+          <span className={`xs muted tabular-nums ${isArabic ? 'arabic-text' : ''}`}>
             {isArabic
               ? `${summary.completedCount}/${summary.quests.length} مكتملة`
               : `${summary.completedCount}/${summary.quests.length} done`}
+            {summary.totalClaimableXp > 0 ? (
+              <>
+                {' · '}
+                <strong dir="ltr" className="quest-claimable-xp">
+                  +{summary.totalClaimableXp} XP
+                </strong>
+              </>
+            ) : null}
           </span>
-          {summary.totalClaimableXp > 0 ? (
-            <span className="badge-pill card-soft-mint mono" dir="ltr">
-              +{summary.totalClaimableXp} XP
-            </span>
-          ) : null}
         </span>
         <span className={`home-collapsible-chevron ${open ? 'is-open' : ''}`} aria-hidden="true">
           ▾
@@ -213,7 +216,7 @@ export const DailyQuestsCard: React.FC<DailyQuestsCardProps> = ({ open, onToggle
                     isArabic ? 'تم استلام صندوق اليوم!' : 'Daily Chest Claimed!'
                   ) : isArabic ? (
                     <>
-                      صندوق التحدي اليومي (<bdi dir="ltr">+{DAILY_CHEST_BONUS_XP} XP</bdi>)
+                      صندوق التحدي اليومي (<bdi dir="ltr" className="ltr-xp-token">+{DAILY_CHEST_BONUS_XP} XP</bdi>)
                     </>
                   ) : (
                     `Daily Bonus Chest (+${DAILY_CHEST_BONUS_XP} XP)`
@@ -266,14 +269,14 @@ export const DailyQuestsCard: React.FC<DailyQuestsCardProps> = ({ open, onToggle
                   className={`quest-card ${q.completed ? 'is-done' : ''}`}
                   data-testid={`quest-card-${q.id}`}
                 >
-                  <div className="row-between" style={{ gap: 6 }}>
+                  <div className="row-between" style={{ gap: 8 }}>
                     <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
                       <span aria-hidden="true">{q.icon}</span>{' '}
                       {isArabic ? q.arTitle : q.title}
                     </strong>
                     <span
-                      className={`badge-pill ${
-                        q.claimed ? 'card-soft-mint' : 'card-soft-amber'
+                      className={`xs tabular-nums quest-reward-label ${
+                        q.claimed ? 'is-claimed' : 'ltr-xp-token'
                       } ${isArabic ? 'arabic-text' : 'mono'}`}
                       dir={q.claimed ? undefined : 'ltr'}
                     >

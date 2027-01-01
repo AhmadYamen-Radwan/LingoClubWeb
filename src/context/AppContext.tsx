@@ -484,6 +484,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (parsed.route === OWNER_ROUTE_ID) {
         explicitViewParamRef.current = OWNER_ROUTE_ID;
         setRoute(OWNER_ROUTE_ID);
+      } else if (parsed.route === 'docs') {
+        explicitViewParamRef.current = 'docs';
+        setRoute('docs');
       }
     };
     window.addEventListener('popstate', handleLocationSync);

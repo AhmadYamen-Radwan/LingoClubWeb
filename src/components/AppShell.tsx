@@ -87,22 +87,39 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           >
             LC
           </button>
-          {RAIL_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={`rail-btn ${route === item.id ? 'active' : ''}`}
-              aria-current={route === item.id ? 'page' : undefined}
-              onClick={() => navigate(item.id as AppRoute)}
-            >
-              <span className="nav-ic" aria-hidden="true">
-                {item.icon}
-              </span>
-              <span className={`rail-label ${isArabic ? 'arabic-text' : ''}`}>
-                {navStrings.railLabels[item.id]}
-              </span>
-            </button>
-          ))}
+          {RAIL_ITEMS.map((item) => {
+            const isRailActive =
+              item.id === 'home'
+                ? route === 'home' ||
+                  route === 'guessing' ||
+                  route === 'puzzles' ||
+                  route === 'roleplay' ||
+                  route === 'speaking' ||
+                  route === 'cards' ||
+                  route === 'audiobooks' ||
+                  route === 'dictionary'
+                : route === item.id;
+            const hasLiveBadge =
+              (item.id === 'quiz' && Boolean(roomSession?.room)) ||
+              (item.id === 'arcade' && Boolean(hostArcadeRoom));
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`rail-btn ${isRailActive ? 'active' : ''}`}
+                aria-current={route === item.id ? 'page' : undefined}
+                onClick={() => navigate(item.id as AppRoute)}
+              >
+                <span className="nav-ic" aria-hidden="true">
+                  {item.icon}
+                  {hasLiveBadge ? <span className="nav-live-dot" aria-hidden="true" /> : null}
+                </span>
+                <span className={`rail-label ${isArabic ? 'arabic-text' : ''}`}>
+                  {navStrings.railLabels[item.id]}
+                </span>
+              </button>
+            );
+          })}
         </aside>
       ) : null}
 

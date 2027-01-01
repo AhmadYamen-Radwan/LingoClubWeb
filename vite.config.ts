@@ -47,7 +47,8 @@ export default defineConfig({
         skipWaiting: true,
         clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png'],
-        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        globIgnores: ['**/vendor-agora-*.js', '**/vendor-konva-*.js', '**/vendor-charts-*.js'],
+        maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [

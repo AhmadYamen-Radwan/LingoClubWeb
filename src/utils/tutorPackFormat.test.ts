@@ -361,7 +361,7 @@ test('sanitizeLessonForPack strips unsafe URLs and caps vocab list', () => {
   assert.ok(clean);
   assert.equal(clean.title, 'Safety Check');
   assert.equal(clean.resourceUrl, '');
-  assert.equal(clean.vocab.length, 60);
+  assert.equal(clean.vocab.length, 40);
   assert.equal(clean.status, 'DRAFT');
   assert.equal(sanitizeLessonForPack({ title: '   ' }), null);
 });

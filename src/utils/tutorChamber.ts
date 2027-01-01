@@ -97,6 +97,16 @@ export function extractJoinCodeFromSearch(search: string): string | null {
   return isValidJoinCode(code) ? code : null;
 }
 
+export const PENDING_JOIN_CODE_STORAGE_KEY = 'lingoclub_pending_join_code';
+
+/** Resolve a valid 6-char chamber join code from URL search first, falling back to stored code. */
+export function resolvePendingJoinCode(search: string, storedCode?: string | null): string | null {
+  const fromUrl = extractJoinCodeFromSearch(search);
+  if (fromUrl) return fromUrl;
+  const cleanStored = normalizeJoinCode(String(storedCode || ''));
+  return isValidJoinCode(cleanStored) ? cleanStored : null;
+}
+
 /** Sanitize external resource URLs so javascript:/data: schemes are rejected. */
 export function sanitizeLessonResourceUrl(raw: string): string {
   const trimmed = String(raw || '').trim();
@@ -1431,6 +1441,7 @@ export function formatTutorChamberError(
   err: unknown,
   isArabic: boolean,
   fallback?: string,
+  options?: { isManager?: boolean },
 ): string {
   const defaultFallback =
     fallback ||
@@ -1469,6 +1480,11 @@ export function formatTutorChamberError(
     combined.includes('forbidden') ||
     combined.includes('not_enrolled')
   ) {
+    if (options?.isManager) {
+      return isArabic
+        ? 'تم رفض هذا الإجراء أو مزامنة جزء من بيانات القاعة. أعد المحاولة أو حدّث الصفحة.'
+        : 'Firestore blocked this classroom action or sync. Retry or refresh — your tutor role is active.';
+    }
     return isArabic
       ? 'ليس لديك صلاحية للوصول إلى هذه القاعة أو لم تتم الموافقة على انضمامك بعد.'
       : 'You do not have access to this classroom yet. Ask the tutor to approve your enrollment.';
@@ -1528,6 +1544,8 @@ export function formatTutorChamberError(
 
 const FATAL_CLASSROOM_WS_ERROR_CODES = new Set([
   'FORBIDDEN',
+  'PENDING_APPROVAL',
+  'NOT_FOUND',
   'ROOM_CLOSED',
   'INVALID_ROOM',
   'ROOM_MISMATCH',

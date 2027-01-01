@@ -2,7 +2,6 @@ import React, { useCallback, useState } from 'react';
 import { AppRoute } from '../types';
 import { useApp } from '../context/AppContext';
 import { DailyGoalRingCanvas, LanguageCubeCanvas } from '../components/Canvas3D';
-import { CefrBadge } from '../components/CefrBadge';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 import { DAILY_XP_TARGET, epochDayNow } from '../utils/constants';
 import { DailyQuestsCard } from '../components/DailyQuestsCard';
@@ -82,7 +81,7 @@ interface HomeSectionsState {
 }
 
 const DEFAULT_HOME_SECTIONS: HomeSectionsState = {
-  quests: true,
+  quests: false,
   studios: true,
 };
 
@@ -288,14 +287,10 @@ export const HomeView: React.FC = () => {
           />
           <div className="hero-banner-overlay row-between row-wrap">
             <div className="stack-xs" style={{ flex: 1, minWidth: 200 }}>
-              <div className="row-wrap">
-                <CefrBadge level={profile.learningLevel} />
-                <span
-                  className={`badge-pill ${isArabic ? 'arabic-text' : ''}`}
-                  style={{ background: 'rgba(255,255,255,0.2)', color: '#FFFFFF' }}
-                >
-                  {h.streakBadge(profile.streak)}
-                </span>
+              <div className={`home-hero-meta ${isArabic ? 'arabic-text' : ''}`}>
+                <span dir="ltr" className="home-hero-level mono">{profile.learningLevel}</span>
+                <span aria-hidden="true" className="home-hero-meta-dot">·</span>
+                <span className="tabular-nums">{h.streakBadge(profile.streak)}</span>
               </div>
               <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ color: '#FFFFFF', margin: 0 }}>
                 {isArabic ? (
@@ -322,10 +317,10 @@ export const HomeView: React.FC = () => {
                   </>
                 )}
               </h1>
-              <p className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ color: 'rgba(255,255,255,0.92)', margin: 0 }}>
+              <p className={`small ${isArabic ? 'arabic-text' : ''}`} style={{ color: 'rgba(255,255,255,0.9)', margin: 0 }}>
                 {h.heroSubtitle}
               </p>
-              <div className="row-wrap home-hero-ctas" style={{ paddingTop: 4 }}>
+              <div className="row-wrap home-hero-ctas">
                 <button
                   type="button"
                   className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
@@ -335,12 +330,7 @@ export const HomeView: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                  style={{
-                    background: 'rgba(17, 24, 39, 0.62)',
-                    color: '#FFFFFF',
-                    borderColor: 'rgba(255, 255, 255, 0.55)',
-                  }}
+                  className={`home-hero-secondary-btn ${isArabic ? 'arabic-text' : ''}`}
                   onClick={() => navigate('arcade')}
                 >
                   {h.openArcadeCta}
@@ -348,13 +338,13 @@ export const HomeView: React.FC = () => {
               </div>
             </div>
             <div className="hero-cube-slot">
-              <LanguageCubeCanvas size={96} />
+              <LanguageCubeCanvas size={88} />
             </div>
           </div>
         </div>
       </section>
 
-      {/* Compact Quick-Actions Strip */}
+      {/* Balanced 4-Item Quick-Actions Strip */}
       <nav
         className="home-quick-actions"
         aria-label={isArabic ? 'إجراءات سريعة' : 'Quick actions'}
@@ -363,32 +353,11 @@ export const HomeView: React.FC = () => {
         <button
           type="button"
           className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
-          data-testid="quick-action-host-quiz"
-          onClick={() => navigate('quiz')}
+          data-testid="quick-action-tutor-chamber"
+          onClick={() => navigate('tutor')}
         >
-          <span className="home-quick-action-icon" aria-hidden="true">⚡</span>
-          <span>{isArabic ? 'استضافة اختبار' : 'Host Quiz'}</span>
-        </button>
-        <button
-          type="button"
-          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
-          data-testid="quick-action-join-pin"
-          onClick={focusJoinPinInput}
-        >
-          <span className="home-quick-action-icon" aria-hidden="true">🔑</span>
-          <span>{isArabic ? 'دخول بالرمز' : 'Join PIN'}</span>
-        </button>
-        <button
-          type="button"
-          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
-          data-testid="quick-action-mistakes"
-          onClick={() => setMistakesOpen(true)}
-        >
-          <span className="home-quick-action-icon" aria-hidden="true">📝</span>
-          <span>{isArabic ? 'الأخطاء' : 'Mistakes'}</span>
-          {mistakes.length > 0 ? (
-            <span dir="ltr" className="home-quick-action-badge tabular-nums">{mistakes.length}</span>
-          ) : null}
+          <span className="home-quick-action-icon" aria-hidden="true">🎓</span>
+          <span>{isArabic ? 'قاعة المعلم' : 'Tutor Chamber'}</span>
         </button>
         <button
           type="button"
@@ -409,11 +378,23 @@ export const HomeView: React.FC = () => {
         <button
           type="button"
           className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
-          data-testid="quick-action-tutor-chamber"
-          onClick={() => navigate('tutor')}
+          data-testid="quick-action-join-pin"
+          onClick={focusJoinPinInput}
         >
-          <span className="home-quick-action-icon" aria-hidden="true">🎓</span>
-          <span>{isArabic ? 'قاعة المعلم' : 'Tutor Chamber'}</span>
+          <span className="home-quick-action-icon" aria-hidden="true">🔑</span>
+          <span>{isArabic ? 'دخول بالرمز' : 'Join PIN'}</span>
+        </button>
+        <button
+          type="button"
+          className={`home-quick-action-btn ${isArabic ? 'arabic-text' : ''}`}
+          data-testid="quick-action-mistakes"
+          onClick={() => setMistakesOpen(true)}
+        >
+          <span className="home-quick-action-icon" aria-hidden="true">📝</span>
+          <span>{isArabic ? 'الأخطاء' : 'Mistakes'}</span>
+          {mistakes.length > 0 ? (
+            <span dir="ltr" className="home-quick-action-count tabular-nums">{mistakes.length}</span>
+          ) : null}
         </button>
       </nav>
 
@@ -454,13 +435,13 @@ export const HomeView: React.FC = () => {
           <DailyGoalRingCanvas
             progressPct={dailyPct}
             centerLabel={`${dailyXpToday}/${DAILY_XP_TARGET}`}
-            size={92}
+            size={84}
           />
-          <div className="stack-xs flex-1">
-            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700, textTransform: 'uppercase' }}>
+          <div className="stack-xs flex-1" style={{ gap: 5, minWidth: 0 }}>
+            <span className={`xs muted strong ${isArabic ? 'arabic-text' : ''}`}>
               {h.todaysXpGoal}
             </span>
-            <div className="row-wrap">
+            <div className="row-wrap" style={{ gap: 6 }}>
               <strong className={`tabular-nums ${isArabic ? 'arabic-text' : ''}`}>
                 {h.wordsCount(profile.weeklyWordsMastered)}
               </strong>
@@ -469,28 +450,20 @@ export const HomeView: React.FC = () => {
                 {h.badgesCount(profile.earnedBadges.length)}
               </strong>
             </div>
-            <p className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+            <p className={`xs muted tabular-nums ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
               {h.xpSummaryLine(
                 profile.xp.toLocaleString(),
                 profile.quizzesPlayed,
                 profile.sessionsCompleted
               )}
             </p>
-            <div className="row-wrap">
+            <div className="row-wrap" style={{ paddingTop: 2 }}>
               <button
                 type="button"
-                className={`btn btn-soft btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
                 onClick={() => navigate('profile')}
               >
                 {h.profileBtn}
-              </button>
-              <button
-                type="button"
-                className={`btn btn-sm ${mistakes.length > 0 ? 'btn-secondary' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
-                onClick={() => setMistakesOpen(true)}
-                data-testid="open-mistakes-btn"
-              >
-                {h.mistakesBtn(mistakes.length)}
               </button>
             </div>
           </div>
@@ -533,17 +506,17 @@ export const HomeView: React.FC = () => {
             {h.joinPinHint}
           </span>
           {discoverableCloudRooms.length > 0 ? (
-            <div className="stack-xs" style={{ paddingTop: 4 }} data-testid="home-open-cloud-rooms">
-              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ fontWeight: 700 }}>
-                {isArabic ? 'غرف نشطة متاحة للانضمام المباشر:' : 'Live open rooms ready to join:'}
+            <div className="home-live-rooms" data-testid="home-open-cloud-rooms">
+              <span className={`xs muted strong ${isArabic ? 'arabic-text' : ''}`}>
+                {isArabic ? 'غرف نشطة الآن' : 'Live open rooms'}
               </span>
-              <div className="row-wrap" style={{ gap: 6 }}>
+              <div className="home-live-room-list">
                 {discoverableCloudRooms.map((rm) => (
                   <button
                     key={`${rm.kind}_${rm.roomCode}`}
                     type="button"
                     disabled={joining}
-                    className="chip"
+                    className="home-live-room-row"
                     onClick={async () => {
                       setJoining(true);
                       try {
@@ -571,17 +544,18 @@ export const HomeView: React.FC = () => {
                       }
                     }}
                   >
-                    <span>{rm.kind === 'QUIZ' ? '⚡' : rm.kind === 'ARCADE' ? '🎮' : '🗣️'}</span>
-                    <strong className="mono" dir="ltr">{rm.roomCode}</strong>
-                    <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
-                      <bdi dir={resolveTextDirection(rm.title)}>{rm.title}</bdi> ·{' '}
-                      <bdi dir={resolveTextDirection(rm.hostName)}>{rm.hostName}</bdi>
-                    </span>
-                    {rm.playersCount > 0 ? (
-                      <span dir="ltr" className="xs mono tabular-nums muted" style={{ fontWeight: 700 }}>
-                        👥{rm.playersCount}
+                    <span aria-hidden="true">{rm.kind === 'QUIZ' ? '⚡' : rm.kind === 'ARCADE' ? '🎮' : '🗣️'}</span>
+                    <span className={`home-live-room-title ${isArabic ? 'arabic-text' : ''}`}>
+                      <bdi dir={resolveTextDirection(rm.title)}>{rm.title}</bdi>
+                      <span className="xs muted">
+                        {' · '}
+                        <bdi dir={resolveTextDirection(rm.hostName)}>{rm.hostName}</bdi>
                       </span>
-                    ) : null}
+                    </span>
+                    <span dir="ltr" className="xs mono tabular-nums muted" style={{ fontWeight: 700, flexShrink: 0 }}>
+                      {rm.roomCode}
+                      {rm.playersCount > 0 ? ` · ${rm.playersCount}` : ''}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -622,48 +596,29 @@ export const HomeView: React.FC = () => {
                 .map((r) => MODE_TILE_CONFIGS.find((t) => t.route === r))
                 .filter((t): t is ModeTileConfig => Boolean(t));
               return (
-                <div key={group.id} className="stack-xs" data-testid={`home-studio-group-${group.id}`}>
-                  <h3
-                    className={`xs muted strong ${isArabic ? 'arabic-text' : ''}`}
-                    style={{
-                      margin: '0 2px',
-                      textTransform: isArabic ? 'none' : 'uppercase',
-                      letterSpacing: isArabic ? 0 : '0.06em',
-                    }}
-                  >
+                <div key={group.id} className="home-studio-group" data-testid={`home-studio-group-${group.id}`}>
+                  <h3 className={`home-studio-group-title ${isArabic ? 'arabic-text' : ''}`}>
                     {isArabic ? group.titleAr : group.titleEn}
                   </h3>
-                  <div className="grid-modes">
+                  <div className="grid-modes home-studio-grid">
                     {groupTiles.map((tile) => {
                       const tileCopy = h.modeTiles[tile.route];
                       return (
                         <button
                           key={tile.route}
                           type="button"
-                          className={`card tactile-card row home-mode-tile ${isArabic ? 'arabic-text' : ''}`}
-                          style={{ textAlign: 'start', gap: 12, padding: 14, width: '100%' }}
+                          className={`home-studio-tile home-mode-tile ${isArabic ? 'arabic-text' : ''}`}
                           onClick={() => navigate(tile.route as AppRoute)}
                         >
                           <div
                             className="home-mode-tile-icon"
-                            style={{
-                              width: 46,
-                              height: 46,
-                              borderRadius: 14,
-                              background: tile.accentBg,
-                              display: 'grid',
-                              placeItems: 'center',
-                              fontSize: '1.45rem',
-                              flexShrink: 0,
-                            }}
+                            style={{ background: tile.accentBg }}
                             aria-hidden="true"
                           >
                             {tile.icon}
                           </div>
                           <div className="stack-xs flex-1" style={{ gap: 2, minWidth: 0 }}>
-                            <strong className="home-mode-tile-title" style={{ fontSize: '0.96rem' }}>
-                              {tileCopy.title}
-                            </strong>
+                            <strong className="home-mode-tile-title">{tileCopy.title}</strong>
                             <span className="xs muted home-mode-tile-sub">{tileCopy.subtitle}</span>
                           </div>
                         </button>

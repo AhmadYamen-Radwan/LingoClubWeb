@@ -110,7 +110,11 @@ export function readInitialRoute(): {
   return {
     ...parsed,
     explicitViewParam:
-      parsed.route === OWNER_ROUTE_ID ? OWNER_ROUTE_ID : params.get('view'),
+      parsed.route === OWNER_ROUTE_ID
+        ? OWNER_ROUTE_ID
+        : parsed.route === 'docs'
+          ? 'docs'
+          : params.get('view'),
   };
 }
 

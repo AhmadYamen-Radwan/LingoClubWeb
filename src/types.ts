@@ -56,6 +56,7 @@ export type AppRoute =
   | 'speaking'
   | 'dictionary'
   | 'tutor'
+  | 'docs'
   | 'owner_visits';
 
 export type VisitorAuthMode = 'GOOGLE' | 'LOCAL';

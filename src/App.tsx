@@ -25,6 +25,7 @@ const RoleplayView = lazy(() => import('./views/RoleplayView').then((m) => ({ de
 const SpeakingView = lazy(() => loadSpeakingView().then((m) => ({ default: m.SpeakingView })));
 const DictionaryView = lazy(() => import('./views/DictionaryView').then((m) => ({ default: m.DictionaryView })));
 const TutorChamberView = lazy(() => import('./views/TutorChamberView').then((m) => ({ default: m.TutorChamberView })));
+const DocsView = lazy(() => import('./views/DocsView').then((m) => ({ default: m.DocsView })));
 const OwnerVisitorsView = lazy(() => import('./views/OwnerVisitorsView').then((m) => ({ default: m.OwnerVisitorsView })));
 
 const RouteLoadingFallback: React.FC = () => (
@@ -116,6 +117,8 @@ const ActiveRouteView: React.FC = () => {
         return <DictionaryView />;
       case 'tutor':
         return <TutorChamberView />;
+      case 'docs':
+        return <DocsView />;
       case 'owner_visits':
         return <OwnerVisitorsView />;
       default:

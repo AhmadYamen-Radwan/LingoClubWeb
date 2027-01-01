@@ -15,6 +15,7 @@ import {
   attachTutorWebSocketServer,
   registerTutorClassroomRoutes,
 } from './server/tutorClassroom.ts';
+import { validateAiRecapResponse } from './src/utils/afterClassHelpers.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -131,25 +132,21 @@ function clampQuestionCount(n: unknown): number {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '1mb' }));
 
   app.use('/api', (req, res, next) => {
-    const isTutorRoute = req.path.startsWith('/tutor');
-    if (isTutorRoute) {
-      const origin = String(req.headers.origin || '');
-      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
-      if (origin && host) {
-        try {
-          if (new URL(origin).host === host) {
-            res.setHeader('Access-Control-Allow-Origin', origin);
-            res.setHeader('Vary', 'Origin');
-          }
-        } catch {
-          // Ignore malformed Origin header
+    const origin = String(req.headers.origin || '');
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+    if (origin && host) {
+      try {
+        if (new URL(origin).host === host) {
+          res.setHeader('Access-Control-Allow-Origin', origin);
+          res.setHeader('Vary', 'Origin');
         }
+      } catch {
+        // Ignore malformed Origin header
       }
-    } else {
-      res.setHeader('Access-Control-Allow-Origin', '*');
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
@@ -827,6 +824,134 @@ async function startServer() {
         return;
       }
       res.json(parsed);
+    } catch (err: any) {
+      const mapped = mapGeminiErrorResponse(err);
+      res.status(mapped.httpStatus).json({ code: mapped.code, error: mapped.message });
+    }
+  });
+
+  app.post('/api/ai/session-recap', async (req, res) => {
+    const body = req.body || {};
+    const sessionTitle = clampString(body.sessionTitle || 'Live Classroom Session', 100);
+    const sharedNotes = clampString(body.sharedNotes || '', 4000);
+    const rawLang = String(body.languageMode || 'BILINGUAL').trim().toUpperCase();
+    const languageMode =
+      rawLang === 'EN' || rawLang === 'AR' || rawLang === 'BILINGUAL' ? rawLang : 'BILINGUAL';
+
+    const sanitizeRefs = (arr: unknown, maxItems = 25): Array<{ id: string; title: string }> => {
+      if (!Array.isArray(arr)) return [];
+      const out: Array<{ id: string; title: string }> = [];
+      for (const entry of arr) {
+        if (!entry || typeof entry !== 'object') continue;
+        const id = clampString((entry as Record<string, unknown>).id, 128).replace(/[^a-zA-Z0-9_-]/g, '');
+        const title = clampString((entry as Record<string, unknown>).title, 90);
+        if (id && title) out.push({ id, title });
+        if (out.length >= maxItems) break;
+      }
+      return out;
+    };
+
+    const lessons = sanitizeRefs(body.lessons);
+    const quizzes = sanitizeRefs(body.quizzes);
+    const roleplays = sanitizeRefs(body.roleplays);
+    const games = sanitizeRefs(body.games);
+    const playlistTitles = Array.isArray(body.playlistTitles)
+      ? body.playlistTitles.map((t: unknown) => clampString(t, 80)).filter(Boolean).slice(0, 15)
+      : [];
+
+    if (!sharedNotes && playlistTitles.length === 0 && lessons.length === 0 && quizzes.length === 0) {
+      res.status(400).json({
+        code: 'INVALID_INPUT',
+        error: 'Add session notes or chamber lessons/quizzes first so the recap has context.',
+      });
+      return;
+    }
+
+    const ai = getAiClient();
+    if (!ai) {
+      res.status(503).json({
+        code: 'AI_NOT_CONFIGURED',
+        error:
+          'Gemini AI key is not set on this server yet. Add GEMINI_API_KEY in Settings > Secrets to draft AI recaps.',
+      });
+      return;
+    }
+
+    const formatRefList = (label: string, items: Array<{ id: string; title: string }>) =>
+      items.length > 0 ? `${label}:\n${items.map((x) => `- ${x.id}: ${x.title}`).join('\n')}` : '';
+
+    const prompt = [
+      `You are writing a warm, crisp after-class recap and actionable homework plan for students.`,
+      `Session title: ${sessionTitle}`,
+      `Classroom language mode: ${languageMode}`,
+      sharedNotes ? `Live class notes:\n${sharedNotes}` : '',
+      playlistTitles.length > 0 ? `Activities covered:\n- ${playlistTitles.join('\n- ')}` : '',
+      formatRefList('Available lessons (use exact id as refId for kind="LESSON")', lessons),
+      formatRefList('Available quizzes (use exact id as refId for kind="QUIZ")', quizzes),
+      formatRefList('Available roleplays (use exact id as refId for kind="ROLEPLAY")', roleplays),
+      formatRefList('Available games (use exact id as refId for kind="GAME")', games),
+      `Rules:`,
+      `- summaryEn: 1-2 short, encouraging sentences in plain English summarizing what students practiced.`,
+      `- summaryAr: 1-2 short, encouraging sentences in clear Arabic summarizing what students practiced.`,
+      `- keyTakeaways: 3 short bullet takeaways (no leading bullets).`,
+      `- suggestedHomework: 2 to 4 concrete next-step tasks for students. Prefer referencing real lessons/quizzes/roleplays/games using their exact id in refId, or use kind="UNKNOWN_WORDS" (empty refId) or kind="PRACTICE" (empty refId).`,
+      `- Keep instructions concise (1 sentence each). Never invent refId values not listed above.`,
+      `Return strictly valid JSON matching the schema.`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    try {
+      const interaction = await withGeminiRetry(() =>
+        ai.interactions.create({
+          model: 'gemini-helium',
+          input: prompt,
+          generation_config: { thinking_level: 'low' },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: {
+              type: 'object',
+              properties: {
+                summaryEn: { type: 'string' },
+                summaryAr: { type: 'string' },
+                keyTakeaways: { type: 'array', items: { type: 'string' } },
+                suggestedHomework: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      kind: {
+                        type: 'string',
+                        enum: ['LESSON', 'QUIZ', 'ROLEPLAY', 'GAME', 'UNKNOWN_WORDS', 'PRACTICE'],
+                      },
+                      title: { type: 'string' },
+                      refId: { type: 'string' },
+                      instructions: { type: 'string' },
+                    },
+                    required: ['kind', 'title', 'instructions'],
+                  },
+                },
+              },
+              required: ['summaryEn', 'summaryAr', 'keyTakeaways', 'suggestedHomework'],
+            },
+          },
+          store: false,
+        }),
+      );
+
+      const parsed = extractJsonPayload<Record<string, unknown>>(interaction.output_text || '');
+      if (!parsed) {
+        res.status(502).json({ code: 'INVALID_AI_OUTPUT', error: 'AI returned an unreadable recap. Please try again.' });
+        return;
+      }
+      const validated = validateAiRecapResponse(parsed, {
+        lessonIds: new Set(lessons.map((x) => x.id)),
+        quizIds: new Set(quizzes.map((x) => x.id)),
+        roleplayIds: new Set(roleplays.map((x) => x.id)),
+        gameIds: new Set(games.map((x) => x.id)),
+      });
+      res.json(validated);
     } catch (err: any) {
       const mapped = mapGeminiErrorResponse(err);
       res.status(mapped.httpStatus).json({ code: mapped.code, error: mapped.message });

@@ -691,6 +691,7 @@ const VALID_APP_ROUTES = new Set<AppRoute>([
   'speaking',
   'dictionary',
   'tutor',
+  'docs',
   'owner_visits',
 ]);
 
@@ -726,6 +727,15 @@ export function resolveInitialRouteFromSearch(
     rawSearchLower.includes('__visitors')
   ) {
     return { route: 'owner_visits', autostart: false };
+  }
+
+  const matchesDocsPath = (candidate: string) =>
+    candidate === '/docs' ||
+    candidate === 'docs' ||
+    candidate.endsWith('/docs');
+
+  if (matchesDocsPath(normalizedPath) || matchesDocsPath(normalizedHash)) {
+    return { route: 'docs', autostart: false };
   }
 
   const params = new URLSearchParams(search);

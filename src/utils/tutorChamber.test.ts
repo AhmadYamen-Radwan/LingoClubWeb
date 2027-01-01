@@ -42,6 +42,7 @@ import {
   removeRoleplayQueueEntry,
   reorderRoleplayQueue,
   rotateRoleplayCast,
+  resolvePendingJoinCode,
   sanitizeBoardImageUrl,
   sanitizeBoardStroke,
   sanitizeBuiltInQuizDraft,
@@ -87,6 +88,9 @@ test('join code generation, normalization, validation, and invite URLs work reli
   assert.equal(url, 'https://lingoclub.app/?view=tutor&join=AB12CD');
   assert.equal(extractJoinCodeFromSearch('?view=tutor&join=ab12cd'), 'AB12CD');
   assert.equal(extractJoinCodeFromSearch('?view=tutor&join=bad'), null);
+  assert.equal(resolvePendingJoinCode('?view=tutor&join=xy99ab', 'ZZ11QQ'), 'XY99AB');
+  assert.equal(resolvePendingJoinCode('?view=tutor', 'zz-11qq'), 'ZZ11QQ');
+  assert.equal(resolvePendingJoinCode('', 'bad'), null);
 });
 
 test('resource URL sanitization rejects unsafe schemes', () => {

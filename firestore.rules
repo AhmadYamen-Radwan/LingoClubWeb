@@ -203,6 +203,8 @@ service cloud.firestore {
              (!('boardVisible' in data) || data.boardVisible is bool) &&
              (!('spotlightItemId' in data) || (data.spotlightItemId is string && data.spotlightItemId.size() <= 128)) &&
              (!('playlistItems' in data) || (data.playlistItems is list && data.playlistItems.size() <= 40)) &&
+             (!('afterClassSummary' in data) || (data.afterClassSummary is string && data.afterClassSummary.size() <= 1200)) &&
+             (!('homeworkItems' in data) || (data.homeworkItems is list && data.homeworkItems.size() <= 8)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -1267,19 +1269,24 @@ service cloud.firestore {
                          request.resource.data.hostUid == request.auth.uid &&
                          request.resource.data.status == 'ACTIVE' &&
                          request.resource.data.keys().hasAll(['chamberId', 'hostUid', 'hostName', 'title', 'status', 'sharedNotes', 'boardSnapshotJson', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'startedAtMs', 'endedAtMs', 'createdAt', 'updatedAt']) &&
-                         request.resource.data.keys().hasOnly(['chamberId', 'hostUid', 'hostName', 'title', 'status', 'sharedNotes', 'boardSnapshotJson', 'boardVisible', 'playlistItems', 'spotlightItemId', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'startedAtMs', 'endedAtMs', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'hostUid', 'hostName', 'title', 'status', 'sharedNotes', 'boardSnapshotJson', 'boardVisible', 'playlistItems', 'spotlightItemId', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'startedAtMs', 'endedAtMs', 'afterClassSummary', 'homeworkItems', 'createdAt', 'updatedAt']) &&
                          isValidTutorLiveSession(request.resource.data, chamberId) &&
                          isTutorChamberManager(chamberId);
 
         allow update: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(sessionId) &&
                          isValidTutorLiveSession(request.resource.data, chamberId) &&
                          isTutorChamberManager(chamberId) &&
-                         resource.data.status != 'ENDED' &&
                          request.resource.data.chamberId == resource.data.chamberId &&
                          request.resource.data.hostUid == resource.data.hostUid &&
                          request.resource.data.startedAtMs == resource.data.startedAtMs &&
                          request.resource.data.createdAt == resource.data.createdAt &&
-                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'status', 'sharedNotes', 'boardSnapshotJson', 'boardVisible', 'playlistItems', 'spotlightItemId', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'endedAtMs', 'updatedAt']);
+                         (
+                           (resource.data.status != 'ENDED' &&
+                             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'status', 'sharedNotes', 'boardSnapshotJson', 'boardVisible', 'playlistItems', 'spotlightItemId', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'endedAtMs', 'afterClassSummary', 'homeworkItems', 'updatedAt'])) ||
+                           (resource.data.status == 'ENDED' &&
+                             request.resource.data.status == 'ENDED' &&
+                             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['afterClassSummary', 'homeworkItems', 'updatedAt']))
+                         );
 
         allow delete: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(sessionId) && isTutorChamberOwner(chamberId);
       }

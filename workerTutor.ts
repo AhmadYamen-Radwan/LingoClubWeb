@@ -404,13 +404,18 @@ async function verifyChamberAccessViaFirestore(
     if (enrollSettled.status !== 'fulfilled') {
       return { authorized: false, role: 'STUDENT', displayName: user.name, reason: 'auth_check_failed' };
     }
+    const chamberTransientFailure =
+      chamberSettled.status !== 'fulfilled' ||
+      (chamberSettled.value.status >= 500 || chamberSettled.value.status === 429);
     const enrollRes = enrollSettled.value;
     if (!enrollRes.ok) {
       const reason =
-        enrollRes.status === 403 || enrollRes.status === 404
-          ? 'not_enrolled'
-          : enrollRes.status === 401
+        enrollRes.status === 401
           ? 'unauthorized'
+          : enrollRes.status >= 500 || enrollRes.status === 429 || chamberTransientFailure
+          ? 'auth_check_failed'
+          : enrollRes.status === 403 || enrollRes.status === 404
+          ? 'not_enrolled'
           : 'chamber_unavailable';
       return {
         authorized: false,
@@ -1002,11 +1007,42 @@ export class TutorRoomDO {
 
       const access = await verifyChamberAccessViaFirestore(cfg, idToken, user, chamberId);
       if (!access.authorized) {
-        this.sendError(ws, 'FORBIDDEN', 'Only approved chamber members can join this live session.');
+        const code =
+          access.reason === 'unauthorized'
+            ? 'UNAUTHORIZED'
+            : access.reason === 'auth_check_failed'
+            ? 'AUTH_CHECK_FAILED'
+            : access.reason === 'pending_approval'
+            ? 'PENDING_APPROVAL'
+            : access.reason === 'chamber_unavailable'
+            ? 'NOT_FOUND'
+            : 'FORBIDDEN';
+        const message =
+          code === 'UNAUTHORIZED'
+            ? 'Your sign-in session expired. Please sign in again.'
+            : code === 'AUTH_CHECK_FAILED'
+            ? 'Could not verify classroom access right now. Please retry.'
+            : code === 'PENDING_APPROVAL'
+            ? 'Your join request is still waiting for tutor approval.'
+            : code === 'NOT_FOUND'
+            ? 'This classroom could not be found or may have been removed.'
+            : 'Only approved chamber members can join this live session.';
+        this.sendError(ws, code, message);
         return;
       }
 
       const room = await this.loadRoom(chamberId, sessionId);
+      for (const existingWs of this.ctx.getWebSockets()) {
+        if (existingWs === ws) continue;
+        const em = this.getMeta(existingWs);
+        if (em && em.uid === user.uid) {
+          try {
+            existingWs.close(4000, 'replaced');
+          } catch {
+            // ignore stale socket close failure
+          }
+        }
+      }
       const attachment: SocketAttachment = {
         chamberId,
         sessionId,
@@ -1047,6 +1083,15 @@ export class TutorRoomDO {
     const room = await this.loadRoom(meta.chamberId, meta.sessionId);
     const manager = isManagerRole(meta.role);
     const canWrite = manager || room.studentCanWrite || room.allowedWriters.includes(meta.uid);
+
+    if (type === 'ping') {
+      try {
+        ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
+      } catch {
+        // ignore
+      }
+      return;
+    }
 
     if (type === 'sync:request') {
       ws.send(
@@ -1375,7 +1420,12 @@ export class TutorRoomDO {
       meta.muted = nextMuted;
       meta.speaking = nextSpeaking;
       ws.serializeAttachment(meta);
-      this.broadcast({ type: 'presence:update', users: this.buildPresence(room) });
+      this.broadcast({
+        type: 'audio:speaking',
+        uid: meta.uid,
+        muted: nextMuted,
+        speaking: nextSpeaking,
+      });
       return;
     }
 
@@ -1526,6 +1576,7 @@ export class TutorRoomDO {
     }
 
     if (type === 'quiz:turn:submit' && room.liveQuiz) {
+      if (manager || room.liveQuiz.revealed) return;
       const cap = Math.max(1, Math.min(12, Math.round(Number(room.liveQuiz.currentMaxSelections) || 1)));
       const selectedIndices = sanitizeSelectedIndices(msg.selectedIndices, cap, 12);
       const nextResponses = { ...(room.liveQuiz.responses || {}) };
@@ -1965,6 +2016,14 @@ export class TutorRoomDO {
       // ignore
     }
     if (!meta || this.closed) return;
+    // Skip cleanup if another active socket already replaced this UID (multi-tab / reconnect)
+    const stillConnected = this.ctx.getWebSockets().some((other) => {
+      if (other === ws) return false;
+      if (typeof other.readyState === 'number' && other.readyState !== 1) return false;
+      const om = this.getMeta(other);
+      return Boolean(om && om.uid === meta.uid);
+    });
+    if (stillConnected) return;
     const room = await this.loadRoom(meta.chamberId, meta.sessionId);
     delete room.raisedHands[meta.uid];
     await this.saveRoom(room);

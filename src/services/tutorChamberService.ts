@@ -19,6 +19,7 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type { QuizQuestion } from '../types';
 import type {
+  AfterClassRecapDraft,
   ClassroomPlaylistItem,
   TutorChamber,
   TutorContentStatus,
@@ -28,6 +29,7 @@ import type {
   TutorGamePack,
   TutorGamePair,
   TutorGameScore,
+  TutorHomeworkItem,
   TutorJoinCodePreview,
   TutorLanguageMode,
   TutorLesson,
@@ -46,6 +48,11 @@ import type {
   TutorStudentRecordStatus,
   TutorVocabItem,
 } from '../types/tutor';
+import {
+  sanitizeAfterClassSummary,
+  sanitizeHomeworkItems,
+  validateAiRecapResponse,
+} from '../utils/afterClassHelpers';
 import {
   clampGameTimeLimit,
   isValidTutorGameKind,
@@ -213,6 +220,8 @@ function mapLiveSession(id: string, d: Record<string, any>): TutorLiveSession {
     attendeeNames: Array.isArray(d.attendeeNames) ? d.attendeeNames.map(String) : [],
     startedAtMs: Number(d.startedAtMs) || 0,
     endedAtMs: Number(d.endedAtMs) || 0,
+    afterClassSummary: sanitizeAfterClassSummary(d.afterClassSummary),
+    homeworkItems: sanitizeHomeworkItems(d.homeworkItems),
     createdAtMs: tsToMs(d.createdAt),
   };
 }
@@ -1728,6 +1737,60 @@ export async function endLiveSessionRecord(params: {
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `tutor_chambers/${params.chamberId}/live_sessions/${params.sessionId}`);
   }
+}
+
+export async function saveSessionAfterClassPlan(params: {
+  chamberId: string;
+  sessionId: string;
+  afterClassSummary: string;
+  homeworkItems: TutorHomeworkItem[];
+}): Promise<{ afterClassSummary: string; homeworkItems: TutorHomeworkItem[] }> {
+  const cleanSummary = sanitizeAfterClassSummary(params.afterClassSummary);
+  const cleanHomework = sanitizeHomeworkItems(params.homeworkItems);
+  try {
+    await updateDoc(
+      doc(db, 'tutor_chambers', params.chamberId, 'live_sessions', params.sessionId),
+      {
+        afterClassSummary: cleanSummary,
+        homeworkItems: cleanHomework,
+        updatedAt: serverTimestamp(),
+      },
+    );
+    return { afterClassSummary: cleanSummary, homeworkItems: cleanHomework };
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `tutor_chambers/${params.chamberId}/live_sessions/${params.sessionId}`,
+    );
+  }
+}
+
+export async function requestAiSessionRecap(params: {
+  sessionTitle: string;
+  sharedNotes: string;
+  languageMode: TutorLanguageMode;
+  playlistTitles?: string[];
+  lessons: Array<{ id: string; title: string }>;
+  quizzes: Array<{ id: string; title: string }>;
+  roleplays: Array<{ id: string; title: string }>;
+  games: Array<{ id: string; title: string }>;
+}): Promise<AfterClassRecapDraft> {
+  const res = await fetch('/api/ai/session-recap', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await parseJsonSafe<Record<string, unknown>>(res);
+  if (!res.ok) {
+    throw new Error(String(data?.error || 'Could not generate AI recap right now.'));
+  }
+  return validateAiRecapResponse(data, {
+    lessonIds: new Set(params.lessons.map((x) => x.id)),
+    quizIds: new Set(params.quizzes.map((x) => x.id)),
+    roleplayIds: new Set(params.roleplays.map((x) => x.id)),
+    gameIds: new Set(params.games.map((x) => x.id)),
+  });
 }
 
 export async function countMyExistingAttempts(chamberId: string, quizId: string, uid: string): Promise<number> {

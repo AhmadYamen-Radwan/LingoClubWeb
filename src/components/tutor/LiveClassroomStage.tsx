@@ -11,11 +11,16 @@ import {
   BarChart3,
   Bell,
   BellOff,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   EyeOff,
   Gamepad2,
   Hand,
   Headphones,
+  Keyboard,
+  Maximize2,
+  Minimize2,
   Mic,
   MicOff,
   Pause,
@@ -31,6 +36,7 @@ import {
   Theater,
   Timer,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type {
@@ -96,6 +102,15 @@ import {
 import { LazyWhiteboardCanvas } from './LazyWhiteboardCanvas';
 import { ChamberQuizRunnerModal } from './ChamberQuizzesTab';
 import { getQuestionMaxSelections, sanitizePlaylistItems } from '../../utils/classroomPlaylist';
+import { getAdjacentSpotlightItemId, resolveLiveStageShortcut } from '../../utils/afterClassHelpers';
+import {
+  computeWsReconnectDelayMs,
+  getActiveSpeakers,
+  getAgoraEncoderConfig,
+  mergeAudioSpeakingDelta,
+  shouldIncrementUnreadChat,
+  shouldPublishMicTrack,
+} from '../../utils/liveAudio';
 import { ClassroomChatPane, ClassroomPeoplePane } from './ClassroomSidePanels';
 import {
   ClassTimerModal,
@@ -276,25 +291,39 @@ export const LiveClassroomStage: React.FC<{
   const [mobileTab, setMobileTab] = useState<MobileTab>(
     session.boardVisible ? 'BOARD' : 'NOTES',
   );
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [lessonCardModalOpen, setLessonCardModalOpen] = useState(false);
   const [quizPickerOpen, setQuizPickerOpen] = useState(false);
   const [activeQuizModal, setActiveQuizModal] = useState<TutorQuiz | null>(null);
+  const [focusMode, setFocusMode] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [ending, setEnding] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const agoraModuleRef = useRef<IAgoraRTC | null>(null);
   const agoraClientRef = useRef<IAgoraRTCClient | null>(null);
   const localTrackRef = useRef<IMicrophoneAudioTrack | null>(null);
+  const localTrackPublishedRef = useRef(false);
+  const micOpInFlightRef = useRef<Promise<boolean> | null>(null);
+  const subscribingUidsRef = useRef<Set<string>>(new Set());
+  const subscribedUidsRef = useRef<Set<string>>(new Set());
   const mutedRef = useRef(!isManager);
   const speakingRef = useRef(false);
   const lastVoiceAtRef = useRef(0);
   const audioStatusRef = useRef<AudioStatus>('CONNECTING');
+  const canSpeakRef = useRef(isManager || Boolean(session.openMic));
+  const presenceCountRef = useRef(1);
+  const isDesktopLayoutRef = useRef(isDesktopLayout);
+  const mobileTabRef = useRef<MobileTab>(mobileTab);
   const forceTokenRefreshRef = useRef(false);
   const displayNameRef = useRef(displayName);
   const isManagerRef = useRef(isManager);
   const isArabicRef = useRef(isArabic);
   const onExitRef = useRef(onExit);
+  const onSessionEndedRecapRef = useRef(onSessionEndedRecap);
+  const sessionTitleRef = useRef(session.title);
+  const sessionStartedAtRef = useRef(session.startedAtMs);
   const toastRef = useRef(toast);
   const copyRef = useRef(copy);
   const lastReactionSentRef = useRef(0);
@@ -352,9 +381,12 @@ export const LiveClassroomStage: React.FC<{
     isManagerRef.current = isManager;
     isArabicRef.current = isArabic;
     onExitRef.current = onExit;
+    onSessionEndedRecapRef.current = onSessionEndedRecap;
+    sessionTitleRef.current = session.title;
+    sessionStartedAtRef.current = session.startedAtMs;
     toastRef.current = toast;
     copyRef.current = copy;
-  }, [displayName, isManager, isArabic, onExit, toast, copy]);
+  }, [displayName, isManager, isArabic, onExit, onSessionEndedRecap, session.title, session.startedAtMs, toast, copy]);
 
   useEffect(() => {
     audioStatusRef.current = audioStatus;
@@ -392,15 +424,27 @@ export const LiveClassroomStage: React.FC<{
     }
   }, [classTimer, timerRemainingMs, copy.timeUp, toast]);
 
+  const reactionTimersRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const timers = reactionTimersRef.current;
+    return () => {
+      for (const id of timers) window.clearTimeout(id);
+      timers.clear();
+    };
+  }, []);
+
   const spawnFloatingReaction = useCallback((reaction: ClassroomReaction) => {
     const item: FloatingReactionItem = {
       ...reaction,
       leftPct: 12 + Math.round(Math.random() * 72),
     };
     setFloatingReactions((prev) => [...prev.slice(-14), item]);
-    window.setTimeout(() => {
+    const id = window.setTimeout(() => {
+      reactionTimersRef.current.delete(id);
       setFloatingReactions((prev) => prev.filter((r) => r.id !== item.id));
     }, 2600);
+    reactionTimersRef.current.add(id);
   }, []);
 
   useEffect(() => {
@@ -411,10 +455,27 @@ export const LiveClassroomStage: React.FC<{
   const canSpeak = isManager || openMic || allowedSpeakers.includes(currentUid);
   const myPresence = presence.find((p) => p.uid === currentUid);
   const myHandRaised = Boolean(myPresence?.handRaised);
+  const activeSpeakersInfo = useMemo(() => getActiveSpeakers(presence, 3), [presence]);
   const pushedQuiz = useMemo(
     () => quizzes.find((q) => q.id === activeQuizId) || null,
     [activeQuizId, quizzes],
   );
+
+  useEffect(() => {
+    canSpeakRef.current = canSpeak;
+  }, [canSpeak]);
+
+  useEffect(() => {
+    presenceCountRef.current = Math.max(1, presence.length);
+  }, [presence.length]);
+
+  useEffect(() => {
+    isDesktopLayoutRef.current = isDesktopLayout;
+    mobileTabRef.current = mobileTab;
+    if (isDesktopLayout || mobileTab === 'CHAT') {
+      setUnreadChatCount(0);
+    }
+  }, [isDesktopLayout, mobileTab]);
 
   const sendWs = useCallback((payload: Record<string, unknown>) => {
     const ws = wsRef.current;
@@ -571,24 +632,125 @@ export const LiveClassroomStage: React.FC<{
     setAutoplayBlocked(false);
   }, []);
 
-  const setLocalMicMuted = useCallback((nextMuted: boolean, emitWs = true) => {
-    mutedRef.current = nextMuted;
-    setMuted(nextMuted);
+  const unpublishLocalMic = useCallback(async () => {
+    const client = agoraClientRef.current;
     const track = localTrackRef.current;
     if (track) {
-      void track.setMuted(nextMuted).catch(() => {});
+      await track.setMuted(true).catch(() => {});
     }
-    if (nextMuted) {
-      speakingRef.current = false;
-      lastVoiceAtRef.current = 0;
-    }
-    if (emitWs) {
-      const ws = wsRef.current;
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'audio:state', muted: nextMuted, speaking: false }));
+    if (client && track && localTrackPublishedRef.current) {
+      try {
+        await client.unpublish([track]);
+      } catch {
+        // Ignore if client already left or track was already unpublished
       }
+      localTrackPublishedRef.current = false;
     }
   }, []);
+
+  const ensureLocalMicPublished = useCallback(async (): Promise<boolean> => {
+    if (micOpInFlightRef.current) {
+      return micOpInFlightRef.current;
+    }
+    const run = async (): Promise<boolean> => {
+      const client = agoraClientRef.current;
+      const AgoraRTC = agoraModuleRef.current;
+      if (!client || !AgoraRTC) return false;
+      let track = localTrackRef.current;
+      if (!track) {
+        try {
+          track = await AgoraRTC.createMicrophoneAudioTrack({
+            encoderConfig: getAgoraEncoderConfig(isManagerRef.current, presenceCountRef.current),
+            AEC: true,
+            ANS: true,
+            AGC: true,
+          });
+        } catch {
+          setAudioStatus('LISTEN_ONLY');
+          setAudioMessage(
+            isArabicRef.current
+              ? 'لم يتم منح إذن الميكروفون — أنت الآن في وضع الاستماع.'
+              : 'Mic permission unavailable — continuing in Listen-Only mode.',
+          );
+          return false;
+        }
+        localTrackRef.current = track;
+      }
+      await track.setMuted(false).catch(() => {});
+      if (!localTrackPublishedRef.current) {
+        try {
+          await client.publish([track]);
+          localTrackPublishedRef.current = true;
+        } catch {
+          return false;
+        }
+      }
+      return true;
+    };
+    const promise = run().finally(() => {
+      micOpInFlightRef.current = null;
+    });
+    micOpInFlightRef.current = promise;
+    return promise;
+  }, []);
+
+  const setLocalMicMuted = useCallback(
+    (nextMuted: boolean, emitWs = true) => {
+      mutedRef.current = nextMuted;
+      setMuted(nextMuted);
+
+      if (nextMuted) {
+        speakingRef.current = false;
+        lastVoiceAtRef.current = 0;
+        const track = localTrackRef.current;
+        if (track) {
+          void track.setMuted(true).catch(() => {});
+        }
+        // Unpublish non-manager tracks when muted so crowded rooms drop idle upstream streams
+        if (!isManagerRef.current && shouldPublishMicTrack({
+          canSpeak: canSpeakRef.current,
+          muted: true,
+          isPublished: localTrackPublishedRef.current,
+        }) === 'UNPUBLISH') {
+          void unpublishLocalMic();
+        }
+      } else if (audioStatusRef.current === 'CONNECTED' || audioStatusRef.current === 'LISTEN_ONLY') {
+        void ensureLocalMicPublished().then((ok) => {
+          if (!ok) {
+            mutedRef.current = true;
+            setMuted(true);
+            if (emitWs) {
+              const ws = wsRef.current;
+              if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'audio:state', muted: true, speaking: false }));
+              }
+            }
+          }
+        });
+      }
+
+      if (emitWs) {
+        const ws = wsRef.current;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'audio:state', muted: nextMuted, speaking: false }));
+        }
+      }
+    },
+    [ensureLocalMicPublished, unpublishLocalMic],
+  );
+
+  // Immediately revoke & unpublish a student's mic if speaking permission is removed mid-sentence
+  useEffect(() => {
+    if (isManager || canSpeak) return;
+    if (!mutedRef.current || localTrackPublishedRef.current) {
+      mutedRef.current = true;
+      speakingRef.current = false;
+      lastVoiceAtRef.current = 0;
+      setMuted(true);
+      void unpublishLocalMic();
+      sendWs({ type: 'audio:state', muted: true, speaking: false });
+    }
+  }, [isManager, canSpeak, unpublishLocalMic, sendWs]);
 
   // WebSocket real-time relay for notes, whiteboard strokes, hands, presence, and chat
   useEffect(() => {
@@ -597,6 +759,7 @@ export const LiveClassroomStage: React.FC<{
     let reconnectAttempt = 0;
     let authRetryUsed = false;
     let reconnectTimer: number | null = null;
+    let heartbeatTimer: number | null = null;
 
     setWsStatus('CONNECTING');
     setWsError('');
@@ -725,6 +888,19 @@ export const LiveClassroomStage: React.FC<{
             toastRef.current(
               message || formatTutorChamberError({ code, message }, isArabicRef.current),
               'error',
+            );
+          } else if (t === 'pong') {
+            return;
+          } else if (t === 'audio:speaking' && typeof msg.uid === 'string') {
+            const deltaUid = String(msg.uid);
+            const deltaMuted = Boolean(msg.muted);
+            const deltaSpeaking = !deltaMuted && Boolean(msg.speaking);
+            setPresence((prev) =>
+              mergeAudioSpeakingDelta(prev, {
+                uid: deltaUid,
+                muted: deltaMuted,
+                speaking: deltaSpeaking,
+              }),
             );
           } else if (t === 'presence:update') {
             if (Array.isArray(msg.users)) {
@@ -856,7 +1032,33 @@ export const LiveClassroomStage: React.FC<{
           } else if (t === 'chat:message' && msg.entry) {
             const entry = msg.entry as ClassroomChatEntry;
             setChat((prev) => (prev.some((c) => c.id === entry.id) ? prev : [...prev.slice(-99), entry]));
+            if (
+              shouldIncrementUnreadChat({
+                senderUid: entry.senderUid,
+                currentUid,
+                isDesktopLayout: isDesktopLayoutRef.current,
+                mobileTab: mobileTabRef.current,
+              })
+            ) {
+              setUnreadChatCount((c) => Math.min(99, c + 1));
+            }
           } else if (t === 'session:ended') {
+            if (!isManagerRef.current && onSessionEndedRecapRef.current) {
+              const st = latestStateRef.current;
+              const endedAtMs = Date.now();
+              onSessionEndedRecapRef.current({
+                sessionId: session.id,
+                title: sessionTitleRef.current,
+                startedAtMs: sessionStartedAtRef.current || endedAtMs,
+                endedAtMs,
+                sharedNotes: st.sharedNotes,
+                boardStrokeCount: st.strokes.length,
+                attendeeNames: Array.from(attendeesRef.current),
+                updatedStudentCount: 0,
+                updatedStudentNames: [],
+                isStudentView: true,
+              });
+            }
             toastRef.current(
               isArabicRef.current ? 'أنهى المعلم الجلسة المباشرة.' : 'The tutor ended the live session.',
               'info',
@@ -865,10 +1067,21 @@ export const LiveClassroomStage: React.FC<{
           }
         };
 
-        ws.onclose = () => {
+        ws.onclose = (ev) => {
           if (cancelled || fatalError) return;
+          if (ev.code === 4000) {
+            // Replaced by a newer tab/connection for this same account
+            setWsStatus('ERROR');
+            setWsError(
+              isArabicRef.current
+                ? 'تم فتح هذه الجلسة في نافذة أخرى.'
+                : 'This classroom session was opened in another tab.',
+            );
+            fatalError = true;
+            return;
+          }
           setWsStatus('RECONNECTING');
-          const delay = Math.min(5000, 750 * Math.pow(1.5, reconnectAttempt));
+          const delay = computeWsReconnectDelayMs(reconnectAttempt, Math.random());
           reconnectAttempt += 1;
           reconnectTimer = window.setTimeout(() => void connect(), delay);
         };
@@ -880,10 +1093,38 @@ export const LiveClassroomStage: React.FC<{
       }
     };
 
+    heartbeatTimer = window.setInterval(() => {
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'ping' }));
+      }
+    }, 25_000);
+
+    const handleOnlineOrVisible = () => {
+      if (cancelled || fatalError) return;
+      if (document.visibilityState === 'hidden') return;
+      const ws = wsRef.current;
+      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+        if (reconnectTimer) {
+          window.clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        reconnectAttempt = 0;
+        void connect();
+      } else if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'sync:request' }));
+      }
+    };
+
+    window.addEventListener('online', handleOnlineOrVisible);
+    document.addEventListener('visibilitychange', handleOnlineOrVisible);
     void connect();
 
     return () => {
       cancelled = true;
+      window.removeEventListener('online', handleOnlineOrVisible);
+      document.removeEventListener('visibilitychange', handleOnlineOrVisible);
+      if (heartbeatTimer) window.clearInterval(heartbeatTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       try {
         wsRef.current?.close();
@@ -899,12 +1140,20 @@ export const LiveClassroomStage: React.FC<{
     let cancelled = false;
     let levelPollTimer: number | null = null;
     let statsPollTimer: number | null = null;
+    const subscribingUids = subscribingUidsRef.current;
+    const subscribedUids = subscribedUidsRef.current;
 
-    const subscribeAndPlay = async (client: IAgoraRTCClient, user: IAgoraRTCRemoteUser) => {
+    const subscribeAndPlay = async (client: IAgoraRTCClient, user: IAgoraRTCRemoteUser, attempt = 0) => {
       if (cancelled) return;
+      const uidKey = String(user.uid);
+      if (subscribingUidsRef.current.has(uidKey) || subscribedUidsRef.current.has(uidKey)) {
+        return;
+      }
+      subscribingUidsRef.current.add(uidKey);
       try {
         await client.subscribe(user, 'audio');
         if (cancelled) return;
+        subscribedUidsRef.current.add(uidKey);
         user.audioTrack?.setVolume(100);
         try {
           user.audioTrack?.play();
@@ -912,7 +1161,19 @@ export const LiveClassroomStage: React.FC<{
           if (!cancelled) setAutoplayBlocked(true);
         }
       } catch {
-        // Remote user may have left or unpublished before subscribe finished
+        // Retry transient subscribe race briefly when many students join/publish at once
+        if (!cancelled && attempt < 2 && client.remoteUsers.some((u) => String(u.uid) === uidKey && u.hasAudio)) {
+          subscribingUidsRef.current.delete(uidKey);
+          window.setTimeout(() => {
+            const latest = client.remoteUsers.find((u) => String(u.uid) === uidKey);
+            if (!cancelled && latest && latest.hasAudio) {
+              void subscribeAndPlay(client, latest, attempt + 1);
+            }
+          }, 400 * (attempt + 1));
+          return;
+        }
+      } finally {
+        subscribingUidsRef.current.delete(uidKey);
       }
     };
 
@@ -920,6 +1181,9 @@ export const LiveClassroomStage: React.FC<{
       setAudioStatus('CONNECTING');
       setAudioMessage('');
       setAutoplayBlocked(false);
+      subscribingUidsRef.current.clear();
+      subscribedUidsRef.current.clear();
+      localTrackPublishedRef.current = false;
       try {
         // Fetch audio join token and load Agora SDK in parallel to minimize voice startup latency
         const [res, agoraModule] = await Promise.all([
@@ -970,6 +1234,9 @@ export const LiveClassroomStage: React.FC<{
 
         client.on('user-unpublished', (user, mediaType) => {
           if (cancelled || mediaType !== 'audio') return;
+          const uidKey = String(user.uid);
+          subscribedUidsRef.current.delete(uidKey);
+          subscribingUidsRef.current.delete(uidKey);
           try {
             user.audioTrack?.stop();
           } catch {
@@ -977,9 +1244,44 @@ export const LiveClassroomStage: React.FC<{
           }
         });
 
+        client.on('user-left', (user) => {
+          const uidKey = String(user.uid);
+          subscribedUidsRef.current.delete(uidKey);
+          subscribingUidsRef.current.delete(uidKey);
+          try {
+            user.audioTrack?.stop();
+          } catch {
+            // ignore
+          }
+        });
+
+        const renewAudioToken = async () => {
+          if (cancelled) return;
+          try {
+            const refreshed = await fetchAudioJoinToken({ chamberId: chamber.id, sessionId: session.id });
+            if (!cancelled && refreshed.token) {
+              await client.renewToken(refreshed.token);
+            }
+          } catch {
+            // Token refresh failure will trigger reconnect if session expires
+          }
+        };
+
+        client.on('token-privilege-will-expire', () => {
+          void renewAudioToken();
+        });
+        client.on('token-privilege-did-expire', () => {
+          void renewAudioToken();
+        });
+
         client.on('connection-state-change', (curState, _prevState, reason) => {
           if (cancelled) return;
-          if (curState === 'DISCONNECTED' && reason && reason !== 'LEAVE') {
+          if (curState === 'RECONNECTING') {
+            setAudioStatus('CONNECTING');
+          } else if (curState === 'CONNECTED') {
+            setAudioStatus('CONNECTED');
+            setAudioMessage('');
+          } else if (curState === 'DISCONNECTED' && reason && reason !== 'LEAVE') {
             setAudioStatus('ERROR');
             setAudioMessage(
               isArabicRef.current
@@ -997,19 +1299,23 @@ export const LiveClassroomStage: React.FC<{
           };
         });
 
-        // Join the channel and capture the local mic concurrently for faster voice readiness
+        // Managers capture mic concurrently; students join as zero-upload listeners first
+        // so 20+ muted students never flood Agora SFU with idle upstream audio tracks.
         const joinPromise = client.join(
           res.appId,
           res.channelName,
           res.token ?? null,
           res.uid || currentUid,
         );
-        const micPromise = AgoraRTC.createMicrophoneAudioTrack({
-          encoderConfig: 'speech_standard',
-          AEC: true,
-          ANS: true,
-          AGC: true,
-        }).catch(() => null);
+        const shouldCaptureOnJoin = isManagerRef.current && !mutedRef.current;
+        const micPromise = shouldCaptureOnJoin
+          ? AgoraRTC.createMicrophoneAudioTrack({
+              encoderConfig: getAgoraEncoderConfig(isManagerRef.current, presenceCountRef.current),
+              AEC: true,
+              ANS: true,
+              AGC: true,
+            }).catch(() => null)
+          : Promise.resolve(null);
 
         const [, micTrack] = await Promise.all([joinPromise, micPromise]);
         if (cancelled) {
@@ -1028,8 +1334,22 @@ export const LiveClassroomStage: React.FC<{
           }
         }
 
-        if (!micTrack) {
-          // Graceful Listen-Only fallback when mic permission is denied or unavailable
+        if (micTrack) {
+          localTrackRef.current = micTrack;
+          await micTrack.setMuted(mutedRef.current).catch(() => {});
+          if (!mutedRef.current) {
+            await client.publish([micTrack]);
+            localTrackPublishedRef.current = true;
+          }
+          if (cancelled) {
+            micTrack.stop();
+            micTrack.close();
+            localTrackPublishedRef.current = false;
+            await client.leave().catch(() => {});
+            return;
+          }
+        } else if (shouldCaptureOnJoin) {
+          // Graceful Listen-Only fallback when manager mic permission is denied or unavailable
           setAudioStatus('LISTEN_ONLY');
           setMuted(true);
           mutedRef.current = true;
@@ -1042,23 +1362,19 @@ export const LiveClassroomStage: React.FC<{
           return;
         }
 
-        localTrackRef.current = micTrack;
-        const shouldMute = mutedRef.current;
-        if (shouldMute) {
-          await micTrack.setMuted(true).catch(() => {});
-        }
-        await client.publish([micTrack]);
-        if (cancelled) {
-          micTrack.stop();
-          micTrack.close();
-          await client.leave().catch(() => {});
-          return;
-        }
-
-        // Fast local volume polling (~160ms) replaces Agora's 2s fixed volume-indicator delay
+        // Fast local volume polling (~160ms) only runs while local track is actually unmuted & published
         levelPollTimer = window.setInterval(() => {
-          if (cancelled || localTrackRef.current !== micTrack) return;
-          const level = mutedRef.current ? 0 : micTrack.getVolumeLevel();
+          if (cancelled) return;
+          const activeTrack = localTrackRef.current;
+          if (!activeTrack || mutedRef.current || !localTrackPublishedRef.current) {
+            if (speakingRef.current) {
+              speakingRef.current = false;
+              lastVoiceAtRef.current = 0;
+              sendWs({ type: 'audio:state', muted: mutedRef.current, speaking: false });
+            }
+            return;
+          }
+          const level = activeTrack.getVolumeLevel();
           const next = evaluateSpeakingTransition({
             muted: mutedRef.current,
             level,
@@ -1074,8 +1390,8 @@ export const LiveClassroomStage: React.FC<{
         }, SPEAKING_SAMPLE_INTERVAL_MS);
 
         setAudioStatus('CONNECTED');
-        setMuted(shouldMute);
-        sendWs({ type: 'audio:state', muted: shouldMute, speaking: false });
+        setMuted(mutedRef.current);
+        sendWs({ type: 'audio:state', muted: mutedRef.current, speaking: false });
 
         // Sample real Agora network stats every 2s for header audio diagnostics
         statsPollTimer = window.setInterval(() => {
@@ -1112,6 +1428,9 @@ export const LiveClassroomStage: React.FC<{
 
     return () => {
       cancelled = true;
+      subscribingUids.clear();
+      subscribedUids.clear();
+      localTrackPublishedRef.current = false;
       if (levelPollTimer) window.clearInterval(levelPollTimer);
       if (statsPollTimer) window.clearInterval(statsPollTimer);
       const agora = agoraModuleRef.current;
@@ -1432,6 +1751,93 @@ export const LiveClassroomStage: React.FC<{
     setTimerModalOpen(false);
   };
 
+  const handleMuteAllMics = useCallback(() => {
+    if (!isManager) return;
+    sendWs({ type: 'mute:all' });
+    toast(isArabic ? 'تم كتم جميع المايكات.' : 'Muted all student microphones.', 'info');
+  }, [isManager, sendWs, toast, isArabic]);
+
+  const handleStepSpotlight = useCallback(
+    (direction: 'PREV' | 'NEXT') => {
+      if (!isManager || playlistItems.length === 0) return;
+      const nextId = getAdjacentSpotlightItemId(playlistItems, spotlightItemId, direction);
+      if (!nextId) return;
+      setSpotlightItemId(nextId);
+      dirtyRef.current = true;
+      sendWs({ type: 'playlist:spotlight', itemId: nextId });
+    },
+    [isManager, playlistItems, spotlightItemId, sendWs],
+  );
+
+  // Fast single-key keyboard shortcuts for live teaching (guarded against inputs & open modals)
+  useEffect(() => {
+    const isTypingTarget = (el: EventTarget | null) => {
+      if (!(el instanceof HTMLElement)) return false;
+      const tag = el.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      const hasOpenModal = Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
+      const action = resolveLiveStageShortcut({
+        key: e.key,
+        altKey: e.altKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        isTyping: isTypingTarget(e.target),
+        hasOpenModal: hasOpenModal && !shortcutsOpen,
+        isManager,
+        focusMode,
+      });
+      if (!action) return;
+      if (action === 'OPEN_SHORTCUTS') {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
+      if (shortcutsOpen) return;
+      if (action === 'TOGGLE_MUTE') {
+        e.preventDefault();
+        handleToggleMute();
+      } else if (action === 'TOGGLE_FOCUS') {
+        e.preventDefault();
+        setFocusMode((prev) => !prev);
+      } else if (action === 'EXIT_FOCUS') {
+        e.preventDefault();
+        setFocusMode(false);
+      } else if (action === 'TOGGLE_BOARD') {
+        e.preventDefault();
+        const next = !boardVisible;
+        setBoardVisible(next);
+        if (next) setDesktopSurface('SPLIT');
+        dirtyRef.current = true;
+        sendWs({ type: 'board:visibility', visible: next });
+      } else if (action === 'OPEN_POLL') {
+        e.preventDefault();
+        setPollModalOpen(true);
+      } else if (action === 'OPEN_TIMER') {
+        e.preventDefault();
+        setTimerModalOpen(true);
+      } else if (action === 'OPEN_QUIZ') {
+        e.preventDefault();
+        setQuizPickerOpen(true);
+      } else if (action === 'OPEN_ROLEPLAY') {
+        e.preventDefault();
+        setRoleplayPickerOpen(true);
+      } else if (action === 'OPEN_GAME') {
+        e.preventDefault();
+        setGamePickerOpen(true);
+      } else if (action === 'SPOTLIGHT_PREV') {
+        e.preventDefault();
+        handleStepSpotlight('PREV');
+      } else if (action === 'SPOTLIGHT_NEXT') {
+        e.preventDefault();
+        handleStepSpotlight('NEXT');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const pollTally = useMemo(() => (activePoll ? computePollTally(activePoll) : null), [activePoll]);
   const myPollVote = activePoll?.votes?.[currentUid] || '';
 
@@ -1613,7 +2019,12 @@ export const LiveClassroomStage: React.FC<{
   );
 
   return (
-    <div className="stack-md" dir={isArabic ? 'rtl' : 'ltr'} data-testid="live-classroom-stage">
+    <div
+      className={`stack-md${focusMode ? ' tutor-stage-focus' : ''}`}
+      dir={isArabic ? 'rtl' : 'ltr'}
+      data-testid="live-classroom-stage"
+      data-focus-mode={focusMode ? 'true' : 'false'}
+    >
       {/* Two-Tier Sticky Classroom Header */}
       <div className="card tutor-stage-header">
         {/* Tier 1: Identity, Timer & Exit */}
@@ -1828,8 +2239,79 @@ export const LiveClassroomStage: React.FC<{
                 <button
                   type="button"
                   className="btn btn-outline"
+                  aria-label={copy.muteAll}
+                  title={copy.muteAll}
+                  data-testid="tutor-stage-mute-all-btn"
+                  onClick={handleMuteAllMics}
+                >
+                  <VolumeX size={15} />
+                  <span className="hide-mobile">{copy.muteAll}</span>
+                </button>
+                <button
+                  type="button"
+                  className={openMic ? 'btn btn-primary' : 'btn btn-outline'}
+                  aria-pressed={openMic}
+                  aria-label={copy.openMicMode}
+                  title={copy.openMicMode}
+                  data-testid="tutor-stage-open-mic-btn"
+                  onClick={() => {
+                    const next = !openMic;
+                    setOpenMic(next);
+                    dirtyRef.current = true;
+                    sendWs({ type: 'openMic:toggle', enabled: next });
+                  }}
+                >
+                  <Mic size={15} />
+                  <span className="hide-mobile">{openMic ? (isArabic ? 'مايك مفتوح' : 'Open Mic') : (isArabic ? 'برفع اليد' : 'Hands Only')}</span>
+                </button>
+                <button
+                  type="button"
+                  className={studentCanWrite ? 'btn btn-primary' : 'btn btn-outline'}
+                  aria-pressed={studentCanWrite}
+                  aria-label={copy.allowStudentsWrite}
+                  title={copy.allowStudentsWrite}
+                  data-testid="tutor-stage-write-toggle-btn"
+                  onClick={() => {
+                    const next = !studentCanWrite;
+                    setStudentCanWrite(next);
+                    dirtyRef.current = true;
+                    sendWs({ type: 'studentWrite:toggle', enabled: next });
+                  }}
+                >
+                  <PenTool size={15} />
+                  <span className="hide-mobile">{studentCanWrite ? (isArabic ? 'الكتابة مفعّلة' : 'Write On') : (isArabic ? 'الكتابة مقفلة' : 'Write Off')}</span>
+                </button>
+                {playlistItems.length > 1 ? (
+                  <div className="row" style={{ gap: 2, flexShrink: 0 }} role="group" aria-label={isArabic ? 'التنقل في قائمة الدرس' : 'Step playlist spotlight'}>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ paddingInline: 8 }}
+                      aria-label={isArabic ? 'العنصر السابق' : 'Previous playlist item'}
+                      title={isArabic ? 'العنصر السابق (Alt+←)' : 'Previous item (Alt+←)'}
+                      data-testid="tutor-spotlight-prev-btn"
+                      onClick={() => handleStepSpotlight('PREV')}
+                    >
+                      {isArabic ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ paddingInline: 8 }}
+                      aria-label={isArabic ? 'العنصر التالي' : 'Next playlist item'}
+                      title={isArabic ? 'العنصر التالي (Alt+→)' : 'Next item (Alt+→)'}
+                      data-testid="tutor-spotlight-next-btn"
+                      onClick={() => handleStepSpotlight('NEXT')}
+                    >
+                      {isArabic ? <ChevronLeft size={15} /> : <ChevronRight size={15} />}
+                    </button>
+                  </div>
+                ) : null}
+                <button
+                  type="button"
+                  className="btn btn-outline"
                   aria-label={copy.quickPoll}
-                  title={copy.quickPoll}
+                  title={`${copy.quickPoll} (P)`}
                   data-testid="tutor-open-poll-btn"
                   onClick={() => setPollModalOpen(true)}
                 >
@@ -1895,14 +2377,61 @@ export const LiveClassroomStage: React.FC<{
                   <Gamepad2 size={15} />
                   <span className="hide-mobile">{copy.tabs.games}</span>
                 </button>
-                <button type="button" className="btn btn-outline" aria-label={copy.pushQuiz} title={copy.pushQuiz} onClick={() => setQuizPickerOpen(true)}>
+                <button type="button" className="btn btn-outline" aria-label={copy.pushQuiz} title={`${copy.pushQuiz} (Q)`} onClick={() => setQuizPickerOpen(true)}>
                   <Send size={15} />
                   <span className="hide-mobile">{copy.pushQuiz}</span>
                 </button>
               </>
             )}
+            <button
+              type="button"
+              className={focusMode ? 'btn btn-primary' : 'btn btn-outline'}
+              aria-pressed={focusMode}
+              aria-label={focusMode ? (isArabic ? 'إنهاء وضع التركيز' : 'Exit Focus Mode') : (isArabic ? 'وضع التركيز' : 'Focus Mode')}
+              title={focusMode ? (isArabic ? 'إنهاء وضع التركيز (F / Esc)' : 'Exit Focus Mode (F / Esc)') : (isArabic ? 'وضع التركيز (F)' : 'Focus Mode (F)')}
+              data-testid="stage-focus-mode-btn"
+              onClick={() => setFocusMode((prev) => !prev)}
+            >
+              {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              <span className="hide-mobile">{focusMode ? (isArabic ? 'عرض كامل' : 'Focused') : (isArabic ? 'تركيز' : 'Focus')}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline hide-mobile"
+              style={{ paddingInline: 8 }}
+              aria-label={isArabic ? 'اختصارات لوحة المفاتيح' : 'Keyboard shortcuts'}
+              title={isArabic ? 'اختصارات لوحة المفاتيح (?)' : 'Keyboard shortcuts (?)'}
+              data-testid="stage-shortcuts-btn"
+              onClick={() => setShortcutsOpen(true)}
+            >
+              <Keyboard size={15} />
+            </button>
           </div>
         </div>
+
+        {/* Live Active Speakers Strip */}
+        {activeSpeakersInfo.visible.length > 0 ? (
+          <div className="lc-speaker-strip" aria-live="polite" data-testid="live-speakers-strip">
+            <span className="xs muted strong">
+              {isArabic ? 'يتحدث الآن:' : 'Speaking:'}
+            </span>
+            {activeSpeakersInfo.visible.map((sp) => (
+              <span key={sp.uid} className="lc-speaker-chip" dir="auto">
+                <span className="lc-eq-bars" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                <span>{sp.displayName}</span>
+              </span>
+            ))}
+            {activeSpeakersInfo.overflowCount > 0 ? (
+              <span className="xs muted mono tabular-nums" dir="ltr">
+                +{activeSpeakersInfo.overflowCount}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
 
         {/* Audio diagnostics popover anchored to header card so horizontal scroll never clips it */}
         {diagOpen && audioStatus === 'CONNECTED' ? (
@@ -2348,30 +2877,57 @@ export const LiveClassroomStage: React.FC<{
                 )}
               </div>
 
-              <aside className="card stack-md tutor-stage-aside">
-                {peoplePane}
-                <hr style={{ border: 'none', borderTop: '1px solid var(--outline-soft)', margin: 0 }} />
-                {chatPane}
-              </aside>
+              {!focusMode ? (
+                <aside className="card stack-md tutor-stage-aside">
+                  {peoplePane}
+                  <hr style={{ border: 'none', borderTop: '1px solid var(--outline-soft)', margin: 0 }} />
+                  {chatPane}
+                </aside>
+              ) : null}
             </div>
           ) : (
             /* Mobile Tabbed View (< 900px) */
             <div className="tutor-stage-mobile stack-sm">
               <div className="row wb-scroll-rail" style={{ gap: 6, overflowX: 'auto' }}>
                 {([
-                  ...(boardVisible ? [{ id: 'BOARD' as MobileTab, label: copy.boardView }] : []),
-                  { id: 'NOTES' as MobileTab, label: copy.notesView },
-                  { id: 'PEOPLE' as MobileTab, label: `${copy.peopleView} (${Math.max(1, presence.length)})` },
-                  { id: 'CHAT' as MobileTab, label: copy.chatView },
+                  ...(boardVisible ? [{ id: 'BOARD' as MobileTab, label: copy.boardView, badge: 0, badgeKind: '' }] : []),
+                  { id: 'NOTES' as MobileTab, label: copy.notesView, badge: 0, badgeKind: '' },
+                  {
+                    id: 'PEOPLE' as MobileTab,
+                    label: `${copy.peopleView} (${Math.max(1, presence.length)})`,
+                    badge: raisedCount,
+                    badgeKind: 'hand',
+                  },
+                  {
+                    id: 'CHAT' as MobileTab,
+                    label: copy.chatView,
+                    badge: unreadChatCount,
+                    badgeKind: 'chat',
+                  },
                 ]).map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
                     className={mobileTab === tab.id ? 'btn btn-primary' : 'btn btn-outline'}
-                    style={{ flex: '1 0 auto', minHeight: 40, fontSize: 13, whiteSpace: 'nowrap' }}
-                    onClick={() => setMobileTab(tab.id)}
+                    style={{ flex: '1 0 auto', minHeight: 40, fontSize: 13, whiteSpace: 'nowrap', gap: 6 }}
+                    onClick={() => {
+                      setMobileTab(tab.id);
+                      if (tab.id === 'CHAT') setUnreadChatCount(0);
+                    }}
                   >
-                    {tab.label}
+                    <span>{tab.label}</span>
+                    {tab.badge > 0 ? (
+                      <span
+                        className={`lc-tab-badge ${tab.badgeKind === 'hand' ? 'is-hand' : 'is-chat'}`}
+                        aria-label={
+                          tab.badgeKind === 'hand'
+                            ? `${tab.badge} raised`
+                            : `${tab.badge} unread`
+                        }
+                      >
+                        <bdi dir="ltr" className="mono tabular-nums">{tab.badge}</bdi>
+                      </span>
+                    ) : null}
                   </button>
                 ))}
               </div>
@@ -2558,6 +3114,65 @@ export const LiveClassroomStage: React.FC<{
                     onClose={() => setUnknownWordsOpen(false)}
                   />
                 </Suspense>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {shortcutsOpen
+        ? createPortal(
+            <div
+              className="modal-root"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="stage-shortcuts-title"
+              dir={isArabic ? 'rtl' : 'ltr'}
+              data-testid="stage-shortcuts-modal"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setShortcutsOpen(false);
+              }}
+            >
+              <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 420 }}>
+                <div className="row-between" style={{ gap: 8 }}>
+                  <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                    <Keyboard size={18} style={{ color: 'var(--primary)' }} />
+                    <h2 id="stage-shortcuts-title" className="card-title" style={{ margin: 0 }}>
+                      {isArabic ? 'اختصارات الغرفة المباشرة' : 'Live Stage Shortcuts'}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    aria-label={isArabic ? 'إغلاق' : 'Close'}
+                    onClick={() => setShortcutsOpen(false)}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+                <div className="stack-xs" style={{ gap: 8 }}>
+                  {[
+                    { key: 'M', label: isArabic ? 'كتم / تشغيل المايك' : 'Mute / unmute mic' },
+                    { key: 'F', label: isArabic ? 'تبديل وضع التركيز' : 'Toggle focus mode' },
+                    { key: '?', label: isArabic ? 'فتح هذه القائمة' : 'Show / hide shortcuts' },
+                    ...(isManager
+                      ? [
+                          { key: 'B', label: isArabic ? 'إظهار / إخفاء السبورة' : 'Show / hide whiteboard' },
+                          { key: 'P', label: isArabic ? 'فتح التصويت السريع' : 'Open quick poll' },
+                          { key: 'T', label: isArabic ? 'فتح المؤقت' : 'Open class timer' },
+                          { key: 'Q', label: isArabic ? 'إرسال اختبار مباشر' : 'Open quiz picker' },
+                          { key: 'R', label: isArabic ? 'بدء تمثيل الأدوار' : 'Open roleplay picker' },
+                          { key: 'G', label: isArabic ? 'بدء لعبة جماعية' : 'Open live game picker' },
+                          { key: 'Alt+←/→', label: isArabic ? 'التنقل في عناصر الدرس' : 'Step playlist spotlight' },
+                        ]
+                      : []),
+                  ].map((row) => (
+                    <div key={row.key} className="row-between" style={{ gap: 12 }}>
+                      <span className="small">{row.label}</span>
+                      <kbd className="tutor-stage-kbd mono" dir="ltr">{row.key}</kbd>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>,
             document.body,

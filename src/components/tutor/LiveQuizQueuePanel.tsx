@@ -50,7 +50,7 @@ export const LiveQuizQueuePanel: React.FC<{
     ? getQuestionMaxSelections(currentQuestion)
     : Math.max(1, Number(state.currentMaxSelections) || 1);
   const correctIndices = currentQuestion ? getQuestionCorrectIndices(currentQuestion) : [];
-  const allResponses = state.responses || {};
+  const allResponses = useMemo(() => state.responses || {}, [state.responses]);
   const myServerResponse = currentUid ? allResponses[currentUid] : undefined;
   const responseList = useMemo(
     () =>
@@ -60,10 +60,23 @@ export const LiveQuizQueuePanel: React.FC<{
     [allResponses],
   );
   const canSeeOthers = isManager || Boolean(state.shareStudentAnswers);
+  const lastQuestionIdxRef = React.useRef<number>(state.questionIndex);
+  const serverSelectedKey = (myServerResponse?.selectedIndices || []).join(',');
 
   useEffect(() => {
-    setLocalDraft(myServerResponse?.selectedIndices || []);
-  }, [state.questionIndex, myServerResponse?.selectedIndices]);
+    if (lastQuestionIdxRef.current !== state.questionIndex) {
+      lastQuestionIdxRef.current = state.questionIndex;
+      setLocalDraft(myServerResponse?.selectedIndices || []);
+      return;
+    }
+    // Only sync from server when there is a real saved response and the local draft is empty
+    // so rapid multi-select clicks before the WS echo arrives are never clobbered.
+    setLocalDraft((prev) =>
+      prev.length === 0 && myServerResponse?.selectedIndices?.length
+        ? myServerResponse.selectedIndices
+        : prev,
+    );
+  }, [state.questionIndex, serverSelectedKey, myServerResponse?.selectedIndices]);
 
   const voteCounts = useMemo(() => {
     const counts = new Map<number, number>();
@@ -84,7 +97,7 @@ export const LiveQuizQueuePanel: React.FC<{
   const atCap = maxSel > 1 && localDraft.length >= maxSel;
 
   const handleOptionToggle = (idx: number) => {
-    if (isManager && !currentUid) return;
+    if (isManager || state.revealed) return;
     const { next } = toggleMultiSelectOption(localDraft, idx, maxSel);
     setLocalDraft(next);
     sendWs({ type: 'quiz:turn:submit', selectedIndices: next });

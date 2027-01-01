@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,6 +13,7 @@ import {
   KeyRound,
   LogOut,
   Plus,
+  QrCode,
   Radio,
   RefreshCw,
   Sparkles,
@@ -43,11 +44,12 @@ import type {
   TutorStudentRecord,
 } from '../types/tutor';
 import {
+  PENDING_JOIN_CODE_STORAGE_KEY,
   buildChamberInviteUrl,
-  extractJoinCodeFromSearch,
   extractStudentRoleAssignments,
   formatTutorChamberError,
   isChamberManagerRole,
+  resolvePendingJoinCode,
   shouldAttachChamberContentListeners,
 } from '../utils/tutorChamber';
 import {
@@ -84,6 +86,7 @@ import {
   StartSessionModal,
 } from '../components/tutor/ChamberModals';
 import { getStudentStatusLabel } from '../components/tutor/StudentRecordModal';
+import { getLatestSessionWithNextSteps } from '../utils/afterClassHelpers';
 
 const ChamberLessonsTab = lazy(() =>
   import('../components/tutor/ChamberLessonsTab').then((m) => ({ default: m.ChamberLessonsTab })),
@@ -126,6 +129,16 @@ const LiveSessionRecapModal = lazy(() =>
     default: m.LiveSessionRecapModal,
   })),
 );
+const StudentNextStepsCard = lazy(() =>
+  import('../components/tutor/StudentNextStepsCard').then((m) => ({
+    default: m.StudentNextStepsCard,
+  })),
+);
+const ChamberQrModal = lazy(() =>
+  import('../components/tutor/ChamberQrModal').then((m) => ({
+    default: m.ChamberQrModal,
+  })),
+);
 
 const TabLoadingFallback: React.FC = () => (
   <div className="card tutor-chunk-skeleton" style={{ minHeight: 160, padding: 24 }} role="status" aria-live="polite">
@@ -136,7 +149,7 @@ const TabLoadingFallback: React.FC = () => (
 type ChamberTab = 'OVERVIEW' | 'LESSONS' | 'QUIZZES' | 'GAMES' | 'ROLEPLAYS' | 'ROSTER' | 'PROGRESS' | 'HISTORY';
 
 export const TutorChamberView: React.FC = () => {
-  const { currentUid, profile, isOfflineMode, isArabic, toast, signInWithGoogle } = useApp();
+  const { currentUid, profile, isOfflineMode, isArabic, toast, signInWithGoogle, navigate } = useApp();
   const copy = getTutorCopy(isArabic);
   const isSignedIn = Boolean(currentUid && !isOfflineMode);
 
@@ -183,14 +196,30 @@ export const TutorChamberView: React.FC = () => {
   const [quickPackRaw, setQuickPackRaw] = useState('');
   const [quickPackFileName, setQuickPackFileName] = useState('');
   const [quickPackDragging, setQuickPackDragging] = useState(false);
+  const [qrModalTarget, setQrModalTarget] = useState<{
+    chamberTitle: string;
+    joinCode: string;
+    liveSessionTitle?: string;
+  } | null>(null);
   const quickPackInputRef = React.useRef<HTMLInputElement | null>(null);
 
-  // Detect invite URL ?view=tutor&join=ABCDEF
+  // Detect invite URL ?view=tutor&join=ABCDEF and preserve across Google sign-in
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const code = extractJoinCodeFromSearch(window.location.search);
+    let stored: string | null = null;
+    try {
+      stored = window.sessionStorage.getItem(PENDING_JOIN_CODE_STORAGE_KEY);
+    } catch {
+      // Ignore storage access errors
+    }
+    const code = resolvePendingJoinCode(window.location.search, stored);
     if (code) {
       setJoinInitialCode(code);
+      try {
+        window.sessionStorage.setItem(PENDING_JOIN_CODE_STORAGE_KEY, code);
+      } catch {
+        // Ignore storage access errors
+      }
       if (isSignedIn) setJoinOpen(true);
     }
   }, [isSignedIn]);
@@ -223,6 +252,10 @@ export const TutorChamberView: React.FC = () => {
   const effectiveRole: TutorMemberRole =
     myEnrollment?.role || selectedPointer?.role || (isOwnerOfSelected ? 'TUTOR' : 'STUDENT');
   const isManager = isChamberManagerRole(effectiveRole) || isOwnerOfSelected;
+  const isManagerRef = useRef(isManager);
+  useEffect(() => {
+    isManagerRef.current = isManager;
+  }, [isManager]);
   const hasApprovedAccess = shouldAttachChamberContentListeners({
     isSignedIn,
     chamberId: selectedChamberId,
@@ -265,7 +298,7 @@ export const TutorChamberView: React.FC = () => {
       },
       (err) => {
         setChamberLoadState('ERROR');
-        setChamberSyncError(formatTutorChamberError(err, isArabic));
+        setChamberSyncError(formatTutorChamberError(err, isArabic, undefined, { isManager: isManagerRef.current }));
       },
     );
 
@@ -276,7 +309,9 @@ export const TutorChamberView: React.FC = () => {
         setMyEnrollment(enrollment);
       },
       (err) => {
-        setSubSyncError((prev) => prev || formatTutorChamberError(err, isArabic));
+        setSubSyncError((prev) =>
+          prev || formatTutorChamberError(err, isArabic, undefined, { isManager: isManagerRef.current }),
+        );
       },
     );
 
@@ -303,8 +338,11 @@ export const TutorChamberView: React.FC = () => {
       return;
     }
 
+    setSubSyncError('');
     const handleSubError = (err: unknown) => {
-      setSubSyncError((prev) => prev || formatTutorChamberError(err, isArabic));
+      setSubSyncError((prev) =>
+        prev || formatTutorChamberError(err, isArabic, undefined, { isManager }),
+      );
     };
 
     const unsubLessons = subscribeChamberLessons(selectedChamberId, isManager, setLessons, handleSubError);
@@ -575,13 +613,23 @@ export const TutorChamberView: React.FC = () => {
             </div>
           </div>
 
-          <button
-            type="button"
-            className="btn btn-primary tutor-hero-cta"
-            onClick={() => void signInWithGoogle()}
-          >
-            {copy.signInGoogleBtn}
-          </button>
+          <div className="qr-pending-cta-group">
+            {joinInitialCode ? (
+              <div className="qr-pending-banner" role="status" data-testid="tutor-pending-join-banner">
+                <QrCode size={16} aria-hidden="true" />
+                <span className="xs" style={{ fontWeight: 700 }}>
+                  {copy.qrPendingBanner(joinInitialCode)}
+                </span>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-primary tutor-hero-cta"
+              onClick={() => void signInWithGoogle()}
+            >
+              {copy.signInGoogleBtn}
+            </button>
+          </div>
         </section>
 
         <section className="tutor-cards-grid">
@@ -746,6 +794,23 @@ export const TutorChamberView: React.FC = () => {
                 onClick={() => void handleCopyInvite(activeChamber.joinCode)}
               >
                 <span>{copy.copyInviteLink}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                data-testid="tutor-detail-qr-btn"
+                aria-label={copy.showQrCode}
+                title={copy.showQrCode}
+                onClick={() =>
+                  setQrModalTarget({
+                    chamberTitle: activeChamber.title,
+                    joinCode: activeChamber.joinCode,
+                    liveSessionTitle: activeLiveSession?.title,
+                  })
+                }
+              >
+                <QrCode size={15} />
+                <span>{copy.showQrCode}</span>
               </button>
               {activeLiveSession ? (
                 <button
@@ -994,6 +1059,43 @@ export const TutorChamberView: React.FC = () => {
 
         {tab === 'OVERVIEW' ? (
           <div className="stack-md">
+            {(() => {
+              const latestNext = getLatestSessionWithNextSteps(sessions);
+              const hasNext =
+                latestNext &&
+                ((latestNext.afterClassSummary && latestNext.afterClassSummary.trim()) ||
+                  (latestNext.homeworkItems && latestNext.homeworkItems.length > 0));
+              if (!hasNext || !latestNext) return null;
+              return (
+                <Suspense fallback={null}>
+                  <StudentNextStepsCard
+                    chamberId={activeChamber.id}
+                    currentUid={currentUid!}
+                    session={latestNext}
+                    completedLessonIds={myEnrollment?.completedLessonIds || []}
+                    submissions={submissions}
+                    isManager={isManager}
+                    isArabic={isArabic}
+                    onNavigateTab={(nextTab) => setTab(nextTab)}
+                    onEditHomework={(ses) =>
+                      setLatestRecap({
+                        sessionId: ses.id,
+                        title: ses.title,
+                        startedAtMs: ses.startedAtMs || 0,
+                        endedAtMs: ses.endedAtMs || Date.now(),
+                        sharedNotes: ses.sharedNotes,
+                        boardStrokeCount: 0,
+                        attendeeNames: ses.attendeeNames,
+                        updatedStudentCount: 0,
+                        updatedStudentNames: [],
+                        afterClassSummary: ses.afterClassSummary,
+                        homeworkItems: ses.homeworkItems,
+                      })
+                    }
+                  />
+                </Suspense>
+              );
+            })()}
             {/* KPI summary row */}
             <div className="tutor-kpi-grid tutor-kpi-grid--5">
               <button type="button" className="tutor-kpi-card" onClick={() => setTab('LESSONS')}>
@@ -1209,15 +1311,33 @@ export const TutorChamberView: React.FC = () => {
                   <span className="mono tabular-nums" dir="ltr" style={{ fontSize: '1.35rem', fontWeight: 800, letterSpacing: '0.16em' }}>
                     {activeChamber.joinCode}
                   </span>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    style={{ minHeight: 38 }}
-                    onClick={() => void handleCopyInvite(activeChamber.joinCode)}
-                  >
-                    <Copy size={14} />
-                    <span>{copy.copyInviteLink}</span>
-                  </button>
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ minHeight: 38 }}
+                      onClick={() => void handleCopyInvite(activeChamber.joinCode)}
+                    >
+                      <Copy size={14} />
+                      <span>{copy.copyInviteLink}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ minHeight: 38 }}
+                      data-testid="tutor-overview-qr-btn"
+                      onClick={() =>
+                        setQrModalTarget({
+                          chamberTitle: activeChamber.title,
+                          joinCode: activeChamber.joinCode,
+                          liveSessionTitle: activeLiveSession?.title,
+                        })
+                      }
+                    >
+                      <QrCode size={14} />
+                      <span>{copy.showQrCode}</span>
+                    </button>
+                  </div>
                 </div>
                 <span className="xs muted" style={{ lineHeight: 1.5 }}>
                   {isArabic
@@ -1532,7 +1652,23 @@ export const TutorChamberView: React.FC = () => {
               <ChamberHistoryTab
                 sessions={sessions}
                 chamberTitle={activeChamber.title}
+                isManager={isManager}
                 isArabic={isArabic}
+                onEditHomework={(ses) =>
+                  setLatestRecap({
+                    sessionId: ses.id,
+                    title: ses.title,
+                    startedAtMs: ses.startedAtMs || 0,
+                    endedAtMs: ses.endedAtMs || Date.now(),
+                    sharedNotes: ses.sharedNotes,
+                    boardStrokeCount: 0,
+                    attendeeNames: ses.attendeeNames,
+                    updatedStudentCount: 0,
+                    updatedStudentNames: [],
+                    afterClassSummary: ses.afterClassSummary,
+                    homeworkItems: ses.homeworkItems,
+                  })
+                }
                 toast={toast}
               />
             ) : null}
@@ -1574,12 +1710,20 @@ export const TutorChamberView: React.FC = () => {
         {latestRecap ? (
           <Suspense fallback={null}>
             <LiveSessionRecapModal
+              chamberId={activeChamber.id}
               chamberTitle={activeChamber.title}
+              languageMode={activeChamber.languageMode}
               recap={latestRecap}
+              isManager={isManager}
               isArabic={isArabic}
+              lessons={lessons}
+              quizzes={quizzes}
+              roleplays={roleplays}
+              games={games}
               onClose={() => setLatestRecap(null)}
               onOpenStudentRecords={() => setTab('PROGRESS')}
               onOpenHistory={() => setTab('HISTORY')}
+              onOpenOverview={() => setTab('OVERVIEW')}
               toast={toast}
             />
           </Suspense>
@@ -1660,6 +1804,18 @@ export const TutorChamberView: React.FC = () => {
             />
           </Suspense>
         ) : null}
+        {qrModalTarget ? (
+          <Suspense fallback={null}>
+            <ChamberQrModal
+              chamberTitle={qrModalTarget.chamberTitle}
+              joinCode={qrModalTarget.joinCode}
+              liveSessionTitle={qrModalTarget.liveSessionTitle}
+              isArabic={isArabic}
+              toast={toast}
+              onClose={() => setQrModalTarget(null)}
+            />
+          </Suspense>
+        ) : null}
       </div>
     );
   }
@@ -1679,6 +1835,15 @@ export const TutorChamberView: React.FC = () => {
             </div>
           </div>
           <div className="row tutor-hub-actions" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-outline"
+              data-testid="tutor-hub-docs-btn"
+              onClick={() => navigate('docs')}
+            >
+              <BookOpen size={16} />
+              <span>{copy.docsLabel}</span>
+            </button>
             <button type="button" className="btn btn-outline" onClick={() => setJoinOpen(true)}>
               <KeyRound size={16} />
               <span>{copy.joinWithCode}</span>
@@ -1768,6 +1933,21 @@ export const TutorChamberView: React.FC = () => {
                     onClick={() => void handleCopyInvite(m.joinCode)}
                   >
                     <Copy size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    data-testid={`hub-qr-btn-${m.chamberId}`}
+                    aria-label={`${copy.showQrCode} — ${m.title}`}
+                    title={copy.showQrCode}
+                    onClick={() =>
+                      setQrModalTarget({
+                        chamberTitle: m.title,
+                        joinCode: m.joinCode,
+                      })
+                    }
+                  >
+                    <QrCode size={14} />
                   </button>
                   {m.role === 'TUTOR' ? (
                     <button
@@ -1880,9 +2060,27 @@ export const TutorChamberView: React.FC = () => {
           onClose={() => {
             setJoinOpen(false);
             setJoinInitialCode('');
+            try {
+              window.sessionStorage.removeItem(PENDING_JOIN_CODE_STORAGE_KEY);
+            } catch {
+              // Ignore storage access errors
+            }
           }}
           onRequestJoin={handleRequestJoin}
         />
+      ) : null}
+
+      {qrModalTarget ? (
+        <Suspense fallback={null}>
+          <ChamberQrModal
+            chamberTitle={qrModalTarget.chamberTitle}
+            joinCode={qrModalTarget.joinCode}
+            liveSessionTitle={qrModalTarget.liveSessionTitle}
+            isArabic={isArabic}
+            toast={toast}
+            onClose={() => setQrModalTarget(null)}
+          />
+        </Suspense>
       ) : null}
 
       {chamberToDelete ? (

@@ -435,9 +435,11 @@ export const ChamberProgressTab: React.FC<{
 export const ChamberHistoryTab: React.FC<{
   sessions: TutorLiveSession[];
   chamberTitle?: string;
+  isManager?: boolean;
   isArabic: boolean;
+  onEditHomework?: (session: TutorLiveSession) => void;
   toast?: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
-}> = ({ sessions, chamberTitle = 'Classroom', isArabic, toast }) => {
+}> = ({ sessions, chamberTitle = 'Classroom', isManager = false, isArabic, onEditHomework, toast }) => {
   const copy = getTutorCopy(isArabic);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
@@ -511,6 +513,21 @@ export const ChamberHistoryTab: React.FC<{
                     </span>
                   </div>
                   <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    {isManager && ses.status === 'ENDED' && onEditHomework ? (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        data-testid={`history-edit-hw-btn-${ses.id}`}
+                        onClick={() => onEditHomework(ses)}
+                      >
+                        <ClipboardList size={14} />
+                        <span>
+                          {(ses.homeworkItems?.length || 0) > 0
+                            ? isArabic ? `الواجبات (${ses.homeworkItems!.length})` : `Homework (${ses.homeworkItems!.length})`
+                            : isArabic ? 'تحديد واجب' : 'Assign Homework'}
+                        </span>
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       className="btn btn-outline"
@@ -544,6 +561,32 @@ export const ChamberHistoryTab: React.FC<{
                             >
                               {name}
                             </span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                    {ses.afterClassSummary ? (
+                      <div className="stack-xs">
+                        <span className="xs strong" style={{ color: 'var(--primary)' }}>
+                          {isArabic ? 'ملخص ما بعد الحصة' : 'After-Class Recap'}
+                        </span>
+                        <p className="small surface-soft" style={{ whiteSpace: 'pre-wrap', margin: 0, padding: '8px 10px', borderRadius: 10 }} dir="auto">
+                          {ses.afterClassSummary}
+                        </p>
+                      </div>
+                    ) : null}
+                    {ses.homeworkItems && ses.homeworkItems.length > 0 ? (
+                      <div className="stack-xs">
+                        <span className="xs strong" style={{ color: 'var(--primary)' }}>
+                          {isArabic ? 'الواجبات المعينة' : 'Assigned Homework'}
+                        </span>
+                        <div className="stack-xs" style={{ gap: 4 }}>
+                          {ses.homeworkItems.map((hw) => (
+                            <div key={hw.id} className="xs surface-soft" style={{ padding: '6px 10px', borderRadius: 8 }}>
+                              <strong dir="auto">{hw.title}</strong>
+                              {hw.dueDateKey ? <span className="muted mono" dir="ltr"> · {hw.dueDateKey}</span> : null}
+                              {hw.instructions ? <span className="muted" dir="auto"> — {hw.instructions}</span> : null}
+                            </div>
                           ))}
                         </div>
                       </div>

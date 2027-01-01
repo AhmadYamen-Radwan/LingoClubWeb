@@ -63,48 +63,57 @@ export const DailySrsSummaryCard: React.FC<DailySrsSummaryCardProps> = ({
   const isFreshStart =
     !hasDue && data.reviewedTodayCount === 0 && data.masteredCount === 0;
 
+  const accentClass = hasDue ? 'is-due' : isFreshStart ? 'is-fresh' : 'is-caught-up';
+
   return (
     <section
       dir={isArabic ? 'rtl' : 'ltr'}
-      className={`card ${hasDue ? 'card-soft-amber' : 'card-soft-mint'} srs-daily-summary-card stack-sm stage-enter`}
+      className={`card srs-daily-summary-card ${accentClass} ${compact ? 'is-compact' : ''} stage-enter`}
       data-testid="daily-srs-summary-card"
       aria-label={tr('Daily review summary', 'ملخص مراجعة اليوم')}
     >
-      <div className="row-between row-wrap" style={{ gap: 10 }}>
-        <div className="stack-xs" style={{ gap: 4, minWidth: 0, flex: '1 1 200px' }}>
-          <div className="row-wrap" style={{ gap: 8, alignItems: 'center' }}>
-            <span className="badge-pill card-soft-primary">
-              {tr('Daily SRS', 'مراجعة اليوم')}
+      <div className="row-between row-wrap" style={{ gap: 12 }}>
+        <div className="stack-xs" style={{ gap: 3, minWidth: 0, flex: '1 1 200px' }}>
+          <h2
+            className={`srs-summary-heading ${isArabic ? 'arabic-text' : ''}`}
+            style={{
+              margin: 0,
+              fontSize: compact ? '0.96rem' : '1.02rem',
+              overflowWrap: 'anywhere',
+            }}
+          >
+            <span className="srs-summary-kicker muted">
+              {tr('Daily review', 'مراجعة اليوم')}
             </span>
-            <h2
-              className={`card-title ${isArabic ? 'arabic-text' : ''}`}
-              style={{
-                margin: 0,
-                fontSize: compact ? '0.96rem' : '1.02rem',
-                overflowWrap: 'anywhere',
-              }}
-            >
+            <span className="muted">{' · '}</span>
+            <span className="tabular-nums">
               {hasDue
                 ? tr(
                     `${data.totalDueNow} due today`,
                     `${data.totalDueNow} مستحقة اليوم`
                   )
                 : isFreshStart
-                  ? tr('Start your daily queue', 'ابدأ مراجعتك اليومية')
-                  : tr('All caught up!', 'لا مراجعات متبقية!')}
-            </h2>
-          </div>
-          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+                  ? tr('Start your queue', 'ابدأ مراجعتك اليومية')
+                  : tr('All caught up', 'لا مراجعات متبقية')}
+            </span>
+          </h2>
+          <p className={`xs muted tabular-nums srs-summary-meta ${isArabic ? 'arabic-text' : ''}`}>
             {hasDue
-              ? data.overdueCount > 0
-                ? tr(
-                    `${data.overdueCount} overdue · ${data.reviewedTodayCount} done`,
-                    `${data.overdueCount} متأخرة · ${data.reviewedTodayCount} منجزة`
-                  )
-                : tr(
-                    `${data.reviewedTodayCount} done · ${data.masteredCount} mastered`,
-                    `${data.reviewedTodayCount} منجزة · ${data.masteredCount} متقَنة`
-                  )
+              ? [
+                  data.overdueCount > 0
+                    ? tr(`${data.overdueCount} overdue`, `${data.overdueCount} متأخرة`)
+                    : null,
+                  tr(`${data.weeklyLearnedDue} weekly`, `${data.weeklyLearnedDue} أسبوعي`),
+                  data.mistakesDue > 0
+                    ? tr(`${data.mistakesDue} mistakes`, `${data.mistakesDue} أخطاء`)
+                    : null,
+                  tr(`${data.reviewedTodayCount} done`, `${data.reviewedTodayCount} منجزة`),
+                  data.dueLaterTodayCount > 0
+                    ? tr(`${data.dueLaterTodayCount} later`, `${data.dueLaterTodayCount} لاحقاً`)
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
               : isFreshStart
                 ? tr(
                     'Pick a weekly lesson or browse the dictionary to fill your queue.',
@@ -112,67 +121,49 @@ export const DailySrsSummaryCard: React.FC<DailySrsSummaryCardProps> = ({
                   )
                 : nextLabel
                   ? tr(
-                      `${data.reviewedTodayCount} done · Next in ${nextLabel}`,
-                      `${data.reviewedTodayCount} منجزة · التالية خلال ${nextLabel}`
+                      `${data.reviewedTodayCount} done today · Next in ${nextLabel}`,
+                      `${data.reviewedTodayCount} منجزة اليوم · التالية خلال ${nextLabel}`
                     )
                   : tr(
                       `${data.reviewedTodayCount} done today`,
                       `${data.reviewedTodayCount} منجزة اليوم`
                     )}
-          </span>
+          </p>
         </div>
 
-        <button
-          type="button"
-          data-testid="daily-srs-review-btn"
-          className={`btn btn-sm ${hasDue ? 'btn-primary' : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
-          onClick={() => (onStartReview ? onStartReview() : navigate('cards'))}
-        >
-          {hasDue
-            ? tr('🃏 Review Now', '🃏 راجع الآن')
-            : tr('🃏 Flashcards', '🃏 البطاقات')}
-        </button>
-      </div>
-
-      {isFreshStart ? (
         <div className="row-wrap" style={{ gap: 8 }}>
-          <button
-            type="button"
-            className={`btn btn-sm btn-primary ${isArabic ? 'arabic-text' : ''}`}
-            onClick={() => navigate('curriculum')}
-          >
-            {tr('Weekly 200 Words', 'كلمات الأسبوع')}
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm btn-outline ${isArabic ? 'arabic-text' : ''}`}
-            onClick={() => navigate('dictionary')}
-          >
-            {tr('Dictionary', 'القاموس')}
-          </button>
+          {isFreshStart ? (
+            <>
+              <button
+                type="button"
+                className={`btn btn-sm btn-outline ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => navigate('curriculum')}
+              >
+                {tr('Weekly Words', 'كلمات الأسبوع')}
+              </button>
+              <button
+                type="button"
+                data-testid="daily-srs-review-btn"
+                className={`btn btn-sm btn-outline ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => (onStartReview ? onStartReview() : navigate('cards'))}
+              >
+                {tr('Flashcards', 'البطاقات')}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              data-testid="daily-srs-review-btn"
+              className={`btn btn-sm ${hasDue ? (compact ? 'btn-soft' : 'btn-primary') : 'btn-outline'} ${isArabic ? 'arabic-text' : ''}`}
+              onClick={() => (onStartReview ? onStartReview() : navigate('cards'))}
+            >
+              {hasDue
+                ? tr('Review Now', 'راجع الآن')
+                : tr('Flashcards', 'البطاقات')}
+            </button>
+          )}
         </div>
-      ) : (
-        <div className="row-wrap srs-daily-summary-metrics" style={{ gap: 8 }}>
-          <span className="srs-summary-chip tabular-nums">
-            <strong dir="ltr">{data.weeklyLearnedDue}</strong>{' '}
-            {tr('weekly due', 'أسبوعي مستحق')}
-          </span>
-          <span className="srs-summary-chip tabular-nums">
-            <strong dir="ltr">{data.mistakesDue}</strong>{' '}
-            {tr('mistakes', 'الأخطاء')}
-          </span>
-          <span className="srs-summary-chip tabular-nums">
-            <strong dir="ltr">{data.reviewedTodayCount}</strong>{' '}
-            {tr('done today', 'منجز اليوم')}
-          </span>
-          {data.dueLaterTodayCount > 0 ? (
-            <span className="srs-summary-chip tabular-nums">
-              <strong dir="ltr">{data.dueLaterTodayCount}</strong>{' '}
-              {tr('later today', 'لاحقاً اليوم')}
-            </span>
-          ) : null}
-        </div>
-      )}
+      </div>
     </section>
   );
 };

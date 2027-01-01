@@ -128,6 +128,10 @@ test('resolveInitialRouteFromSearch defaults to login page first unless view/aut
   assert.deepEqual(resolveInitialRouteFromSearch('?foo=bar'), { route: 'auth', autostart: false });
   assert.deepEqual(resolveInitialRouteFromSearch('?autostart=1'), { route: 'home', autostart: true });
   assert.deepEqual(resolveInitialRouteFromSearch('?view=chat'), { route: 'chat', autostart: false });
+  assert.deepEqual(resolveInitialRouteFromSearch('?view=docs'), { route: 'docs', autostart: false });
+  assert.deepEqual(resolveInitialRouteFromSearch('', '/docs'), { route: 'docs', autostart: false });
+  assert.deepEqual(resolveInitialRouteFromSearch('', '/docs/'), { route: 'docs', autostart: false });
+  assert.deepEqual(resolveInitialRouteFromSearch('', '/', '#/docs'), { route: 'docs', autostart: false });
   assert.deepEqual(resolveInitialRouteFromSearch('?view=invalid_route'), { route: 'auth', autostart: false });
 });
 

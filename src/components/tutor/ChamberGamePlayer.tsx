@@ -95,6 +95,28 @@ export const ChamberGamePlayer: React.FC<{
   const startedAtRef = useRef<number>(Date.now());
   const finishedRef = useRef(false);
   const lastTickRef = useRef<number>(game.timeLimitSec);
+  const pendingTimersRef = useRef<Set<number>>(new Set());
+
+  const clearPendingTimers = useCallback(() => {
+    for (const id of pendingTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    pendingTimersRef.current.clear();
+  }, []);
+
+  const scheduleTimeout = useCallback((fn: () => void, ms: number) => {
+    const id = window.setTimeout(() => {
+      pendingTimersRef.current.delete(id);
+      fn();
+    }, ms);
+    pendingTimersRef.current.add(id);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearPendingTimers();
+    };
+  }, [clearPendingTimers]);
 
   const liveSeed = liveSync?.seed;
   const activeRng = useCallback(
@@ -272,6 +294,7 @@ export const ChamberGamePlayer: React.FC<{
   }, [timeLeft, summary, finishGame, score, bestStreak, correctCount, attemptCount]);
 
   const handleRestart = () => {
+    clearPendingTimers();
     finishedRef.current = false;
     startedAtRef.current = Date.now();
     lastTickRef.current = game.timeLimitSec;
@@ -341,7 +364,7 @@ export const ChamberGamePlayer: React.FC<{
       sfx.playCorrect();
 
       if (nextMatched.length >= matchBoard.length / 2) {
-        window.setTimeout(() => {
+        scheduleTimeout(() => {
           void finishGame(nextScore, nextBest, nextCorrect, nextAttempts);
         }, 320);
       }
@@ -349,7 +372,7 @@ export const ChamberGamePlayer: React.FC<{
       setStreak(0);
       setMismatchIds([prev.id, card.id]);
       sfx.playIncorrect();
-      window.setTimeout(() => {
+      scheduleTimeout(() => {
         setMismatchIds([]);
         setSelectedMatchId(null);
       }, 420);
@@ -406,7 +429,7 @@ export const ChamberGamePlayer: React.FC<{
       setCorrectCount(nextCorrect);
       setRoundFeedback('CORRECT');
       sfx.playCorrect();
-      window.setTimeout(() => {
+      scheduleTimeout(() => {
         if (scrambleIdx + 1 >= scrambleQueue.length) {
           void finishGame(nextScore, nextBest, nextCorrect, nextAttempts);
         } else {
@@ -417,7 +440,7 @@ export const ChamberGamePlayer: React.FC<{
       setStreak(0);
       setRoundFeedback('WRONG');
       sfx.playIncorrect();
-      window.setTimeout(() => setRoundFeedback('NONE'), 600);
+      scheduleTimeout(() => setRoundFeedback('NONE'), 600);
     }
   };
 
@@ -465,7 +488,7 @@ export const ChamberGamePlayer: React.FC<{
       sfx.playIncorrect();
     }
 
-    window.setTimeout(() => {
+    scheduleTimeout(() => {
       setSelectedOption(null);
       if (blitzIdx + 1 >= blitzQuestions.length) {
         void finishGame(nextScore, nextBest, nextCorrect, nextAttempts);
@@ -509,7 +532,7 @@ export const ChamberGamePlayer: React.FC<{
       sfx.playIncorrect();
     }
 
-    window.setTimeout(() => {
+    scheduleTimeout(() => {
       setPickedMissingWord(null);
       if (missingIdx + 1 >= missingPrompts.length) {
         void finishGame(nextScore, nextBest, nextCorrect, nextAttempts);

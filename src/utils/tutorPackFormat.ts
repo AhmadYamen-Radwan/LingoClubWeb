@@ -126,8 +126,8 @@ export function sanitizeLessonForPack(raw: unknown): TutorPackLessonDraft | null
   if (!title) return null;
 
   const summary = String(obj.summary ?? '').trim().slice(0, 260);
-  const bodyEn = String(obj.bodyEn ?? '').slice(0, 12_000);
-  const bodyAr = String(obj.bodyAr ?? '').slice(0, 12_000);
+  const bodyEn = String(obj.bodyEn ?? '').slice(0, 8_000);
+  const bodyAr = String(obj.bodyAr ?? '').slice(0, 8_000);
   const resourceUrl = sanitizeLessonResourceUrl(String(obj.resourceUrl ?? '').trim());
   const boardSnapshotJson =
     typeof obj.boardSnapshotJson === 'string' && obj.boardSnapshotJson.length <= 120_000
@@ -149,7 +149,7 @@ export function sanitizeLessonForPack(raw: unknown): TutorPackLessonDraft | null
       const example = String(vo.example ?? '').trim().slice(0, 200);
       if (example) entry.example = example;
       vocab.push(entry);
-      if (vocab.length >= 60) break;
+      if (vocab.length >= 40) break;
     }
   }
 
@@ -296,7 +296,9 @@ export function sanitizeQuizForPack(raw: unknown): TutorPackQuizDraft | null {
   if (questions.length === 0) return null;
 
   const topic = String(obj.topic ?? '').trim().slice(0, 60);
-  const cefrLevel = String(obj.cefrLevel ?? 'A2').trim().toUpperCase().slice(0, 8) || 'A2';
+  const rawCefr = String(obj.cefrLevel ?? 'A2').trim().toUpperCase();
+  const cefrLevel =
+    rawCefr === 'A1' || rawCefr === 'A2' || rawCefr === 'B1' || rawCefr === 'B2' ? rawCefr : 'A2';
   const language: 'EN' | 'AR' = String(obj.language ?? 'EN').toUpperCase() === 'AR' ? 'AR' : 'EN';
   const dueDateKey = String(obj.dueDateKey ?? '').trim().slice(0, 10);
   const maxAttempts = Math.max(1, Math.min(20, Math.round(Number(obj.maxAttempts) || 3)));
@@ -414,7 +416,11 @@ export function parseTutorPack(
   if (!trimmed) {
     return { ok: false, error: 'File is empty. Paste or upload a valid .lingoclub.json file.' };
   }
-  if (trimmed.length > MAX_PACK_FILE_BYTES) {
+  const byteSize =
+    typeof TextEncoder !== 'undefined'
+      ? new TextEncoder().encode(trimmed).length
+      : trimmed.length;
+  if (byteSize > MAX_PACK_FILE_BYTES) {
     return { ok: false, error: 'File is too large (max 1.5 MB).' };
   }
 

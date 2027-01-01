@@ -137,7 +137,33 @@ export interface TutorLiveSession {
   attendeeNames: string[];
   startedAtMs: number;
   endedAtMs: number;
+  afterClassSummary?: string;
+  homeworkItems?: TutorHomeworkItem[];
   createdAtMs?: number;
+}
+
+export type TutorHomeworkKind =
+  | 'LESSON'
+  | 'QUIZ'
+  | 'ROLEPLAY'
+  | 'GAME'
+  | 'UNKNOWN_WORDS'
+  | 'PRACTICE';
+
+export interface TutorHomeworkItem {
+  id: string;
+  kind: TutorHomeworkKind;
+  title: string;
+  refId: string;
+  instructions: string;
+  dueDateKey: string;
+}
+
+export interface AfterClassRecapDraft {
+  summaryEn: string;
+  summaryAr: string;
+  keyTakeaways: string[];
+  homeworkItems: TutorHomeworkItem[];
 }
 
 export type BoardTool =
@@ -586,6 +612,9 @@ export interface LiveSessionRecapPayload {
   attendeeNames: string[];
   updatedStudentCount: number;
   updatedStudentNames: string[];
+  afterClassSummary?: string;
+  homeworkItems?: TutorHomeworkItem[];
+  isStudentView?: boolean;
 }
 
 export interface TutorStarterPackDraft {

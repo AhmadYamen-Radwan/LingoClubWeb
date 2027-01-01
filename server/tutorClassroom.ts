@@ -275,13 +275,18 @@ async function verifyChamberAccessViaFirestore(
     if (enrollSettled.status !== 'fulfilled') {
       return { authorized: false, role: 'STUDENT', displayName: user.name, reason: 'auth_check_failed' };
     }
+    const chamberTransientFailure =
+      chamberSettled.status !== 'fulfilled' ||
+      (chamberSettled.value.status >= 500 || chamberSettled.value.status === 429);
     const enrollRes = enrollSettled.value;
     if (!enrollRes.ok) {
       const reason =
-        enrollRes.status === 403 || enrollRes.status === 404
-          ? 'not_enrolled'
-          : enrollRes.status === 401
+        enrollRes.status === 401
           ? 'unauthorized'
+          : enrollRes.status >= 500 || enrollRes.status === 429 || chamberTransientFailure
+          ? 'auth_check_failed'
+          : enrollRes.status === 403 || enrollRes.status === 404
+          ? 'not_enrolled'
           : 'chamber_unavailable';
       return {
         authorized: false,
@@ -595,6 +600,32 @@ export function registerTutorClassroomRoutes(app: Express, rootDir: string): voi
 
 export function attachTutorWebSocketServer(server: http.Server, rootDir: string): void {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD_BYTES });
+  const aliveSockets = new WeakSet<WebSocket>();
+
+  const heartbeatInterval = setInterval(() => {
+    for (const sock of wss.clients) {
+      if (!aliveSockets.has(sock)) {
+        try {
+          sock.terminate();
+        } catch {
+          // ignore
+        }
+        continue;
+      }
+      aliveSockets.delete(sock);
+      try {
+        sock.ping();
+      } catch {
+        // ignore
+      }
+    }
+  }, 30_000);
+  if (typeof heartbeatInterval.unref === 'function') {
+    heartbeatInterval.unref();
+  }
+  wss.on('close', () => {
+    clearInterval(heartbeatInterval);
+  });
 
   server.on('upgrade', (req, socket, head) => {
     try {
@@ -612,6 +643,10 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
 
   wss.on('connection', (ws) => {
     let clientMeta: SocketClientMeta | null = null;
+    aliveSockets.add(ws);
+    ws.on('pong', () => {
+      aliveSockets.add(ws);
+    });
 
     const sendError = (code: string, message: string) => {
       if (ws.readyState === WebSocket.OPEN) {
@@ -648,13 +683,33 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
 
         const access = await verifyChamberAccessViaFirestore(cfg, idToken, user, chamberId);
         if (!access.authorized) {
-          sendError('FORBIDDEN', 'Only approved chamber members can join this live session.');
+          const code =
+            access.reason === 'unauthorized'
+              ? 'UNAUTHORIZED'
+              : access.reason === 'auth_check_failed'
+              ? 'AUTH_CHECK_FAILED'
+              : access.reason === 'pending_approval'
+              ? 'PENDING_APPROVAL'
+              : access.reason === 'chamber_unavailable'
+              ? 'NOT_FOUND'
+              : 'FORBIDDEN';
+          const message =
+            code === 'UNAUTHORIZED'
+              ? 'Your sign-in session expired. Please sign in again.'
+              : code === 'AUTH_CHECK_FAILED'
+              ? 'Could not verify classroom access right now. Please retry.'
+              : code === 'PENDING_APPROVAL'
+              ? 'Your join request is still waiting for tutor approval.'
+              : code === 'NOT_FOUND'
+              ? 'This classroom could not be found or may have been removed.'
+              : 'Only approved chamber members can join this live session.';
+          sendError(code, message);
           return;
         }
 
         if (clientMeta) {
           const prevRoom = liveRooms.get(clientMeta.roomKey);
-          if (prevRoom) {
+          if (prevRoom && prevRoom.clients.get(clientMeta.uid)?.ws === ws) {
             prevRoom.clients.delete(clientMeta.uid);
             broadcast(prevRoom, { type: 'presence:update', users: buildPresence(prevRoom) });
           }
@@ -662,6 +717,14 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
 
         const room = getOrCreateRoom(chamberId, sessionId);
         const roomKey = `${chamberId}:${sessionId}`;
+        const existingClient = room.clients.get(user.uid);
+        if (existingClient && existingClient.ws !== ws) {
+          try {
+            existingClient.ws.close(4000, 'replaced');
+          } catch {
+            // ignore stale socket close failure
+          }
+        }
         clientMeta = {
           ws,
           roomKey,
@@ -700,6 +763,14 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
 
       const isManager = isManagerRole(clientMeta.role);
       const canWrite = isManager || room.studentCanWrite || room.allowedWriters.has(clientMeta.uid);
+
+      if (type === 'ping') {
+        aliveSockets.add(ws);
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ type: 'pong', ts: Date.now() }));
+        }
+        return;
+      }
 
       if (type === 'sync:request') {
         ws.send(
@@ -1021,7 +1092,12 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
         }
         clientMeta.muted = nextMuted;
         clientMeta.speaking = nextSpeaking;
-        broadcast(room, { type: 'presence:update', users: buildPresence(room) });
+        broadcast(room, {
+          type: 'audio:speaking',
+          uid: clientMeta.uid,
+          muted: nextMuted,
+          speaking: nextSpeaking,
+        });
         return;
       }
 
@@ -1170,6 +1246,7 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
       }
 
       if (type === 'quiz:turn:submit' && room.liveQuiz) {
+        if (isManager || room.liveQuiz.revealed) return;
         const cap = Math.max(1, Math.min(12, Math.round(Number(room.liveQuiz.currentMaxSelections) || 1)));
         const selectedIndices = sanitizeSelectedIndices(msg.selectedIndices, cap, 12);
         const nextResponses = { ...(room.liveQuiz.responses || {}) };
@@ -1598,6 +1675,8 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
       if (!clientMeta) return;
       const room = liveRooms.get(clientMeta.roomKey);
       if (!room) return;
+      // Only remove presence when the closing socket is still the active socket for this UID
+      if (room.clients.get(clientMeta.uid)?.ws !== ws) return;
       room.clients.delete(clientMeta.uid);
       delete room.raisedHands[clientMeta.uid];
       broadcast(room, { type: 'presence:update', users: buildPresence(room) });

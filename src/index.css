@@ -8243,6 +8243,24 @@ html.reduce-effects .shimmer-surface::after,
   min-width: 0;
 }
 
+.tutor-stage-focus .tutor-stage-desktop {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tutor-stage-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 6px;
+  border: 1px solid var(--outline);
+  background: var(--surface-soft);
+  color: var(--on-surface);
+}
+
 .tutor-stage-split-inner {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
@@ -8287,6 +8305,226 @@ html.reduce-effects .shimmer-surface::after,
     display: flex;
     flex-direction: column;
     min-width: 0;
+  }
+}
+
+/* Live Classroom Speakers Strip, Equalizer & Presence Polish */
+.nav-ic {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.nav-live-dot {
+  position: absolute;
+  top: -2px;
+  inset-inline-end: -5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--tertiary);
+  box-shadow: 0 0 0 2px var(--surface);
+  animation: lcPulseDot 1.8s ease-in-out infinite;
+}
+
+.lc-speaker-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px dashed var(--outline-soft);
+}
+
+.lc-speaker-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--on-tertiary-soft);
+  background: var(--tertiary-soft);
+  border: 1px solid var(--tertiary);
+  max-width: 190px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lc-eq-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
+.lc-eq-bars > span {
+  width: 2.5px;
+  border-radius: 999px;
+  background: var(--tertiary);
+  animation: lcEqBounce 0.9s ease-in-out infinite;
+}
+
+.lc-eq-bars > span:nth-child(1) {
+  height: 5px;
+  animation-delay: 0ms;
+}
+
+.lc-eq-bars > span:nth-child(2) {
+  height: 10px;
+  animation-delay: 180ms;
+}
+
+.lc-eq-bars > span:nth-child(3) {
+  height: 7px;
+  animation-delay: 340ms;
+}
+
+@keyframes lcEqBounce {
+  0%, 100% {
+    transform: scaleY(0.45);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes lcPulseDot {
+  0%, 100% {
+    transform: scale(0.92);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.18);
+    opacity: 1;
+  }
+}
+
+.lc-people-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--outline);
+  background: var(--bg);
+}
+
+.lc-people-search:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+
+.lc-people-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--on-surface);
+  font-size: 0.82rem;
+  outline: none;
+}
+
+.lc-people-list {
+  max-height: 320px;
+  overflow-y: auto;
+  padding-inline-end: 2px;
+}
+
+.lc-presence-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--outline-soft);
+  background: var(--surface);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.lc-presence-row.is-speaking {
+  border-color: var(--tertiary);
+  background: color-mix(in srgb, var(--tertiary-soft) 45%, var(--surface));
+}
+
+.lc-presence-row.is-hand {
+  border-color: var(--accent);
+  background: color-mix(in srgb, rgba(245, 158, 11, 0.14) 70%, var(--surface));
+}
+
+.lc-avatar-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  flex-shrink: 0;
+  color: var(--on-surface);
+  background: var(--surface-variant);
+  border: 1px solid var(--outline-soft);
+}
+
+.lc-avatar-badge.is-tutor {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: var(--primary);
+}
+
+.lc-avatar-badge.is-speaking {
+  background: var(--tertiary-soft);
+  color: var(--on-tertiary-soft);
+  border-color: var(--tertiary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tertiary) 28%, transparent);
+}
+
+.lc-chat-msg {
+  padding: 4px 6px;
+  border-radius: 8px;
+}
+
+.lc-chat-msg:hover {
+  background: var(--surface-variant);
+}
+
+.lc-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.lc-tab-badge.is-hand {
+  background: var(--accent);
+  color: #111827;
+}
+
+.lc-tab-badge.is-chat {
+  background: var(--secondary);
+  color: #FFFFFF;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lc-eq-bars > span,
+  .nav-live-dot {
+    animation: none;
   }
 }
 
@@ -8402,6 +8640,8 @@ html.reduce-effects .shimmer-surface::after,
   }
 
   .tutor-hero-main {
+    flex: 0 0 auto;
+    width: 100%;
     flex-direction: column;
     align-items: flex-start;
     gap: 12px;
@@ -11416,3 +11656,448 @@ button.tutor-kpi-card {
   }
 }
 
+/* ============================================================================
+ * Calm Home & Shared Card Visual Polish (EN/AR + Light/Dark + 360px Mobile)
+ * ============================================================================ */
+
+.home-page-stack {
+  gap: 14px;
+}
+
+/* Unboxed hero metadata line & quiet secondary button */
+.home-hero-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.9);
+  letter-spacing: 0.01em;
+}
+
+.home-hero-meta.arabic-text {
+  letter-spacing: 0;
+}
+
+.home-hero-level {
+  font-weight: 800;
+  color: #FFFFFF;
+}
+
+.home-hero-meta-dot {
+  opacity: 0.55;
+}
+
+.home-hero-ctas {
+  gap: 10px;
+  padding-top: 6px;
+  align-items: center;
+}
+
+.home-hero-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: rgba(15, 23, 42, 0.72);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  color: #FFFFFF;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.home-hero-secondary-btn:hover {
+  background: rgba(15, 23, 42, 0.86);
+  border-color: rgba(255, 255, 255, 0.72);
+}
+
+.home-hero-secondary-btn:focus-visible {
+  outline: 2px solid #FFFFFF;
+  outline-offset: 2px;
+}
+
+/* Balanced 4-column quick actions (2x2 on mobile, zero orphan item) */
+.home-quick-actions {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.home-quick-action-btn {
+  min-height: 46px;
+  padding: 9px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--outline-soft);
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 0.86rem;
+  box-shadow: none;
+}
+
+[data-theme='dark'] .home-quick-action-btn {
+  box-shadow: none;
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .home-quick-action-btn:hover {
+    transform: none;
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--on-primary-soft);
+  }
+}
+
+.home-quick-action-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--secondary-soft);
+  color: var(--secondary);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+[data-theme='dark'] .home-quick-action-count {
+  background: rgba(244, 63, 94, 0.22);
+  color: #fda4af;
+}
+
+/* Calm Daily SRS Summary Strip */
+.srs-daily-summary-card {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--outline-soft);
+  padding: 13px 16px;
+  padding-inline-start: 19px;
+  box-shadow: none;
+}
+
+.srs-daily-summary-card::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3.5px;
+  background: var(--primary);
+}
+
+.srs-daily-summary-card.is-due::before {
+  background: var(--accent);
+}
+
+.srs-daily-summary-card.is-caught-up::before {
+  background: var(--tertiary);
+}
+
+.srs-daily-summary-card.is-fresh::before {
+  background: var(--primary);
+}
+
+.srs-summary-heading {
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.srs-summary-kicker {
+  font-weight: 600;
+}
+
+.srs-summary-meta {
+  margin: 0;
+  line-height: 1.45;
+}
+
+/* Calm Live Open Room List Rows inside Join PIN card */
+.home-live-rooms {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--outline-soft);
+}
+
+.home-live-room-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.home-live-room-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 7px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--outline-soft);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 120ms ease;
+}
+
+.home-live-room-row:last-child {
+  border-bottom: 0;
+}
+
+.home-live-room-row:hover {
+  background: var(--surface-variant);
+}
+
+.home-live-room-row:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.home-live-room-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Calm Flat Studio Directory (eliminates cards-within-cards) */
+.home-collapsible-card {
+  box-shadow: none;
+  border: 1px solid var(--outline-soft);
+}
+
+.home-collapsible-trigger {
+  min-height: 52px;
+  padding: 13px 18px;
+}
+
+.home-collapsible-body {
+  padding: 4px 18px 18px;
+}
+
+.home-studio-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-studio-group + .home-studio-group {
+  padding-top: 14px;
+  border-top: 1px solid var(--outline-soft);
+}
+
+.home-studio-group-title {
+  margin: 0 2px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.home-studio-grid {
+  gap: 8px;
+}
+
+.home-studio-tile {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 66px;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: var(--surface-variant);
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: none;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.home-studio-tile.arabic-text {
+  letter-spacing: 0;
+}
+
+.home-studio-tile:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .home-studio-tile:hover {
+    background: var(--primary-soft);
+    border-color: color-mix(in srgb, var(--primary) 28%, transparent);
+  }
+}
+
+.home-studio-tile:active {
+  opacity: 0.86;
+}
+
+.home-mode-tile-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 1.3rem;
+  flex-shrink: 0;
+}
+
+.home-mode-tile-title {
+  font-size: 0.93rem;
+  font-weight: 700;
+  line-height: 1.28;
+  color: var(--ink);
+}
+
+.home-mode-tile-sub {
+  line-height: 1.32;
+}
+
+/* Calmer Daily Quests inner panels */
+.ltr-xp-token {
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+  font-family: var(--font-mono);
+}
+
+.quest-claimable-xp {
+  color: var(--tertiary);
+  font-weight: 800;
+  direction: ltr;
+  unicode-bidi: isolate;
+  display: inline-block;
+}
+
+.quest-reward-label {
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.quest-reward-label.is-claimed {
+  color: var(--tertiary);
+}
+
+.quest-card {
+  background: var(--surface-variant);
+  border: 1px solid transparent;
+  box-shadow: none;
+  padding: 13px 14px;
+}
+
+.quest-card.is-done {
+  background: var(--tertiary-soft);
+  border-color: color-mix(in srgb, var(--tertiary) 35%, transparent);
+}
+
+.daily-chest-bar {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-variant);
+  border: 1px solid var(--outline-soft);
+  padding-inline-start: 17px;
+}
+
+.daily-chest-bar::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3.5px;
+  background: var(--primary);
+}
+
+[data-theme='dark'] .daily-chest-bar {
+  background: rgba(99, 102, 241, 0.12);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+/* Calmer Home Progress Card */
+.home-progress-card {
+  box-shadow: none;
+  border: 1px solid var(--outline-soft);
+}
+
+.home-top-grid > .card {
+  box-shadow: none;
+  border: 1px solid var(--outline-soft);
+}
+
+/* Mobile 360px - 599px refinements */
+@media (max-width: 599px) {
+  .home-page-stack {
+    gap: 10px;
+  }
+
+  .home-hero-secondary-btn {
+    flex: 1 1 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 0.84rem;
+    white-space: nowrap;
+  }
+
+  .home-quick-actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .home-quick-actions > .home-quick-action-btn:last-child:nth-child(odd) {
+    grid-column: auto;
+  }
+
+  .srs-daily-summary-card {
+    padding: 12px 14px;
+  }
+
+  .home-collapsible-trigger {
+    padding: 12px 14px;
+  }
+
+  .home-collapsible-body {
+    padding: 2px 12px 14px;
+  }
+
+  .home-studio-tile {
+    min-height: 92px;
+    padding: 11px !important;
+  }
+
+  .home-mode-tile-icon {
+    width: 36px !important;
+    height: 36px !important;
+    font-size: 1.15rem !important;
+    border-radius: 10px !important;
+  }
+}
+
+/* Consistent calm spacing on Profile view cards */
+.profile-hero-card,
+.profile-settings-group {
+  border-color: var(--outline-soft);
+}

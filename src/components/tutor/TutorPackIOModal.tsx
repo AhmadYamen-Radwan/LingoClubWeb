@@ -743,6 +743,17 @@ export const TutorPackIOModal: React.FC<TutorPackIOModalProps> = ({
                 >
                   <span>{isArabic ? 'مخطط VS Code' : 'VS Code Schema'}</span>
                 </a>
+                <a
+                  href="/docs"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-outline"
+                  style={{ minHeight: 38, fontSize: 12, textDecoration: 'none' }}
+                  data-testid="pack-docs-link"
+                >
+                  <BookOpen size={14} aria-hidden="true" />
+                  <span>{isArabic ? 'دليل الخصائص' : 'Docs'}</span>
+                </a>
               </div>
             </div>
 

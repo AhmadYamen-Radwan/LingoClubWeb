@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookmarkCheck, BookmarkPlus } from 'lucide-react';
 import { GlossaryMatch, loadFullDictionary, lookupGlossaryWord } from '../data/dictionary';
@@ -55,7 +55,21 @@ export const TranslatableText: React.FC<{
   const rawText = String(text || '');
   const baseDir = resolveTextDirection(rawText);
   const isMixed = hasArabicChars(rawText) && hasLatinChars(rawText);
-  const tokens = rawText.split(/(\s+)/);
+  const parsedTokens = useMemo(() => {
+    void dictReadyNonce;
+    return rawText.split(/(\s+)/).map((tok) => {
+      if (!tok.trim()) return { tok, isSpace: true as const, isTappable: false as const, lookupKey: '' };
+      const match = lookupGlossaryWord(tok);
+      const cleanedAlpha = tok.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '');
+      const isTappable = Boolean(match) || (bindFullDictionary && cleanedAlpha.length >= 2);
+      return {
+        tok,
+        isSpace: false as const,
+        isTappable,
+        lookupKey: match ? match.word : cleanedAlpha,
+      };
+    });
+  }, [rawText, bindFullDictionary, dictReadyNonce]);
 
   const handleTapWord = async (tok: string) => {
     sfx.playPop();
@@ -106,11 +120,8 @@ export const TranslatableText: React.FC<{
         className={`${className} bidi-auto ${baseDir === 'rtl' && !hasLatinChars(rawText) ? 'arabic-text' : ''}`.trim()}
         style={{ display: 'block', unicodeBidi: 'plaintext', textAlign: 'start' }}
       >
-        {tokens.map((tok, idx) => {
-          if (!tok.trim()) return <React.Fragment key={idx}>{tok}</React.Fragment>;
-          const match = lookupGlossaryWord(tok);
-          const cleanedAlpha = tok.replace(/^[^a-zA-Z]+|[^a-zA-Z]+$/g, '');
-          const isTappable = Boolean(match) || (bindFullDictionary && cleanedAlpha.length >= 2);
+        {parsedTokens.map(({ tok, isSpace, isTappable, lookupKey }, idx) => {
+          if (isSpace) return <React.Fragment key={idx}>{tok}</React.Fragment>;
           if (!isTappable) {
             if (isMixed && (hasArabicChars(tok) || hasLatinChars(tok))) {
               return (
@@ -121,7 +132,7 @@ export const TranslatableText: React.FC<{
             }
             return <React.Fragment key={idx}>{tok}</React.Fragment>;
           }
-          const savedHighlight = match ? hasWord(match.word) : hasWord(cleanedAlpha);
+          const savedHighlight = hasWord(lookupKey);
           return (
             <button
               key={idx}

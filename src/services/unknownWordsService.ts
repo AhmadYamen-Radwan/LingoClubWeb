@@ -4,7 +4,9 @@ import {
   collection,
   deleteDoc,
   doc,
+  limit,
   onSnapshot,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -19,6 +21,7 @@ import {
 
 const STORAGE_PREFIX = 'lingoclub_v1_unknown_words_';
 const EVENT_NAME = 'lingoclub:unknown-words-updated';
+const MAX_UNKNOWN_WORDS_LIMIT = 600;
 
 function storageKey(uid?: string): string {
   const clean = String(uid || auth.currentUser?.uid || 'local').trim() || 'local';
@@ -50,7 +53,10 @@ export function loadUnknownWordsLocal(uid?: string): UnknownWordEntry[] {
 function writeUnknownWordsLocal(entries: UnknownWordEntry[], uid?: string): void {
   if (typeof localStorage === 'undefined') return;
   try {
-    localStorage.setItem(storageKey(uid), JSON.stringify(entries.slice(0, 600)));
+    localStorage.setItem(
+      storageKey(uid),
+      JSON.stringify(entries.slice(0, MAX_UNKNOWN_WORDS_LIMIT)),
+    );
   } catch {
     // Ignore storage quota issues
   }
@@ -60,6 +66,111 @@ function tsToMs(value: unknown, fallback = 0): number {
   if (value instanceof Timestamp) return value.toMillis();
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   return fallback;
+}
+
+// Shared reference-counted Firestore listener store so rendering many
+// <TranslatableText /> instances only opens a single bounded onSnapshot per user.
+interface SharedStoreEntry {
+  uid: string;
+  words: UnknownWordEntry[];
+  remoteLoaded: boolean;
+  remoteIds: Set<string>;
+  listeners: Set<(words: UnknownWordEntry[]) => void>;
+  unsubscribe: () => void;
+  onLocalHandler: () => void;
+}
+
+const sharedStores = new Map<string, SharedStoreEntry>();
+
+function notifyStore(store: SharedStoreEntry): void {
+  for (const listener of store.listeners) {
+    listener(store.words);
+  }
+}
+
+function getOrCreateStore(uid: string): SharedStoreEntry {
+  const key = uid || '__local__';
+  const existing = sharedStores.get(key);
+  if (existing) return existing;
+
+  const store: SharedStoreEntry = {
+    uid,
+    words: loadUnknownWordsLocal(uid),
+    remoteLoaded: false,
+    remoteIds: new Set<string>(),
+    listeners: new Set(),
+    unsubscribe: () => {},
+    onLocalHandler: () => {
+      store.words = loadUnknownWordsLocal(uid);
+      notifyStore(store);
+    },
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener(EVENT_NAME, store.onLocalHandler);
+  }
+
+  if (uid && auth.currentUser?.uid === uid) {
+    try {
+      const boundedQuery = query(
+        collection(db, 'users', uid, 'unknown_words'),
+        limit(MAX_UNKNOWN_WORDS_LIMIT),
+      );
+      store.unsubscribe = onSnapshot(
+        boundedQuery,
+        (snap) => {
+          const nextRemoteIds = new Set<string>();
+          const remote = snap.docs
+            .map((d) => {
+              nextRemoteIds.add(d.id);
+              const data = d.data() as Record<string, unknown>;
+              return sanitizeUnknownWordEntry({
+                ...data,
+                id: d.id,
+                savedAtMs: Number(data.savedAtMs) || tsToMs(data.createdAt, Date.now()),
+                updatedAtMs: Number(data.updatedAtMs) || tsToMs(data.updatedAt, Date.now()),
+              });
+            })
+            .filter((e): e is UnknownWordEntry => Boolean(e))
+            .sort((a, b) => b.savedAtMs - a.savedAtMs);
+          store.remoteLoaded = true;
+          store.remoteIds = nextRemoteIds;
+          store.words = remote;
+          writeUnknownWordsLocal(remote, uid);
+          notifyStore(store);
+        },
+        () => {
+          // Silently fall back to local cache on listener error
+        },
+      );
+    } catch {
+      // Ignore initialization errors when offline
+    }
+  }
+
+  sharedStores.set(key, store);
+  return store;
+}
+
+function subscribeUnknownWords(
+  uid: string,
+  listener: (words: UnknownWordEntry[]) => void,
+): () => void {
+  const key = uid || '__local__';
+  const store = getOrCreateStore(uid);
+  store.listeners.add(listener);
+  listener(store.words);
+
+  return () => {
+    store.listeners.delete(listener);
+    if (store.listeners.size === 0) {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener(EVENT_NAME, store.onLocalHandler);
+      }
+      store.unsubscribe();
+      sharedStores.delete(key);
+    }
+  };
 }
 
 export async function saveUnknownWord(
@@ -113,37 +224,39 @@ export async function saveUnknownWord(
   if (uid && auth.currentUser?.uid === uid) {
     try {
       const ref = doc(db, 'users', uid, 'unknown_words', id);
-      if (existing) {
-        await updateDoc(ref, {
-          arabic: entry.arabic,
-          phonetic: entry.phonetic || '',
-          partOfSpeech: entry.partOfSpeech || '',
-          levelLabel: entry.levelLabel || '',
-          topic: entry.topic || '',
-          contextSnippet: entry.contextSnippet || '',
-          sourceSessionTitle: entry.sourceSessionTitle || '',
-          status: entry.status,
-          updatedAtMs: entry.updatedAtMs,
-          updatedAt: serverTimestamp(),
-        });
+      const store = sharedStores.get(uid);
+      const existsRemote = store?.remoteLoaded ? store.remoteIds.has(id) : Boolean(existing);
+      const updatePayload = {
+        arabic: entry.arabic,
+        phonetic: entry.phonetic || '',
+        partOfSpeech: entry.partOfSpeech || '',
+        levelLabel: entry.levelLabel || '',
+        topic: entry.topic || '',
+        contextSnippet: entry.contextSnippet || '',
+        sourceSessionTitle: entry.sourceSessionTitle || '',
+        status: entry.status,
+        updatedAtMs: entry.updatedAtMs,
+        updatedAt: serverTimestamp(),
+      };
+      const createPayload = {
+        id: entry.id,
+        word: entry.word,
+        ...updatePayload,
+        savedAtMs: entry.savedAtMs,
+        createdAt: serverTimestamp(),
+      };
+
+      if (existsRemote) {
+        try {
+          await updateDoc(ref, updatePayload);
+        } catch {
+          // Document may have been deleted on another device; recreate cleanly
+          await setDoc(ref, createPayload);
+        }
       } else {
-        await setDoc(ref, {
-          id: entry.id,
-          word: entry.word,
-          arabic: entry.arabic,
-          phonetic: entry.phonetic || '',
-          partOfSpeech: entry.partOfSpeech || '',
-          levelLabel: entry.levelLabel || '',
-          topic: entry.topic || '',
-          contextSnippet: entry.contextSnippet || '',
-          sourceSessionTitle: entry.sourceSessionTitle || '',
-          status: entry.status,
-          savedAtMs: entry.savedAtMs,
-          updatedAtMs: entry.updatedAtMs,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        await setDoc(ref, createPayload);
       }
+      store?.remoteIds.add(id);
     } catch {
       // Offline / rule fallback keeps local copy immediately usable
     }
@@ -186,6 +299,7 @@ export async function removeUnknownWord(wordOrId: string, uidOverride?: string):
   const uid = uidOverride || auth.currentUser?.uid || '';
   const nextLocal = loadUnknownWordsLocal(uid).filter((e) => e.id !== id);
   writeUnknownWordsLocal(nextLocal, uid);
+  sharedStores.get(uid)?.remoteIds.delete(id);
   emitLocalUpdate();
 
   if (uid && auth.currentUser?.uid === uid) {
@@ -199,51 +313,13 @@ export async function removeUnknownWord(wordOrId: string, uidOverride?: string):
 
 export function useUnknownWords(explicitUid?: string) {
   const uid = explicitUid ?? auth.currentUser?.uid ?? '';
-  const [words, setWords] = useState<UnknownWordEntry[]>(() => loadUnknownWordsLocal(uid));
+  const [words, setWords] = useState<UnknownWordEntry[]>(() => {
+    const existing = sharedStores.get(uid || '__local__');
+    return existing ? existing.words : loadUnknownWordsLocal(uid);
+  });
 
   useEffect(() => {
-    setWords(loadUnknownWordsLocal(uid));
-    const onLocal = () => setWords(loadUnknownWordsLocal(uid));
-    if (typeof window !== 'undefined') {
-      window.addEventListener(EVENT_NAME, onLocal);
-    }
-
-    let unsubscribe = () => {};
-    if (uid && auth.currentUser?.uid === uid) {
-      try {
-        unsubscribe = onSnapshot(
-          collection(db, 'users', uid, 'unknown_words'),
-          (snap) => {
-            const remote = snap.docs
-              .map((d) => {
-                const data = d.data() as Record<string, unknown>;
-                return sanitizeUnknownWordEntry({
-                  ...data,
-                  id: d.id,
-                  savedAtMs: Number(data.savedAtMs) || tsToMs(data.createdAt, Date.now()),
-                  updatedAtMs: Number(data.updatedAtMs) || tsToMs(data.updatedAt, Date.now()),
-                });
-              })
-              .filter((e): e is UnknownWordEntry => Boolean(e))
-              .sort((a, b) => b.savedAtMs - a.savedAtMs);
-            writeUnknownWordsLocal(remote, uid);
-            setWords(remote);
-          },
-          () => {
-            // Silently fall back to local cache on listener error
-          },
-        );
-      } catch {
-        // Ignore initialization errors when offline
-      }
-    }
-
-    return () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener(EVENT_NAME, onLocal);
-      }
-      unsubscribe();
-    };
+    return subscribeUnknownWords(uid, setWords);
   }, [uid]);
 
   const savedKeys = useMemo(() => new Set(words.map((w) => w.id)), [words]);

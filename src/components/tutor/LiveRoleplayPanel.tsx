@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -34,6 +34,13 @@ export const LiveRoleplayPanel: React.FC<{
   const [selectedAddUid, setSelectedAddUid] = useState('');
   const [selectedAddRoleId, setSelectedAddRoleId] = useState(state.roles[0]?.id || '');
   const [showFullScript, setShowFullScript] = useState(false);
+
+  useEffect(() => {
+    setSelectedAddRoleId((prev) =>
+      state.roles.some((r) => r.id === prev) ? prev : state.roles[0]?.id || '',
+    );
+    setSelectedAddUid('');
+  }, [state.roleplayId, state.roles]);
 
   const isArContent = state.language === 'AR' || isArabic;
   const memberNameByUid = useMemo(() => {
@@ -437,7 +444,9 @@ export const LiveRoleplayPanel: React.FC<{
                     type: 'roleplay:queue:join',
                     uid: u.uid,
                     displayName: u.displayName,
-                    roleId: selectedAddRoleId || state.roles[0]?.id,
+                    roleId: state.roles.some((r) => r.id === selectedAddRoleId)
+                      ? selectedAddRoleId
+                      : state.roles[0]?.id,
                   });
                   setSelectedAddUid('');
                 }}
