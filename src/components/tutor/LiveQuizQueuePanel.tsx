@@ -1,13 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Eye,
   EyeOff,
   ListOrdered,
+  Lock,
   Play,
   SkipForward,
   Trash2,
   UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import type {
@@ -15,6 +17,11 @@ import type {
   ClassroomQuizState,
   TutorQuiz,
 } from '../../types/tutor';
+import {
+  getQuestionCorrectIndices,
+  getQuestionMaxSelections,
+  toggleMultiSelectOption,
+} from '../../utils/classroomPlaylist';
 import { getTutorCopy } from './tutorCopy';
 
 export const LiveQuizQueuePanel: React.FC<{
@@ -28,19 +35,60 @@ export const LiveQuizQueuePanel: React.FC<{
 }> = ({ state, quiz, presence, currentUid, isManager, isArabic, sendWs }) => {
   const copy = getTutorCopy(isArabic);
   const [pickUid, setPickUid] = useState('');
+  const [localDraft, setLocalDraft] = useState<number[]>([]);
 
   const isArQuiz = state.language === 'AR' || isArabic;
   const currentQuestion = quiz?.questions?.[state.questionIndex] || null;
+  const nextQuestion = quiz?.questions?.[state.questionIndex + 1] || null;
   const activePlayer = state.queue.find((q) => q.uid === state.activeTurnUid) || null;
   const amInQueue = state.queue.some((q) => q.uid === currentUid);
   const isMyTurn = state.activeTurnUid === currentUid && currentUid !== '';
   const totalQ = Math.max(1, state.totalQuestions);
   const progressPct = Math.min(100, Math.round(((state.questionIndex + 1) / totalQ) * 100));
 
+  const maxSel = currentQuestion
+    ? getQuestionMaxSelections(currentQuestion)
+    : Math.max(1, Number(state.currentMaxSelections) || 1);
+  const correctIndices = currentQuestion ? getQuestionCorrectIndices(currentQuestion) : [];
+  const allResponses = state.responses || {};
+  const myServerResponse = currentUid ? allResponses[currentUid] : undefined;
+  const responseList = useMemo(
+    () =>
+      Object.entries(allResponses)
+        .map(([uid, resp]) => ({ uid, ...resp }))
+        .sort((a, b) => a.submittedAtMs - b.submittedAtMs),
+    [allResponses],
+  );
+  const canSeeOthers = isManager || Boolean(state.shareStudentAnswers);
+
+  useEffect(() => {
+    setLocalDraft(myServerResponse?.selectedIndices || []);
+  }, [state.questionIndex, myServerResponse?.selectedIndices]);
+
+  const voteCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    if (!canSeeOthers) return counts;
+    for (const resp of responseList) {
+      for (const idx of resp.selectedIndices || []) {
+        counts.set(idx, (counts.get(idx) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [canSeeOthers, responseList]);
+
   const unqueued = useMemo(() => {
     const inQ = new Set(state.queue.map((q) => q.uid));
     return presence.filter((p) => !inQ.has(p.uid));
   }, [presence, state.queue]);
+
+  const atCap = maxSel > 1 && localDraft.length >= maxSel;
+
+  const handleOptionToggle = (idx: number) => {
+    if (isManager && !currentUid) return;
+    const { next } = toggleMultiSelectOption(localDraft, idx, maxSel);
+    setLocalDraft(next);
+    sendWs({ type: 'quiz:turn:submit', selectedIndices: next });
+  };
 
   return (
     <section
@@ -98,7 +146,13 @@ export const LiveQuizQueuePanel: React.FC<{
                 className="btn btn-primary"
                 style={{ minHeight: 38 }}
                 data-testid="quiz-next-turn-btn"
-                onClick={() => sendWs({ type: 'quiz:turn:next', advanceQuestion: false })}
+                onClick={() =>
+                  sendWs({
+                    type: 'quiz:turn:next',
+                    advanceQuestion: false,
+                    currentMaxSelections: maxSel,
+                  })
+                }
               >
                 <Play size={14} />
                 <span>{copy.nextTurn}</span>
@@ -107,7 +161,13 @@ export const LiveQuizQueuePanel: React.FC<{
                 type="button"
                 className="btn btn-outline"
                 style={{ minHeight: 38 }}
-                onClick={() => sendWs({ type: 'quiz:turn:next', advanceQuestion: true })}
+                onClick={() =>
+                  sendWs({
+                    type: 'quiz:turn:next',
+                    advanceQuestion: true,
+                    currentMaxSelections: nextQuestion ? getQuestionMaxSelections(nextQuestion) : 1,
+                  })
+                }
               >
                 <SkipForward size={14} />
                 <span>{copy.nextQuestion}</span>
@@ -120,6 +180,26 @@ export const LiveQuizQueuePanel: React.FC<{
               >
                 {state.revealed ? <EyeOff size={14} /> : <Eye size={14} />}
                 <span>{state.revealed ? copy.hideAnswer : copy.revealAnswer}</span>
+              </button>
+              <button
+                type="button"
+                className={state.shareStudentAnswers ? 'btn btn-soft' : 'btn btn-outline'}
+                style={{ minHeight: 38 }}
+                aria-pressed={Boolean(state.shareStudentAnswers)}
+                data-testid="live-quiz-share-answers-btn"
+                onClick={() =>
+                  sendWs({
+                    type: 'quiz:turn:shareAnswers',
+                    shared: !state.shareStudentAnswers,
+                  })
+                }
+              >
+                <Users size={14} />
+                <span>
+                  {state.shareStudentAnswers
+                    ? (isArabic ? 'إخفاء إجابات الطلاب' : 'Hide Student Answers')
+                    : (isArabic ? 'مشاركة إجابات الطلاب' : 'Share Student Answers')}
+                </span>
               </button>
               <button
                 type="button"
@@ -169,49 +249,125 @@ export const LiveQuizQueuePanel: React.FC<{
         </div>
       ) : null}
 
-      {/* Question preview */}
+      {/* Question options with multi-select cap enforcement */}
       {currentQuestion ? (
         <div
           key={`quiz-q-${state.questionIndex}`}
           className="surface-soft stack-xs rp-line-card"
           style={{ padding: '12px 14px', borderRadius: 12, gap: 8 }}
         >
-          <strong className="small" style={{ lineHeight: 1.6, fontSize: '0.96rem' }} dir="auto">
-            {currentQuestion.prompt}
-          </strong>
+          <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <strong className="small" style={{ lineHeight: 1.6, fontSize: '0.96rem' }} dir="auto">
+              {currentQuestion.prompt}
+            </strong>
+            {maxSel > 1 ? (
+              <span
+                className={`quiz-select-counter${atCap ? ' is-full' : ''}`}
+                data-testid="live-quiz-select-counter"
+              >
+                {isArabic
+                  ? `اخترت ${localDraft.length} / ${maxSel}`
+                  : `Selected ${localDraft.length} / ${maxSel}`}
+              </span>
+            ) : null}
+          </div>
+
           {Array.isArray(currentQuestion.options) && currentQuestion.options.length > 0 ? (
             <div className="grid-2" style={{ gap: 6 }}>
               {currentQuestion.options.map((opt, idx) => {
-                const isCorrect = state.revealed && idx === currentQuestion.correctIndex;
+                const isCorrect = state.revealed && correctIndices.includes(idx);
+                const isSelected = localDraft.includes(idx);
+                const isDisabled = maxSel > 1 && !isSelected && atCap;
+                const count = voteCounts.get(idx) || 0;
                 return (
-                  <div
+                  <button
                     key={`${idx}-${state.revealed ? 'r' : 'h'}`}
-                    className={isCorrect ? 'quiz-option-revealed' : undefined}
-                    style={{
-                      padding: '8px 11px',
-                      borderRadius: 10,
-                      fontSize: 13,
-                      border: isCorrect ? '1.5px solid #0E9F6E' : '1px solid var(--outline)',
-                      background: isCorrect ? 'rgba(14, 159, 110, 0.12)' : 'var(--surface)',
-                      textAlign: 'start',
-                    }}
-                    dir="auto"
+                    type="button"
+                    disabled={isDisabled}
+                    aria-pressed={isSelected}
+                    data-testid={`live-quiz-opt-${idx}`}
+                    className={`live-quiz-option-btn${isSelected ? ' is-selected' : ''}${isCorrect ? ' is-correct' : ''}`}
+                    onClick={() => handleOptionToggle(idx)}
                   >
-                    {isCorrect ? (
-                      <CheckCircle2
-                        size={14}
-                        style={{ color: '#0E9F6E', display: 'inline', verticalAlign: '-2px', marginInlineEnd: 5 }}
-                      />
+                    <input
+                      type={maxSel > 1 ? 'checkbox' : 'radio'}
+                      checked={isSelected}
+                      readOnly
+                      tabIndex={-1}
+                      aria-hidden="true"
+                    />
+                    <span dir="auto" style={{ flex: 1 }}>{opt}</span>
+                    {canSeeOthers && count > 0 ? (
+                      <span className="badge-pill mono tabular-nums" style={{ background: 'var(--primary-soft)', color: 'var(--primary)' }}>
+                        {count}
+                      </span>
                     ) : null}
-                    <span>{opt}</span>
-                  </div>
+                    {isCorrect ? (
+                      <CheckCircle2 size={15} style={{ color: 'var(--tertiary)', flexShrink: 0 }} aria-hidden="true" />
+                    ) : null}
+                  </button>
                 );
               })}
             </div>
           ) : null}
+
           {state.revealed && currentQuestion.tip ? (
             <span className="xs muted" dir="auto">💡 {currentQuestion.tip}</span>
           ) : null}
+
+          {/* Peer answer visibility gate */}
+          {canSeeOthers ? (
+            <div
+              className="stack-xs"
+              style={{ marginTop: 4, paddingTop: 8, borderTop: '1px solid var(--outline-soft)', gap: 6 }}
+              data-testid="live-quiz-responses-panel"
+            >
+              <span className="xs strong muted">
+                {isArabic
+                  ? `إجابات المشاركين (${responseList.length})`
+                  : `Student responses (${responseList.length})`}
+                {isManager && !state.shareStudentAnswers
+                  ? (isArabic ? ' · مرئي للمعلم فقط' : ' · Private to tutors')
+                  : (isArabic ? ' · مشارك مع الجميع' : ' · Shared with class')}
+              </span>
+              {responseList.length === 0 ? (
+                <span className="xs muted">
+                  {isArabic ? 'لم يرسل أحد إجابته بعد.' : 'No responses yet for this question.'}
+                </span>
+              ) : (
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  {responseList.map((resp) => {
+                    const chosenLabels = (resp.selectedIndices || [])
+                      .map((i) => currentQuestion.options?.[i] || `#${i + 1}`)
+                      .join(', ');
+                    return (
+                      <span
+                        key={resp.uid}
+                        className="tutor-live-queue-chip"
+                        style={{ maxWidth: '100%' }}
+                      >
+                        <strong dir="auto">{resp.displayName}:</strong>{' '}
+                        <span dir="auto">{chosenLabels || '—'}</span>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div
+              className="row xs muted"
+              style={{ gap: 6, marginTop: 4, paddingTop: 8, borderTop: '1px solid var(--outline-soft)' }}
+              data-testid="live-quiz-answers-private-note"
+            >
+              <Lock size={12} aria-hidden="true" />
+              <span>
+                {isArabic
+                  ? 'إجابات زملائك مخفية حتى يسمح المعلم بمشاركتها.'
+                  : 'Other students’ answers stay hidden until the tutor shares them.'}
+              </span>
+            </div>
+          )}
         </div>
       ) : null}
 

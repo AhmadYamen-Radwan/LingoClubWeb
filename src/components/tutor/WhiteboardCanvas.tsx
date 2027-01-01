@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Layer, Stage } from 'react-konva';
 import type Konva from 'konva';
-import { Check, X } from 'lucide-react';
+import { Check, NotebookPen, PenTool, X } from 'lucide-react';
 import type { BoardStroke, BoardTool } from '../../types/tutor';
 import {
   BOARD_VIRTUAL_HEIGHT,
@@ -83,6 +83,8 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   fullscreenStudentsSlot,
   fullscreenStudentsCount = 0,
   fullscreenRaisedCount = 0,
+  studentNotesSlot,
+  defaultLayer = 'CANVAS',
 }) => {
   const copy = getTutorCopy(isArabic);
   const shellRef = useRef<HTMLDivElement | null>(null);
@@ -108,6 +110,13 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
   const [overlayColor, setOverlayColor] = useState<string>(OVERLAY_COLORS[0]);
   const [overlayItems, setOverlayItems] = useState<OverlayAnnotation[]>([]);
   const [overlayDraftPoints, setOverlayDraftPoints] = useState<number[] | null>(null);
+  const [activeLayer, setActiveLayer] = useState<'CANVAS' | 'NOTES'>(defaultLayer);
+
+  useEffect(() => {
+    if (!studentNotesSlot && activeLayer === 'NOTES') {
+      setActiveLayer('CANVAS');
+    }
+  }, [studentNotesSlot, activeLayer]);
 
   const drawingRef = useRef(false);
   const draftRef = useRef<number[]>([]);
@@ -905,8 +914,8 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             borderRadius: isFullscreen ? 12 : undefined,
             border: isFullscreen ? '1px solid var(--outline)' : undefined,
             overflow: 'hidden',
-            touchAction: canWrite && !readOnly ? 'none' : 'auto',
-            cursor: boardCursor,
+            touchAction: canWrite && !readOnly && activeLayer === 'CANVAS' ? 'none' : 'auto',
+            cursor: activeLayer === 'CANVAS' ? boardCursor : 'default',
             lineHeight: 0,
           }}
         >
@@ -1011,6 +1020,49 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({
             </div>
           ) : null}
         </div>
+
+        {studentNotesSlot && activeLayer === 'NOTES' ? (
+          <div
+            className="wb-notes-layer"
+            data-testid="wb-student-notes-layer"
+            role="region"
+            aria-label={isArabic ? 'ملاحظات الطلاب' : 'Student Notes'}
+          >
+            {studentNotesSlot}
+          </div>
+        ) : null}
+
+        {studentNotesSlot ? (
+          <div
+            className="wb-floating-layer-toggle"
+            role="tablist"
+            aria-label={isArabic ? 'التبديل بين السبورة والملاحظات' : 'Switch whiteboard layer'}
+            data-testid="wb-floating-layer-toggle"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeLayer === 'CANVAS'}
+              data-testid="wb-layer-canvas-btn"
+              className={`wb-floating-layer-btn ${activeLayer === 'CANVAS' ? 'is-active' : ''}`}
+              onClick={() => setActiveLayer('CANVAS')}
+            >
+              <PenTool size={14} aria-hidden="true" />
+              <span>{isArabic ? 'السبورة' : 'Canvas'}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeLayer === 'NOTES'}
+              data-testid="wb-layer-notes-btn"
+              className={`wb-floating-layer-btn ${activeLayer === 'NOTES' ? 'is-active' : ''}`}
+              onClick={() => setActiveLayer('NOTES')}
+            >
+              <NotebookPen size={14} aria-hidden="true" />
+              <span>{isArabic ? 'ملاحظات الطلاب' : 'Notes'}</span>
+            </button>
+          </div>
+        ) : null}
 
         {isFullscreen && studentsOpen && fullscreenStudentsSlot ? (
           <div

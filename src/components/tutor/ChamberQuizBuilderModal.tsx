@@ -62,11 +62,27 @@ function quizToDraftQuestions(quiz: TutorQuiz): BuiltInQuizQuestionDraft[] {
       }
       const opts = [...(q.options || ['', ''])];
       while (opts.length < 2) opts.push('');
+      const sliced = opts.slice(0, 4);
+      const maxSel = Math.max(
+        1,
+        Math.min(sliced.length, Math.round(Number(q.maxSelections) || 1)),
+      );
+      const correctList =
+        Array.isArray(q.correctIndices) && q.correctIndices.length > 0
+          ? Array.from(
+              new Set(
+                q.correctIndices
+                  .map((n) => Math.round(Number(n)))
+                  .filter((n) => Number.isFinite(n) && n >= 0 && n < sliced.length),
+              ),
+            ).sort((a, b) => a - b)
+          : [Math.max(0, Math.min(sliced.length - 1, Number(q.correctIndex) || 0))];
       return {
         questionType: 'MCQ' as const,
         prompt: q.prompt || '',
-        options: opts.slice(0, 4),
-        correctIndex: Math.max(0, Math.min(opts.length - 1, Number(q.correctIndex) || 0)),
+        options: sliced,
+        correctIndex: correctList[0] ?? 0,
+        ...(maxSel > 1 ? { maxSelections: maxSel, correctIndices: correctList.slice(0, maxSel) } : { maxSelections: 1 }),
         tip: q.tip || '',
       };
     });
@@ -399,7 +415,12 @@ export const ChamberQuizBuilderModal: React.FC<{
                       onClick={() =>
                         setQuestions((prev) => [
                           ...prev.slice(0, qIdx + 1),
-                          { ...q, options: [...q.options], acceptedAnswers: q.acceptedAnswers ? [...q.acceptedAnswers] : undefined },
+                          {
+                            ...q,
+                            options: [...q.options],
+                            correctIndices: q.correctIndices ? [...q.correctIndices] : undefined,
+                            acceptedAnswers: q.acceptedAnswers ? [...q.acceptedAnswers] : undefined,
+                          },
                           ...prev.slice(qIdx + 1),
                         ])
                       }
@@ -460,39 +481,107 @@ export const ChamberQuizBuilderModal: React.FC<{
                       })
                     }
                   />
-                ) : (
-                  <div className="stack-xs" style={{ gap: 6 }}>
-                    {q.options.map((opt, oIdx) => {
-                      const isCorrect = q.correctIndex === oIdx;
-                      return (
-                        <div key={oIdx} className="row" style={{ gap: 6, alignItems: 'center' }}>
-                          <button
-                            type="button"
-                            className={isCorrect ? 'btn btn-mint' : 'btn btn-outline'}
-                            style={{ minWidth: 44, minHeight: 44, padding: 0 }}
-                            aria-label={isArabic ? `تحديد الخيار ${oIdx + 1} كإجابة صحيحة` : `Mark option ${oIdx + 1} as correct`}
-                            onClick={() => updateQuestion(qIdx, { correctIndex: oIdx })}
-                          >
-                            <Check size={15} />
-                          </button>
-                          <input
+                ) : (() => {
+                  const filledCount = Math.max(2, q.options.filter((o) => o.trim()).length || q.options.length);
+                  const maxAllowed = Math.min(q.options.length, Math.max(2, filledCount));
+                  const maxSel = Math.max(1, Math.min(q.options.length, Number(q.maxSelections) || 1));
+                  const currentCorrectList =
+                    maxSel > 1
+                      ? (Array.isArray(q.correctIndices) && q.correctIndices.length > 0
+                          ? q.correctIndices
+                          : [q.correctIndex])
+                      : [q.correctIndex];
+                  return (
+                    <div className="stack-xs" style={{ gap: 8 }}>
+                      <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                        <label className="row xs strong" style={{ gap: 8, alignItems: 'center' }}>
+                          <span>{isArabic ? 'أقصى عدد للاختيار:' : 'Max selections:'}</span>
+                          <select
                             className="field"
-                            dir="auto"
-                            maxLength={140}
-                            data-testid={`quiz-builder-q-${qIdx}-opt-${oIdx}`}
-                            placeholder={isArabic ? `الخيار ${oIdx + 1}${oIdx >= 2 ? ' (اختياري)' : ''}` : `Option ${oIdx + 1}${oIdx >= 2 ? ' (optional)' : ''}`}
-                            value={opt}
+                            style={{ minHeight: 34, width: 'auto', paddingBlock: 3, fontSize: 12 }}
+                            data-testid={`quiz-builder-q-${qIdx}-max-sel`}
+                            value={maxSel}
                             onChange={(e) => {
-                              const nextOpts = [...q.options];
-                              nextOpts[oIdx] = e.target.value;
-                              updateQuestion(qIdx, { options: nextOpts });
+                              const nextMax = Math.max(1, Math.min(q.options.length, Number(e.target.value) || 1));
+                              const base = Array.isArray(q.correctIndices) && q.correctIndices.length > 0
+                                ? q.correctIndices
+                                : [q.correctIndex];
+                              const trimmed = base.slice(0, nextMax);
+                              updateQuestion(qIdx, {
+                                maxSelections: nextMax,
+                                correctIndex: trimmed[0] ?? 0,
+                                correctIndices: nextMax > 1 ? trimmed : undefined,
+                              });
                             }}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                          >
+                            {Array.from({ length: maxAllowed }, (_, k) => k + 1).map((n) => (
+                              <option key={n} value={n}>
+                                {n === 1
+                                  ? (isArabic ? '1 (اختيار واحد)' : '1 (Single choice)')
+                                  : (isArabic ? `${n} خيارات` : `${n} options`)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        {maxSel > 1 ? (
+                          <span className="quiz-select-counter">
+                            {isArabic
+                              ? `الإجابات الصحيحة: ${currentCorrectList.length} / ${maxSel}`
+                              : `Correct marked: ${currentCorrectList.length} / ${maxSel}`}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {q.options.map((opt, oIdx) => {
+                        const isCorrect = currentCorrectList.includes(oIdx);
+                        return (
+                          <div key={oIdx} className="row" style={{ gap: 6, alignItems: 'center' }}>
+                            <button
+                              type="button"
+                              className={isCorrect ? 'btn btn-mint' : 'btn btn-outline'}
+                              style={{ minWidth: 44, minHeight: 44, padding: 0 }}
+                              aria-pressed={isCorrect}
+                              aria-label={isArabic ? `تحديد الخيار ${oIdx + 1} كإجابة صحيحة` : `Mark option ${oIdx + 1} as correct`}
+                              onClick={() => {
+                                if (maxSel === 1) {
+                                  updateQuestion(qIdx, { correctIndex: oIdx, correctIndices: undefined });
+                                  return;
+                                }
+                                let nextList: number[];
+                                if (currentCorrectList.includes(oIdx)) {
+                                  if (currentCorrectList.length <= 1) return;
+                                  nextList = currentCorrectList.filter((i) => i !== oIdx);
+                                } else {
+                                  if (currentCorrectList.length >= maxSel) return;
+                                  nextList = [...currentCorrectList, oIdx].sort((a, b) => a - b);
+                                }
+                                updateQuestion(qIdx, {
+                                  correctIndex: nextList[0] ?? 0,
+                                  correctIndices: nextList,
+                                });
+                              }}
+                            >
+                              <Check size={15} />
+                            </button>
+                            <input
+                              className="field"
+                              dir="auto"
+                              maxLength={140}
+                              data-testid={`quiz-builder-q-${qIdx}-opt-${oIdx}`}
+                              placeholder={isArabic ? `الخيار ${oIdx + 1}${oIdx >= 2 ? ' (اختياري)' : ''}` : `Option ${oIdx + 1}${oIdx >= 2 ? ' (optional)' : ''}`}
+                              value={opt}
+                              onChange={(e) => {
+                                const nextOpts = [...q.options];
+                                nextOpts[oIdx] = e.target.value;
+                                updateQuestion(qIdx, { options: nextOpts });
+                              }}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
 
                 <input
                   className="field"

@@ -9,6 +9,7 @@ import type {
   BoardStroke,
   ClassroomChatEntry,
   ClassroomGameState,
+  ClassroomPlaylistItem,
   ClassroomPoll,
   ClassroomPresenceUser,
   ClassroomQuizState,
@@ -53,6 +54,13 @@ import {
   sanitizeClassroomGameProgress,
   sanitizeClassroomGameStartPayload,
 } from '../src/utils/chamberGames.ts';
+import {
+  reorderPlaylistItem,
+  sanitizeLiveQuizForViewer,
+  sanitizePlaylistItem,
+  sanitizeSelectedIndices,
+  upsertPlaylistItem,
+} from '../src/utils/classroomPlaylist.ts';
 
 interface FirebaseConfigLite {
   projectId?: string;
@@ -92,6 +100,9 @@ interface LiveRoomState {
   strokes: BoardStroke[];
   pages: BoardPage[];
   activePageId: string;
+  boardVisible: boolean;
+  playlistItems: ClassroomPlaylistItem[];
+  spotlightItemId: string;
   studentCanWrite: boolean;
   openMic: boolean;
   activeQuizId: string;
@@ -313,6 +324,9 @@ function getOrCreateRoom(chamberId: string, sessionId: string): LiveRoomState {
     strokes: [],
     pages: createDefaultBoardPages(),
     activePageId: DEFAULT_BOARD_PAGE_ID,
+    boardVisible: false,
+    playlistItems: [],
+    spotlightItemId: '',
     studentCanWrite: false,
     openMic: false,
     activeQuizId: '',
@@ -333,7 +347,7 @@ function getOrCreateRoom(chamberId: string, sessionId: string): LiveRoomState {
   return fresh;
 }
 
-function buildSnapshot(room: LiveRoomState): ClassroomSnapshot {
+function buildSnapshot(room: LiveRoomState, viewerUid = '', isManager = true): ClassroomSnapshot {
   return {
     chamberId: room.chamberId,
     sessionId: room.sessionId,
@@ -341,10 +355,13 @@ function buildSnapshot(room: LiveRoomState): ClassroomSnapshot {
     strokes: room.strokes,
     pages: room.pages,
     activePageId: room.activePageId,
+    boardVisible: Boolean(room.boardVisible),
+    playlistItems: room.playlistItems,
+    spotlightItemId: room.spotlightItemId,
     studentCanWrite: room.studentCanWrite,
     openMic: room.openMic,
     activeQuizId: room.activeQuizId,
-    liveQuiz: room.liveQuiz,
+    liveQuiz: sanitizeLiveQuizForViewer(room.liveQuiz, viewerUid, isManager),
     liveRoleplay: room.liveRoleplay,
     liveGame: room.liveGame,
     activePoll: room.activePoll,
@@ -355,6 +372,23 @@ function buildSnapshot(room: LiveRoomState): ClassroomSnapshot {
     chat: room.chat.slice(-MAX_CHAT_HISTORY),
     updatedAtMs: room.updatedAtMs,
   };
+}
+
+function broadcastQuizUpdate(
+  room: LiveRoomState,
+  extra: Record<string, unknown> = {},
+): void {
+  for (const client of room.clients.values()) {
+    if (client.ws.readyState === WebSocket.OPEN) {
+      client.ws.send(
+        JSON.stringify({
+          type: 'quiz:turn:update',
+          liveQuiz: sanitizeLiveQuizForViewer(room.liveQuiz, client.uid, isManagerRole(client.role)),
+          ...extra,
+        }),
+      );
+    }
+  }
 }
 
 function buildPresence(room: LiveRoomState): ClassroomPresenceUser[] {
@@ -644,7 +678,7 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
         ws.send(
           JSON.stringify({
             type: 'init',
-            snapshot: buildSnapshot(room),
+            snapshot: buildSnapshot(room, user.uid, isManagerRole(access.role)),
             users: buildPresence(room),
             selfRole: access.role,
           }),
@@ -671,11 +705,103 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
         ws.send(
           JSON.stringify({
             type: 'init',
-            snapshot: buildSnapshot(room),
+            snapshot: buildSnapshot(room, clientMeta.uid, isManager),
             users: buildPresence(room),
             selfRole: clientMeta.role,
           }),
         );
+        return;
+      }
+
+      if (type === 'board:visibility' && isManager) {
+        room.boardVisible = Boolean(msg.visible);
+        room.updatedAtMs = Date.now();
+        broadcast(room, { type: 'board:visibility', visible: room.boardVisible });
+        return;
+      }
+
+      if (type === 'playlist:upsert' && isManager) {
+        const clean = sanitizePlaylistItem(msg.item, room.playlistItems.length, clientMeta.uid);
+        if (!clean) {
+          sendError('INVALID_PLAYLIST_ITEM', 'Playlist item needs a valid type and title.');
+          return;
+        }
+        room.playlistItems = upsertPlaylistItem(room.playlistItems, clean);
+        room.updatedAtMs = Date.now();
+        broadcast(room, {
+          type: 'playlist:update',
+          playlistItems: room.playlistItems,
+          spotlightItemId: room.spotlightItemId,
+        });
+        return;
+      }
+
+      if (type === 'playlist:reorder' && isManager) {
+        const itemId = String(msg.itemId || '').trim();
+        const direction = String(msg.direction || 'UP').toUpperCase() === 'DOWN' ? 'DOWN' : 'UP';
+        room.playlistItems = reorderPlaylistItem(room.playlistItems, itemId, direction);
+        room.updatedAtMs = Date.now();
+        broadcast(room, {
+          type: 'playlist:update',
+          playlistItems: room.playlistItems,
+          spotlightItemId: room.spotlightItemId,
+        });
+        return;
+      }
+
+      if (type === 'playlist:visibility' && isManager) {
+        const itemId = String(msg.itemId || '').trim();
+        const visible = Boolean(msg.visible);
+        room.playlistItems = room.playlistItems.map((it) =>
+          it.id === itemId ? { ...it, visibleToStudents: visible, updatedAtMs: Date.now() } : it,
+        );
+        if (!visible && room.spotlightItemId === itemId) {
+          room.spotlightItemId = '';
+        }
+        room.updatedAtMs = Date.now();
+        broadcast(room, {
+          type: 'playlist:update',
+          playlistItems: room.playlistItems,
+          spotlightItemId: room.spotlightItemId,
+        });
+        return;
+      }
+
+      if (type === 'playlist:spotlight' && isManager) {
+        const nextId = String(msg.itemId || '').trim().slice(0, 64);
+        if (!nextId) {
+          room.spotlightItemId = '';
+        } else {
+          const exists = room.playlistItems.some((it) => it.id === nextId);
+          if (!exists) return;
+          room.spotlightItemId = nextId;
+          room.playlistItems = room.playlistItems.map((it) =>
+            it.id === nextId ? { ...it, visibleToStudents: true, updatedAtMs: Date.now() } : it,
+          );
+        }
+        room.updatedAtMs = Date.now();
+        broadcast(room, {
+          type: 'playlist:update',
+          playlistItems: room.playlistItems,
+          spotlightItemId: room.spotlightItemId,
+        });
+        return;
+      }
+
+      if (type === 'playlist:delete' && isManager) {
+        const itemId = String(msg.itemId || '').trim();
+        room.playlistItems = room.playlistItems
+          .filter((it) => it.id !== itemId)
+          .map((it, idx) => ({ ...it, order: idx }));
+        if (room.spotlightItemId === itemId) {
+          room.spotlightItemId = '';
+        }
+        room.updatedAtMs = Date.now();
+        broadcast(room, {
+          type: 'playlist:update',
+          playlistItems: room.playlistItems,
+          spotlightItemId: room.spotlightItemId,
+        });
         return;
       }
 
@@ -970,6 +1096,7 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
               }))
               .filter((q: { uid: string }) => Boolean(q.uid))
           : [];
+        const currentMaxSelections = Math.max(1, Math.min(12, Math.round(Number(msg.currentMaxSelections) || 1)));
         room.liveQuiz = {
           quizId,
           title,
@@ -980,13 +1107,16 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
           activeTurnUid: seedQueue[0]?.uid || '',
           turnStartedAtMs: Date.now(),
           revealed: false,
+          shareStudentAnswers: false,
+          responses: {},
+          currentMaxSelections,
           status: 'ACTIVE',
         };
         if (room.liveQuiz.activeTurnUid) {
           room.allowedSpeakers.add(room.liveQuiz.activeTurnUid);
         }
         room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'quiz:turn:update', liveQuiz: room.liveQuiz, allowedSpeakers: Array.from(room.allowedSpeakers), users: buildPresence(room) });
+        broadcastQuizUpdate(room, { allowedSpeakers: Array.from(room.allowedSpeakers), users: buildPresence(room) });
         return;
       }
 
@@ -1004,32 +1134,64 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
           room.liveQuiz = enqueueQuizTurnParticipant(room.liveQuiz, { uid: targetUid, displayName: targetName });
         }
         room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'quiz:turn:update', liveQuiz: room.liveQuiz });
+        broadcastQuizUpdate(room);
         return;
       }
 
       if ((type === 'quiz:turn:next' || type === 'quiz:turn:skip') && isManager && room.liveQuiz) {
         const advanceQuestion = Boolean(msg.advanceQuestion);
-        room.liveQuiz = advanceQuizTurn(room.liveQuiz, { advanceQuestion });
+        const nextMax = Number.isFinite(Number(msg.currentMaxSelections))
+          ? Math.max(1, Math.min(12, Math.round(Number(msg.currentMaxSelections))))
+          : room.liveQuiz.currentMaxSelections || 1;
+        const advanced = advanceQuizTurn(room.liveQuiz, { advanceQuestion });
+        room.liveQuiz = advanceQuestion
+          ? { ...advanced, responses: {}, currentMaxSelections: nextMax }
+          : advanced;
         if (room.liveQuiz.activeTurnUid) {
           room.allowedSpeakers.add(room.liveQuiz.activeTurnUid);
         }
         room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'quiz:turn:update', liveQuiz: room.liveQuiz, allowedSpeakers: Array.from(room.allowedSpeakers), users: buildPresence(room) });
+        broadcastQuizUpdate(room, { allowedSpeakers: Array.from(room.allowedSpeakers), users: buildPresence(room) });
         return;
       }
 
       if (type === 'quiz:turn:reveal' && isManager && room.liveQuiz) {
         room.liveQuiz = { ...room.liveQuiz, revealed: Boolean(msg.revealed ?? true) };
         room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'quiz:turn:update', liveQuiz: room.liveQuiz });
+        broadcastQuizUpdate(room);
+        return;
+      }
+
+      if (type === 'quiz:turn:shareAnswers' && isManager && room.liveQuiz) {
+        room.liveQuiz = { ...room.liveQuiz, shareStudentAnswers: Boolean(msg.shared ?? true) };
+        room.updatedAtMs = Date.now();
+        broadcastQuizUpdate(room);
+        return;
+      }
+
+      if (type === 'quiz:turn:submit' && room.liveQuiz) {
+        const cap = Math.max(1, Math.min(12, Math.round(Number(room.liveQuiz.currentMaxSelections) || 1)));
+        const selectedIndices = sanitizeSelectedIndices(msg.selectedIndices, cap, 12);
+        const nextResponses = { ...(room.liveQuiz.responses || {}) };
+        if (selectedIndices.length === 0) {
+          delete nextResponses[clientMeta.uid];
+        } else {
+          nextResponses[clientMeta.uid] = {
+            displayName: clientMeta.displayName,
+            selectedIndices,
+            submittedAtMs: Date.now(),
+          };
+        }
+        room.liveQuiz = { ...room.liveQuiz, responses: nextResponses };
+        room.updatedAtMs = Date.now();
+        broadcastQuizUpdate(room);
         return;
       }
 
       if (type === 'quiz:turn:end' && isManager) {
         room.liveQuiz = null;
         room.updatedAtMs = Date.now();
-        broadcast(room, { type: 'quiz:turn:update', liveQuiz: null });
+        broadcastQuizUpdate(room);
         return;
       }
 

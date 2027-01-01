@@ -87,6 +87,9 @@ export interface WhiteboardCanvasProps {
   fullscreenStudentsSlot?: React.ReactNode;
   fullscreenStudentsCount?: number;
   fullscreenRaisedCount?: number;
+  /** Optional student notes layer toggled via a floating pill anchored on the whiteboard */
+  studentNotesSlot?: React.ReactNode;
+  defaultLayer?: 'CANVAS' | 'NOTES';
 }
 
 export async function compressImageToDataUrl(file: File): Promise<string> {

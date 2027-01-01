@@ -119,6 +119,8 @@ export interface QuizQuestion {
   type?: QuizQuestionType;
   options: string[];
   correctIndex: number;
+  correctIndices?: number[];
+  maxSelections?: number;
   acceptedAnswers?: string[];
   timeLimitSec?: number;
   tip?: string;

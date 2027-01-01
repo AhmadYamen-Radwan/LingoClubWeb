@@ -8,6 +8,7 @@ import {
   increment,
   limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -18,6 +19,7 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type { QuizQuestion } from '../types';
 import type {
+  ClassroomPlaylistItem,
   TutorChamber,
   TutorContentStatus,
   TutorEnrollment,
@@ -32,6 +34,7 @@ import type {
   TutorLiveSession,
   TutorMemberRole,
   TutorMembershipPointer,
+  TutorPlaylistPreset,
   TutorQuiz,
   TutorQuizSubmission,
   TutorRoleplay,
@@ -59,6 +62,12 @@ import {
   sanitizeTutorRoleplayDraft,
   validateChamberInput,
 } from '../utils/tutorChamber';
+import {
+  decodeQuizAnswerFromStorage,
+  encodeQuizAnswerForStorage,
+  sanitizePlaylistItems,
+  sanitizePlaylistPresetItems,
+} from '../utils/classroomPlaylist';
 
 function tsToMs(value: unknown): number {
   if (value instanceof Timestamp) return value.toMillis();
@@ -159,6 +168,7 @@ function mapQuiz(id: string, d: Record<string, any>): TutorQuiz {
     maxAttempts: Math.max(1, Math.min(20, Number(d.maxAttempts) || 3)),
     linkedLessonId: String(d.linkedLessonId || ''),
     status: d.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT',
+    shareStudentAnswers: Boolean(d.shareStudentAnswers),
     questions: Array.isArray(d.questions) ? (d.questions as QuizQuestion[]) : [],
     createdAtMs: tsToMs(d.createdAt),
     updatedAtMs: tsToMs(d.updatedAt),
@@ -178,7 +188,7 @@ function mapSubmission(id: string, d: Record<string, any>): TutorQuizSubmission 
     correctCount: Number(d.correctCount) || 0,
     totalQuestions: Number(d.totalQuestions) || 1,
     accuracyPct: Number(d.accuracyPct) || 0,
-    answers: Array.isArray(d.answers) ? d.answers : [],
+    answers: Array.isArray(d.answers) ? d.answers.map(decodeQuizAnswerFromStorage) : [],
     submittedAtMs: Number(d.submittedAtMs) || 0,
     createdAtMs: tsToMs(d.createdAt),
   };
@@ -194,6 +204,9 @@ function mapLiveSession(id: string, d: Record<string, any>): TutorLiveSession {
     status: d.status === 'ENDED' ? 'ENDED' : 'ACTIVE',
     sharedNotes: String(d.sharedNotes || ''),
     boardSnapshotJson: String(d.boardSnapshotJson || ''),
+    boardVisible: Boolean(d.boardVisible),
+    playlistItems: sanitizePlaylistItems(d.playlistItems),
+    spotlightItemId: String(d.spotlightItemId || ''),
     studentCanWrite: Boolean(d.studentCanWrite),
     openMic: Boolean(d.openMic),
     activeQuizId: String(d.activeQuizId || ''),
@@ -917,6 +930,7 @@ export async function saveChamberQuiz(params: {
   maxAttempts: number;
   linkedLessonId: string;
   status: TutorContentStatus;
+  shareStudentAnswers?: boolean;
   questions: QuizQuestion[];
 }): Promise<string> {
   const isEdit = Boolean(params.quizId);
@@ -925,7 +939,7 @@ export async function saveChamberQuiz(params: {
   const cleanQuestions = params.questions.slice(0, 60);
   if (cleanQuestions.length === 0) throw new Error('Quiz must contain at least 1 question.');
 
-  const payload = {
+  const payload: Record<string, unknown> = {
     title: params.title.trim().slice(0, 80) || 'Chamber Quiz',
     topic: params.topic.trim().slice(0, 60),
     cefrLevel: safeCefr(params.cefrLevel),
@@ -937,6 +951,9 @@ export async function saveChamberQuiz(params: {
     questions: cleanQuestions,
     updatedAt: serverTimestamp(),
   };
+  if (typeof params.shareStudentAnswers === 'boolean') {
+    payload.shareStudentAnswers = params.shareStudentAnswers;
+  }
 
   try {
     if (isEdit) {
@@ -960,6 +977,45 @@ export async function deleteChamberQuiz(chamberId: string, quizId: string): Prom
     await deleteDoc(doc(db, 'tutor_chambers', chamberId, 'quizzes', quizId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `tutor_chambers/${chamberId}/quizzes/${quizId}`);
+  }
+}
+
+export async function setChamberQuizShareAnswers(
+  chamberId: string,
+  quizId: string,
+  shareStudentAnswers: boolean,
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'tutor_chambers', chamberId, 'quizzes', quizId), {
+      shareStudentAnswers: Boolean(shareStudentAnswers),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `tutor_chambers/${chamberId}/quizzes/${quizId}`,
+    );
+  }
+}
+
+export async function listSharedQuizSubmissions(
+  chamberId: string,
+  quizId: string,
+): Promise<TutorQuizSubmission[]> {
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'tutor_chambers', chamberId, 'quiz_submissions'),
+        where('quizId', '==', quizId),
+        limit(120),
+      ),
+    );
+    return snap.docs
+      .map((d) => mapSubmission(d.id, d.data()))
+      .sort((a, b) => b.submittedAtMs - a.submittedAtMs);
+  } catch {
+    return [];
   }
 }
 
@@ -1389,7 +1445,7 @@ export async function submitChamberQuizAttempt(params: {
   score: number;
   correctCount: number;
   totalQuestions: number;
-  answers: Array<string | number>;
+  answers: Array<string | number | number[]>;
 }): Promise<void> {
   const id = makeDocId('sub');
   const total = Math.max(1, params.totalQuestions);
@@ -1406,7 +1462,7 @@ export async function submitChamberQuizAttempt(params: {
       correctCount: Math.max(0, Math.min(100, params.correctCount)),
       totalQuestions: Math.min(100, total),
       accuracyPct,
-      answers: params.answers.slice(0, 100),
+      answers: params.answers.slice(0, 100).map(encodeQuizAnswerForStorage),
       submittedAtMs: Date.now(),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1441,13 +1497,17 @@ export async function createLiveSessionRecord(params: {
   hostName: string;
   title: string;
   studentCanWrite: boolean;
+  playlistItems?: ClassroomPlaylistItem[];
 }): Promise<TutorLiveSession> {
   const sessionId = makeDocId('ses');
   const title = params.title.trim().slice(0, 80) || 'Live Classroom Session';
   const startedAtMs = Date.now();
+  const initialPlaylist = params.playlistItems?.length
+    ? sanitizePlaylistPresetItems(params.playlistItems, params.hostUid)
+    : [];
   try {
     const batch = writeBatch(db);
-    batch.set(doc(db, 'tutor_chambers', params.chamberId, 'live_sessions', sessionId), {
+    const sessionDoc: Record<string, unknown> = {
       chamberId: params.chamberId,
       hostUid: params.hostUid,
       hostName: params.hostName.slice(0, 50) || 'Tutor',
@@ -1463,7 +1523,11 @@ export async function createLiveSessionRecord(params: {
       endedAtMs: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (initialPlaylist.length > 0) {
+      sessionDoc.playlistItems = initialPlaylist;
+    }
+    batch.set(doc(db, 'tutor_chambers', params.chamberId, 'live_sessions', sessionId), sessionDoc);
     batch.update(doc(db, 'tutor_chambers', params.chamberId), {
       activeSessionId: sessionId,
       activeSessionTitle: title,
@@ -1479,6 +1543,7 @@ export async function createLiveSessionRecord(params: {
       status: 'ACTIVE',
       sharedNotes: '',
       boardSnapshotJson: '',
+      playlistItems: initialPlaylist,
       studentCanWrite: params.studentCanWrite,
       openMic: false,
       activeQuizId: '',
@@ -1492,18 +1557,107 @@ export async function createLiveSessionRecord(params: {
   }
 }
 
+export function subscribeChamberPlaylistPresets(
+  chamberId: string,
+  onData: (presets: TutorPlaylistPreset[]) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  const q = query(
+    collection(db, 'tutor_chambers', chamberId, 'playlist_presets'),
+    orderBy('updatedAtMs', 'desc'),
+    limit(30),
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: TutorPlaylistPreset[] = snap.docs.map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          id: docSnap.id,
+          chamberId: String(d.chamberId || chamberId),
+          authorUid: String(d.authorUid || ''),
+          title: String(d.title || 'Session Preset'),
+          items: sanitizePlaylistItems(d.items),
+          createdAtMs: Number(d.createdAtMs) || tsToMs(d.createdAt),
+          updatedAtMs: Number(d.updatedAtMs) || tsToMs(d.updatedAt),
+        };
+      });
+      onData(list);
+    },
+    (err) => {
+      onError?.(err);
+    },
+  );
+}
+
+export async function saveChamberPlaylistPreset(params: {
+  chamberId: string;
+  authorUid: string;
+  presetId?: string;
+  title: string;
+  items: ClassroomPlaylistItem[];
+}): Promise<string> {
+  const cleanItems = sanitizePlaylistPresetItems(params.items, params.authorUid);
+  if (cleanItems.length === 0) {
+    throw new Error('Preset must contain at least 1 valid playlist item.');
+  }
+  const isEdit = Boolean(params.presetId);
+  const id = params.presetId || makeDocId('pre');
+  const title = params.title.trim().slice(0, 80) || 'Session Preset';
+  const now = Date.now();
+  const ref = doc(db, 'tutor_chambers', params.chamberId, 'playlist_presets', id);
+  try {
+    if (isEdit) {
+      await updateDoc(ref, {
+        title,
+        items: cleanItems,
+        updatedAtMs: now,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        chamberId: params.chamberId,
+        authorUid: params.authorUid,
+        title,
+        items: cleanItems,
+        createdAtMs: now,
+        updatedAtMs: now,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, isEdit ? OperationType.UPDATE : OperationType.CREATE, `tutor_chambers/${params.chamberId}/playlist_presets/${id}`);
+  }
+}
+
+export async function deleteChamberPlaylistPreset(
+  chamberId: string,
+  presetId: string,
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'tutor_chambers', chamberId, 'playlist_presets', presetId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `tutor_chambers/${chamberId}/playlist_presets/${presetId}`);
+  }
+}
+
 export async function checkpointLiveSession(params: {
   chamberId: string;
   sessionId: string;
   sharedNotes: string;
   boardSnapshotJson: string;
+  boardVisible?: boolean;
+  playlistItems?: ClassroomPlaylistItem[];
+  spotlightItemId?: string;
   studentCanWrite: boolean;
   openMic: boolean;
   activeQuizId: string;
   attendeeNames: string[];
 }): Promise<void> {
   try {
-    await updateDoc(doc(db, 'tutor_chambers', params.chamberId, 'live_sessions', params.sessionId), {
+    const payload: Record<string, unknown> = {
       sharedNotes: params.sharedNotes.slice(0, 12_000),
       boardSnapshotJson: params.boardSnapshotJson.slice(0, 120_000),
       studentCanWrite: params.studentCanWrite,
@@ -1511,7 +1665,20 @@ export async function checkpointLiveSession(params: {
       activeQuizId: params.activeQuizId.slice(0, 128),
       attendeeNames: Array.from(new Set(params.attendeeNames.map((n) => n.slice(0, 50)).filter(Boolean))).slice(0, 100),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (typeof params.boardVisible === 'boolean') {
+      payload.boardVisible = params.boardVisible;
+    }
+    if (Array.isArray(params.playlistItems)) {
+      payload.playlistItems = sanitizePlaylistItems(params.playlistItems);
+    }
+    if (typeof params.spotlightItemId === 'string') {
+      payload.spotlightItemId = params.spotlightItemId.slice(0, 64);
+    }
+    await updateDoc(
+      doc(db, 'tutor_chambers', params.chamberId, 'live_sessions', params.sessionId),
+      payload,
+    );
   } catch {
     // Non-fatal checkpoint miss; final save runs on end session
   }
@@ -1522,13 +1689,16 @@ export async function endLiveSessionRecord(params: {
   sessionId: string;
   sharedNotes: string;
   boardSnapshotJson: string;
+  boardVisible?: boolean;
+  playlistItems?: ClassroomPlaylistItem[];
+  spotlightItemId?: string;
   studentCanWrite: boolean;
   openMic: boolean;
   attendeeNames: string[];
 }): Promise<void> {
   try {
     const batch = writeBatch(db);
-    batch.update(doc(db, 'tutor_chambers', params.chamberId, 'live_sessions', params.sessionId), {
+    const sessionUpdate: Record<string, unknown> = {
       status: 'ENDED',
       sharedNotes: params.sharedNotes.slice(0, 12_000),
       boardSnapshotJson: params.boardSnapshotJson.slice(0, 120_000),
@@ -1538,7 +1708,17 @@ export async function endLiveSessionRecord(params: {
       attendeeNames: Array.from(new Set(params.attendeeNames.map((n) => n.slice(0, 50)).filter(Boolean))).slice(0, 100),
       endedAtMs: Date.now(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (typeof params.boardVisible === 'boolean') {
+      sessionUpdate.boardVisible = params.boardVisible;
+    }
+    if (Array.isArray(params.playlistItems)) {
+      sessionUpdate.playlistItems = sanitizePlaylistItems(params.playlistItems);
+    }
+    if (typeof params.spotlightItemId === 'string') {
+      sessionUpdate.spotlightItemId = params.spotlightItemId.slice(0, 64);
+    }
+    batch.update(doc(db, 'tutor_chambers', params.chamberId, 'live_sessions', params.sessionId), sessionUpdate);
     batch.update(doc(db, 'tutor_chambers', params.chamberId), {
       activeSessionId: '',
       activeSessionTitle: '',

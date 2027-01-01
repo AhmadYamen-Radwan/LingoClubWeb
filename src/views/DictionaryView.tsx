@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { ActivityType, DictionaryEntry, FlashcardItem } from '../types';
 import { useApp } from '../context/AppContext';
 import {
@@ -11,6 +11,11 @@ import { CefrBadge } from '../components/CefrBadge';
 import { AmericanPronunciationControls } from '../components/AmericanPronunciationControls';
 import { DictionaryPronunciationPractice } from '../components/DictionaryPronunciationPractice';
 import { DictionaryEntryCard } from '../components/dictionary/DictionaryEntryCard';
+import { useUnknownWords } from '../services/unknownWordsService';
+
+const UnknownWordsPanel = lazy(() =>
+  import('../components/UnknownWordsPanel').then((m) => ({ default: m.UnknownWordsPanel })),
+);
 import {
   buildDictionaryQuizRound,
   DictionaryQuizQuestion,
@@ -61,7 +66,7 @@ function writeBookmarks(ids: string[]): void {
   }
 }
 
-type DictTab = 'BROWSE' | 'SAVED' | 'QUIZ';
+type DictTab = 'BROWSE' | 'SAVED' | 'UNKNOWN' | 'QUIZ';
 
 export const DictionaryView: React.FC = () => {
   const {
@@ -77,6 +82,7 @@ export const DictionaryView: React.FC = () => {
   } = useApp();
   const v = uiStrings.views;
   const copy = useMemo(() => getStudioCopy(language).dictionary, [language]);
+  const { words: unknownWords } = useUnknownWords();
 
   const [entries, setEntries] = useState<DictionaryEntry[]>(() => {
     const sync = getLoadedDictionarySync();
@@ -561,6 +567,21 @@ export const DictionaryView: React.FC = () => {
           <button
             type="button"
             role="tab"
+            aria-selected={tab === 'UNKNOWN'}
+            data-testid="dict-tab-unknown"
+            className={`chip ${tab === 'UNKNOWN' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => {
+              sfx.playClick();
+              setTab('UNKNOWN');
+            }}
+          >
+            {isArabic
+              ? `غير معروفة (${unknownWords.length})`
+              : `Unknown (${unknownWords.length})`}
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={tab === 'QUIZ'}
             data-testid="dict-tab-quiz"
             className={`chip ${tab === 'QUIZ' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
@@ -788,6 +809,18 @@ export const DictionaryView: React.FC = () => {
               </button>
             </div>
           )}
+        </div>
+      ) : tab === 'UNKNOWN' ? (
+        <div key="dict-unknown-tab" className="stage-enter">
+          <Suspense
+            fallback={
+              <div className="card" style={{ padding: 24, textAlign: 'center' }} role="status">
+                <span className="small muted">...</span>
+              </div>
+            }
+          >
+            <UnknownWordsPanel isArabic={isArabic} />
+          </Suspense>
         </div>
       ) : (
         /* Speed Quiz Tab */

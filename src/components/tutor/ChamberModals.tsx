@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Search, Radio, Trash2 } from 'lucide-react';
-import type { TutorJoinCodePreview, TutorLanguageMode } from '../../types/tutor';
+import type {
+  ClassroomPlaylistItem,
+  TutorJoinCodePreview,
+  TutorLanguageMode,
+  TutorPlaylistPreset,
+} from '../../types/tutor';
 import { CEFR_LEVELS } from '../../utils/constants';
 import { formatTutorChamberError, isValidJoinCode, normalizeJoinCode } from '../../utils/tutorChamber';
 import { lookupJoinCode } from '../../services/tutorChamberService';
@@ -331,19 +336,26 @@ export const StartSessionModal: React.FC<{
   isArabic: boolean;
   defaultTitle: string;
   defaultStudentWrite: boolean;
+  presets?: TutorPlaylistPreset[];
   onClose: () => void;
-  onStart: (title: string, studentCanWrite: boolean) => Promise<void>;
-}> = ({ isArabic, defaultTitle, defaultStudentWrite, onClose, onStart }) => {
+  onStart: (
+    title: string,
+    studentCanWrite: boolean,
+    presetItems?: ClassroomPlaylistItem[],
+  ) => Promise<void>;
+}> = ({ isArabic, defaultTitle, defaultStudentWrite, presets, onClose, onStart }) => {
   const copy = getTutorCopy(isArabic);
   const [title, setTitle] = useState(defaultTitle);
   const [studentCanWrite, setStudentCanWrite] = useState(defaultStudentWrite);
+  const [selectedPresetId, setSelectedPresetId] = useState('');
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      await onStart(title.trim() || defaultTitle, studentCanWrite);
+      const chosenPreset = presets?.find((p) => p.id === selectedPresetId);
+      await onStart(title.trim() || defaultTitle, studentCanWrite, chosenPreset?.items);
       onClose();
     } finally {
       setBusy(false);
@@ -383,6 +395,29 @@ export const StartSessionModal: React.FC<{
             />
             <span className="small">{copy.allowStudentsWrite}</span>
           </label>
+
+          {presets && presets.length > 0 ? (
+            <label className="stack-xs">
+              <span className="small strong">
+                {isArabic ? 'قائمة الجلسة المحفوظة (اختياري)' : 'Session Playlist Preset (optional)'}
+              </span>
+              <select
+                className="field"
+                value={selectedPresetId}
+                onChange={(e) => setSelectedPresetId(e.target.value)}
+                data-testid="start-session-preset-select"
+              >
+                <option value="">
+                  {isArabic ? 'بدء بجلسة فارغة' : 'Start with an empty playlist'}
+                </option>
+                {presets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title} ({p.items.length} {isArabic ? 'عنصر' : p.items.length === 1 ? 'item' : 'items'})
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
 
           <p className="xs muted" style={{ margin: 0 }}>
             {isArabic

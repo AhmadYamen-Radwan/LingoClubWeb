@@ -1090,6 +1090,8 @@ export interface BuiltInQuizQuestionDraft {
   prompt: string;
   options: string[];
   correctIndex: number;
+  correctIndices?: number[];
+  maxSelections?: number;
   acceptedAnswers?: string[];
   tip?: string;
 }
@@ -1178,11 +1180,29 @@ export function sanitizeBuiltInQuizDraft(input: {
         return { ok: false, error: `Question ${i + 1} needs at least 2 answer options.` };
       }
       const correctIndex = Math.max(0, Math.min(options.length - 1, Math.round(Number(q.correctIndex) || 0)));
+      const maxSelections = Math.max(
+        1,
+        Math.min(options.length, Math.round(Number(q.maxSelections) || 1)),
+      );
+      const rawCorrectList = Array.isArray(q.correctIndices) && q.correctIndices.length > 0
+        ? Array.from(
+            new Set(
+              q.correctIndices
+                .map((n) => Math.round(Number(n)))
+                .filter((n) => Number.isFinite(n) && n >= 0 && n < options.length),
+            ),
+          ).sort((a, b) => a - b)
+        : [correctIndex];
+      const correctIndices =
+        maxSelections > 1
+          ? (rawCorrectList.length > 0 ? rawCorrectList.slice(0, maxSelections) : [correctIndex])
+          : undefined;
       normalized.push({
         type: 'MULTIPLE_CHOICE',
         prompt,
         options,
-        correctIndex,
+        correctIndex: correctIndices ? correctIndices[0] : correctIndex,
+        ...(maxSelections > 1 ? { maxSelections, correctIndices } : {}),
         ...(tip ? { tip } : {}),
       });
     }

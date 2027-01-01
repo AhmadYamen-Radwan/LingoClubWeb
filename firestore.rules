@@ -161,6 +161,7 @@ service cloud.firestore {
              data.linkedLessonId is string && data.linkedLessonId.size() <= 128 &&
              data.status in ['DRAFT', 'PUBLISHED'] &&
              data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 60 &&
+             (!('shareStudentAnswers' in data) || data.shareStudentAnswers is bool) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -199,6 +200,21 @@ service cloud.firestore {
              (data.attendeeNames.size() == 0 || data.attendeeNames[0] is string) &&
              data.startedAtMs is int && data.startedAtMs >= 0 &&
              data.endedAtMs is int && data.endedAtMs >= 0 &&
+             (!('boardVisible' in data) || data.boardVisible is bool) &&
+             (!('spotlightItemId' in data) || (data.spotlightItemId is string && data.spotlightItemId.size() <= 128)) &&
+             (!('playlistItems' in data) || (data.playlistItems is list && data.playlistItems.size() <= 40)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTutorPlaylistPreset(data, chamberId) {
+      return isValidTutorId(chamberId) &&
+             data.chamberId is string && data.chamberId == chamberId &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.items is list && data.items.size() >= 1 && data.items.size() <= 40 &&
+             data.createdAtMs is int && data.createdAtMs >= 0 &&
+             data.updatedAtMs is int && data.updatedAtMs >= 0 &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -340,6 +356,30 @@ service cloud.firestore {
                          request.resource.data.questions is list && request.resource.data.questions.size() >= 1 &&
                          request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'topic', 'cefrLevel', 'customPrompt', 'language', 'isStoryline', 'questions', 'updatedAt']);
+      }
+
+      match /unknown_words/{wordId} {
+        allow get, list, delete: if request.auth != null && request.auth.uid == userId;
+
+        allow create: if wordId.size() >= 1 && wordId.size() <= 80 &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.keys().hasAll(['word', 'arabic', 'status', 'savedAtMs', 'updatedAtMs', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['id', 'word', 'arabic', 'phonetic', 'partOfSpeech', 'levelLabel', 'topic', 'contextSnippet', 'sourceSessionTitle', 'status', 'savedAtMs', 'updatedAtMs', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.word is string && request.resource.data.word.size() >= 1 && request.resource.data.word.size() <= 80 &&
+                         request.resource.data.arabic is string && request.resource.data.arabic.size() >= 1 && request.resource.data.arabic.size() <= 160 &&
+                         request.resource.data.status in ['UNKNOWN', 'LEARNING', 'MASTERED'] &&
+                         request.resource.data.savedAtMs is int && request.resource.data.savedAtMs >= 0 &&
+                         request.resource.data.updatedAtMs is int && request.resource.data.updatedAtMs >= 0 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
+
+        allow update: if request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.word == resource.data.word &&
+                         request.resource.data.status in ['UNKNOWN', 'LEARNING', 'MASTERED'] &&
+                         request.resource.data.updatedAtMs is int && request.resource.data.updatedAtMs >= 0 &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['arabic', 'phonetic', 'partOfSpeech', 'levelLabel', 'topic', 'contextSnippet', 'sourceSessionTitle', 'status', 'updatedAtMs', 'updatedAt']);
       }
 
       match /custom_decks/{deckId} {
@@ -1178,7 +1218,7 @@ service cloud.firestore {
         allow create: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(quizId) &&
                          request.resource.data.authorUid == request.auth.uid &&
                          request.resource.data.keys().hasAll(['chamberId', 'authorUid', 'title', 'topic', 'cefrLevel', 'language', 'dueDateKey', 'maxAttempts', 'linkedLessonId', 'status', 'questions', 'createdAt', 'updatedAt']) &&
-                         request.resource.data.keys().hasOnly(['chamberId', 'authorUid', 'title', 'topic', 'cefrLevel', 'language', 'dueDateKey', 'maxAttempts', 'linkedLessonId', 'status', 'questions', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'authorUid', 'title', 'topic', 'cefrLevel', 'language', 'dueDateKey', 'maxAttempts', 'linkedLessonId', 'status', 'shareStudentAnswers', 'questions', 'createdAt', 'updatedAt']) &&
                          isValidTutorQuiz(request.resource.data, chamberId) &&
                          isTutorChamberManager(chamberId);
 
@@ -1188,7 +1228,7 @@ service cloud.firestore {
                          request.resource.data.chamberId == resource.data.chamberId &&
                          request.resource.data.authorUid == resource.data.authorUid &&
                          request.resource.data.createdAt == resource.data.createdAt &&
-                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'topic', 'cefrLevel', 'language', 'dueDateKey', 'maxAttempts', 'linkedLessonId', 'status', 'questions', 'updatedAt']);
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'topic', 'cefrLevel', 'language', 'dueDateKey', 'maxAttempts', 'linkedLessonId', 'status', 'shareStudentAnswers', 'questions', 'updatedAt']);
 
         allow delete: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(quizId) && isTutorChamberManager(chamberId);
       }
@@ -1196,11 +1236,15 @@ service cloud.firestore {
       match /quiz_submissions/{submissionId} {
         allow get: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(submissionId) && (
           isTutorChamberManager(chamberId) ||
-          resource.data.studentUid == request.auth.uid
+          resource.data.studentUid == request.auth.uid ||
+          (isApprovedTutorMember(chamberId) &&
+           get(/databases/$(database)/documents/tutor_chambers/$(chamberId)/quizzes/$(resource.data.quizId)).data.shareStudentAnswers == true)
         );
         allow list: if request.auth != null && (
           isTutorChamberManager(chamberId) ||
-          resource.data.studentUid == request.auth.uid
+          resource.data.studentUid == request.auth.uid ||
+          (isApprovedTutorMember(chamberId) &&
+           get(/databases/$(database)/documents/tutor_chambers/$(chamberId)/quizzes/$(resource.data.quizId)).data.shareStudentAnswers == true)
         );
 
         allow create: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(submissionId) &&
@@ -1223,7 +1267,7 @@ service cloud.firestore {
                          request.resource.data.hostUid == request.auth.uid &&
                          request.resource.data.status == 'ACTIVE' &&
                          request.resource.data.keys().hasAll(['chamberId', 'hostUid', 'hostName', 'title', 'status', 'sharedNotes', 'boardSnapshotJson', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'startedAtMs', 'endedAtMs', 'createdAt', 'updatedAt']) &&
-                         request.resource.data.keys().hasOnly(['chamberId', 'hostUid', 'hostName', 'title', 'status', 'sharedNotes', 'boardSnapshotJson', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'startedAtMs', 'endedAtMs', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'hostUid', 'hostName', 'title', 'status', 'sharedNotes', 'boardSnapshotJson', 'boardVisible', 'playlistItems', 'spotlightItemId', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'startedAtMs', 'endedAtMs', 'createdAt', 'updatedAt']) &&
                          isValidTutorLiveSession(request.resource.data, chamberId) &&
                          isTutorChamberManager(chamberId);
 
@@ -1235,9 +1279,32 @@ service cloud.firestore {
                          request.resource.data.hostUid == resource.data.hostUid &&
                          request.resource.data.startedAtMs == resource.data.startedAtMs &&
                          request.resource.data.createdAt == resource.data.createdAt &&
-                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'status', 'sharedNotes', 'boardSnapshotJson', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'endedAtMs', 'updatedAt']);
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'status', 'sharedNotes', 'boardSnapshotJson', 'boardVisible', 'playlistItems', 'spotlightItemId', 'studentCanWrite', 'openMic', 'activeQuizId', 'attendeeNames', 'endedAtMs', 'updatedAt']);
 
         allow delete: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(sessionId) && isTutorChamberOwner(chamberId);
+      }
+
+      match /playlist_presets/{presetId} {
+        allow get: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(presetId) && isTutorChamberManager(chamberId);
+        allow list: if request.auth != null && isTutorChamberManager(chamberId);
+
+        allow create: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(presetId) &&
+                         request.resource.data.authorUid == request.auth.uid &&
+                         request.resource.data.keys().hasAll(['chamberId', 'authorUid', 'title', 'items', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'authorUid', 'title', 'items', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt']) &&
+                         isValidTutorPlaylistPreset(request.resource.data, chamberId) &&
+                         isTutorChamberManager(chamberId);
+
+        allow update: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(presetId) &&
+                         isValidTutorPlaylistPreset(request.resource.data, chamberId) &&
+                         isTutorChamberManager(chamberId) &&
+                         request.resource.data.chamberId == resource.data.chamberId &&
+                         request.resource.data.authorUid == resource.data.authorUid &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.createdAtMs == resource.data.createdAtMs &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'items', 'updatedAtMs', 'updatedAt']);
+
+        allow delete: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(presetId) && isTutorChamberManager(chamberId);
       }
 
       match /roleplays/{roleplayId} {

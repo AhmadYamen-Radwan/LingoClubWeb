@@ -1,4 +1,4 @@
-import type { CefrLevel, QuizQuestion } from '../types';
+import type { CefrLevel, QuizQuestion, SlideAccent, SlideLayout } from '../types';
 
 export type TutorLanguageMode = 'EN' | 'AR' | 'BILINGUAL';
 export type TutorMemberRole = 'TUTOR' | 'CO_HOST' | 'STUDENT';
@@ -96,6 +96,7 @@ export interface TutorQuiz {
   maxAttempts: number;
   linkedLessonId: string;
   status: TutorContentStatus;
+  shareStudentAnswers?: boolean;
   questions: QuizQuestion[];
   createdAtMs?: number;
   updatedAtMs?: number;
@@ -113,7 +114,7 @@ export interface TutorQuizSubmission {
   correctCount: number;
   totalQuestions: number;
   accuracyPct: number;
-  answers: Array<string | number>;
+  answers: Array<string | number | number[]>;
   submittedAtMs: number;
   createdAtMs?: number;
 }
@@ -127,6 +128,9 @@ export interface TutorLiveSession {
   status: TutorSessionStatus;
   sharedNotes: string;
   boardSnapshotJson: string;
+  boardVisible?: boolean;
+  playlistItems?: ClassroomPlaylistItem[];
+  spotlightItemId?: string;
   studentCanWrite: boolean;
   openMic: boolean;
   activeQuizId: string;
@@ -310,6 +314,110 @@ export interface ClassroomQuizTurnEntry {
   displayName: string;
 }
 
+export interface ClassroomQuizStudentResponse {
+  displayName: string;
+  selectedIndices: number[];
+  submittedAtMs: number;
+}
+
+export type ClassroomPlaylistItemKind =
+  | 'TRANSCRIPT'
+  | 'QUIZ'
+  | 'SPEAKING'
+  | 'NOTE'
+  | 'ROLEPLAY'
+  | 'GAME'
+  | 'SLIDES'
+  | 'MEDIA';
+
+export type ClassroomSpeakingAccess = 'APPROVED_ONLY' | 'OPEN';
+
+export type ClassroomPlaylistAttachmentType =
+  | 'SLIDES'
+  | 'PDF'
+  | 'AUDIO'
+  | 'VIDEO'
+  | 'IMAGE'
+  | 'DOC'
+  | 'LINK'
+  | 'FILE';
+
+export interface ClassroomPlaylistAttachment {
+  label: string;
+  url: string;
+  type?: ClassroomPlaylistAttachmentType;
+}
+
+export interface ClassroomPlaylistSlide {
+  title?: string;
+  subtitle?: string;
+  body?: string;
+  bullets?: string[];
+  arabicNote?: string;
+  imageUrl?: string;
+  imageCaption?: string;
+  /** Tutor-only speaker notes (hidden from students) */
+  notes?: string;
+  layout?: SlideLayout;
+  accent?: SlideAccent;
+  emoji?: string;
+}
+
+export interface TutorPlaylistPreset {
+  id: string;
+  chamberId: string;
+  authorUid: string;
+  title: string;
+  items: ClassroomPlaylistItem[];
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface ClassroomPlaylistItem {
+  id: string;
+  kind: ClassroomPlaylistItemKind;
+  title: string;
+  /** Transcript body, note text, or speaking prompt instructions */
+  body?: string;
+  /** Optional speaker label on transcript entries (e.g. "Tutor", "Narrator") */
+  speaker?: string;
+  /** Optional reference to an existing quiz, roleplay, or game pack */
+  refId?: string;
+  /** Optional inline image URL (https/http or relative /asset path) */
+  imageUrl?: string;
+  /** Optional caption shown beneath the image */
+  mediaCaption?: string;
+  /** Optional links to slides, PDFs, audio, video, docs, or other files */
+  attachments?: ClassroomPlaylistAttachment[];
+  /** Optional inline slide deck cards navigable inside the playlist */
+  slides?: ClassroomPlaylistSlide[];
+  /** Controls whether students can see this item in the playlist */
+  visibleToStudents: boolean;
+  /** Controls speaking gate on SPEAKING items */
+  speakingAccess?: ClassroomSpeakingAccess;
+  order: number;
+  createdByUid: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type UnknownWordStatus = 'UNKNOWN' | 'LEARNING' | 'MASTERED';
+
+export interface UnknownWordEntry {
+  id: string;
+  word: string;
+  arabic: string;
+  phonetic?: string;
+  partOfSpeech?: string;
+  levelLabel?: string;
+  topic?: string;
+  contextSnippet?: string;
+  sourceSessionTitle?: string;
+  status: UnknownWordStatus;
+  savedAtMs: number;
+  updatedAtMs: number;
+}
+
 export interface ClassroomQuizState {
   quizId: string;
   title: string;
@@ -320,6 +428,12 @@ export interface ClassroomQuizState {
   activeTurnUid: string;
   turnStartedAtMs: number;
   revealed: boolean;
+  /** Only when true can non-manager students see what other students answered */
+  shareStudentAnswers?: boolean;
+  /** Map of studentUid -> selected option indices for the current question */
+  responses?: Record<string, ClassroomQuizStudentResponse>;
+  /** Max selectable options for the active question (defaults to 1) */
+  currentMaxSelections?: number;
   status: 'ACTIVE' | 'ENDED';
 }
 
@@ -390,6 +504,9 @@ export interface ClassroomSnapshot {
   strokes: BoardStroke[];
   pages?: BoardPage[];
   activePageId?: string;
+  boardVisible?: boolean;
+  playlistItems?: ClassroomPlaylistItem[];
+  spotlightItemId?: string;
   studentCanWrite: boolean;
   openMic: boolean;
   activeQuizId: string;

@@ -11,6 +11,8 @@ import {
   BarChart3,
   Bell,
   BellOff,
+  Eye,
+  EyeOff,
   Gamepad2,
   Hand,
   Headphones,
@@ -38,6 +40,7 @@ import type {
   BoardStroke,
   ClassroomChatEntry,
   ClassroomGameState,
+  ClassroomPlaylistItem,
   ClassroomPoll,
   ClassroomPresenceUser,
   ClassroomQuizState,
@@ -92,8 +95,7 @@ import {
 } from '../../services/tutorChamberService';
 import { LazyWhiteboardCanvas } from './LazyWhiteboardCanvas';
 import { ChamberQuizRunnerModal } from './ChamberQuizzesTab';
-import { LiveRoleplayPanel } from './LiveRoleplayPanel';
-import { LiveQuizQueuePanel } from './LiveQuizQueuePanel';
+import { getQuestionMaxSelections, sanitizePlaylistItems } from '../../utils/classroomPlaylist';
 import { ClassroomChatPane, ClassroomPeoplePane } from './ClassroomSidePanels';
 import {
   ClassTimerModal,
@@ -117,6 +119,18 @@ import { getTutorCopy } from './tutorCopy';
 
 const LiveGamePanel = lazy(() =>
   import('./LiveGamePanel').then((m) => ({ default: m.LiveGamePanel })),
+);
+const LiveRoleplayPanel = lazy(() =>
+  import('./LiveRoleplayPanel').then((m) => ({ default: m.LiveRoleplayPanel })),
+);
+const LiveQuizQueuePanel = lazy(() =>
+  import('./LiveQuizQueuePanel').then((m) => ({ default: m.LiveQuizQueuePanel })),
+);
+const LivePlaylistPanel = lazy(() =>
+  import('./LivePlaylistPanel').then((m) => ({ default: m.LivePlaylistPanel })),
+);
+const UnknownWordsPanel = lazy(() =>
+  import('../UnknownWordsPanel').then((m) => ({ default: m.UnknownWordsPanel })),
 );
 
 type FloatingReactionItem = ClassroomReaction & { leftPct: number };
@@ -230,6 +244,12 @@ export const LiveClassroomStage: React.FC<{
   const [redoStack, setRedoStack] = useState<BoardStroke[]>([]);
   const [studentCanWrite, setStudentCanWrite] = useState(session.studentCanWrite);
   const [openMic, setOpenMic] = useState(session.openMic);
+  const [boardVisible, setBoardVisible] = useState<boolean>(Boolean(session.boardVisible));
+  const [playlistItems, setPlaylistItems] = useState<ClassroomPlaylistItem[]>(() =>
+    sanitizePlaylistItems(session.playlistItems || []),
+  );
+  const [spotlightItemId, setSpotlightItemId] = useState<string>(session.spotlightItemId || '');
+  const [unknownWordsOpen, setUnknownWordsOpen] = useState(false);
   const [activeQuizId, setActiveQuizId] = useState(session.activeQuizId || '');
   const [liveQuiz, setLiveQuiz] = useState<ClassroomQuizState | null>(null);
   const [liveRoleplay, setLiveRoleplay] = useState<ClassroomRoleplayState | null>(null);
@@ -250,8 +270,12 @@ export const LiveClassroomStage: React.FC<{
   const [allowedWriters, setAllowedWriters] = useState<string[]>([]);
   const [chat, setChat] = useState<ClassroomChatEntry[]>([]);
   const [chatDraft, setChatDraft] = useState('');
-  const [desktopSurface, setDesktopSurface] = useState<DesktopSurface>('SPLIT');
-  const [mobileTab, setMobileTab] = useState<MobileTab>('BOARD');
+  const [desktopSurface, setDesktopSurface] = useState<DesktopSurface>(
+    session.boardVisible ? 'SPLIT' : 'NOTES',
+  );
+  const [mobileTab, setMobileTab] = useState<MobileTab>(
+    session.boardVisible ? 'BOARD' : 'NOTES',
+  );
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [lessonCardModalOpen, setLessonCardModalOpen] = useState(false);
   const [quizPickerOpen, setQuizPickerOpen] = useState(false);
@@ -294,14 +318,34 @@ export const LiveClassroomStage: React.FC<{
     sharedNotes,
     strokes,
     pages,
+    boardVisible,
+    playlistItems,
+    spotlightItemId,
     studentCanWrite,
     openMic,
     activeQuizId,
   });
 
   useEffect(() => {
-    latestStateRef.current = { sharedNotes, strokes, pages, studentCanWrite, openMic, activeQuizId };
-  }, [sharedNotes, strokes, pages, studentCanWrite, openMic, activeQuizId]);
+    latestStateRef.current = {
+      sharedNotes,
+      strokes,
+      pages,
+      boardVisible,
+      playlistItems,
+      spotlightItemId,
+      studentCanWrite,
+      openMic,
+      activeQuizId,
+    };
+  }, [sharedNotes, strokes, pages, boardVisible, playlistItems, spotlightItemId, studentCanWrite, openMic, activeQuizId]);
+
+  useEffect(() => {
+    if (!boardVisible) {
+      if (desktopSurface !== 'NOTES') setDesktopSurface('NOTES');
+      if (mobileTab === 'BOARD') setMobileTab('NOTES');
+    }
+  }, [boardVisible, desktopSurface, mobileTab]);
 
   useEffect(() => {
     displayNameRef.current = displayName;
@@ -615,6 +659,15 @@ export const LiveClassroomStage: React.FC<{
               }
               setStudentCanWrite(Boolean(snap.studentCanWrite));
               setOpenMic(Boolean(snap.openMic));
+              if (typeof snap.boardVisible === 'boolean') {
+                setBoardVisible(snap.boardVisible);
+              }
+              if (Array.isArray(snap.playlistItems)) {
+                setPlaylistItems(sanitizePlaylistItems(snap.playlistItems));
+              }
+              if (typeof snap.spotlightItemId === 'string') {
+                setSpotlightItemId(snap.spotlightItemId);
+              }
               setActiveQuizId(String(snap.activeQuizId || ''));
               setLiveQuiz(snap.liveQuiz ?? null);
               setLiveRoleplay(snap.liveRoleplay ?? null);
@@ -729,6 +782,21 @@ export const LiveClassroomStage: React.FC<{
             remoteUpdateRef.current = true;
             setSharedNotes(String(msg.sharedNotes ?? ''));
             remoteUpdateRef.current = false;
+            dirtyRef.current = true;
+          } else if (t === 'board:visibility') {
+            const nextVisible = Boolean(msg.visible);
+            setBoardVisible(nextVisible);
+            if (nextVisible) {
+              setDesktopSurface('SPLIT');
+            }
+            dirtyRef.current = true;
+          } else if (t === 'playlist:update') {
+            if (Array.isArray(msg.playlistItems)) {
+              setPlaylistItems(sanitizePlaylistItems(msg.playlistItems));
+            }
+            if (typeof msg.spotlightItemId === 'string') {
+              setSpotlightItemId(msg.spotlightItemId);
+            }
             dirtyRef.current = true;
           } else if (t === 'studentWrite:update') {
             setStudentCanWrite(Boolean(msg.enabled));
@@ -1082,6 +1150,9 @@ export const LiveClassroomStage: React.FC<{
         sessionId: session.id,
         sharedNotes: st.sharedNotes,
         boardSnapshotJson: serializeBoardSnapshot(st.strokes, st.pages),
+        boardVisible: st.boardVisible,
+        playlistItems: st.playlistItems,
+        spotlightItemId: st.spotlightItemId,
         studentCanWrite: st.studentCanWrite,
         openMic: st.openMic,
         activeQuizId: st.activeQuizId,
@@ -1376,6 +1447,9 @@ export const LiveClassroomStage: React.FC<{
         sessionId: session.id,
         sharedNotes: st.sharedNotes,
         boardSnapshotJson: serializeBoardSnapshot(st.strokes, st.pages),
+        boardVisible: st.boardVisible,
+        playlistItems: st.playlistItems,
+        spotlightItemId: st.spotlightItemId,
         studentCanWrite: st.studentCanWrite,
         openMic: st.openMic,
         attendeeNames,
@@ -1524,6 +1598,7 @@ export const LiveClassroomStage: React.FC<{
       fullscreenStudentsSlot={peoplePane}
       fullscreenStudentsCount={Math.max(1, presence.length)}
       fullscreenRaisedCount={raisedCount}
+      studentNotesSlot={notesPane}
     />
   );
 
@@ -1771,6 +1846,28 @@ export const LiveClassroomStage: React.FC<{
                 >
                   <Timer size={15} />
                   <span className="hide-mobile">{copy.classTimer}</span>
+                </button>
+                <button
+                  type="button"
+                  className={boardVisible ? 'btn btn-primary' : 'btn btn-outline'}
+                  aria-pressed={boardVisible}
+                  aria-label={boardVisible ? (isArabic ? 'إخفاء السبورة' : 'Hide Whiteboard') : (isArabic ? 'إظهار السبورة' : 'Show Whiteboard')}
+                  title={boardVisible ? (isArabic ? 'إخفاء السبورة' : 'Hide Whiteboard') : (isArabic ? 'إظهار السبورة' : 'Show Whiteboard')}
+                  data-testid="tutor-toggle-board-btn"
+                  onClick={() => {
+                    const next = !boardVisible;
+                    setBoardVisible(next);
+                    if (next) setDesktopSurface('SPLIT');
+                    dirtyRef.current = true;
+                    sendWs({ type: 'board:visibility', visible: next });
+                  }}
+                >
+                  {boardVisible ? <EyeOff size={15} /> : <Eye size={15} />}
+                  <span className="hide-mobile">
+                    {boardVisible
+                      ? (isArabic ? 'إخفاء السبورة' : 'Hide Board')
+                      : (isArabic ? 'إظهار السبورة' : 'Show Board')}
+                  </span>
                 </button>
                 <button type="button" className="btn btn-outline" aria-label={copy.saveSnapshotToLesson} title={copy.saveSnapshotToLesson} onClick={() => setSaveModalOpen(true)}>
                   <Save size={15} />
@@ -2073,14 +2170,22 @@ export const LiveClassroomStage: React.FC<{
       ) : null}
 
       {liveRoleplay ? (
-        <LiveRoleplayPanel
-          state={liveRoleplay}
-          presence={presence}
-          currentUid={currentUid}
-          isManager={isManager}
-          isArabic={isArabic}
-          sendWs={sendWs}
-        />
+        <Suspense
+          fallback={
+            <div className="card tutor-chunk-skeleton" style={{ minHeight: 120, padding: 18 }} role="status">
+              <span className="small muted">...</span>
+            </div>
+          }
+        >
+          <LiveRoleplayPanel
+            state={liveRoleplay}
+            presence={presence}
+            currentUid={currentUid}
+            isManager={isManager}
+            isArabic={isArabic}
+            sendWs={sendWs}
+          />
+        </Suspense>
       ) : null}
 
       {liveGame ? (
@@ -2105,16 +2210,93 @@ export const LiveClassroomStage: React.FC<{
       ) : null}
 
       {liveQuiz ? (
-        <LiveQuizQueuePanel
-          state={liveQuiz}
-          quiz={quizzes.find((q) => q.id === liveQuiz.quizId) || null}
+        <Suspense
+          fallback={
+            <div className="card tutor-chunk-skeleton" style={{ minHeight: 120, padding: 18 }} role="status">
+              <span className="small muted">...</span>
+            </div>
+          }
+        >
+          <LiveQuizQueuePanel
+            state={liveQuiz}
+            quiz={quizzes.find((q) => q.id === liveQuiz.quizId) || null}
+            presence={presence}
+            currentUid={currentUid}
+            isManager={isManager}
+            isArabic={isArabic}
+            sendWs={sendWs}
+          />
+        </Suspense>
+      ) : null}
+
+      <Suspense
+        fallback={
+          <div className="card tutor-chunk-skeleton" style={{ minHeight: 96, padding: 16 }} role="status">
+            <span className="small muted">...</span>
+          </div>
+        }
+      >
+        <LivePlaylistPanel
+          sessionTitle={session.title}
+          items={playlistItems}
+          spotlightItemId={spotlightItemId}
           presence={presence}
+          allowedSpeakers={allowedSpeakers}
+          openMic={openMic}
           currentUid={currentUid}
           isManager={isManager}
           isArabic={isArabic}
+          quizzes={quizzes}
+          roleplays={roleplays}
+          games={games}
+          myHandRaised={myHandRaised}
+          onToggleHand={() => sendWs({ type: 'hand:toggle', raised: !myHandRaised })}
+          onOpenUnknownWords={() => setUnknownWordsOpen(true)}
+          onLaunchQuiz={(q) => {
+            if (isManager) {
+              const firstQ = q.questions[0];
+              sendWs({
+                type: 'quiz:turn:start',
+                quizId: q.id,
+                title: q.title,
+                language: q.language,
+                totalQuestions: q.questions.length,
+                currentMaxSelections: firstQ ? getQuestionMaxSelections(firstQ) : 1,
+                queue: raisedQueue.map((u) => ({ uid: u.uid, displayName: u.displayName })),
+              });
+            } else {
+              setActiveQuizModal(q);
+            }
+          }}
+          onLaunchRoleplay={(rp) => {
+            sendWs({
+              type: 'roleplay:start',
+              roleplayId: rp.id,
+              title: rp.title,
+              goal: rp.goal,
+              language: rp.language,
+              roles: rp.roles,
+              lines: rp.lines,
+              plotTwists: rp.plotTwists,
+              assignments: rp.assignedStudents || {},
+            });
+          }}
+          onLaunchGame={(gm) => {
+            sendWs({
+              type: 'game:start',
+              gameId: gm.id,
+              title: gm.title,
+              gameKind: gm.gameKind,
+              language: gm.language,
+              pairs: gm.pairs,
+              timeLimitSec: gm.timeLimitSec,
+              startNow: false,
+            });
+          }}
           sendWs={sendWs}
+          onNotify={toast}
         />
-      ) : null}
+      </Suspense>
 
       {!liveRoleplay && (!liveGame || liveGame.status !== 'ACTIVE') ? (
         <>
@@ -2124,25 +2306,37 @@ export const LiveClassroomStage: React.FC<{
               <div className="card stack-sm" style={{ minWidth: 0 }}>
                 <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
                   <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                    {(['SPLIT', 'BOARD', 'NOTES'] as DesktopSurface[]).map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={desktopSurface === mode ? 'btn btn-primary' : 'btn btn-outline'}
-                        style={{ minHeight: 36, padding: '4px 12px', fontSize: 13 }}
-                        onClick={() => setDesktopSurface(mode)}
-                      >
-                        {mode === 'SPLIT' ? copy.splitView : mode === 'BOARD' ? copy.boardView : copy.notesView}
-                      </button>
-                    ))}
+                    {boardVisible ? (
+                      (['SPLIT', 'BOARD', 'NOTES'] as DesktopSurface[]).map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={desktopSurface === mode ? 'btn btn-primary' : 'btn btn-outline'}
+                          style={{ minHeight: 36, padding: '4px 12px', fontSize: 13 }}
+                          onClick={() => setDesktopSurface(mode)}
+                        >
+                          {mode === 'SPLIT' ? copy.splitView : mode === 'BOARD' ? copy.boardView : copy.notesView}
+                        </button>
+                      ))
+                    ) : (
+                      <span className="xs muted">
+                        {isArabic
+                          ? 'السبورة مخفية حالياً — جلسة صوتية وملاحظات مباشرة.'
+                          : 'Whiteboard hidden by tutor — audio-first session notes active.'}
+                      </span>
+                    )}
                   </div>
-                  <span className="xs muted row" style={{ gap: 4 }}>
-                    <PenTool size={13} />
-                    <span>{strokes.length} {isArabic ? 'خطوط' : 'strokes'}</span>
-                  </span>
+                  {boardVisible ? (
+                    <span className="xs muted row" style={{ gap: 4 }}>
+                      <PenTool size={13} />
+                      <span>{strokes.length} {isArabic ? 'خطوط' : 'strokes'}</span>
+                    </span>
+                  ) : null}
                 </div>
 
-                {desktopSurface === 'SPLIT' ? (
+                {!boardVisible ? (
+                  notesPane
+                ) : desktopSurface === 'SPLIT' ? (
                   <div className="tutor-stage-split-inner">
                     {boardPane}
                     {notesPane}
@@ -2165,11 +2359,11 @@ export const LiveClassroomStage: React.FC<{
             <div className="tutor-stage-mobile stack-sm">
               <div className="row wb-scroll-rail" style={{ gap: 6, overflowX: 'auto' }}>
                 {([
-                  { id: 'BOARD', label: copy.boardView },
-                  { id: 'NOTES', label: copy.notesView },
-                  { id: 'PEOPLE', label: `${copy.peopleView} (${Math.max(1, presence.length)})` },
-                  { id: 'CHAT', label: copy.chatView },
-                ] as Array<{ id: MobileTab; label: string }>).map((tab) => (
+                  ...(boardVisible ? [{ id: 'BOARD' as MobileTab, label: copy.boardView }] : []),
+                  { id: 'NOTES' as MobileTab, label: copy.notesView },
+                  { id: 'PEOPLE' as MobileTab, label: `${copy.peopleView} (${Math.max(1, presence.length)})` },
+                  { id: 'CHAT' as MobileTab, label: copy.chatView },
+                ]).map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
@@ -2183,7 +2377,7 @@ export const LiveClassroomStage: React.FC<{
               </div>
 
               <div className="card" style={{ padding: 14 }}>
-                {mobileTab === 'BOARD' ? boardPane : mobileTab === 'NOTES' ? notesPane : mobileTab === 'PEOPLE' ? peoplePane : chatPane}
+                {boardVisible && mobileTab === 'BOARD' ? boardPane : mobileTab === 'PEOPLE' ? peoplePane : mobileTab === 'CHAT' ? chatPane : notesPane}
               </div>
             </div>
           )}
@@ -2215,12 +2409,14 @@ export const LiveClassroomStage: React.FC<{
           presence={presence}
           isArabic={isArabic}
           onStartTurnQuiz={(q, studentsQueue) => {
+            const firstQ = q.questions[0];
             sendWs({
               type: 'quiz:turn:start',
               quizId: q.id,
               title: q.title,
               language: q.language,
               totalQuestions: q.questions.length,
+              currentMaxSelections: firstQ ? getQuestionMaxSelections(firstQ) : 1,
               queue: studentsQueue,
             });
             setQuizPickerOpen(false);
@@ -2336,6 +2532,37 @@ export const LiveClassroomStage: React.FC<{
           onClose={() => setTimerModalOpen(false)}
         />
       ) : null}
+
+      {unknownWordsOpen
+        ? createPortal(
+            <div
+              className="modal-root"
+              role="dialog"
+              aria-modal="true"
+              aria-label={isArabic ? 'قائمة الكلمات غير المعروفة' : 'Unknown Words List'}
+              dir={isArabic ? 'rtl' : 'ltr'}
+              data-testid="classroom-unknown-words-modal"
+            >
+              <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 640 }}>
+                <Suspense
+                  fallback={
+                    <div style={{ padding: 24, textAlign: 'center' }} role="status">
+                      <span className="small muted">...</span>
+                    </div>
+                  }
+                >
+                  <UnknownWordsPanel
+                    uid={currentUid}
+                    isArabic={isArabic}
+                    compact
+                    onClose={() => setUnknownWordsOpen(false)}
+                  />
+                </Suspense>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
 
       {/* Floating Emoji Reactions Overlay */}
       {floatingReactions.length > 0

@@ -1,14 +1,22 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, Calendar, CheckCircle2, Copy, Library, Pencil, Play, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { BookOpen, Calendar, CheckCircle2, Copy, Eye, EyeOff, FileJson, Library, Pencil, Play, Plus, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { ActivityType, type QuizPack } from '../../types';
 import type { TutorLanguageMode, TutorLesson, TutorQuiz, TutorQuizSubmission } from '../../types/tutor';
 import { useApp } from '../../context/AppContext';
 import { getQuestionType } from '../../utils/quizLogic';
 import {
+  getQuestionMaxSelections,
+  gradeQuestionResponse,
+  sanitizeMediaUrl,
+  toggleMultiSelectOption,
+} from '../../utils/classroomPlaylist';
+import {
   countMyExistingAttempts,
   deleteChamberQuiz,
+  listSharedQuizSubmissions,
   saveChamberQuiz,
+  setChamberQuizShareAnswers,
   submitChamberQuizAttempt,
 } from '../../services/tutorChamberService';
 import { getTutorCopy } from './tutorCopy';
@@ -18,6 +26,9 @@ const QuizEditorStudio = lazy(() =>
 );
 const ChamberQuizBuilderModal = lazy(() =>
   import('./ChamberQuizBuilderModal').then((m) => ({ default: m.ChamberQuizBuilderModal })),
+);
+const TutorPackIOModal = lazy(() =>
+  import('./TutorPackIOModal').then((m) => ({ default: m.TutorPackIOModal })),
 );
 
 export const ChamberQuizzesTab: React.FC<{
@@ -55,7 +66,37 @@ export const ChamberQuizzesTab: React.FC<{
     languageMode === 'AR' ? 'AR' : languageMode === 'EN' ? 'EN' : 'ALL',
   );
   const [activeQuiz, setActiveQuiz] = useState<TutorQuiz | null>(null);
+  const [sharedViewQuiz, setSharedViewQuiz] = useState<TutorQuiz | null>(null);
+  const [sharedSubs, setSharedSubs] = useState<TutorQuizSubmission[]>([]);
+  const [sharedLoading, setSharedLoading] = useState(false);
   const [curatedPacks, setCuratedPacks] = useState<{ ar: QuizPack[]; en: QuizPack[] } | null>(null);
+  const [packModalOpen, setPackModalOpen] = useState(false);
+
+  const openSharedAnswers = async (qz: TutorQuiz) => {
+    setSharedViewQuiz(qz);
+    setSharedLoading(true);
+    try {
+      const list = await listSharedQuizSubmissions(chamberId, qz.id);
+      setSharedSubs(list);
+    } finally {
+      setSharedLoading(false);
+    }
+  };
+
+  const handleToggleShareAnswers = async (qz: TutorQuiz) => {
+    const next = !qz.shareStudentAnswers;
+    try {
+      await setChamberQuizShareAnswers(chamberId, qz.id, next);
+      toast(
+        next
+          ? (isArabic ? 'تمت مشاركة إجابات الطلاب.' : 'Student answers are now shared.')
+          : (isArabic ? 'تم إخفاء إجابات الطلاب.' : 'Student answers are now private.'),
+        'info',
+      );
+    } catch {
+      toast(isArabic ? 'تعذّر تحديث المشاركة.' : 'Could not update answer sharing.', 'error');
+    }
+  };
 
   useEffect(() => {
     if (!pickerOpen || curatedPacks) return;
@@ -224,6 +265,15 @@ export const ChamberQuizzesTab: React.FC<{
               <button
                 type="button"
                 className="btn btn-outline"
+                data-testid="quizzes-pack-io-btn"
+                onClick={() => setPackModalOpen(true)}
+              >
+                <FileJson size={15} aria-hidden="true" />
+                <span>{isArabic ? 'استيراد / تصدير' : 'Import / Export'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
                 onClick={() => {
                   setEditingQuiz(null);
                   setStudioOpen(true);
@@ -332,8 +382,35 @@ export const ChamberQuizzesTab: React.FC<{
                       <Play size={15} />
                       <span>{copy.takeQuiz}</span>
                     </button>
+                    {isManager || qz.shareStudentAnswers ? (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ minHeight: 40, fontSize: 12 }}
+                        data-testid={`quiz-view-answers-${qz.id}`}
+                        onClick={() => void openSharedAnswers(qz)}
+                      >
+                        <Users size={14} aria-hidden="true" />
+                        <span>{isArabic ? 'إجابات الطلاب' : 'Answers'}</span>
+                      </button>
+                    ) : null}
                     {isManager ? (
                       <>
+                        <button
+                          type="button"
+                          className={qz.shareStudentAnswers ? 'btn btn-soft' : 'btn-icon'}
+                          style={qz.shareStudentAnswers ? { minHeight: 40, fontSize: 12, padding: '0 10px' } : undefined}
+                          aria-pressed={Boolean(qz.shareStudentAnswers)}
+                          aria-label={qz.shareStudentAnswers ? (isArabic ? 'إخفاء إجابات الطلاب' : 'Hide student answers') : (isArabic ? 'مشاركة إجابات الطلاب' : 'Share student answers')}
+                          title={qz.shareStudentAnswers ? (isArabic ? 'إخفاء إجابات الطلاب' : 'Hide student answers') : (isArabic ? 'مشاركة إجابات الطلاب' : 'Share student answers')}
+                          data-testid={`quiz-share-answers-btn-${qz.id}`}
+                          onClick={() => void handleToggleShareAnswers(qz)}
+                        >
+                          {qz.shareStudentAnswers ? <Eye size={15} /> : <EyeOff size={15} />}
+                          {qz.shareStudentAnswers ? (
+                            <span className="hide-mobile">{isArabic ? 'مشارك' : 'Shared'}</span>
+                          ) : null}
+                        </button>
                         <button
                           type="button"
                           className="btn-icon"
@@ -482,6 +559,121 @@ export const ChamberQuizzesTab: React.FC<{
           }}
         />
       ) : null}
+
+      {sharedViewQuiz ? createPortal(
+        <div
+          className="modal-root"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="shared-quiz-answers-title"
+          dir={isArabic ? 'rtl' : 'ltr'}
+          data-testid="chamber-quiz-shared-answers-modal"
+        >
+          <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 680 }}>
+            <div className="row-between">
+              <div className="stack-xs" style={{ gap: 2 }}>
+                <h2 id="shared-quiz-answers-title" className="card-title" style={{ margin: 0 }} dir="auto">
+                  {sharedViewQuiz.title} — {isArabic ? 'إجابات الطلاب' : 'Student Answers'}
+                </h2>
+                <span className="xs muted">
+                  {sharedViewQuiz.shareStudentAnswers
+                    ? (isArabic ? 'مرئي لجميع الطلاب بموافقة المعلم.' : 'Visible to students (shared by tutor).')
+                    : (isArabic ? 'مرئي للمعلم فقط حالياً.' : 'Private — visible to tutors only.')}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="btn-icon"
+                aria-label={copy.cancel}
+                onClick={() => {
+                  setSharedViewQuiz(null);
+                  setSharedSubs([]);
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {sharedLoading ? (
+              <p className="small muted" style={{ margin: 0 }}>{isArabic ? 'جارٍ التحميل...' : 'Loading...'}</p>
+            ) : sharedSubs.length === 0 ? (
+              <p className="small muted" style={{ margin: 0 }}>
+                {isArabic ? 'لا توجد تسليمات بعد.' : 'No submissions yet.'}
+              </p>
+            ) : (
+              <div className="stack-sm">
+                {sharedSubs.map((sub) => {
+                  const gradable = sharedViewQuiz.questions.filter((q) => getQuestionType(q) !== 'SLIDE');
+                  return (
+                    <div
+                      key={sub.id}
+                      className="surface-soft stack-xs"
+                      style={{ padding: 12, borderRadius: 12, border: '1px solid var(--outline)' }}
+                    >
+                      <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                        <strong className="small" dir="auto">{sub.studentName}</strong>
+                        <span className="badge-pill mono tabular-nums" style={{ background: 'var(--tertiary-soft)', color: 'var(--on-tertiary-soft)' }}>
+                          {sub.accuracyPct}% ({sub.correctCount}/{sub.totalQuestions})
+                        </span>
+                      </div>
+                      <div className="stack-xs" style={{ gap: 4 }}>
+                        {gradable.map((q, qIdx) => {
+                          const rawAns = sub.answers[qIdx];
+                          const label = Array.isArray(rawAns)
+                            ? rawAns.map((i) => q.options?.[i] || `#${i + 1}`).join(', ')
+                            : getQuestionType(q) === 'TYPE_ANSWER'
+                            ? String(rawAns || '—')
+                            : rawAns === '' || rawAns === undefined
+                            ? '—'
+                            : q.options?.[Number(rawAns)] || String(rawAns);
+                          return (
+                            <div key={qIdx} className="xs" dir="auto">
+                              <span className="muted mono tabular-nums">Q{qIdx + 1}:</span>{' '}
+                              <strong>{label || '—'}</strong>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>,
+        document.body,
+      ) : null}
+
+      {packModalOpen ? (
+        <Suspense fallback={null}>
+          <TutorPackIOModal
+            mode="QUIZZES"
+            isArabic={isArabic}
+            authorUid={currentUid}
+            quizzes={quizzes}
+            onNotify={toast}
+            onClose={() => setPackModalOpen(false)}
+            onImportQuizzes={async (importedQuizzes, importAsDraft) => {
+              for (const q of importedQuizzes) {
+                await saveChamberQuiz({
+                  chamberId,
+                  authorUid: currentUid,
+                  title: q.title,
+                  topic: q.topic,
+                  cefrLevel: q.cefrLevel,
+                  language: q.language,
+                  dueDateKey: q.dueDateKey,
+                  maxAttempts: q.maxAttempts,
+                  linkedLessonId: q.linkedLessonId,
+                  status: importAsDraft ? 'DRAFT' : q.status,
+                  shareStudentAnswers: q.shareStudentAnswers,
+                  questions: q.questions,
+                });
+              }
+            }}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 };
@@ -500,7 +692,9 @@ export const ChamberQuizRunnerModal: React.FC<{
     () => quiz.questions.filter((q) => getQuestionType(q) !== 'SLIDE'),
     [quiz.questions],
   );
-  const [answers, setAnswers] = useState<Array<string | number>>(() => gradable.map(() => ''));
+  const [answers, setAnswers] = useState<Array<string | number | number[]>>(() =>
+    gradable.map((q) => (getQuestionMaxSelections(q) > 1 ? [] : '')),
+  );
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<{ correct: number; total: number; accuracyPct: number } | null>(null);
 
@@ -509,20 +703,7 @@ export const ChamberQuizRunnerModal: React.FC<{
     try {
       let correct = 0;
       for (let i = 0; i < gradable.length; i += 1) {
-        const q = gradable[i];
-        const t = getQuestionType(q);
-        const ans = answers[i];
-        if (t === 'POLL') {
-          correct += 1;
-        } else if (t === 'TYPE_ANSWER') {
-          const clean = String(ans || '').trim().toLowerCase();
-          const accepted = new Set(
-            [q.options?.[0] || '', ...(q.acceptedAnswers || [])]
-              .map((v) => String(v || '').trim().toLowerCase())
-              .filter(Boolean),
-          );
-          if (clean && accepted.has(clean)) correct += 1;
-        } else if (Number(ans) === Number(q.correctIndex) && ans !== '') {
+        if (gradeQuestionResponse(gradable[i], answers[i])) {
           correct += 1;
         }
       }
@@ -577,11 +758,42 @@ export const ChamberQuizRunnerModal: React.FC<{
           <div className="stack-md">
             {gradable.map((q, idx) => {
               const t = getQuestionType(q);
+              const maxSel = t === 'TYPE_ANSWER' ? 1 : getQuestionMaxSelections(q);
+              const multiPicked = Array.isArray(answers[idx]) ? (answers[idx] as number[]) : [];
+              const atCap = maxSel > 1 && multiPicked.length >= maxSel;
               return (
                 <div key={idx} className="stack-xs" style={{ padding: 14, borderRadius: 12, border: '1px solid var(--outline)' }}>
-                  <strong className="small" dir="auto">
-                    <span className="mono tabular-nums muted">{idx + 1}.</span> {q.prompt}
-                  </strong>
+                  <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <strong className="small" dir="auto">
+                      <span className="mono tabular-nums muted">{idx + 1}.</span> {q.prompt}
+                    </strong>
+                    {maxSel > 1 ? (
+                      <span className={`quiz-select-counter${atCap ? ' is-full' : ''}`} data-testid={`runner-q-${idx}-counter`}>
+                        {isArabic
+                          ? `اخترت ${multiPicked.length} / ${maxSel}`
+                          : `Selected ${multiPicked.length} / ${maxSel}`}
+                      </span>
+                    ) : null}
+                  </div>
+                  {(() => {
+                    const safeImg = sanitizeMediaUrl(q.imageUrl);
+                    if (!safeImg) return null;
+                    return (
+                      <figure className="playlist-media-frame" style={{ margin: '4px 0' }}>
+                        <img
+                          src={safeImg}
+                          alt={q.imageCaption || q.prompt}
+                          loading="lazy"
+                          className="playlist-media-img"
+                        />
+                        {q.imageCaption ? (
+                          <figcaption className="xs muted" dir="auto" style={{ padding: '6px 10px' }}>
+                            {q.imageCaption}
+                          </figcaption>
+                        ) : null}
+                      </figure>
+                    );
+                  })()}
                   {t === 'TYPE_ANSWER' ? (
                     <input
                       className="field"
@@ -596,19 +808,32 @@ export const ChamberQuizRunnerModal: React.FC<{
                   ) : (
                     <div className="stack-xs" style={{ gap: 6 }}>
                       {(q.options || []).map((opt, oIdx) => {
-                        const selected = answers[idx] === oIdx;
+                        const selected = maxSel > 1 ? multiPicked.includes(oIdx) : answers[idx] === oIdx;
+                        const disabled = maxSel > 1 && !selected && atCap;
                         return (
                           <button
                             key={oIdx}
                             type="button"
-                            className={selected ? 'btn btn-primary' : 'btn btn-outline'}
-                            style={{ justifyContent: 'flex-start', textAlign: 'start' }}
+                            disabled={disabled}
+                            aria-pressed={selected}
+                            className={`live-quiz-option-btn${selected ? ' is-selected' : ''}`}
                             onClick={() => {
                               const next = [...answers];
-                              next[idx] = oIdx;
+                              if (maxSel > 1) {
+                                next[idx] = toggleMultiSelectOption(multiPicked, oIdx, maxSel).next;
+                              } else {
+                                next[idx] = oIdx;
+                              }
                               setAnswers(next);
                             }}
                           >
+                            <input
+                              type={maxSel > 1 ? 'checkbox' : 'radio'}
+                              checked={selected}
+                              readOnly
+                              tabIndex={-1}
+                              aria-hidden="true"
+                            />
                             <span dir="auto">{opt}</span>
                           </button>
                         );

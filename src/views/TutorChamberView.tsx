@@ -6,6 +6,7 @@ import {
   BookOpen,
   ClipboardList,
   Copy,
+  FileJson,
   FileQuestion,
   Gamepad2,
   GraduationCap,
@@ -17,11 +18,13 @@ import {
   Sparkles,
   Theater,
   Trash2,
+  Upload,
   Users,
   AlertCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type {
+  ClassroomPlaylistItem,
   LiveSessionRecapPayload,
   TutorChamber,
   TutorEnrollment,
@@ -33,6 +36,7 @@ import type {
   TutorLiveSession,
   TutorMemberRole,
   TutorMembershipPointer,
+  TutorPlaylistPreset,
   TutorQuiz,
   TutorQuizSubmission,
   TutorRoleplay,
@@ -49,14 +53,19 @@ import {
 import {
   createLiveSessionRecord,
   createTutorChamber,
+  deleteChamberPlaylistPreset,
   deleteTutorChamber,
   leaveChamber,
   requestToJoinChamber,
+  saveChamberLesson,
+  saveChamberPlaylistPreset,
+  saveChamberQuiz,
   startServerLiveSession,
   subscribeChamber,
   subscribeChamberGameScores,
   subscribeChamberGames,
   subscribeChamberLessons,
+  subscribeChamberPlaylistPresets,
   subscribeChamberQuizzes,
   subscribeChamberRoleplays,
   subscribeChamberRoster,
@@ -107,6 +116,11 @@ const ChamberStarterPackModal = lazy(() =>
     default: m.ChamberStarterPackModal,
   })),
 );
+const TutorPackIOModal = lazy(() =>
+  import('../components/tutor/TutorPackIOModal').then((m) => ({
+    default: m.TutorPackIOModal,
+  })),
+);
 const LiveSessionRecapModal = lazy(() =>
   import('../components/tutor/LiveSessionRecapModal').then((m) => ({
     default: m.LiveSessionRecapModal,
@@ -143,6 +157,7 @@ export const TutorChamberView: React.FC = () => {
   const [roleplays, setRoleplays] = useState<TutorRoleplay[]>([]);
   const [submissions, setSubmissions] = useState<TutorQuizSubmission[]>([]);
   const [sessions, setSessions] = useState<TutorLiveSession[]>([]);
+  const [playlistPresets, setPlaylistPresets] = useState<TutorPlaylistPreset[]>([]);
   const [studentRecords, setStudentRecords] = useState<TutorStudentRecord[]>([]);
   const [myStudentRecord, setMyStudentRecord] = useState<TutorStudentRecord | null>(null);
   const [tab, setTab] = useState<ChamberTab>('OVERVIEW');
@@ -164,6 +179,11 @@ export const TutorChamberView: React.FC = () => {
   > | null>(null);
   const [pendingGame, setPendingGame] = useState<TutorGamePack | null>(null);
   const [pendingLiveTool, setPendingLiveTool] = useState<'POLL' | 'QUIZ' | 'GAME' | null>(null);
+  const [quickPackOpen, setQuickPackOpen] = useState(false);
+  const [quickPackRaw, setQuickPackRaw] = useState('');
+  const [quickPackFileName, setQuickPackFileName] = useState('');
+  const [quickPackDragging, setQuickPackDragging] = useState(false);
+  const quickPackInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Detect invite URL ?view=tutor&join=ABCDEF
   useEffect(() => {
@@ -279,6 +299,7 @@ export const TutorChamberView: React.FC = () => {
       setSessions([]);
       setStudentRecords([]);
       setMyStudentRecord(null);
+      setPlaylistPresets([]);
       return;
     }
 
@@ -293,6 +314,11 @@ export const TutorChamberView: React.FC = () => {
     const unsubRoleplays = subscribeChamberRoleplays(selectedChamberId, isManager, setRoleplays, handleSubError);
     const unsubSubs = subscribeQuizSubmissions(selectedChamberId, currentUid, isManager, setSubmissions, handleSubError);
     const unsubSessions = subscribeLiveSessions(selectedChamberId, setSessions, handleSubError);
+    const unsubPresets = isManager
+      ? subscribeChamberPlaylistPresets(selectedChamberId, setPlaylistPresets, handleSubError)
+      : () => {
+          setPlaylistPresets([]);
+        };
     const unsubRoster = isManager ? subscribeChamberRoster(selectedChamberId, setRoster, handleSubError) : () => {};
     const unsubRecords = isManager
       ? subscribeChamberStudentRecords(selectedChamberId, setStudentRecords, handleSubError)
@@ -309,6 +335,7 @@ export const TutorChamberView: React.FC = () => {
       unsubRoleplays();
       unsubSubs();
       unsubSessions();
+      unsubPresets();
       unsubRoster();
       unsubRecords();
       unsubMyRecord();
@@ -475,7 +502,11 @@ export const TutorChamberView: React.FC = () => {
     setLatestRecap(recap);
   }, []);
 
-  const handleStartLive = useCallback(async (title: string, studentCanWrite: boolean) => {
+  const handleStartLive = useCallback(async (
+    title: string,
+    studentCanWrite: boolean,
+    presetItems?: ClassroomPlaylistItem[],
+  ) => {
     if (!activeChamber || !currentUid) return;
     const ses = await createLiveSessionRecord({
       chamberId: activeChamber.id,
@@ -483,6 +514,7 @@ export const TutorChamberView: React.FC = () => {
       hostName: profile.displayName || 'Tutor',
       title,
       studentCanWrite,
+      playlistItems: presetItems,
     });
     void startServerLiveSession({
       chamberId: activeChamber.id,
@@ -1225,6 +1257,165 @@ export const TutorChamberView: React.FC = () => {
                 ) : null}
               </div>
             </div>
+
+            {isManager ? (
+              <div
+                className={`pack-quick-dropzone${quickPackDragging ? ' is-dragging' : ''}`}
+                role="button"
+                tabIndex={0}
+                data-testid="chamber-quick-setup-dropzone"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setQuickPackDragging(true);
+                }}
+                onDragLeave={() => setQuickPackDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setQuickPackDragging(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    setQuickPackRaw(String(reader.result || ''));
+                    setQuickPackFileName(file.name);
+                    setQuickPackOpen(true);
+                  };
+                  reader.readAsText(file, 'utf-8');
+                }}
+                onClick={() => quickPackInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    quickPackInputRef.current?.click();
+                  }
+                }}
+              >
+                <div className="row" style={{ gap: 10, alignItems: 'center', minWidth: 0, flex: '1 1 220px' }}>
+                  <FileJson size={22} style={{ color: 'var(--primary)', flexShrink: 0 }} aria-hidden="true" />
+                  <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
+                    <strong className="small">
+                      {isArabic
+                        ? 'إعداد سريع للقاعة بملف .lingoclub.json'
+                        : 'Instant Classroom Setup (.lingoclub.json)'}
+                    </strong>
+                    <span className="xs muted">
+                      {isArabic
+                        ? 'اسحب وأفلت ملف حزمة دروس أو اختبارات هنا لفحصه واستيراده فوراً.'
+                        : 'Drop a lesson or bundle pack here to validate JSON and import in one click.'}
+                    </span>
+                  </div>
+                </div>
+                <span className="btn btn-outline" style={{ minHeight: 38, pointerEvents: 'none' }}>
+                  <Upload size={14} aria-hidden="true" />
+                  <span>{isArabic ? 'اختيار ملف' : 'Browse / Validate'}</span>
+                </span>
+                <input
+                  ref={quickPackInputRef}
+                  type="file"
+                  accept=".json,.lingoclub.json,application/json"
+                  style={{ display: 'none' }}
+                  data-testid="chamber-quick-setup-file-input"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      setQuickPackRaw(String(reader.result || ''));
+                      setQuickPackFileName(file.name);
+                      setQuickPackOpen(true);
+                    };
+                    reader.readAsText(file, 'utf-8');
+                  }}
+                />
+              </div>
+            ) : null}
+
+            {isManager && playlistPresets.length > 0 ? (
+              <div className="card stack-sm" data-testid="chamber-playlist-presets-card">
+                <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                    <ClipboardList size={18} style={{ color: 'var(--primary)', flexShrink: 0 }} aria-hidden="true" />
+                    <h3 className="card-title" style={{ margin: 0, fontSize: '1rem' }}>
+                      {isArabic ? 'قوائم الجلسة المحفوظة' : 'Saved Session Presets'}
+                    </h3>
+                  </div>
+                  <span className="xs muted">
+                    {playlistPresets.length}{' '}
+                    {isArabic ? 'جاهز للإطلاق' : playlistPresets.length === 1 ? 'preset ready' : 'presets ready'}
+                  </span>
+                </div>
+                <div className="stack-xs">
+                  {playlistPresets.map((preset) => (
+                    <div
+                      key={preset.id}
+                      className="row-between"
+                      style={{
+                        gap: 10,
+                        flexWrap: 'wrap',
+                        padding: '10px 12px',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border)',
+                        background: 'var(--surface-2)',
+                      }}
+                      data-testid={`playlist-preset-row-${preset.id}`}
+                    >
+                      <div className="stack-xs" style={{ gap: 2, minWidth: 0, flex: '1 1 180px' }}>
+                        <strong className="small" dir="auto">{preset.title}</strong>
+                        <span className="xs muted">
+                          {preset.items.length}{' '}
+                          {isArabic ? 'عنصر' : preset.items.length === 1 ? 'item' : 'items'}
+                        </span>
+                      </div>
+                      <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          style={{ minHeight: 40 }}
+                          data-testid={`launch-preset-btn-${preset.id}`}
+                          onClick={() => {
+                            if (activeLiveSession) {
+                              toast(
+                                isArabic
+                                  ? 'توجد جلسة مباشرة حالية بالفعل. انضم إليها أو أنهِها أولاً.'
+                                  : 'A live session is already running. Join or end it first.',
+                                'info',
+                              );
+                              return;
+                            }
+                            void handleStartLive(preset.title, activeChamber.studentWriteDefault, preset.items);
+                          }}
+                        >
+                          <Radio size={14} aria-hidden="true" />
+                          <span>{isArabic ? 'إطلاق' : 'Launch'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-icon"
+                          aria-label={isArabic ? `حذف ${preset.title}` : `Delete ${preset.title}`}
+                          style={{ minWidth: 40, minHeight: 40, color: 'var(--secondary)' }}
+                          data-testid={`delete-preset-btn-${preset.id}`}
+                          onClick={() => {
+                            void deleteChamberPlaylistPreset(activeChamber.id, preset.id)
+                              .then(() => {
+                                toast(
+                                  isArabic ? 'تم حذف القائمة المحفوظة.' : 'Playlist preset deleted.',
+                                  'info',
+                                );
+                              })
+                              .catch((err) => {
+                                toast(formatTutorChamberError(err, isArabic), 'error');
+                              });
+                          }}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
 
@@ -1353,6 +1544,7 @@ export const TutorChamberView: React.FC = () => {
             isArabic={isArabic}
             defaultTitle={`${activeChamber.title} — ${isArabic ? 'جلسة مباشرة' : 'Live Session'}`}
             defaultStudentWrite={activeChamber.studentWriteDefault}
+            presets={playlistPresets}
             onClose={() => {
               setStartSessionOpen(false);
               setPendingRoleplay(null);
@@ -1404,6 +1596,69 @@ export const TutorChamberView: React.FC = () => {
             onCancel={() => setChamberToDelete(null)}
             onConfirm={handleConfirmDeleteChamber}
           />
+        ) : null}
+
+        {quickPackOpen ? (
+          <Suspense fallback={null}>
+            <TutorPackIOModal
+              mode="BUNDLE"
+              initialTab="IMPORT"
+              initialRawText={quickPackRaw}
+              initialFileName={quickPackFileName}
+              isArabic={isArabic}
+              authorUid={currentUid}
+              lessons={lessons}
+              quizzes={quizzes}
+              onNotify={toast}
+              onClose={() => {
+                setQuickPackOpen(false);
+                setQuickPackRaw('');
+                setQuickPackFileName('');
+              }}
+              onImportBundle={async (pack, importAsDraft) => {
+                for (let i = 0; i < pack.lessons.length; i += 1) {
+                  const l = pack.lessons[i];
+                  await saveChamberLesson({
+                    chamberId: activeChamber.id,
+                    authorUid: currentUid,
+                    title: l.title,
+                    summary: l.summary,
+                    bodyEn: l.bodyEn,
+                    bodyAr: l.bodyAr,
+                    vocab: l.vocab,
+                    resourceUrl: l.resourceUrl,
+                    boardSnapshotJson: l.boardSnapshotJson,
+                    status: importAsDraft ? 'DRAFT' : l.status,
+                    orderIndex: lessons.length + i,
+                  });
+                }
+                for (const q of pack.quizzes) {
+                  await saveChamberQuiz({
+                    chamberId: activeChamber.id,
+                    authorUid: currentUid,
+                    title: q.title,
+                    topic: q.topic,
+                    cefrLevel: q.cefrLevel,
+                    language: q.language,
+                    dueDateKey: q.dueDateKey,
+                    maxAttempts: q.maxAttempts,
+                    linkedLessonId: q.linkedLessonId,
+                    status: importAsDraft ? 'DRAFT' : q.status,
+                    shareStudentAnswers: q.shareStudentAnswers,
+                    questions: q.questions,
+                  });
+                }
+                if (pack.playlistItems.length > 0) {
+                  await saveChamberPlaylistPreset({
+                    chamberId: activeChamber.id,
+                    authorUid: currentUid,
+                    title: pack.title || (isArabic ? 'قائمة جلسة مستوردة' : 'Imported Session Preset'),
+                    items: pack.playlistItems,
+                  });
+                }
+              }}
+            />
+          </Suspense>
         ) : null}
       </div>
     );

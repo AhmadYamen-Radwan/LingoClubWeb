@@ -1,0 +1,220 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://lingoclub.studio/schemas/lingoclub-pack.schema.json",
+  "title": "LingoClub Pack (.lingoclub.json)",
+  "description": "Schema for authoring lessons, quizzes (all question types & slides), and live session playlists with images, slides, and material attachments.",
+  "type": "object",
+  "required": ["format", "version", "kind"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional path or URL to this JSON Schema for VS Code autocomplete and validation."
+    },
+    "format": {
+      "const": "lingoclub-pack",
+      "description": "Must always be \"lingoclub-pack\"."
+    },
+    "version": {
+      "const": 1,
+      "description": "Format version (currently 1)."
+    },
+    "kind": {
+      "type": "string",
+      "enum": ["LESSON", "QUIZ", "PLAYLIST", "BUNDLE"],
+      "description": "Type of pack. Use BUNDLE when combining lessons, quizzes, and playlistItems."
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 80,
+      "description": "Human-readable name for the pack."
+    },
+    "exportedAtMs": {
+      "type": "integer",
+      "description": "Optional Unix timestamp in milliseconds."
+    },
+    "lessons": {
+      "type": "array",
+      "maxItems": 40,
+      "items": { "$ref": "#/definitions/lesson" }
+    },
+    "quizzes": {
+      "type": "array",
+      "maxItems": 40,
+      "items": { "$ref": "#/definitions/quiz" }
+    },
+    "playlistItems": {
+      "type": "array",
+      "maxItems": 40,
+      "items": { "$ref": "#/definitions/playlistItem" }
+    }
+  },
+  "definitions": {
+    "slideLayout": {
+      "type": "string",
+      "enum": ["SPOTLIGHT", "KEY_TAKEAWAY", "VOCAB_CARD", "QUOTE"]
+    },
+    "slideAccent": {
+      "type": "string",
+      "enum": ["INDIGO", "MINT", "AMBER", "CORAL"]
+    },
+    "vocabItem": {
+      "type": "object",
+      "required": ["term"],
+      "properties": {
+        "term": { "type": "string", "maxLength": 80 },
+        "meaningAr": { "type": "string", "maxLength": 120 },
+        "example": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "lesson": {
+      "type": "object",
+      "required": ["title"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 100 },
+        "summary": { "type": "string", "maxLength": 260 },
+        "bodyEn": { "type": "string", "maxLength": 12000 },
+        "bodyAr": { "type": "string", "maxLength": 12000 },
+        "vocab": { "type": "array", "maxItems": 60, "items": { "$ref": "#/definitions/vocabItem" } },
+        "resourceUrl": { "type": "string", "description": "Optional https/http link to lesson slides, PDF, or audio." },
+        "boardSnapshotJson": { "type": "string", "maxLength": 120000 },
+        "status": { "type": "string", "enum": ["DRAFT", "PUBLISHED"], "default": "DRAFT" }
+      }
+    },
+    "quizQuestion": {
+      "type": "object",
+      "required": ["prompt"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["MULTIPLE_CHOICE", "TRUE_FALSE", "TYPE_ANSWER", "POLL", "SLIDE"],
+          "default": "MULTIPLE_CHOICE"
+        },
+        "prompt": { "type": "string", "maxLength": 400 },
+        "options": {
+          "type": "array",
+          "maxItems": 12,
+          "items": { "type": "string", "maxLength": 200 }
+        },
+        "correctIndex": { "type": "integer", "minimum": 0 },
+        "correctIndices": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 },
+          "description": "Use for multi-select MULTIPLE_CHOICE questions (zero-based indices)."
+        },
+        "maxSelections": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Limits how many options a student can pick on MULTIPLE_CHOICE or POLL questions."
+        },
+        "acceptedAnswers": {
+          "type": "array",
+          "maxItems": 12,
+          "items": { "type": "string", "maxLength": 120 },
+          "description": "Accepted case-insensitive text responses for TYPE_ANSWER."
+        },
+        "timeLimitSec": { "type": "integer", "minimum": 5, "maximum": 300 },
+        "tip": { "type": "string", "maxLength": 300 },
+        "slideSubtitle": { "type": "string", "maxLength": 200 },
+        "slideLayout": { "$ref": "#/definitions/slideLayout" },
+        "bullets": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "type": "string", "maxLength": 220 }
+        },
+        "slideEmoji": { "type": "string", "maxLength": 12 },
+        "slideAccent": { "$ref": "#/definitions/slideAccent" },
+        "slideArabicNote": { "type": "string", "maxLength": 600 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "imageCaption": { "type": "string", "maxLength": 180 }
+      }
+    },
+    "quiz": {
+      "type": "object",
+      "required": ["title", "questions"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 80 },
+        "topic": { "type": "string", "maxLength": 60 },
+        "cefrLevel": { "type": "string", "enum": ["A1", "A2", "B1", "B2", "C1", "C2"] },
+        "language": { "type": "string", "enum": ["EN", "AR"], "default": "EN" },
+        "dueDateKey": { "type": "string", "description": "Optional YYYY-MM-DD." },
+        "maxAttempts": { "type": "integer", "minimum": 1, "maximum": 20, "default": 3 },
+        "linkedLessonId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["DRAFT", "PUBLISHED"], "default": "DRAFT" },
+        "shareStudentAnswers": { "type": "boolean", "default": false },
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 60,
+          "items": { "$ref": "#/definitions/quizQuestion" }
+        }
+      }
+    },
+    "attachment": {
+      "type": "object",
+      "required": ["label", "url"],
+      "properties": {
+        "label": { "type": "string", "maxLength": 80 },
+        "url": { "type": "string", "maxLength": 1000, "description": "https://, http://, or relative /path URL." },
+        "type": {
+          "type": "string",
+          "enum": ["SLIDES", "PDF", "AUDIO", "VIDEO", "IMAGE", "DOC", "LINK", "FILE"],
+          "default": "LINK"
+        }
+      }
+    },
+    "playlistSlide": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 120 },
+        "subtitle": { "type": "string", "maxLength": 180 },
+        "body": { "type": "string", "maxLength": 4000 },
+        "bullets": {
+          "type": "array",
+          "maxItems": 10,
+          "items": { "type": "string", "maxLength": 220 }
+        },
+        "arabicNote": { "type": "string", "maxLength": 800 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "imageCaption": { "type": "string", "maxLength": 180 },
+        "notes": {
+          "type": "string",
+          "maxLength": 1500,
+          "description": "Tutor-only speaker notes (hidden from students)."
+        },
+        "layout": { "$ref": "#/definitions/slideLayout" },
+        "accent": { "$ref": "#/definitions/slideAccent" },
+        "emoji": { "type": "string", "maxLength": 12 }
+      }
+    },
+    "playlistItem": {
+      "type": "object",
+      "required": ["kind", "title"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "kind": {
+          "type": "string",
+          "enum": ["TRANSCRIPT", "QUIZ", "SPEAKING", "NOTE", "ROLEPLAY", "GAME", "SLIDES", "MEDIA"]
+        },
+        "title": { "type": "string", "maxLength": 100 },
+        "speaker": { "type": "string", "maxLength": 48 },
+        "body": { "type": "string", "maxLength": 8000 },
+        "refId": { "type": "string", "maxLength": 128 },
+        "imageUrl": { "type": "string", "maxLength": 1000 },
+        "mediaCaption": { "type": "string", "maxLength": 200 },
+        "attachments": {
+          "type": "array",
+          "maxItems": 12,
+          "items": { "$ref": "#/definitions/attachment" }
+        },
+        "slides": {
+          "type": "array",
+          "maxItems": 30,
+          "items": { "$ref": "#/definitions/playlistSlide" }
+        },
+        "visibleToStudents": { "type": "boolean", "default": false },
+        "speakingAccess": { "type": "string", "enum": ["APPROVED_ONLY", "OPEN"], "default": "APPROVED_ONLY" },
+        "order": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

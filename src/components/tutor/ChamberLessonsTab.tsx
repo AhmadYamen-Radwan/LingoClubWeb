@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, lazy, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileJson,
   FileQuestion,
   Pencil,
   Plus,
@@ -33,6 +34,10 @@ import {
 import { ConfirmDeleteModal } from './ChamberModals';
 import { LazyWhiteboardCanvas } from './LazyWhiteboardCanvas';
 import { getTutorCopy } from './tutorCopy';
+
+const TutorPackIOModal = lazy(() =>
+  import('./TutorPackIOModal').then((m) => ({ default: m.TutorPackIOModal })),
+);
 
 function hasBoardData(raw?: string | null): boolean {
   if (!raw || raw.length < 15) return false;
@@ -85,6 +90,7 @@ export const ChamberLessonsTab: React.FC<{
   const [filter, setFilter] = useState<LessonFilter>('ALL');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteLesson, setConfirmDeleteLesson] = useState<TutorLesson | null>(null);
+  const [packModalOpen, setPackModalOpen] = useState(false);
 
   const quizCountByLesson = useMemo(() => {
     const map = new Map<string, number>();
@@ -255,10 +261,21 @@ export const ChamberLessonsTab: React.FC<{
             </span>
           </div>
           {isManager ? (
-            <button type="button" className="btn btn-primary" data-testid="add-lesson-btn" onClick={openNew}>
-              <Plus size={16} />
-              <span>{copy.addLesson}</span>
-            </button>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-outline"
+                data-testid="lessons-pack-io-btn"
+                onClick={() => setPackModalOpen(true)}
+              >
+                <FileJson size={16} aria-hidden="true" />
+                <span>{isArabic ? 'استيراد / تصدير' : 'Import / Export'}</span>
+              </button>
+              <button type="button" className="btn btn-primary" data-testid="add-lesson-btn" onClick={openNew}>
+                <Plus size={16} />
+                <span>{copy.addLesson}</span>
+              </button>
+            </div>
           ) : null}
         </div>
 
@@ -559,6 +576,37 @@ export const ChamberLessonsTab: React.FC<{
           onCancel={() => setConfirmDeleteLesson(null)}
           onConfirm={handleConfirmDelete}
         />
+      ) : null}
+
+      {packModalOpen ? (
+        <Suspense fallback={null}>
+          <TutorPackIOModal
+            mode="LESSONS"
+            isArabic={isArabic}
+            authorUid={currentUid}
+            lessons={sortedAll}
+            onNotify={toast}
+            onClose={() => setPackModalOpen(false)}
+            onImportLessons={async (importedLessons, importAsDraft) => {
+              for (let i = 0; i < importedLessons.length; i += 1) {
+                const l = importedLessons[i];
+                await saveChamberLesson({
+                  chamberId,
+                  authorUid: currentUid,
+                  title: l.title,
+                  summary: l.summary,
+                  bodyEn: l.bodyEn,
+                  bodyAr: l.bodyAr,
+                  vocab: l.vocab,
+                  resourceUrl: l.resourceUrl,
+                  boardSnapshotJson: l.boardSnapshotJson,
+                  status: importAsDraft ? 'DRAFT' : l.status,
+                  orderIndex: lessons.length + i,
+                });
+              }
+            }}
+          />
+        </Suspense>
       ) : null}
     </div>
   );
