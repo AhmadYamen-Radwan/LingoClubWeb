@@ -42,6 +42,8 @@ export const ChamberQuizzesTab: React.FC<{
   lessons?: TutorLesson[];
   quizzes: TutorQuiz[];
   submissions: TutorQuizSubmission[];
+  filterLessonId?: string;
+  onFilterLessonChange?: (lessonId: string) => void;
   toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
 }> = ({
   chamberId,
@@ -54,6 +56,8 @@ export const ChamberQuizzesTab: React.FC<{
   lessons = [],
   quizzes,
   submissions,
+  filterLessonId = '',
+  onFilterLessonChange,
   toast,
 }) => {
   const copy = getTutorCopy(isArabic);
@@ -117,6 +121,11 @@ export const ChamberQuizzesTab: React.FC<{
     () => new Map(lessons.map((l) => [l.id, l.title])),
     [lessons],
   );
+
+  const visibleQuizzes = useMemo(() => {
+    if (!filterLessonId) return quizzes;
+    return quizzes.filter((q) => q.linkedLessonId === filterLessonId);
+  }, [quizzes, filterLessonId]);
 
   const submissionsByQuiz = useMemo(() => {
     const map = new Map<string, { all: TutorQuizSubmission[]; mine: TutorQuizSubmission[] }>();
@@ -287,6 +296,28 @@ export const ChamberQuizzesTab: React.FC<{
         </div>
       </div>
 
+      {filterLessonId ? (
+        <div className="row-between surface-soft" style={{ padding: '8px 12px', borderRadius: 12, gap: 8, flexWrap: 'wrap' }}>
+          <span className="xs strong row" style={{ gap: 6, alignItems: 'center' }}>
+            <BookOpen size={13} style={{ color: 'var(--primary)' }} aria-hidden="true" />
+            <span>
+              {isArabic
+                ? `تصفية حسب الدرس: ${lessonTitleById.get(filterLessonId) || filterLessonId}`
+                : `Filtered by lesson: ${lessonTitleById.get(filterLessonId) || filterLessonId}`}
+            </span>
+          </span>
+          <button
+            type="button"
+            className="btn btn-outline"
+            style={{ minHeight: 32, padding: '2px 10px', fontSize: 12 }}
+            onClick={() => onFilterLessonChange?.('')}
+          >
+            <X size={13} />
+            <span>{isArabic ? 'عرض كل الاختبارات' : 'Show all quizzes'}</span>
+          </button>
+        </div>
+      ) : null}
+
       {quizzes.length === 0 ? (
         <div className="card tutor-empty-card">
           <p className="small muted" style={{ margin: 0 }}>{copy.noQuizzes}</p>
@@ -304,9 +335,15 @@ export const ChamberQuizzesTab: React.FC<{
             </button>
           ) : null}
         </div>
+      ) : visibleQuizzes.length === 0 ? (
+        <div className="card tutor-empty-card">
+          <p className="small muted" style={{ margin: 0 }}>
+            {isArabic ? 'لا توجد اختبارات مرتبطة بهذا الدرس بعد.' : 'No quizzes linked to this lesson yet.'}
+          </p>
+        </div>
       ) : (
         <div className="stack-sm">
-          {quizzes.map((qz) => {
+          {visibleQuizzes.map((qz) => {
             const bucket = submissionsByQuiz.get(qz.id);
             const mySubs = bucket?.mine || [];
             const allQuizSubs = bucket?.all || [];
@@ -343,10 +380,14 @@ export const ChamberQuizzesTab: React.FC<{
                         {qz.questions.length} {isArabic ? 'سؤال' : 'items'}
                       </span>
                       {linkedLessonTitle ? (
-                        <span className="tutor-meta-chip">
+                        <button
+                          type="button"
+                          className="tutor-meta-chip tutor-meta-chip-action"
+                          onClick={() => onFilterLessonChange?.(qz.linkedLessonId || '')}
+                        >
                           <BookOpen size={11} />
                           <span dir="auto">{linkedLessonTitle}</span>
-                        </span>
+                        </button>
                       ) : null}
                       {qz.dueDateKey ? (
                         <span className="tutor-meta-chip">

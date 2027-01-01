@@ -523,6 +523,20 @@ export const JSON_DOC_SECTIONS: JsonDocSection[] = [
         descriptionAr: 'معرّف اختياري لربط العنصر باختبار أو مشهد أو لعبة محفوظة في القاعة.',
       },
       {
+        name: 'lessonId',
+        type: 'string',
+        constraints: 'maxLength: 128 ([a-zA-Z0-9_-])',
+        descriptionEn: 'Optional ID linking this playlist step to a TutorLesson for guided lesson-to-playlist flows.',
+        descriptionAr: 'معرّف اختياري يربط عنصر القائمة بدرس محدد لبناء مسار تعليمي متكامل.',
+      },
+      {
+        name: 'stepTag',
+        type: 'enum',
+        constraints: 'WARMUP | LEARN | VOCAB | PRACTICE | QUIZ | RECAP',
+        descriptionEn: 'Optional instructional phase tag shown in the live session progress stepper.',
+        descriptionAr: 'وسم المرحلة التعليمية الاختياري الذي يظهر في شريط تقدّم الجلسة المباشرة.',
+      },
+      {
         name: 'imageUrl',
         type: 'string',
         constraints: 'https://, http://, or /path (max 1000)',

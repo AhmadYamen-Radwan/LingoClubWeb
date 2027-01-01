@@ -5,20 +5,38 @@ import {
   ArrowUp,
   BookOpen,
   CheckCircle2,
+  Clock,
   Copy,
   ExternalLink,
   Eye,
   EyeOff,
   FileJson,
   FileQuestion,
+  Layers,
+  ListVideo,
   Pencil,
+  Play,
   Plus,
+  RotateCcw,
   Search,
+  Sparkles,
   Trash2,
   Volume2,
   X,
 } from 'lucide-react';
-import type { TutorContentStatus, TutorLesson, TutorQuiz, TutorVocabItem } from '../../types/tutor';
+import type {
+  TutorContentStatus,
+  TutorLesson,
+  TutorPlaylistPreset,
+  TutorQuiz,
+  TutorVocabItem,
+} from '../../types/tutor';
+import {
+  buildLessonLearningPath,
+  buildPlaylistFromLesson,
+  getQuizzesForLesson,
+  getStepTagMeta,
+} from '../../utils/lessonPlaylistLinks';
 import {
   filterAndSortChamberLessons,
   parseBoardSnapshot,
@@ -67,8 +85,11 @@ export const ChamberLessonsTab: React.FC<{
   isArabic: boolean;
   lessons: TutorLesson[];
   quizzes?: TutorQuiz[];
+  presets?: TutorPlaylistPreset[];
   completedLessonIds: string[];
-  onOpenQuizzes?: () => void;
+  onOpenQuizzes?: (lessonId?: string) => void;
+  onStartLiveWithLesson?: (lesson: TutorLesson, linkedQuizzes: TutorQuiz[]) => void;
+  onSaveLessonPreset?: (lesson: TutorLesson, linkedQuizzes: TutorQuiz[]) => Promise<void>;
   toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
 }> = ({
   chamberId,
@@ -78,8 +99,11 @@ export const ChamberLessonsTab: React.FC<{
   isArabic,
   lessons,
   quizzes = [],
+  presets = [],
   completedLessonIds,
   onOpenQuizzes,
+  onStartLiveWithLesson,
+  onSaveLessonPreset,
   toast,
 }) => {
   const copy = getTutorCopy(isArabic);
@@ -92,15 +116,13 @@ export const ChamberLessonsTab: React.FC<{
   const [confirmDeleteLesson, setConfirmDeleteLesson] = useState<TutorLesson | null>(null);
   const [packModalOpen, setPackModalOpen] = useState(false);
 
-  const quizCountByLesson = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const q of quizzes) {
-      if (q.linkedLessonId) {
-        map.set(q.linkedLessonId, (map.get(q.linkedLessonId) || 0) + 1);
-      }
+  const learningPathByLesson = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof buildLessonLearningPath>>();
+    for (const l of lessons) {
+      map.set(l.id, buildLessonLearningPath(l, quizzes, presets));
     }
     return map;
-  }, [quizzes]);
+  }, [lessons, quizzes, presets]);
 
   const boardPresenceByLesson = useMemo(() => {
     const map = new Map<string, boolean>();
@@ -359,7 +381,9 @@ export const ChamberLessonsTab: React.FC<{
           {visibleLessons.map((lesson, idx) => {
             const isDone = completedLessonIds.includes(lesson.id);
             const hasBoard = boardPresenceByLesson.get(lesson.id) || false;
-            const linkedQuizCount = quizCountByLesson.get(lesson.id) || 0;
+            const pathInfo = learningPathByLesson.get(lesson.id);
+            const linkedQuizCount = pathInfo?.linkedQuizzes.length || 0;
+            const presetCount = pathInfo?.matchingPresets.length || 0;
             const busy = busyId === lesson.id;
             const cardTone = isDone ? 'is-done' : lesson.status === 'DRAFT' ? 'is-draft' : '';
 
@@ -427,29 +451,52 @@ export const ChamberLessonsTab: React.FC<{
                         {isArabic ? 'لقطة سبورة' : 'Board attached'}
                       </span>
                     ) : null}
+                    {pathInfo ? (
+                      <span className="tutor-meta-chip">
+                        <Clock size={11} />
+                        <span>~{pathInfo.estimatedMinutes} {isArabic ? 'د' : 'min'}</span>
+                      </span>
+                    ) : null}
                     {linkedQuizCount > 0 ? (
                       <button
                         type="button"
-                        className="tutor-meta-chip"
-                        style={{
-                          borderColor: 'var(--outline)',
-                          background: 'var(--surface)',
-                          cursor: onOpenQuizzes ? 'pointer' : 'default',
-                          color: 'var(--primary)',
-                        }}
-                        onClick={() => onOpenQuizzes?.()}
+                        className="tutor-meta-chip tutor-meta-chip-action"
+                        onClick={() => onOpenQuizzes?.(lesson.id)}
                       >
                         <FileQuestion size={11} />
-                        <span>{linkedQuizCount} {isArabic ? 'اختبار' : linkedQuizCount === 1 ? 'quiz' : 'quizzes'}</span>
+                        <span>{linkedQuizCount} {isArabic ? 'اختبار مرتبط' : linkedQuizCount === 1 ? 'linked quiz' : 'linked quizzes'}</span>
                       </button>
+                    ) : null}
+                    {isManager && presetCount > 0 ? (
+                      <span className="tutor-meta-chip" style={{ borderColor: 'var(--tertiary)', color: 'var(--tertiary)' }}>
+                        <ListVideo size={11} />
+                        <span>{isArabic ? `${presetCount} قائمة محفوظة` : `${presetCount} saved playlist${presetCount === 1 ? '' : 's'}`}</span>
+                      </span>
+                    ) : isManager && pathInfo ? (
+                      <span className="tutor-meta-chip">
+                        <Layers size={11} />
+                        <span>{pathInfo.estimatedStepCount} {isArabic ? 'خطوات جاهزة' : 'live steps'}</span>
+                      </span>
                     ) : null}
                   </div>
                 </div>
 
-                <div className="row" style={{ gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                   <button type="button" className="btn btn-outline" onClick={() => setSelectedLesson(lesson)}>
-                    {isArabic ? 'قراءة' : 'Read'}
+                    <BookOpen size={14} />
+                    <span>{isArabic ? 'استكشاف' : 'Open'}</span>
                   </button>
+                  {isManager && onStartLiveWithLesson ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      data-testid={`teach-lesson-live-${lesson.id}`}
+                      onClick={() => onStartLiveWithLesson(lesson, pathInfo?.linkedQuizzes || [])}
+                    >
+                      <Play size={14} />
+                      <span>{isArabic ? 'بث مباشر' : 'Teach Live'}</span>
+                    </button>
+                  ) : null}
                   {!isManager ? (
                     <button
                       type="button"
@@ -527,10 +574,39 @@ export const ChamberLessonsTab: React.FC<{
       {selectedLesson ? (
         <LessonReaderModal
           lesson={selectedLesson}
+          linkedQuizzes={getQuizzesForLesson(quizzes, selectedLesson.id)}
+          matchingPresets={learningPathByLesson.get(selectedLesson.id)?.matchingPresets || []}
           isArabic={isArabic}
           isDone={completedLessonIds.includes(selectedLesson.id)}
           isManager={isManager}
           onClose={() => setSelectedLesson(null)}
+          onOpenQuizzes={
+            onOpenQuizzes
+              ? () => {
+                  const id = selectedLesson.id;
+                  setSelectedLesson(null);
+                  onOpenQuizzes(id);
+                }
+              : undefined
+          }
+          onStartLiveWithLesson={
+            onStartLiveWithLesson
+              ? () => {
+                  const target = selectedLesson;
+                  const lq = getQuizzesForLesson(quizzes, target.id);
+                  setSelectedLesson(null);
+                  onStartLiveWithLesson(target, lq);
+                }
+              : undefined
+          }
+          onSaveLessonPreset={
+            onSaveLessonPreset
+              ? async () => {
+                  const lq = getQuizzesForLesson(quizzes, selectedLesson.id);
+                  await onSaveLessonPreset(selectedLesson, lq);
+                }
+              : undefined
+          }
           onEdit={
             isManager
               ? () => {
@@ -612,125 +688,464 @@ export const ChamberLessonsTab: React.FC<{
   );
 };
 
+type ReaderTab = 'OVERVIEW' | 'VOCAB' | 'QUIZZES';
+
 const LessonReaderModal: React.FC<{
   lesson: TutorLesson;
+  linkedQuizzes: TutorQuiz[];
+  matchingPresets: TutorPlaylistPreset[];
   isArabic: boolean;
   isDone: boolean;
   isManager: boolean;
   onClose: () => void;
+  onOpenQuizzes?: () => void;
+  onStartLiveWithLesson?: () => void;
+  onSaveLessonPreset?: () => Promise<void>;
   onEdit?: () => void;
   onDelete?: () => void;
   onToggleComplete: () => void;
-}> = ({ lesson, isArabic, isDone, isManager, onClose, onEdit, onDelete, onToggleComplete }) => {
+}> = ({
+  lesson,
+  linkedQuizzes,
+  matchingPresets,
+  isArabic,
+  isDone,
+  isManager,
+  onClose,
+  onOpenQuizzes,
+  onStartLiveWithLesson,
+  onSaveLessonPreset,
+  onEdit,
+  onDelete,
+  onToggleComplete,
+}) => {
   const copy = getTutorCopy(isArabic);
   const safeUrl = sanitizeLessonResourceUrl(lesson.resourceUrl);
   const boardStrokes = parseBoardSnapshot(lesson.boardSnapshotJson);
+  const [readerTab, setReaderTab] = useState<ReaderTab>('OVERVIEW');
+  const [practiceHideMeanings, setPracticeHideMeanings] = useState(false);
+  const [revealedIndices, setRevealedIndices] = useState<Set<number>>(() => new Set());
+  const [masteredIndices, setMasteredIndices] = useState<Set<number>>(() => new Set());
+  const [savingPreset, setSavingPreset] = useState(false);
+
+  const previewSteps = useMemo(
+    () => buildPlaylistFromLesson(lesson, linkedQuizzes, { isArabic }),
+    [lesson, linkedQuizzes, isArabic],
+  );
+
+  const toggleReveal = (idx: number) => {
+    setRevealedIndices((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
+  };
+
+  const toggleMastered = (idx: number) => {
+    setMasteredIndices((prev) => {
+      const next = new Set(prev);
+      if (next.has(idx)) next.delete(idx);
+      else next.add(idx);
+      return next;
+    });
+  };
+
+  const handleSavePreset = async () => {
+    if (!onSaveLessonPreset) return;
+    setSavingPreset(true);
+    try {
+      await onSaveLessonPreset();
+    } finally {
+      setSavingPreset(false);
+    }
+  };
+
+  const vocabMasteredPct =
+    lesson.vocab.length > 0 ? Math.round((masteredIndices.size / lesson.vocab.length) * 100) : 0;
 
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" aria-labelledby="lesson-reader-title" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 760 }}>
-        <div className="row-between">
-          <div className="stack-xs" style={{ gap: 2 }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 820 }}>
+        <div className="row-between" style={{ gap: 12, alignItems: 'flex-start' }}>
+          <div className="stack-xs" style={{ gap: 3, minWidth: 0 }}>
             <h2 id="lesson-reader-title" className="card-title" style={{ margin: 0 }} dir="auto">{lesson.title}</h2>
-            <span className="xs muted">{lesson.status === 'DRAFT' ? copy.draft : copy.published}</span>
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span className="xs muted">{lesson.status === 'DRAFT' ? copy.draft : copy.published}</span>
+              <span className="xs muted">·</span>
+              <span className="xs muted">{lesson.vocab.length} {isArabic ? 'مفردة' : 'vocab'}</span>
+              <span className="xs muted">·</span>
+              <span className="xs muted">{linkedQuizzes.length} {isArabic ? 'اختبار مرتبط' : 'linked quiz'}{!isArabic && linkedQuizzes.length !== 1 ? 'zes' : ''}</span>
+            </div>
           </div>
           <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={onClose}>
             <X size={18} />
           </button>
         </div>
 
-        {lesson.summary ? (
-          <div className="surface-soft" style={{ padding: '10px 14px', borderRadius: 12 }}>
-            <p className="small" style={{ margin: 0, lineHeight: 1.6 }} dir="auto">{lesson.summary}</p>
-          </div>
-        ) : null}
+        {/* Interactive 3-tab learning bar */}
+        <div className="lesson-reader-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={readerTab === 'OVERVIEW'}
+            className={`lesson-reader-tab${readerTab === 'OVERVIEW' ? ' is-active' : ''}`}
+            onClick={() => setReaderTab('OVERVIEW')}
+          >
+            <BookOpen size={14} aria-hidden="true" />
+            <span>{isArabic ? 'نظرة عامة' : 'Overview'}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={readerTab === 'VOCAB'}
+            className={`lesson-reader-tab${readerTab === 'VOCAB' ? ' is-active' : ''}`}
+            onClick={() => setReaderTab('VOCAB')}
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            <span>{isArabic ? `المفردات (${lesson.vocab.length})` : `Vocab Lab (${lesson.vocab.length})`}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={readerTab === 'QUIZZES'}
+            className={`lesson-reader-tab${readerTab === 'QUIZZES' ? ' is-active' : ''}`}
+            onClick={() => setReaderTab('QUIZZES')}
+          >
+            <ListVideo size={14} aria-hidden="true" />
+            <span>{isArabic ? `الاختبارات والقائمة (${linkedQuizzes.length})` : `Quizzes & Playlist (${linkedQuizzes.length})`}</span>
+          </button>
+        </div>
 
-        {lesson.bodyAr || lesson.bodyEn ? (
-          <div className={lesson.bodyAr && lesson.bodyEn ? 'grid-2' : 'stack-xs'} style={{ gap: 12 }}>
-            {lesson.bodyEn ? (
-              <div className="surface-soft stack-xs" style={{ padding: 14, borderRadius: 12 }} dir="ltr">
-                <span className="xs muted strong">English Notes</span>
-                <p className="small" style={{ whiteSpace: 'pre-wrap', margin: 0, lineHeight: 1.65 }}>{lesson.bodyEn}</p>
+        {readerTab === 'OVERVIEW' ? (
+          <div className="stack-md">
+            {/* Learning journey strip */}
+            <div className="lesson-path-strip" aria-label={isArabic ? 'مسار الدرس' : 'Lesson flow'}>
+              <span className="lesson-path-node is-ready">1. {isArabic ? 'الشرح' : 'Notes'}</span>
+              <span className="lesson-path-arrow" aria-hidden="true">{isArabic ? '←' : '→'}</span>
+              <button type="button" className={`lesson-path-node${lesson.vocab.length > 0 ? ' is-ready' : ''}`} onClick={() => setReaderTab('VOCAB')}>
+                2. {isArabic ? 'المفردات' : 'Vocab'} ({lesson.vocab.length})
+              </button>
+              <span className="lesson-path-arrow" aria-hidden="true">{isArabic ? '←' : '→'}</span>
+              <button type="button" className={`lesson-path-node${linkedQuizzes.length > 0 ? ' is-ready' : ''}`} onClick={() => setReaderTab('QUIZZES')}>
+                3. {isArabic ? 'الاختبارات' : 'Quizzes'} ({linkedQuizzes.length})
+              </button>
+            </div>
+
+            {lesson.summary ? (
+              <div className="surface-soft" style={{ padding: '10px 14px', borderRadius: 12 }}>
+                <p className="small" style={{ margin: 0, lineHeight: 1.6 }} dir="auto">{lesson.summary}</p>
               </div>
             ) : null}
 
-            {lesson.bodyAr ? (
-              <div className="surface-soft stack-xs arabic-text" style={{ padding: 14, borderRadius: 12 }} dir="rtl">
-                <span className="xs muted strong">الشرح بالعربية</span>
-                <p className="small" style={{ whiteSpace: 'pre-wrap', margin: 0, lineHeight: 1.78 }}>{lesson.bodyAr}</p>
+            {lesson.bodyAr || lesson.bodyEn ? (
+              <div className={lesson.bodyAr && lesson.bodyEn ? 'grid-2' : 'stack-xs'} style={{ gap: 12 }}>
+                {lesson.bodyEn ? (
+                  <div className="surface-soft stack-xs" style={{ padding: 14, borderRadius: 12 }} dir="ltr">
+                    <span className="xs muted strong">English Notes</span>
+                    <p className="small" style={{ whiteSpace: 'pre-wrap', margin: 0, lineHeight: 1.65 }}>{lesson.bodyEn}</p>
+                  </div>
+                ) : null}
+
+                {lesson.bodyAr ? (
+                  <div className="surface-soft stack-xs arabic-text" style={{ padding: 14, borderRadius: 12 }} dir="rtl">
+                    <span className="xs muted strong">الشرح بالعربية</span>
+                    <p className="small" style={{ whiteSpace: 'pre-wrap', margin: 0, lineHeight: 1.78 }}>{lesson.bodyAr}</p>
+                  </div>
+                ) : null}
               </div>
+            ) : (
+              <div className="surface-soft" style={{ padding: 16, borderRadius: 12, textAlign: 'center' }}>
+                <span className="small muted">
+                  {isArabic ? 'لا يوجد شرح نصي مضاف بعد.' : 'No written lesson notes added yet.'}
+                </span>
+              </div>
+            )}
+
+            {boardStrokes.length > 0 ? (
+              <div className="stack-xs">
+                <span className="small strong">{isArabic ? 'لقطة السبورة المحفوظة' : 'Saved Whiteboard Snapshot'}</span>
+                <LazyWhiteboardCanvas
+                  strokes={boardStrokes}
+                  canWrite={false}
+                  canClear={false}
+                  isArabic={isArabic}
+                  authorUid=""
+                  authorName=""
+                  onCommitStroke={() => {}}
+                  onUndo={() => {}}
+                  onRedo={() => {}}
+                  canUndo={false}
+                  canRedo={false}
+                  onClear={() => {}}
+                  readOnly
+                  compact
+                />
+              </div>
+            ) : null}
+
+            {safeUrl ? (
+              <a
+                href={safeUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-outline"
+                style={{ alignSelf: 'flex-start' }}
+              >
+                <ExternalLink size={15} />
+                <span>{isArabic ? 'فتح المصدر الخارجي' : 'Open External Resource'}</span>
+              </a>
             ) : null}
           </div>
         ) : null}
 
-        {lesson.vocab.length > 0 ? (
-          <div className="stack-xs">
-            <span className="small strong">
-              {isArabic ? `المفردات الأساسية (${lesson.vocab.length})` : `Key Vocabulary (${lesson.vocab.length})`}
-            </span>
-            <div className="grid-2" style={{ gap: 8 }}>
-              {lesson.vocab.map((v, i) => (
-                <div
-                  key={`${v.term}_${i}`}
-                  className="row-between"
-                  style={{ padding: '10px 12px', borderRadius: 12, border: '1px solid var(--outline)', gap: 8 }}
-                >
-                  <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
-                    <strong dir="auto">{v.term}</strong>
-                    {v.meaningAr ? <span className="xs muted arabic-text" dir="rtl">{v.meaningAr}</span> : null}
-                    {v.example ? (
-                      <span className="xs muted" style={{ fontStyle: 'italic' }} dir="auto">
-                        {v.example}
+        {readerTab === 'VOCAB' ? (
+          <div className="stack-sm">
+            {lesson.vocab.length === 0 ? (
+              <div className="surface-soft" style={{ padding: 20, borderRadius: 12, textAlign: 'center' }}>
+                <span className="small muted">
+                  {isArabic ? 'لا توجد مفردات مضافة لهذا الدرس بعد.' : 'No vocabulary items added to this lesson yet.'}
+                </span>
+              </div>
+            ) : (
+              <>
+                <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className={practiceHideMeanings ? 'btn btn-primary' : 'btn btn-outline'}
+                      style={{ minHeight: 36, fontSize: 12 }}
+                      onClick={() => {
+                        setPracticeHideMeanings((v) => !v);
+                        setRevealedIndices(new Set());
+                      }}
+                    >
+                      {practiceHideMeanings ? <Eye size={14} /> : <EyeOff size={14} />}
+                      <span>
+                        {practiceHideMeanings
+                          ? (isArabic ? 'إظهار كل المعاني' : 'Show All Meanings')
+                          : (isArabic ? 'وضع الاختبار الذاتي' : 'Self-Check Mode')}
                       </span>
+                    </button>
+                    {masteredIndices.size > 0 ? (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ minHeight: 36, fontSize: 12 }}
+                        onClick={() => {
+                          setMasteredIndices(new Set());
+                          setRevealedIndices(new Set());
+                        }}
+                      >
+                        <RotateCcw size={13} />
+                        <span>{isArabic ? 'إعادة التعيين' : 'Reset'}</span>
+                      </button>
                     ) : null}
                   </div>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    aria-label={`${isArabic ? 'نطق' : 'Pronounce'} ${v.term}`}
-                    onClick={() => speakWord(v.term)}
-                  >
-                    <Volume2 size={16} />
-                  </button>
+                  <span className="xs strong" style={{ color: vocabMasteredPct === 100 ? 'var(--tertiary)' : 'var(--muted)' }}>
+                    {isArabic
+                      ? `أتقنت ${masteredIndices.size}/${lesson.vocab.length}`
+                      : `Checked ${masteredIndices.size}/${lesson.vocab.length} (${vocabMasteredPct}%)`}
+                  </span>
                 </div>
-              ))}
+
+                <div className="lesson-progress-track" aria-hidden="true">
+                  <div className="lesson-progress-fill" style={{ width: `${vocabMasteredPct}%` }} />
+                </div>
+
+                <div className="grid-2" style={{ gap: 8 }}>
+                  {lesson.vocab.map((v, i) => {
+                    const isHidden = practiceHideMeanings && !revealedIndices.has(i);
+                    const isMastered = masteredIndices.has(i);
+                    return (
+                      <div
+                        key={`${v.term}_${i}`}
+                        className={`lesson-vocab-card${isMastered ? ' is-mastered' : ''}`}
+                      >
+                        <div className="row-between" style={{ gap: 6, alignItems: 'flex-start' }}>
+                          <strong dir="auto" style={{ fontSize: '0.96rem' }}>{v.term}</strong>
+                          <div className="row" style={{ gap: 2 }}>
+                            <button
+                              type="button"
+                              className="btn-icon"
+                              aria-label={`${isArabic ? 'نطق' : 'Pronounce'} ${v.term}`}
+                              onClick={() => speakWord(v.term)}
+                            >
+                              <Volume2 size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-icon"
+                              aria-pressed={isMastered}
+                              aria-label={isArabic ? 'أتقنت هذه الكلمة' : 'Mark mastered'}
+                              style={{ color: isMastered ? 'var(--tertiary)' : 'var(--muted)' }}
+                              onClick={() => toggleMastered(i)}
+                            >
+                              <CheckCircle2 size={16} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {v.meaningAr ? (
+                          isHidden ? (
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              style={{ minHeight: 34, fontSize: 12, alignSelf: 'flex-start', padding: '2px 10px' }}
+                              onClick={() => toggleReveal(i)}
+                            >
+                              <Eye size={13} />
+                              <span>{isArabic ? 'إظهار المعنى' : 'Reveal meaning'}</span>
+                            </button>
+                          ) : (
+                            <span
+                              className="xs strong arabic-text"
+                              dir="rtl"
+                              style={{ color: 'var(--primary)', cursor: practiceHideMeanings ? 'pointer' : 'default' }}
+                              onClick={() => { if (practiceHideMeanings) toggleReveal(i); }}
+                            >
+                              {v.meaningAr}
+                            </span>
+                          )
+                        ) : null}
+
+                        {v.example && !isHidden ? (
+                          <span className="xs muted" style={{ fontStyle: 'italic' }} dir="auto">
+                            {v.example}
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        ) : null}
+
+        {readerTab === 'QUIZZES' ? (
+          <div className="stack-md">
+            {/* Linked Quizzes Section */}
+            <div className="stack-xs">
+              <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <span className="small strong">
+                  {isArabic ? `الاختبارات المرتبطة (${linkedQuizzes.length})` : `Linked Quizzes (${linkedQuizzes.length})`}
+                </span>
+                {onOpenQuizzes ? (
+                  <button type="button" className="btn btn-outline" style={{ minHeight: 34, fontSize: 12 }} onClick={onOpenQuizzes}>
+                    <FileQuestion size={13} />
+                    <span>{isArabic ? 'فتح تبويب الاختبارات' : 'Open Quizzes Tab'}</span>
+                  </button>
+                ) : null}
+              </div>
+
+              {linkedQuizzes.length === 0 ? (
+                <div className="surface-soft" style={{ padding: 14, borderRadius: 12 }}>
+                  <span className="xs muted">
+                    {isArabic
+                      ? 'لا توجد اختبارات مرتبطة بهذا الدرس بعد. اربط اختباراً من تبويب الاختبارات ليظهر تلقائياً هنا وفي قائمة البث المباشر.'
+                      : 'No quizzes linked yet. Link a quiz to this lesson in the Quizzes tab and it will appear automatically here and in live playlists.'}
+                  </span>
+                </div>
+              ) : (
+                <div className="stack-xs">
+                  {linkedQuizzes.map((qz) => (
+                    <div
+                      key={qz.id}
+                      className="row-between surface-soft"
+                      style={{ padding: '10px 12px', borderRadius: 12, gap: 8, flexWrap: 'wrap' }}
+                    >
+                      <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
+                        <strong className="small" dir="auto">{qz.title}</strong>
+                        <span className="xs muted">
+                          {qz.questions.length} {isArabic ? 'سؤال' : 'questions'}
+                          {qz.language !== 'AR' ? ` · ${qz.cefrLevel}` : ''}
+                          {qz.dueDateKey ? ` · ${isArabic ? 'التسليم' : 'Due'} ${qz.dueDateKey}` : ''}
+                        </span>
+                      </div>
+                      {onOpenQuizzes ? (
+                        <button type="button" className="btn btn-primary" style={{ minHeight: 36, fontSize: 12 }} onClick={onOpenQuizzes}>
+                          <Play size={13} />
+                          <span>{isArabic ? 'ابدأ الاختبار' : 'Go to Quiz'}</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Interactive Playlist Flow Preview */}
+            <div className="stack-xs">
+              <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <span className="small strong">
+                  {isArabic ? 'خطة قائمة الجلسة المباشرة التفاعلية' : 'Generated Live Session Playlist Flow'}
+                </span>
+                {matchingPresets.length > 0 ? (
+                  <span className="tutor-meta-chip" style={{ borderColor: 'var(--tertiary)', color: 'var(--tertiary)' }}>
+                    {isArabic ? `${matchingPresets.length} قائمة محفوظة` : `${matchingPresets.length} preset saved`}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="stack-xs">
+                {previewSteps.map((step, si) => {
+                  const tagMeta = getStepTagMeta(step.stepTag);
+                  return (
+                    <div
+                      key={step.id}
+                      className="lesson-playlist-preview-row"
+                    >
+                      <span className="badge-pill mono tabular-nums" style={{ minWidth: 26, justifyContent: 'center', background: 'var(--primary-soft)', color: 'var(--primary)' }}>
+                        {si + 1}
+                      </span>
+                      {tagMeta ? (
+                        <span className={`playlist-phase-pill tone-${tagMeta.tone}`}>
+                          {isArabic ? tagMeta.labelAr : tagMeta.labelEn}
+                        </span>
+                      ) : null}
+                      <span className="small" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }} dir="auto">
+                        {step.title}
+                      </span>
+                      <span className="xs muted mono">
+                        {step.slides?.length
+                          ? `${step.slides.length} ${isArabic ? 'شرائح' : 'slides'}`
+                          : step.kind}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {isManager && (onSaveLessonPreset || onStartLiveWithLesson) ? (
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                  {onSaveLessonPreset ? (
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      disabled={savingPreset}
+                      onClick={() => void handleSavePreset()}
+                    >
+                      <ListVideo size={15} />
+                      <span>
+                        {savingPreset
+                          ? '...'
+                          : isArabic
+                            ? 'حفظ كقائمة جاهزة'
+                            : 'Save as Playlist Preset'}
+                      </span>
+                    </button>
+                  ) : null}
+                  {onStartLiveWithLesson ? (
+                    <button type="button" className="btn btn-primary" onClick={onStartLiveWithLesson}>
+                      <Play size={15} />
+                      <span>{isArabic ? 'تشغيل في البث المباشر' : 'Teach Live with Playlist'}</span>
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </div>
-        ) : null}
-
-        {boardStrokes.length > 0 ? (
-          <div className="stack-xs">
-            <span className="small strong">{isArabic ? 'لقطة السبورة المحفوظة' : 'Saved Whiteboard Snapshot'}</span>
-            <LazyWhiteboardCanvas
-              strokes={boardStrokes}
-              canWrite={false}
-              canClear={false}
-              isArabic={isArabic}
-              authorUid=""
-              authorName=""
-              onCommitStroke={() => {}}
-              onUndo={() => {}}
-              onRedo={() => {}}
-              canUndo={false}
-              canRedo={false}
-              onClear={() => {}}
-              readOnly
-              compact
-            />
-          </div>
-        ) : null}
-
-        {safeUrl ? (
-          <a
-            href={safeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn btn-outline"
-            style={{ alignSelf: 'flex-start' }}
-          >
-            <ExternalLink size={15} />
-            <span>{isArabic ? 'فتح المصدر الخارجي' : 'Open External Resource'}</span>
-          </a>
         ) : null}
 
         <div className="tutor-modal-footer">

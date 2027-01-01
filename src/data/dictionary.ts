@@ -428,7 +428,7 @@ function parseTsvText(tsv: string): DictionaryEntry[] {
   return [...curated, ...imported];
 }
 
-const IDB_CACHE_KEY = 'tsv_v3';
+const IDB_CACHE_KEY = 'tsv_v4';
 
 function openDictDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -436,7 +436,7 @@ function openDictDb(): Promise<IDBDatabase> {
       reject(new Error('IndexedDB unavailable'));
       return;
     }
-    const req = indexedDB.open('lingoclub_dict_db', 3);
+    const req = indexedDB.open('lingoclub_dict_db', 4);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains('tsv_cache')) {
@@ -446,6 +446,7 @@ function openDictDb(): Promise<IDBDatabase> {
         if (tx) {
           tx.objectStore('tsv_cache').delete('tsv_v1');
           tx.objectStore('tsv_cache').delete('tsv_v2');
+          tx.objectStore('tsv_cache').delete('tsv_v3');
         }
       }
     };

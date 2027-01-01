@@ -403,8 +403,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } else {
             url.searchParams.delete('view');
           }
+        } else if (next === 'docs') {
+          url.pathname = '/docs';
+          url.searchParams.delete('view');
         } else {
-          if (isHiddenOwnerPath(url.pathname, '')) {
+          const normalizedPath = url.pathname.replace(/\/+$/, '');
+          if (isHiddenOwnerPath(url.pathname, '') || normalizedPath.endsWith('/docs')) {
             url.pathname = '/';
           }
           url.searchParams.set('view', next);

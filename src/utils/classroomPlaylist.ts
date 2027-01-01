@@ -5,6 +5,7 @@ import type {
   ClassroomPlaylistItem,
   ClassroomPlaylistItemKind,
   ClassroomPlaylistSlide,
+  ClassroomPlaylistStepTag,
   ClassroomQuizState,
   ClassroomQuizStudentResponse,
   ClassroomSpeakingAccess,
@@ -30,6 +31,15 @@ const ALLOWED_KINDS = new Set<ClassroomPlaylistItemKind>([
   'GAME',
   'SLIDES',
   'MEDIA',
+]);
+
+const ALLOWED_STEP_TAGS = new Set<ClassroomPlaylistStepTag>([
+  'WARMUP',
+  'LEARN',
+  'VOCAB',
+  'PRACTICE',
+  'QUIZ',
+  'RECAP',
 ]);
 
 const ALLOWED_ATTACHMENT_TYPES = new Set<ClassroomPlaylistAttachmentType>([
@@ -208,6 +218,10 @@ export function sanitizePlaylistItem(
   if (body) item.body = body;
   if (speaker) item.speaker = speaker;
   if (refId) item.refId = refId;
+  const lessonId = String(obj.lessonId ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (lessonId) item.lessonId = lessonId;
+  const rawStepTag = String(obj.stepTag ?? '').trim().toUpperCase() as ClassroomPlaylistStepTag;
+  if (ALLOWED_STEP_TAGS.has(rawStepTag)) item.stepTag = rawStepTag;
   const imageUrl = sanitizeMediaUrl(obj.imageUrl);
   if (imageUrl) item.imageUrl = imageUrl;
   const mediaCaption = String(obj.mediaCaption ?? '').trim().slice(0, 200);

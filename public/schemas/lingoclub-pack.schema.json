@@ -199,6 +199,11 @@
         "speaker": { "type": "string", "maxLength": 48 },
         "body": { "type": "string", "maxLength": 8000 },
         "refId": { "type": "string", "maxLength": 128 },
+        "lessonId": { "type": "string", "maxLength": 128 },
+        "stepTag": {
+          "type": "string",
+          "enum": ["WARMUP", "LEARN", "VOCAB", "PRACTICE", "QUIZ", "RECAP"]
+        },
         "imageUrl": { "type": "string", "maxLength": 1000 },
         "mediaCaption": { "type": "string", "maxLength": 200 },
         "attachments": {

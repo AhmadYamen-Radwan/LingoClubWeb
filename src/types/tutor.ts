@@ -399,6 +399,14 @@ export interface TutorPlaylistPreset {
   updatedAtMs: number;
 }
 
+export type ClassroomPlaylistStepTag =
+  | 'WARMUP'
+  | 'LEARN'
+  | 'VOCAB'
+  | 'PRACTICE'
+  | 'QUIZ'
+  | 'RECAP';
+
 export interface ClassroomPlaylistItem {
   id: string;
   kind: ClassroomPlaylistItemKind;
@@ -409,6 +417,10 @@ export interface ClassroomPlaylistItem {
   speaker?: string;
   /** Optional reference to an existing quiz, roleplay, or game pack */
   refId?: string;
+  /** Optional linked TutorLesson ID tying this playlist step to a lesson */
+  lessonId?: string;
+  /** Optional instructional phase tag for guided session progress */
+  stepTag?: ClassroomPlaylistStepTag;
   /** Optional inline image URL (https/http or relative /asset path) */
   imageUrl?: string;
   /** Optional caption shown beneath the image */

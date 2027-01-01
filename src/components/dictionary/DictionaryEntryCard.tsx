@@ -98,9 +98,30 @@ export const DictionaryEntryCard: React.FC<DictionaryEntryCardProps> = ({
         </div>
       </div>
 
-      <div className="row-between row-wrap" style={{ gap: 6 }}>
-        <div className="small arabic-text" style={{ fontWeight: 700 }} dir="rtl">
-          {entry.arabic}
+      <div className="row-between row-wrap" style={{ gap: 6, alignItems: 'baseline' }}>
+        <div className="small arabic-text" style={{ lineHeight: 1.55, minWidth: 0, flex: '1 1 180px' }} dir="rtl">
+          {(() => {
+            const meanings = String(entry.arabic || '')
+              .split(/\s*(?:\/|،)\s*/)
+              .map((s) => s.trim())
+              .filter(Boolean);
+            if (meanings.length <= 1) {
+              return <strong style={{ fontWeight: 700 }}>{entry.arabic}</strong>;
+            }
+            const [primary, ...rest] = meanings;
+            return (
+              <>
+                <strong style={{ fontWeight: 700 }}>{primary}</strong>
+                {rest.map((m, i) => (
+                  <span key={`${m}-${i}`} style={{ fontWeight: 500, color: 'var(--muted)' }}>
+                    {' '}
+                    <span aria-hidden="true" style={{ opacity: 0.55 }}>·</span>{' '}
+                    {m}
+                  </span>
+                ))}
+              </>
+            );
+          })()}
         </div>
         <span
           className={`xs muted ${isArabic ? 'arabic-text' : ''}`}

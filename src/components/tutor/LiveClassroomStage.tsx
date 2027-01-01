@@ -28,6 +28,7 @@ import {
   PhoneOff,
   Play,
   Plus,
+  QrCode,
   Radio,
   RefreshCw,
   Save,
@@ -102,6 +103,7 @@ import {
 import { LazyWhiteboardCanvas } from './LazyWhiteboardCanvas';
 import { ChamberQuizRunnerModal } from './ChamberQuizzesTab';
 import { getQuestionMaxSelections, sanitizePlaylistItems } from '../../utils/classroomPlaylist';
+import { buildPlaylistFromLesson, getQuizzesForLesson } from '../../utils/lessonPlaylistLinks';
 import { getAdjacentSpotlightItemId, resolveLiveStageShortcut } from '../../utils/afterClassHelpers';
 import {
   computeWsReconnectDelayMs,
@@ -147,6 +149,9 @@ const LivePlaylistPanel = lazy(() =>
 const UnknownWordsPanel = lazy(() =>
   import('../UnknownWordsPanel').then((m) => ({ default: m.UnknownWordsPanel })),
 );
+const ChamberQrModal = lazy(() =>
+  import('./ChamberQrModal').then((m) => ({ default: m.ChamberQrModal })),
+);
 
 type FloatingReactionItem = ClassroomReaction & { leftPct: number };
 
@@ -182,6 +187,8 @@ export const LiveClassroomStage: React.FC<{
   onInitialRoleplayLaunched?: () => void;
   initialGame?: TutorGamePack | null;
   onInitialGameLaunched?: () => void;
+  initialPlaylistLesson?: TutorLesson | null;
+  onInitialPlaylistLessonLoaded?: () => void;
   initialTool?: 'POLL' | 'QUIZ' | 'GAME' | null;
   onInitialToolHandled?: () => void;
   onSessionEndedRecap?: (recap: LiveSessionRecapPayload) => void;
@@ -204,6 +211,8 @@ export const LiveClassroomStage: React.FC<{
   onInitialRoleplayLaunched,
   initialGame = null,
   onInitialGameLaunched,
+  initialPlaylistLesson = null,
+  onInitialPlaylistLessonLoaded,
   initialTool = null,
   onInitialToolHandled,
   onSessionEndedRecap,
@@ -237,6 +246,7 @@ export const LiveClassroomStage: React.FC<{
   const [pttEnabled, setPttEnabled] = useState<boolean>(() => loadPttPreference());
   const [pttHolding, setPttHolding] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
   const [audioDiag, setAudioDiag] = useState<AudioDiagnosticsSnapshot>({
     uplink: 0,
     downlink: 0,
@@ -336,6 +346,7 @@ export const LiveClassroomStage: React.FC<{
   const prevGameStatusRef = useRef<string>('');
   const autoLaunchedRpIdRef = useRef<string>('');
   const autoLaunchedGameIdRef = useRef<string>('');
+  const autoLoadedLessonIdRef = useRef<string>('');
   const autoLaunchedToolRef = useRef<string>('');
   const remoteUpdateRef = useRef(false);
   const notesTimerRef = useRef<number | null>(null);
@@ -581,6 +592,47 @@ export const LiveClassroomStage: React.FC<{
     }, 220);
     return () => window.clearTimeout(timer);
   }, [isManager, initialGame, wsStatus, sendWs, toast, isArabic, onInitialGameLaunched]);
+
+  // Auto-load a lesson's generated interactive playlist once the live socket is open
+  useEffect(() => {
+    if (!isManager || !initialPlaylistLesson || wsStatus !== 'LIVE') return;
+    if (autoLoadedLessonIdRef.current === initialPlaylistLesson.id) return;
+    autoLoadedLessonIdRef.current = initialPlaylistLesson.id;
+    const timer = window.setTimeout(() => {
+      const linkedQ = getQuizzesForLesson(quizzes, initialPlaylistLesson.id);
+      const generated = buildPlaylistFromLesson(initialPlaylistLesson, linkedQ, {
+        authorUid: currentUid,
+        startOrder: latestStateRef.current.playlistItems.length,
+        revealImmediately: true,
+        isArabic,
+      });
+      generated.forEach((it) => {
+        sendWs({ type: 'playlist:upsert', item: it });
+      });
+      if (generated[0]) {
+        sendWs({ type: 'playlist:spotlight', itemId: generated[0].id });
+      }
+      toast(
+        isArabic
+          ? `تم تحميل ${generated.length} خطوات من درس "${initialPlaylistLesson.title}"`
+          : `Loaded ${generated.length} interactive steps from "${initialPlaylistLesson.title}"`,
+        'badge',
+      );
+      onInitialPlaylistLessonLoaded?.();
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [
+    isManager,
+    initialPlaylistLesson,
+    wsStatus,
+    quizzes,
+    currentUid,
+    playlistItems.length,
+    isArabic,
+    sendWs,
+    toast,
+    onInitialPlaylistLessonLoaded,
+  ]);
 
   // Auto-open Poll, Quiz, or Game picker when launched from the chamber hero quick actions bar
   useEffect(() => {
@@ -2381,6 +2433,17 @@ export const LiveClassroomStage: React.FC<{
                   <Send size={15} />
                   <span className="hide-mobile">{copy.pushQuiz}</span>
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  aria-label={copy.showQrCode}
+                  title={copy.showQrCode}
+                  data-testid="tutor-stage-qr-btn"
+                  onClick={() => setQrModalOpen(true)}
+                >
+                  <QrCode size={15} />
+                  <span className="hide-mobile">{copy.showQrCode}</span>
+                </button>
               </>
             )}
             <button
@@ -2775,6 +2838,7 @@ export const LiveClassroomStage: React.FC<{
           currentUid={currentUid}
           isManager={isManager}
           isArabic={isArabic}
+          lessons={lessons}
           quizzes={quizzes}
           roleplays={roleplays}
           games={games}
@@ -3197,6 +3261,19 @@ export const LiveClassroomStage: React.FC<{
             document.body,
           )
         : null}
+
+      {qrModalOpen && isManager ? (
+        <Suspense fallback={null}>
+          <ChamberQrModal
+            chamberTitle={chamber.title}
+            joinCode={chamber.joinCode}
+            liveSessionTitle={session.title}
+            isArabic={isArabic}
+            toast={toast}
+            onClose={() => setQrModalOpen(false)}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 };
