@@ -303,7 +303,7 @@ const PlaylistBuilderModal: React.FC<{
       onSaved(savedId);
       onClose();
     } catch (err) {
-      setError(formatTutorChamberError(err, isArabic));
+      setError(formatTutorChamberError(err, isArabic, undefined, { isManager: true }));
     } finally {
       setSaving(false);
     }
@@ -890,7 +890,7 @@ export const ChamberPlaylistsTab: React.FC<{
       });
       toast(isArabic ? 'تم نسخ قائمة التشغيل!' : 'Playlist duplicated!', 'badge');
     } catch (err) {
-      toast(formatTutorChamberError(err, isArabic), 'error');
+      toast(formatTutorChamberError(err, isArabic, undefined, { isManager: true }), 'error');
     }
   };
 
@@ -903,7 +903,7 @@ export const ChamberPlaylistsTab: React.FC<{
       toast(isArabic ? 'تم حذف قائمة التشغيل.' : 'Playlist deleted.', 'info');
       setDeletingPreset(null);
     } catch (err) {
-      toast(formatTutorChamberError(err, isArabic), 'error');
+      toast(formatTutorChamberError(err, isArabic, undefined, { isManager: true }), 'error');
     } finally {
       setBusyDelete(false);
     }

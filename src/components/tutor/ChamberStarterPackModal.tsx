@@ -70,7 +70,7 @@ export const ChamberStarterPackModal: React.FC<{
         'badge',
       );
     } catch (err) {
-      setError(formatTutorChamberError(err, isArabic));
+      setError(formatTutorChamberError(err, isArabic, undefined, { isManager: true }));
     } finally {
       setBusy(false);
     }

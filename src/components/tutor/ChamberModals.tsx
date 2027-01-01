@@ -205,6 +205,7 @@ export const JoinChamberModal: React.FC<{
           err,
           isArabic,
           isArabic ? 'تعذّر التحقق من الرمز الآن.' : 'Could not verify that code right now.',
+          { context: 'JOIN_LOOKUP' },
         ),
       );
     } finally {
@@ -236,6 +237,7 @@ export const JoinChamberModal: React.FC<{
           err,
           isArabic,
           isArabic ? 'تعذّر إرسال طلب الانضمام.' : 'Unable to send join request.',
+          { context: 'JOIN_REQUEST' },
         ),
       );
     } finally {

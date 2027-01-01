@@ -247,7 +247,7 @@ export const TutorChamberView: React.FC = () => {
         setMembershipsError('');
       },
       (err) => {
-        setMembershipsError(formatTutorChamberError(err, isArabic));
+        setMembershipsError(formatTutorChamberError(err, isArabic, undefined, { context: 'MEMBERSHIPS' }));
       },
     );
   }, [isSignedIn, currentUid, isArabic, syncEpoch]);
@@ -607,7 +607,7 @@ export const TutorChamberView: React.FC = () => {
     })
       .then((res) => {
         if (res.error && res.code && res.code !== 'AUDIO_NOT_CONFIGURED') {
-          toast(formatTutorChamberError(res.error, isArabic), 'error');
+          toast(formatTutorChamberError(res.error, isArabic, undefined, { isManager: true }), 'error');
         }
       })
       .catch(() => {});
@@ -1589,7 +1589,7 @@ export const TutorChamberView: React.FC = () => {
                                 );
                               })
                               .catch((err) => {
-                                toast(formatTutorChamberError(err, isArabic), 'error');
+                                toast(formatTutorChamberError(err, isArabic, undefined, { isManager: true }), 'error');
                               });
                           }}
                         >

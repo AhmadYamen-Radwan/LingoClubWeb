@@ -1441,7 +1441,7 @@ export function formatTutorChamberError(
   err: unknown,
   isArabic: boolean,
   fallback?: string,
-  options?: { isManager?: boolean },
+  options?: { isManager?: boolean; context?: 'MEMBERSHIPS' | 'JOIN_LOOKUP' | 'JOIN_REQUEST' | 'CLASSROOM' },
 ): string {
   const defaultFallback =
     fallback ||
@@ -1484,6 +1484,21 @@ export function formatTutorChamberError(
       return isArabic
         ? 'تم رفض هذا الإجراء أو مزامنة جزء من بيانات القاعة. أعد المحاولة أو حدّث الصفحة.'
         : 'Firestore blocked this classroom action or sync. Retry or refresh — your tutor role is active.';
+    }
+    if (options?.context === 'MEMBERSHIPS') {
+      return isArabic
+        ? 'تعذّر تحميل قائمة قاعاتك الآن بسبب صلاحيات قاعدة البيانات. حدّث الصفحة أو أعد تسجيل الدخول.'
+        : 'Could not load your classrooms due to database permissions. Refresh or sign in again.';
+    }
+    if (options?.context === 'JOIN_LOOKUP') {
+      return isArabic
+        ? 'تعذّر التحقق من رمز الانضمام الآن بسبب صلاحيات قاعدة البيانات. حاول مرة أخرى.'
+        : 'Could not verify this join code due to database permissions. Please try again.';
+    }
+    if (options?.context === 'JOIN_REQUEST') {
+      return isArabic
+        ? 'تعذّر إرسال طلب الانضمام الآن. تحقق من الرمز وحالة تسجيل دخولك ثم أعد المحاولة.'
+        : 'Could not submit your join request right now. Check the code and your sign-in, then try again.';
     }
     return isArabic
       ? 'ليس لديك صلاحية للوصول إلى هذه القاعة أو لم تتم الموافقة على انضمامك بعد.'

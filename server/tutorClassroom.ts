@@ -58,6 +58,7 @@ import {
   reorderPlaylistItem,
   sanitizeLiveQuizForViewer,
   sanitizePlaylistItem,
+  sanitizePlaylistItems,
   sanitizeSelectedIndices,
   upsertPlaylistItem,
 } from '../src/utils/classroomPlaylist.ts';
@@ -280,11 +281,17 @@ async function verifyChamberAccessViaFirestore(
       (chamberSettled.value.status >= 500 || chamberSettled.value.status === 429);
     const enrollRes = enrollSettled.value;
     if (!enrollRes.ok) {
+      const bothNotFound =
+        chamberSettled.status === 'fulfilled' &&
+        chamberSettled.value.status === 404 &&
+        enrollRes.status === 404;
       const reason =
         enrollRes.status === 401
           ? 'unauthorized'
           : enrollRes.status >= 500 || enrollRes.status === 429 || chamberTransientFailure
           ? 'auth_check_failed'
+          : bothNotFound
+          ? 'chamber_unavailable'
           : enrollRes.status === 403 || enrollRes.status === 404
           ? 'not_enrolled'
           : 'chamber_unavailable';

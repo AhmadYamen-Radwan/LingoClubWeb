@@ -980,17 +980,28 @@ export const LiveClassroomStage: React.FC<{
               }
               fatalError = true;
               setWsStatus('ERROR');
-              setWsError(formatTutorChamberError({ code, message }, isArabicRef.current));
+              setWsError(
+                formatTutorChamberError({ code, message }, isArabicRef.current, undefined, {
+                  isManager: isManagerRef.current,
+                }),
+              );
               return;
             }
             if (isFatalClassroomWsErrorCode(code)) {
               fatalError = true;
               setWsStatus('ERROR');
-              setWsError(formatTutorChamberError({ code, message }, isArabicRef.current));
+              setWsError(
+                formatTutorChamberError({ code, message }, isArabicRef.current, undefined, {
+                  isManager: isManagerRef.current,
+                }),
+              );
               return;
             }
             toastRef.current(
-              message || formatTutorChamberError({ code, message }, isArabicRef.current),
+              message ||
+                formatTutorChamberError({ code, message }, isArabicRef.current, undefined, {
+                  isManager: isManagerRef.current,
+                }),
               'error',
             );
           } else if (t === 'pong') {
@@ -1303,6 +1314,7 @@ export const LiveClassroomStage: React.FC<{
                 { code: res.code, message: res.error },
                 isArabicRef.current,
                 copyRef.current.audioSetupNote,
+                { isManager: isManagerRef.current },
               ),
             );
           } else {
@@ -1522,7 +1534,9 @@ export const LiveClassroomStage: React.FC<{
         if (!cancelled) {
           setAudioStatus('ERROR');
           setAudioMessage(
-            formatTutorChamberError(err, isArabicRef.current, copyRef.current.audioSetupNote),
+            formatTutorChamberError(err, isArabicRef.current, copyRef.current.audioSetupNote, {
+              isManager: isManagerRef.current,
+            }),
           );
         }
       }

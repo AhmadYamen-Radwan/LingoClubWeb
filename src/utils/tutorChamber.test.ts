@@ -1352,6 +1352,22 @@ test('formatTutorChamberError unwraps JSON Firestore payloads into friendly bili
 
   const customErr = formatTutorChamberError(new Error('Enter a valid 6-character code.'), false);
   assert.equal(customErr, 'Enter a valid 6-character code.');
+
+  const mgrPerm = formatTutorChamberError(jsonPermErr, false, undefined, { isManager: true });
+  assert.ok(!mgrPerm.toLowerCase().includes('approve your enrollment'));
+  assert.ok(mgrPerm.toLowerCase().includes('tutor role'));
+
+  const hubPerm = formatTutorChamberError(jsonPermErr, false, undefined, { context: 'MEMBERSHIPS' });
+  assert.ok(!hubPerm.toLowerCase().includes('approve your enrollment'));
+  assert.ok(hubPerm.toLowerCase().includes('database permissions'));
+
+  const lookupPerm = formatTutorChamberError(jsonPermErr, false, undefined, { context: 'JOIN_LOOKUP' });
+  assert.ok(!lookupPerm.toLowerCase().includes('approve your enrollment'));
+  assert.ok(lookupPerm.toLowerCase().includes('join code'));
+
+  const reqPerm = formatTutorChamberError(jsonPermErr, false, undefined, { context: 'JOIN_REQUEST' });
+  assert.ok(!reqPerm.toLowerCase().includes('approve your enrollment'));
+  assert.ok(reqPerm.toLowerCase().includes('join request'));
 });
 
 test('isFatalClassroomWsErrorCode separates terminal access failures from transient errors', () => {
