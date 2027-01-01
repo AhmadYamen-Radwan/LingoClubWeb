@@ -2,9 +2,11 @@ import type {
   ClassroomPlaylistItem,
   ClassroomPlaylistSlide,
   ClassroomPlaylistStepTag,
+  TutorGamePack,
   TutorLesson,
   TutorPlaylistPreset,
   TutorQuiz,
+  TutorRoleplay,
 } from '../types/tutor';
 import {
   MAX_PLAYLIST_BODY_LENGTH,
@@ -70,6 +72,24 @@ export function getQuizzesForLesson(quizzes: TutorQuiz[], lessonId: string): Tut
   return quizzes.filter((q) => q.linkedLessonId === lessonId);
 }
 
+export function getGamesForLesson(games: TutorGamePack[], lessonId: string): TutorGamePack[] {
+  if (!lessonId) return [];
+  return games.filter((g) => g.linkedLessonId === lessonId);
+}
+
+export function isDirectAudioUrl(url?: string): boolean {
+  if (!url) return false;
+  const clean = url.trim().toLowerCase().split('?')[0].split('#')[0];
+  return (
+    clean.endsWith('.mp3') ||
+    clean.endsWith('.wav') ||
+    clean.endsWith('.ogg') ||
+    clean.endsWith('.m4a') ||
+    clean.endsWith('.aac') ||
+    clean.endsWith('.opus')
+  );
+}
+
 export function getUnlinkedQuizzes(quizzes: TutorQuiz[]): TutorQuiz[] {
   return quizzes.filter((q) => !q.linkedLessonId);
 }
@@ -93,9 +113,62 @@ export function getMatchingPresetsForLesson(
   linkedQuizIds: Set<string> = new Set(),
 ): TutorPlaylistPreset[] {
   if (!lessonId) return [];
-  return presets.filter((preset) =>
-    getPlaylistItemsForLesson(preset.items, lessonId, linkedQuizIds).length > 0,
+  return presets.filter(
+    (preset) =>
+      preset.linkedLessonId === lessonId ||
+      getPlaylistItemsForLesson(preset.items, lessonId, linkedQuizIds).length > 0,
   );
+}
+
+/**
+ * Merges multiple reusable TutorPlaylistPreset records in order into a single
+ * ClassroomPlaylistItem[] sequence ready for a live session. Ensures unique IDs,
+ * sequential order indices, capped at MAX_PLAYLIST_ITEMS, and backfills each
+ * item's lessonId from its source preset when missing.
+ */
+export function mergePlaylistPresets(
+  presets: TutorPlaylistPreset[],
+  authorUid = '',
+  nowMs = Date.now(),
+): ClassroomPlaylistItem[] {
+  const merged: ClassroomPlaylistItem[] = [];
+  const usedIds = new Set<string>();
+
+  for (let pIdx = 0; pIdx < presets.length; pIdx += 1) {
+    const preset = presets[pIdx];
+    const sorted = [...preset.items].sort((a, b) => a.order - b.order || a.createdAtMs - b.createdAtMs);
+    for (let iIdx = 0; iIdx < sorted.length; iIdx += 1) {
+      if (merged.length >= MAX_PLAYLIST_ITEMS) return merged;
+      const item = sorted[iIdx];
+      let nextId = sanitizePlaylistItemId(item.id, `m_${pIdx}_${iIdx}_${merged.length}`);
+      if (usedIds.has(nextId)) {
+        nextId = sanitizePlaylistItemId(`${nextId.slice(0, 44)}_${pIdx}_${iIdx}_${merged.length}`);
+      }
+      usedIds.add(nextId);
+      merged.push({
+        ...item,
+        id: nextId,
+        lessonId: item.lessonId || preset.linkedLessonId || undefined,
+        order: merged.length,
+        createdByUid: authorUid || item.createdByUid,
+        createdAtMs: nowMs + merged.length,
+        updatedAtMs: nowMs + merged.length,
+      });
+    }
+  }
+
+  return merged;
+}
+
+export function buildCombinedPresetTitle(
+  presets: TutorPlaylistPreset[],
+  fallback = 'Live Session',
+): string {
+  const names = presets.map((p) => p.title.trim()).filter(Boolean);
+  if (names.length === 0) return fallback.slice(0, 80);
+  if (names.length === 1) return names[0].slice(0, 80);
+  if (names.length === 2) return `${names[0]} + ${names[1]}`.slice(0, 80);
+  return `${names[0]} + ${names[1]} (+${names.length - 2})`.slice(0, 80);
 }
 
 export interface PlaylistProgressSummary {
@@ -174,13 +247,15 @@ export interface BuildPlaylistFromLessonOptions {
   includeSpeaking?: boolean;
   includeTranscript?: boolean;
   includeRecap?: boolean;
+  linkedGames?: TutorGamePack[];
+  linkedRoleplays?: TutorRoleplay[];
   isArabic?: boolean;
   nowMs?: number;
 }
 
 /**
  * Generates a structured, interactive, bilingual ClassroomPlaylistItem[] sequence
- * from a TutorLesson and its linked TutorQuiz items.
+ * from a TutorLesson and its linked TutorQuiz, TutorRoleplay, and TutorGamePack items.
  */
 export function buildPlaylistFromLesson(
   lesson: TutorLesson,
@@ -194,6 +269,8 @@ export function buildPlaylistFromLesson(
     includeSpeaking = true,
     includeTranscript = true,
     includeRecap = true,
+    linkedGames = [],
+    linkedRoleplays = [],
     isArabic = false,
     nowMs = Date.now(),
   } = options;
@@ -369,7 +446,41 @@ export function buildPlaylistFromLesson(
     });
   }
 
-  // 4. Linked Quizzes (real chamber quiz references!)
+  // 4. Optional Linked Roleplays (interactive live speaking scenes)
+  linkedRoleplays.forEach((rp, ri) => {
+    const metaParts: string[] = [
+      isArabic ? `${rp.roles.length} أدوار` : `${rp.roles.length} role${rp.roles.length === 1 ? '' : 's'}`,
+      isArabic ? `${rp.lines.length} أسطر` : `${rp.lines.length} line${rp.lines.length === 1 ? '' : 's'}`,
+    ];
+    pushItem({
+      idSeed: `rp${ri}`,
+      kind: 'ROLEPLAY',
+      stepTag: 'PRACTICE',
+      refId: rp.id,
+      title: rp.title,
+      body: rp.goal ? `${rp.goal}\n${metaParts.join(' · ')}` : metaParts.join(' · '),
+      visibleToStudents: false,
+    });
+  });
+
+  // 5. Linked Chamber Games (interactive live vocab review!)
+  linkedGames.forEach((gm, gi) => {
+    const metaParts: string[] = [
+      isArabic ? `${gm.pairs.length} أزواج` : `${gm.pairs.length} pair${gm.pairs.length === 1 ? '' : 's'}`,
+      `${gm.timeLimitSec}s`,
+    ];
+    pushItem({
+      idSeed: `gm${gi}`,
+      kind: 'GAME',
+      stepTag: 'PRACTICE',
+      refId: gm.id,
+      title: gm.title,
+      body: metaParts.join(' · '),
+      visibleToStudents: false,
+    });
+  });
+
+  // 6. Linked Quizzes (real chamber quiz references!)
   linkedQuizzes.forEach((quiz, qi) => {
     const metaParts: string[] = [
       isArabic ? `${quiz.questions.length} سؤال` : `${quiz.questions.length} question${quiz.questions.length === 1 ? '' : 's'}`,
@@ -389,7 +500,7 @@ export function buildPlaylistFromLesson(
     });
   });
 
-  // 5. Wrap-up & Resource Recap Card
+  // 7. Wrap-up & Resource / Audio Recap Card
   if (includeRecap) {
     const safeResource = sanitizeMediaUrl(lesson.resourceUrl);
     const recapLines: string[] = [];
@@ -415,7 +526,15 @@ export function buildPlaylistFromLesson(
       title: isArabic ? `ملخص الدرس: ${lesson.title}` : `Lesson Recap: ${lesson.title}`,
       body: recapLines.join('\n\n') || (isArabic ? 'عمل رائع! شارك أي سؤال قبل إنهاء الجلسة.' : 'Great work! Share any final questions before wrap-up.'),
       attachments: safeResource
-        ? [{ label: isArabic ? 'مصدر الدرس' : 'Lesson Resource', url: safeResource, type: 'LINK' }]
+        ? [
+            {
+              label: isDirectAudioUrl(safeResource)
+                ? (isArabic ? 'تسجيل صوتي للدرس' : 'Lesson Audio Clip')
+                : (isArabic ? 'مصدر الدرس' : 'Lesson Resource'),
+              url: safeResource,
+              type: isDirectAudioUrl(safeResource) ? 'AUDIO' : 'LINK',
+            },
+          ]
         : undefined,
       visibleToStudents: false,
     });
@@ -428,6 +547,7 @@ export interface LessonLearningPathSummary {
   hasNotes: boolean;
   vocabCount: number;
   linkedQuizzes: TutorQuiz[];
+  linkedGames: TutorGamePack[];
   matchingPresets: TutorPlaylistPreset[];
   estimatedStepCount: number;
   estimatedMinutes: number;
@@ -438,15 +558,18 @@ export function buildLessonLearningPath(
   lesson: TutorLesson,
   quizzes: TutorQuiz[],
   presets: TutorPlaylistPreset[] = [],
+  games: TutorGamePack[] = [],
 ): LessonLearningPathSummary {
   const linkedQuizzes = getQuizzesForLesson(quizzes, lesson.id);
+  const linkedGames = getGamesForLesson(games, lesson.id);
   const linkedQuizIds = new Set(linkedQuizzes.map((q) => q.id));
   const matchingPresets = getMatchingPresetsForLesson(presets, lesson.id, linkedQuizIds);
   const hasNotes = Boolean(lesson.bodyEn.trim() || lesson.bodyAr.trim());
   const vocabCount = lesson.vocab.length;
 
-  let estimatedStepCount = 2; // slides + speaking/recap
+  let estimatedStepCount = 2; // slides + speaking
   if (lesson.bodyEn.trim().length >= 20) estimatedStepCount += 1;
+  estimatedStepCount += linkedGames.length;
   estimatedStepCount += linkedQuizzes.length;
   estimatedStepCount += 1; // recap
 
@@ -455,18 +578,20 @@ export function buildLessonLearningPath(
     6 +
       (hasNotes ? 6 : 0) +
       Math.min(12, Math.ceil(vocabCount * 0.8)) +
+      linkedGames.length * 4 +
       linkedQuizzes.reduce((sum, q) => sum + Math.max(4, Math.ceil(q.questions.length * 1.2)), 0),
   );
 
   let readinessScore = 25; // title/lesson exists
   if (hasNotes) readinessScore += 25;
   if (vocabCount > 0) readinessScore += 25;
-  if (linkedQuizzes.length > 0) readinessScore += 25;
+  if (linkedQuizzes.length > 0 || linkedGames.length > 0) readinessScore += 25;
 
   return {
     hasNotes,
     vocabCount,
     linkedQuizzes,
+    linkedGames,
     matchingPresets,
     estimatedStepCount,
     estimatedMinutes,

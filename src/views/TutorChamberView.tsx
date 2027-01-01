@@ -78,6 +78,7 @@ import {
   subscribeMyMemberships,
   subscribeMyStudentRecord,
   subscribeQuizSubmissions,
+  toggleLessonCompleted,
 } from '../services/tutorChamberService';
 import { getTutorCopy } from '../components/tutor/tutorCopy';
 import {
@@ -91,6 +92,9 @@ import { getLatestSessionWithNextSteps } from '../utils/afterClassHelpers';
 
 const ChamberLessonsTab = lazy(() =>
   import('../components/tutor/ChamberLessonsTab').then((m) => ({ default: m.ChamberLessonsTab })),
+);
+const ChamberPlaylistsTab = lazy(() =>
+  import('../components/tutor/ChamberPlaylistsTab').then((m) => ({ default: m.ChamberPlaylistsTab })),
 );
 const ChamberQuizzesTab = lazy(() =>
   import('../components/tutor/ChamberQuizzesTab').then((m) => ({ default: m.ChamberQuizzesTab })),
@@ -147,7 +151,7 @@ const TabLoadingFallback: React.FC = () => (
   </div>
 );
 
-type ChamberTab = 'OVERVIEW' | 'LESSONS' | 'QUIZZES' | 'GAMES' | 'ROLEPLAYS' | 'ROSTER' | 'PROGRESS' | 'HISTORY';
+type ChamberTab = 'OVERVIEW' | 'LESSONS' | 'PLAYLISTS' | 'QUIZZES' | 'GAMES' | 'ROLEPLAYS' | 'ROSTER' | 'PROGRESS' | 'HISTORY';
 
 export const TutorChamberView: React.FC = () => {
   const { currentUid, profile, isOfflineMode, isArabic, toast, signInWithGoogle, navigate } = useApp();
@@ -193,6 +197,7 @@ export const TutorChamberView: React.FC = () => {
   > | null>(null);
   const [pendingGame, setPendingGame] = useState<TutorGamePack | null>(null);
   const [pendingPlaylistLesson, setPendingPlaylistLesson] = useState<TutorLesson | null>(null);
+  const [pendingPlaylistItems, setPendingPlaylistItems] = useState<ClassroomPlaylistItem[] | null>(null);
   const [quizFilterLessonId, setQuizFilterLessonId] = useState<string>('');
   const [pendingLiveTool, setPendingLiveTool] = useState<'POLL' | 'QUIZ' | 'GAME' | null>(null);
   const [quickPackOpen, setQuickPackOpen] = useState(false);
@@ -517,6 +522,10 @@ export const TutorChamberView: React.FC = () => {
     setPendingPlaylistLesson(null);
   }, []);
 
+  const handleInitialPlaylistItemsLoaded = useCallback(() => {
+    setPendingPlaylistItems(null);
+  }, []);
+
   const handleInitialToolHandled = useCallback(() => {
     setPendingLiveTool(null);
   }, []);
@@ -540,6 +549,7 @@ export const TutorChamberView: React.FC = () => {
     setPendingRoleplay(null);
     setPendingGame(null);
     setPendingPlaylistLesson(null);
+    setPendingPlaylistItems(null);
     setPendingLiveTool(null);
     setInLiveSession(null);
   }, []);
@@ -547,6 +557,33 @@ export const TutorChamberView: React.FC = () => {
   const handleSessionEndedRecap = useCallback((recap: LiveSessionRecapPayload) => {
     setLatestRecap(recap);
   }, []);
+
+  const handleAutoCompleteLesson = useCallback(async (lessonId: string, reason: 'QUIZ' | 'VOCAB') => {
+    if (!activeChamber || !currentUid || isManager) return;
+    const existing = myEnrollment?.completedLessonIds || [];
+    if (existing.includes(lessonId)) return;
+    try {
+      await toggleLessonCompleted({
+        chamberId: activeChamber.id,
+        memberUid: currentUid,
+        displayName: profile.displayName || 'Learner',
+        currentCompletedIds: existing,
+        lessonId,
+      });
+      toast(
+        reason === 'QUIZ'
+          ? (isArabic
+              ? 'تم إكمال الدرس تلقائياً بعد اجتياز الاختبار!'
+              : 'Lesson auto-completed after passing the quiz!')
+          : (isArabic
+              ? 'تم إكمال الدرس تلقائياً بعد إتقان كل المفردات!'
+              : 'Lesson auto-completed after mastering all vocab!'),
+        'badge',
+      );
+    } catch {
+      // silent fallback; local mastery stays saved
+    }
+  }, [activeChamber, currentUid, isManager, myEnrollment?.completedLessonIds, profile.displayName, isArabic, toast]);
 
   const handleStartLive = useCallback(async (
     title: string,
@@ -566,6 +603,7 @@ export const TutorChamberView: React.FC = () => {
       chamberId: activeChamber.id,
       sessionId: ses.id,
       studentCanWrite,
+      initialPlaylistItems: presetItems,
     })
       .then((res) => {
         if (res.error && res.code && res.code !== 'AUDIO_NOT_CONFIGURED') {
@@ -688,6 +726,7 @@ export const TutorChamberView: React.FC = () => {
           quizzes={quizzes}
           games={games}
           roleplays={roleplays}
+          playlistPresets={playlistPresets}
           roster={roster}
           studentRecords={studentRecords}
           initialRoleplay={pendingRoleplay}
@@ -696,6 +735,8 @@ export const TutorChamberView: React.FC = () => {
           onInitialGameLaunched={handleInitialGameLaunched}
           initialPlaylistLesson={pendingPlaylistLesson}
           onInitialPlaylistLessonLoaded={handleInitialPlaylistLessonLoaded}
+          initialPlaylistItems={pendingPlaylistItems}
+          onInitialPlaylistItemsLoaded={handleInitialPlaylistItemsLoaded}
           initialTool={pendingLiveTool}
           onInitialToolHandled={handleInitialToolHandled}
           onSessionEndedRecap={handleSessionEndedRecap}
@@ -1014,6 +1055,9 @@ export const TutorChamberView: React.FC = () => {
             {([
               { id: 'OVERVIEW', label: copy.tabs.overview },
               { id: 'LESSONS', label: `${copy.tabs.lessons} (${lessons.length})` },
+              ...(isManager
+                ? [{ id: 'PLAYLISTS' as ChamberTab, label: `${copy.tabs.playlists} (${playlistPresets.length})` }]
+                : []),
               { id: 'QUIZZES', label: `${copy.tabs.quizzes} (${quizzes.length})` },
               { id: 'GAMES', label: games.length > 0 ? `${copy.tabs.games} (${games.length})` : copy.tabs.games },
               { id: 'ROLEPLAYS', label: `${copy.tabs.roleplays} (${roleplays.length})` },
@@ -1470,10 +1514,21 @@ export const TutorChamberView: React.FC = () => {
                       {isArabic ? 'قوائم الجلسة المحفوظة' : 'Saved Session Presets'}
                     </h3>
                   </div>
-                  <span className="xs muted">
-                    {playlistPresets.length}{' '}
-                    {isArabic ? 'جاهز للإطلاق' : playlistPresets.length === 1 ? 'preset ready' : 'presets ready'}
-                  </span>
+                  <div className="row" style={{ gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span className="xs muted">
+                      {playlistPresets.length}{' '}
+                      {isArabic ? 'جاهز للإطلاق' : playlistPresets.length === 1 ? 'preset ready' : 'presets ready'}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ minHeight: 34, padding: '2px 10px', fontSize: 12 }}
+                      data-testid="overview-manage-playlists-btn"
+                      onClick={() => setTab('PLAYLISTS')}
+                    >
+                      {isArabic ? 'إدارة الكل' : 'Manage All'}
+                    </button>
+                  </div>
                 </div>
                 <div className="stack-xs">
                   {playlistPresets.map((preset) => (
@@ -1560,24 +1615,33 @@ export const TutorChamberView: React.FC = () => {
                 isArabic={isArabic}
                 lessons={lessons}
                 quizzes={quizzes}
+                games={games}
+                roleplays={roleplays}
                 presets={playlistPresets}
+                submissions={submissions}
+                gameScores={gameScores}
                 completedLessonIds={myEnrollment?.completedLessonIds || []}
                 onOpenQuizzes={(lessonId) => {
                   setQuizFilterLessonId(lessonId || '');
                   setTab('QUIZZES');
                 }}
+                onOpenGames={() => setTab('GAMES')}
+                onAutoCompleteLesson={handleAutoCompleteLesson}
                 onSaveLessonPreset={
                   isManager
-                    ? async (lesson, linkedQuizzes) => {
+                    ? async (lesson, linkedQuizzes, linkedGames, linkedRoleplays) => {
                         const items = buildPlaylistFromLesson(lesson, linkedQuizzes, {
                           authorUid: currentUid!,
                           revealImmediately: true,
+                          linkedGames,
+                          linkedRoleplays,
                           isArabic,
                         });
                         await saveChamberPlaylistPreset({
                           chamberId: activeChamber.id,
                           authorUid: currentUid!,
                           title: lesson.title.slice(0, 80),
+                          linkedLessonId: lesson.id,
                           items,
                         });
                         toast(
@@ -1591,7 +1655,7 @@ export const TutorChamberView: React.FC = () => {
                 }
                 onStartLiveWithLesson={
                   isManager
-                    ? (lesson, linkedQuizzes) => {
+                    ? (lesson, linkedQuizzes, linkedGames, linkedRoleplays) => {
                         if (activeLiveSession) {
                           setPendingPlaylistLesson(lesson);
                           setInLiveSession(activeLiveSession);
@@ -1599,6 +1663,8 @@ export const TutorChamberView: React.FC = () => {
                           const items = buildPlaylistFromLesson(lesson, linkedQuizzes, {
                             authorUid: currentUid!,
                             revealImmediately: true,
+                            linkedGames,
+                            linkedRoleplays,
                             isArabic,
                           });
                           void handleStartLive(
@@ -1610,6 +1676,29 @@ export const TutorChamberView: React.FC = () => {
                       }
                     : undefined
                 }
+                toast={toast}
+              />
+            ) : null}
+
+            {tab === 'PLAYLISTS' && isManager ? (
+              <ChamberPlaylistsTab
+                chamberId={activeChamber.id}
+                currentUid={currentUid!}
+                isArabic={isArabic}
+                hasActiveSession={Boolean(activeLiveSession)}
+                lessons={lessons}
+                quizzes={quizzes}
+                games={games}
+                roleplays={roleplays}
+                presets={playlistPresets}
+                onLaunchCombined={(title, items) => {
+                  if (activeLiveSession) {
+                    setPendingPlaylistItems(items);
+                    setInLiveSession(activeLiveSession);
+                  } else {
+                    void handleStartLive(title, activeChamber.studentWriteDefault, items);
+                  }
+                }}
                 toast={toast}
               />
             ) : null}
@@ -1628,6 +1717,7 @@ export const TutorChamberView: React.FC = () => {
                 submissions={submissions}
                 filterLessonId={quizFilterLessonId}
                 onFilterLessonChange={setQuizFilterLessonId}
+                onAutoCompleteLesson={handleAutoCompleteLesson}
                 toast={toast}
               />
             ) : null}
@@ -1741,6 +1831,7 @@ export const TutorChamberView: React.FC = () => {
             defaultTitle={`${activeChamber.title} — ${isArabic ? 'جلسة مباشرة' : 'Live Session'}`}
             defaultStudentWrite={activeChamber.studentWriteDefault}
             presets={playlistPresets}
+            lessons={lessons}
             onClose={() => {
               setStartSessionOpen(false);
               setPendingRoleplay(null);

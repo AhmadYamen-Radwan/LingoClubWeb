@@ -63,6 +63,7 @@ import type {
   TutorLesson,
   TutorLiveSession,
   TutorMemberRole,
+  TutorPlaylistPreset,
   TutorQuiz,
   TutorRoleplay,
   TutorStudentRecord,
@@ -99,11 +100,12 @@ import {
   fetchAudioJoinToken,
   getCurrentIdToken,
   recordLiveSessionAttendance,
+  saveChamberPlaylistPreset,
 } from '../../services/tutorChamberService';
 import { LazyWhiteboardCanvas } from './LazyWhiteboardCanvas';
 import { ChamberQuizRunnerModal } from './ChamberQuizzesTab';
 import { getQuestionMaxSelections, sanitizePlaylistItems } from '../../utils/classroomPlaylist';
-import { buildPlaylistFromLesson, getQuizzesForLesson } from '../../utils/lessonPlaylistLinks';
+import { buildPlaylistFromLesson, getGamesForLesson, getQuizzesForLesson } from '../../utils/lessonPlaylistLinks';
 import { getAdjacentSpotlightItemId, resolveLiveStageShortcut } from '../../utils/afterClassHelpers';
 import {
   computeWsReconnectDelayMs,
@@ -181,6 +183,7 @@ export const LiveClassroomStage: React.FC<{
   quizzes: TutorQuiz[];
   games?: TutorGamePack[];
   roleplays?: TutorRoleplay[];
+  playlistPresets?: TutorPlaylistPreset[];
   roster?: TutorEnrollment[];
   studentRecords?: TutorStudentRecord[];
   initialRoleplay?: Pick<TutorRoleplay, 'id' | 'title' | 'goal' | 'language' | 'roles' | 'lines' | 'plotTwists' | 'assignedStudents'> | null;
@@ -189,6 +192,8 @@ export const LiveClassroomStage: React.FC<{
   onInitialGameLaunched?: () => void;
   initialPlaylistLesson?: TutorLesson | null;
   onInitialPlaylistLessonLoaded?: () => void;
+  initialPlaylistItems?: ClassroomPlaylistItem[] | null;
+  onInitialPlaylistItemsLoaded?: () => void;
   initialTool?: 'POLL' | 'QUIZ' | 'GAME' | null;
   onInitialToolHandled?: () => void;
   onSessionEndedRecap?: (recap: LiveSessionRecapPayload) => void;
@@ -205,6 +210,7 @@ export const LiveClassroomStage: React.FC<{
   quizzes,
   games = [],
   roleplays = [],
+  playlistPresets = [],
   roster = [],
   studentRecords = [],
   initialRoleplay = null,
@@ -213,6 +219,8 @@ export const LiveClassroomStage: React.FC<{
   onInitialGameLaunched,
   initialPlaylistLesson = null,
   onInitialPlaylistLessonLoaded,
+  initialPlaylistItems = null,
+  onInitialPlaylistItemsLoaded,
   initialTool = null,
   onInitialToolHandled,
   onSessionEndedRecap,
@@ -347,6 +355,7 @@ export const LiveClassroomStage: React.FC<{
   const autoLaunchedRpIdRef = useRef<string>('');
   const autoLaunchedGameIdRef = useRef<string>('');
   const autoLoadedLessonIdRef = useRef<string>('');
+  const autoLoadedItemsSigRef = useRef<string>('');
   const autoLaunchedToolRef = useRef<string>('');
   const remoteUpdateRef = useRef(false);
   const notesTimerRef = useRef<number | null>(null);
@@ -600,10 +609,12 @@ export const LiveClassroomStage: React.FC<{
     autoLoadedLessonIdRef.current = initialPlaylistLesson.id;
     const timer = window.setTimeout(() => {
       const linkedQ = getQuizzesForLesson(quizzes, initialPlaylistLesson.id);
+      const linkedG = getGamesForLesson(games, initialPlaylistLesson.id);
       const generated = buildPlaylistFromLesson(initialPlaylistLesson, linkedQ, {
         authorUid: currentUid,
         startOrder: latestStateRef.current.playlistItems.length,
         revealImmediately: true,
+        linkedGames: linkedG,
         isArabic,
       });
       generated.forEach((it) => {
@@ -626,6 +637,7 @@ export const LiveClassroomStage: React.FC<{
     initialPlaylistLesson,
     wsStatus,
     quizzes,
+    games,
     currentUid,
     playlistItems.length,
     isArabic,
@@ -633,6 +645,35 @@ export const LiveClassroomStage: React.FC<{
     toast,
     onInitialPlaylistLessonLoaded,
   ]);
+
+  // Auto-append combined saved playlist items when launched from the Playlists tab into an active session
+  useEffect(() => {
+    if (!isManager || !initialPlaylistItems || initialPlaylistItems.length === 0 || wsStatus !== 'LIVE') return;
+    const sig = initialPlaylistItems.map((it) => it.id).join('|');
+    if (autoLoadedItemsSigRef.current === sig) return;
+    autoLoadedItemsSigRef.current = sig;
+    const timer = window.setTimeout(() => {
+      const baseOrder = latestStateRef.current.playlistItems.length;
+      const clean = sanitizePlaylistItems(initialPlaylistItems);
+      clean.forEach((it, idx) => {
+        sendWs({
+          type: 'playlist:upsert',
+          item: {
+            ...it,
+            order: baseOrder + idx,
+          },
+        });
+      });
+      toast(
+        isArabic
+          ? `تمت إضافة ${clean.length} عنصر إلى الجلسة الحالية.`
+          : `Added ${clean.length} item${clean.length === 1 ? '' : 's'} to the active session.`,
+        'badge',
+      );
+      onInitialPlaylistItemsLoaded?.();
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [isManager, initialPlaylistItems, wsStatus, sendWs, toast, isArabic, onInitialPlaylistItemsLoaded]);
 
   // Auto-open Poll, Quiz, or Game picker when launched from the chamber hero quick actions bar
   useEffect(() => {
@@ -878,7 +919,18 @@ export const LiveClassroomStage: React.FC<{
                 setBoardVisible(snap.boardVisible);
               }
               if (Array.isArray(snap.playlistItems)) {
-                setPlaylistItems(sanitizePlaylistItems(snap.playlistItems));
+                const serverItems = sanitizePlaylistItems(snap.playlistItems);
+                const localItems = latestStateRef.current.playlistItems;
+                if (serverItems.length === 0 && localItems.length > 0 && isManagerRef.current) {
+                  // Defense-in-depth: preserve preloaded/local items if server room started empty
+                  localItems.forEach((it) => {
+                    if (ws.readyState === WebSocket.OPEN) {
+                      ws.send(JSON.stringify({ type: 'playlist:upsert', item: it }));
+                    }
+                  });
+                } else {
+                  setPlaylistItems(serverItems);
+                }
               }
               if (typeof snap.spotlightItemId === 'string') {
                 setSpotlightItemId(snap.spotlightItemId);
@@ -2842,6 +2894,20 @@ export const LiveClassroomStage: React.FC<{
           quizzes={quizzes}
           roleplays={roleplays}
           games={games}
+          presets={playlistPresets}
+          onSaveAsPreset={
+            isManager
+              ? async (title, linkedLessonId, itemsToSave) => {
+                  await saveChamberPlaylistPreset({
+                    chamberId: chamber.id,
+                    authorUid: currentUid,
+                    title,
+                    linkedLessonId: linkedLessonId || undefined,
+                    items: itemsToSave,
+                  });
+                }
+              : undefined
+          }
           myHandRaised={myHandRaised}
           onToggleHand={() => sendWs({ type: 'hand:toggle', raised: !myHandRaised })}
           onOpenUnknownWords={() => setUnknownWordsOpen(true)}

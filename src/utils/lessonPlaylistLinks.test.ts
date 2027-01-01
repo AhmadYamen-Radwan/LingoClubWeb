@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { TutorLesson, TutorPlaylistPreset, TutorQuiz } from '../types/tutor';
-import { sanitizePlaylistItem } from './classroomPlaylist';
+import { MAX_PLAYLIST_ITEMS, sanitizePlaylistItem } from './classroomPlaylist';
 import {
+  buildCombinedPresetTitle,
   buildLessonLearningPath,
   buildPlaylistFromLesson,
   getMatchingPresetsForLesson,
@@ -10,6 +11,7 @@ import {
   getQuizzesForLesson,
   groupPlaylistItemsByLesson,
   inferStepTagFromKind,
+  mergePlaylistPresets,
 } from './lessonPlaylistLinks';
 
 function makeLesson(overrides: Partial<TutorLesson> = {}): TutorLesson {
@@ -190,4 +192,145 @@ test('getQuizzesForLesson, getMatchingPresetsForLesson, and buildLessonLearningP
   assert.equal(grouped[0].lesson?.id, lesson.id);
   assert.equal(grouped[1].lesson, null);
   assert.equal(inferStepTagFromKind({ kind: 'ROLEPLAY' }), 'PRACTICE');
+});
+
+test('buildPlaylistFromLesson includes linked roleplays, linked games, and inline audio resource URLs', () => {
+  const lesson = makeLesson({ resourceUrl: 'https://cdn.example.com/airport-dialogue.mp3?v=2' });
+  const quiz = makeQuiz();
+  const game = {
+    id: 'gm_airport',
+    chamberId: 'ch_1',
+    authorUid: 'tutor_1',
+    title: 'Airport Match Game',
+    gameKind: 'VOCAB_MATCH' as const,
+    language: 'EN' as const,
+    linkedLessonId: lesson.id,
+    pairs: [{ term: 'layover', clue: 'Stop between flights' }],
+    timeLimitSec: 60,
+    status: 'PUBLISHED' as const,
+  };
+  const roleplay = {
+    id: 'rp_airport',
+    chamberId: 'ch_1',
+    authorUid: 'tutor_1',
+    title: 'Check-In Counter Roleplay',
+    goal: 'Check in smoothly and choose a window seat.',
+    language: 'EN' as const,
+    roles: [{ id: 'r1', name: 'Agent' }, { id: 'r2', name: 'Traveler' }],
+    lines: [{ roleId: 'r1', text: 'Passport, please.' }],
+    plotTwists: [],
+    status: 'PUBLISHED' as const,
+  };
+
+  const items = buildPlaylistFromLesson(lesson, [quiz], {
+    linkedGames: [game],
+    linkedRoleplays: [roleplay],
+    authorUid: 'tutor_1',
+  });
+
+  assert.deepEqual(
+    items.map((it) => it.kind),
+    ['SLIDES', 'TRANSCRIPT', 'SPEAKING', 'ROLEPLAY', 'GAME', 'QUIZ', 'NOTE'],
+  );
+  const rpItem = items.find((it) => it.kind === 'ROLEPLAY');
+  assert.equal(rpItem?.refId, roleplay.id);
+  const gmItem = items.find((it) => it.kind === 'GAME');
+  assert.equal(gmItem?.refId, game.id);
+  const recap = items[items.length - 1];
+  assert.equal(recap.attachments?.[0]?.type, 'AUDIO');
+});
+
+test('getMatchingPresetsForLesson matches directly via preset.linkedLessonId even when items lack lessonId', () => {
+  const preset: TutorPlaylistPreset = {
+    id: 'preset_direct',
+    chamberId: 'ch_1',
+    authorUid: 'tutor_1',
+    title: 'Warm-up Only Deck',
+    linkedLessonId: 'lesson_direct_99',
+    items: [sanitizePlaylistItem({ kind: 'NOTE', title: 'Opening Icebreaker' })!],
+    createdAtMs: 1000,
+    updatedAtMs: 1000,
+  };
+
+  assert.equal(getMatchingPresetsForLesson([preset], 'lesson_direct_99').length, 1);
+  assert.equal(getMatchingPresetsForLesson([preset], 'lesson_other').length, 0);
+});
+
+test('mergePlaylistPresets preserves order, deduplicates IDs, backfills lessonId, and caps at MAX_PLAYLIST_ITEMS', () => {
+  const sharedItem = sanitizePlaylistItem({ id: 'dup_step', kind: 'NOTE', title: 'Shared Step' })!;
+  const p1: TutorPlaylistPreset = {
+    id: 'p1',
+    chamberId: 'ch_1',
+    authorUid: 'tutor_1',
+    title: 'Warm-Up',
+    linkedLessonId: 'lesson_a',
+    items: [
+      { ...sharedItem, order: 1, title: 'Second in P1' },
+      sanitizePlaylistItem({ id: 'p1_first', kind: 'SLIDES', title: 'First in P1', order: 0 })!,
+    ],
+    createdAtMs: 1000,
+    updatedAtMs: 1000,
+  };
+  const p2: TutorPlaylistPreset = {
+    id: 'p2',
+    chamberId: 'ch_1',
+    authorUid: 'tutor_1',
+    title: 'Grammar Core',
+    linkedLessonId: 'lesson_b',
+    items: [
+      { ...sharedItem, order: 0, title: 'Duplicate ID in P2' },
+    ],
+    createdAtMs: 2000,
+    updatedAtMs: 2000,
+  };
+
+  const merged = mergePlaylistPresets([p1, p2], 'author_live', 9000);
+  assert.equal(merged.length, 3);
+  assert.deepEqual(
+    merged.map((m) => m.title),
+    ['First in P1', 'Second in P1', 'Duplicate ID in P2'],
+  );
+  assert.deepEqual(
+    merged.map((m) => m.order),
+    [0, 1, 2],
+  );
+  assert.equal(new Set(merged.map((m) => m.id)).size, 3);
+  assert.equal(merged[0].lessonId, 'lesson_a');
+  assert.equal(merged[1].lessonId, 'lesson_a');
+  assert.equal(merged[2].lessonId, 'lesson_b');
+  assert.equal(merged[0].createdByUid, 'author_live');
+
+  // Verify cap at MAX_PLAYLIST_ITEMS
+  const hugePreset: TutorPlaylistPreset = {
+    id: 'huge',
+    chamberId: 'ch_1',
+    authorUid: 'tutor_1',
+    title: 'Huge',
+    items: Array.from({ length: MAX_PLAYLIST_ITEMS + 10 }, (_, idx) =>
+      sanitizePlaylistItem({ id: `h_${idx}`, kind: 'NOTE', title: `Item ${idx}`, order: idx })!,
+    ),
+    createdAtMs: 3000,
+    updatedAtMs: 3000,
+  };
+  assert.equal(mergePlaylistPresets([hugePreset]).length, MAX_PLAYLIST_ITEMS);
+});
+
+test('buildCombinedPresetTitle formats 0, 1, 2, and 3+ playlists cleanly', () => {
+  const makeP = (title: string): TutorPlaylistPreset => ({
+    id: title,
+    chamberId: 'ch_1',
+    authorUid: 't',
+    title,
+    items: [],
+    createdAtMs: 1,
+    updatedAtMs: 1,
+  });
+
+  assert.equal(buildCombinedPresetTitle([], 'Fallback'), 'Fallback');
+  assert.equal(buildCombinedPresetTitle([makeP('Unit 1')]), 'Unit 1');
+  assert.equal(buildCombinedPresetTitle([makeP('Unit 1'), makeP('Speaking')]), 'Unit 1 + Speaking');
+  assert.equal(
+    buildCombinedPresetTitle([makeP('Unit 1'), makeP('Speaking'), makeP('Quiz'), makeP('Game')]),
+    'Unit 1 + Speaking (+2)',
+  );
 });

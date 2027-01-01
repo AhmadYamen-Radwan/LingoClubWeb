@@ -12862,4 +12862,131 @@ button.lesson-path-node {
   background: rgba(14, 159, 110, 0.14);
 }
 
+/* === Tutor Chamber Interactive Audio, Slide Deck & Mastery Styles === */
+.playlist-audio-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--outline-soft);
+  background: var(--surface-soft);
+}
+.playlist-audio-el {
+  width: 100%;
+  height: 36px;
+  border-radius: 8px;
+}
+.slide-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 6px;
+  flex-wrap: wrap;
+}
+.slide-dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--outline);
+  cursor: pointer;
+  transition: transform 0.16s ease, background-color 0.16s ease, width 0.16s ease;
+}
+.slide-dot.is-active {
+  width: 22px;
+  background: var(--primary);
+}
+.slide-expanded-overlay {
+  z-index: 1200;
+  padding: 20px;
+}
+.slide-expanded-shell {
+  width: min(920px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 18px;
+}
+.playlist-slide-card.is-expanded {
+  padding: 24px 28px;
+  gap: 14px;
+  border-radius: 18px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35);
+}
+.playlist-slide-title.is-lg {
+  font-size: clamp(1.35rem, 2.8vw, 1.85rem);
+  line-height: 1.3;
+}
+.chamber-mastery-overview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--outline-soft);
+  background: var(--surface-soft);
+}
+.lesson-mastery-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+.lesson-mastery-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  background: var(--surface-variant);
+  color: var(--ink);
+  border: 1px solid var(--outline-soft);
+}
+.lesson-mastery-pill.is-mastered {
+  background: var(--tertiary-soft);
+  color: var(--on-tertiary-soft, var(--tertiary));
+  border-color: rgba(14, 159, 110, 0.35);
+}
+:root[data-theme="dark"] .lesson-mastery-pill.is-mastered,
+[data-theme="dark"] .lesson-mastery-pill.is-mastered {
+  background: rgba(14, 159, 110, 0.2);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.35);
+}
+:root[data-theme="dark"] .playlist-audio-card,
+[data-theme="dark"] .playlist-audio-card {
+  background: rgba(255, 255, 255, 0.04);
+}
+.dict-custom-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: var(--primary-soft);
+  color: var(--primary);
+  border: 1px solid rgba(86, 58, 228, 0.25);
+}
+:root[data-theme="dark"] .dict-custom-badge,
+[data-theme="dark"] .dict-custom-badge {
+  background: rgba(99, 102, 241, 0.22);
+  color: #c7d2fe;
+}
+@media (max-width: 599px) {
+  .playlist-slide-card.is-expanded {
+    padding: 16px;
+  }
+  .slide-expanded-overlay {
+    padding: 10px;
+  }
+}
+
+
 

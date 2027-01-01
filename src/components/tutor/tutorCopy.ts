@@ -45,6 +45,7 @@ export function getTutorCopy(isArabic: boolean) {
       tabs: {
         overview: 'نظرة عامة',
         lessons: 'الدروس',
+        playlists: 'قوائم التشغيل',
         quizzes: 'الاختبارات',
         games: 'الألعاب',
         roleplays: 'تمثيل الأدوار',
@@ -286,6 +287,7 @@ export function getTutorCopy(isArabic: boolean) {
     tabs: {
       overview: 'Overview',
       lessons: 'Lessons',
+      playlists: 'Playlists',
       quizzes: 'Quizzes',
       games: 'Games',
       roleplays: 'Roleplays',

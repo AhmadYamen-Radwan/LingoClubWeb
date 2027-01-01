@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, Calendar, CheckCircle2, Copy, Eye, EyeOff, FileJson, Library, Pencil, Play, Plus, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { BookOpen, Calendar, CheckCircle2, Copy, Eye, EyeOff, FileJson, FileQuestion, Library, Pencil, Play, Plus, Sparkles, Trash2, Users, X } from 'lucide-react';
 import { ActivityType, type QuizPack } from '../../types';
 import type { TutorLanguageMode, TutorLesson, TutorQuiz, TutorQuizSubmission } from '../../types/tutor';
 import { useApp } from '../../context/AppContext';
@@ -44,6 +44,7 @@ export const ChamberQuizzesTab: React.FC<{
   submissions: TutorQuizSubmission[];
   filterLessonId?: string;
   onFilterLessonChange?: (lessonId: string) => void;
+  onAutoCompleteLesson?: (lessonId: string, reason: 'QUIZ' | 'VOCAB') => Promise<void>;
   toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
 }> = ({
   chamberId,
@@ -58,6 +59,7 @@ export const ChamberQuizzesTab: React.FC<{
   submissions,
   filterLessonId = '',
   onFilterLessonChange,
+  onAutoCompleteLesson,
   toast,
 }) => {
   const copy = getTutorCopy(isArabic);
@@ -319,8 +321,18 @@ export const ChamberQuizzesTab: React.FC<{
       ) : null}
 
       {quizzes.length === 0 ? (
-        <div className="card tutor-empty-card">
-          <p className="small muted" style={{ margin: 0 }}>{copy.noQuizzes}</p>
+        <div className="card tutor-empty-card" data-testid="quizzes-empty-state">
+          <FileQuestion size={32} style={{ color: 'var(--primary)' }} aria-hidden="true" />
+          <div className="stack-xs" style={{ gap: 4, maxWidth: 420 }}>
+            <strong className="small">{isArabic ? 'لا توجد اختبارات بعد' : 'No quizzes yet'}</strong>
+            <p className="xs muted" style={{ margin: 0, lineHeight: 1.6 }}>
+              {isManager
+                ? (isArabic
+                    ? 'أنشئ اختباراً واربطه بأحد الدروس ليظهر تلقائياً في قائمة الجلسة المباشرة ويُحسب في تقدّم الطلاب.'
+                    : 'Build a quiz and link it to a lesson so it appears in live playlists and auto-tracks student mastery.')
+                : copy.noQuizzes}
+            </p>
+          </div>
           {isManager ? (
             <button
               type="button"
@@ -337,9 +349,20 @@ export const ChamberQuizzesTab: React.FC<{
         </div>
       ) : visibleQuizzes.length === 0 ? (
         <div className="card tutor-empty-card">
+          <FileQuestion size={26} style={{ color: 'var(--muted)' }} aria-hidden="true" />
           <p className="small muted" style={{ margin: 0 }}>
             {isArabic ? 'لا توجد اختبارات مرتبطة بهذا الدرس بعد.' : 'No quizzes linked to this lesson yet.'}
           </p>
+          {onFilterLessonChange ? (
+            <button
+              type="button"
+              className="btn btn-outline"
+              style={{ minHeight: 34, fontSize: 12 }}
+              onClick={() => onFilterLessonChange('')}
+            >
+              {isArabic ? 'عرض كل الاختبارات' : 'Show all quizzes'}
+            </button>
+          ) : null}
         </div>
       ) : (
         <div className="stack-sm">
@@ -591,6 +614,9 @@ export const ChamberQuizzesTab: React.FC<{
               durationMinutes: Math.max(1, Math.round(activeQuiz.questions.length / 2)),
               quizzesPlayedDelta: 1,
             });
+            if (!isManager && activeQuiz.linkedLessonId && accuracyPct >= 70 && onAutoCompleteLesson) {
+              void onAutoCompleteLesson(activeQuiz.linkedLessonId, 'QUIZ');
+            }
             toast(
               isArabic
                 ? `أحسنت! نتيجتك ${accuracyPct}%`

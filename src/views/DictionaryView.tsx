@@ -1,17 +1,27 @@
 import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ActivityType, DictionaryEntry, FlashcardItem } from '../types';
 import { useApp } from '../context/AppContext';
 import {
   CURATED_DICTIONARY,
   getLoadedDictionarySync,
   loadFullDictionary,
+  setCustomDictionaryEntries,
 } from '../data/dictionary';
 import { ttsSpeaker } from '../services/speechMedia';
 import { CefrBadge } from '../components/CefrBadge';
 import { AmericanPronunciationControls } from '../components/AmericanPronunciationControls';
 import { DictionaryPronunciationPractice } from '../components/DictionaryPronunciationPractice';
 import { DictionaryEntryCard } from '../components/dictionary/DictionaryEntryCard';
+import { AddDictionaryWordModal } from '../components/dictionary/AddDictionaryWordModal';
 import { useUnknownWords } from '../services/unknownWordsService';
+import { useCustomDictionaryWords } from '../services/customDictionaryService';
+import {
+  type CustomDictionaryDraft,
+  type CustomDictionaryWord,
+  customWordToDictionaryEntry,
+  mergeCustomDictionaryEntries,
+} from '../utils/customDictionary';
 
 const UnknownWordsPanel = lazy(() =>
   import('../components/UnknownWordsPanel').then((m) => ({ default: m.UnknownWordsPanel })),
@@ -66,10 +76,11 @@ function writeBookmarks(ids: string[]): void {
   }
 }
 
-type DictTab = 'BROWSE' | 'SAVED' | 'UNKNOWN' | 'QUIZ';
+type DictTab = 'BROWSE' | 'SAVED' | 'CUSTOM' | 'UNKNOWN' | 'QUIZ';
 
 export const DictionaryView: React.FC = () => {
   const {
+    currentUid,
     navigate,
     saveCustomDeck,
     awardActivity,
@@ -82,9 +93,14 @@ export const DictionaryView: React.FC = () => {
   } = useApp();
   const v = uiStrings.views;
   const copy = useMemo(() => getStudioCopy(language).dictionary, [language]);
-  const { words: unknownWords } = useUnknownWords();
+  const { words: unknownWords } = useUnknownWords(currentUid || undefined);
+  const {
+    words: customWords,
+    saveWord: saveCustomWord,
+    removeWord: removeCustomWord,
+  } = useCustomDictionaryWords(currentUid || undefined);
 
-  const [entries, setEntries] = useState<DictionaryEntry[]>(() => {
+  const [baseEntries, setBaseEntries] = useState<DictionaryEntry[]>(() => {
     const sync = getLoadedDictionarySync();
     return sync.length > 0 ? sync : CURATED_DICTIONARY;
   });
@@ -96,6 +112,12 @@ export const DictionaryView: React.FC = () => {
   const [savedIds, setSavedIds] = useState<string[]>(() => readBookmarks());
   const [practiceWordId, setPracticeWordId] = useState<string | null>(null);
   const [lastCreatedDeckTitle, setLastCreatedDeckTitle] = useState<string | null>(null);
+
+  // Add / edit / delete custom word state
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [editingCustomWord, setEditingCustomWord] = useState<CustomDictionaryWord | null>(null);
+  const [prefillEnglish, setPrefillEnglish] = useState('');
+  const [confirmDeleteWord, setConfirmDeleteWord] = useState<DictionaryEntry | null>(null);
 
   // Speed Quiz state
   const [quizDir, setQuizDir] = useState<'EN_AR' | 'AR_EN'>('EN_AR');
@@ -114,13 +136,110 @@ export const DictionaryView: React.FC = () => {
   useEffect(() => {
     let mounted = true;
     void loadFullDictionary().then((all) => {
-      if (mounted && all.length > 0) setEntries(all);
+      if (mounted && all.length > 0) setBaseEntries(all);
     });
     return () => {
       mounted = false;
       ttsSpeaker.stop();
     };
   }, []);
+
+  useEffect(() => {
+    setCustomDictionaryEntries(customWords.map(customWordToDictionaryEntry));
+  }, [customWords]);
+
+  const entries = useMemo(
+    () => mergeCustomDictionaryEntries(baseEntries, customWords),
+    [baseEntries, customWords],
+  );
+
+  const customEntries = useMemo(
+    () => customWords.map(customWordToDictionaryEntry),
+    [customWords],
+  );
+
+  const openAddWordModal = (prefill = '') => {
+    sfx.playClick();
+    setEditingCustomWord(null);
+    setPrefillEnglish(prefill);
+    setAddModalOpen(true);
+  };
+
+  const handleEditCustomEntry = (entry: DictionaryEntry) => {
+    const found = customWords.find((w) => w.id === entry.id);
+    if (!found) return;
+    sfx.playClick();
+    setPrefillEnglish('');
+    setEditingCustomWord(found);
+    setAddModalOpen(true);
+  };
+
+  const handleSaveCustomWord = async (draft: CustomDictionaryDraft, alsoBookmark: boolean) => {
+    const saved = await saveCustomWord(draft);
+    if (alsoBookmark) {
+      setSavedIds((prev) => {
+        if (prev.includes(saved.id)) return prev;
+        const next = [saved.id, ...prev];
+        writeBookmarks(next);
+        return next;
+      });
+    }
+    sfx.playSuccess();
+    toast(
+      draft.id
+        ? (isArabic ? `تم تحديث «${saved.english}» في القاموس.` : `Updated "${saved.english}" in your dictionary.`)
+        : (isArabic ? `تمت إضافة «${saved.english}» إلى القاموس.` : `Added "${saved.english}" to your dictionary.`),
+      'info',
+    );
+    setAddModalOpen(false);
+    setEditingCustomWord(null);
+    setPrefillEnglish('');
+  };
+
+  const handleConfirmDeleteCustomWord = async () => {
+    if (!confirmDeleteWord) return;
+    const target = confirmDeleteWord;
+    setConfirmDeleteWord(null);
+    await removeCustomWord(target.id);
+    setSavedIds((prev) => {
+      if (!prev.includes(target.id)) return prev;
+      const next = prev.filter((id) => id !== target.id);
+      writeBookmarks(next);
+      return next;
+    });
+    sfx.playClick();
+    toast(
+      isArabic ? `تم حذف «${target.english}» من كلماتك.` : `Removed "${target.english}" from your dictionary.`,
+      'info',
+    );
+  };
+
+  const handleCreateDeckFromCustom = async () => {
+    if (customEntries.length === 0) return;
+    const cards: FlashcardItem[] = customEntries.map((e) => ({
+      term: e.english,
+      translation: e.arabic,
+      phonetic: e.phonetic,
+      exampleSentence: getContextualExample(e).en,
+    }));
+    const safeLevel =
+      cefrFilter === 'A1' || cefrFilter === 'A2' || cefrFilter === 'B1' || cefrFilter === 'B2'
+        ? cefrFilter
+        : 'B1';
+    await saveCustomDeck({
+      title: isArabic ? 'كلماتي المخصّصة' : 'My Custom Dictionary',
+      subtitle: `${cards.length} words`,
+      cefrLevel: safeLevel,
+      cards,
+    });
+    sfx.playSuccess();
+    toast(
+      isArabic
+        ? `تم إنشاء مجموعة من ${cards.length} كلمة مخصّصة.`
+        : `Created deck with ${cards.length} custom words.`,
+      'info',
+    );
+  };
 
   const toggleSaved = (id: string) => {
     sfx.playClick();
@@ -387,6 +506,8 @@ export const DictionaryView: React.FC = () => {
       onClosePractice={() => setPracticeWordId(null)}
       onLookupSynonym={handleLookupSynonym}
       onPlayClick={() => sfx.playClick()}
+      onEditCustom={entry.isCustom ? handleEditCustomEntry : undefined}
+      onDeleteCustom={entry.isCustom ? (item) => setConfirmDeleteWord(item) : undefined}
     />
   );
 
@@ -395,7 +516,7 @@ export const DictionaryView: React.FC = () => {
 
   return (
     <div className="stack-lg" dir={isArabic ? 'rtl' : 'ltr'} data-testid="dictionary-view">
-      <div className="row-between row-wrap">
+      <div className="row-between row-wrap" style={{ gap: 8 }}>
         <div className="stack-xs" style={{ gap: 2 }}>
           <h1 className={`display-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
             {v.dictionaryTitle}
@@ -404,13 +525,23 @@ export const DictionaryView: React.FC = () => {
             {v.dictionarySubtitle(entries.length.toLocaleString())}
           </span>
         </div>
-        <button
-          type="button"
-          className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-          onClick={() => navigate('home')}
-        >
-          {uiStrings.nav.backHomeBtn}
-        </button>
+        <div className="row-wrap" style={{ gap: 8 }}>
+          <button
+            type="button"
+            data-testid="dict-add-word-btn"
+            className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => openAddWordModal(query.trim())}
+          >
+            {isArabic ? '+ إضافة كلمة' : '+ Add Word'}
+          </button>
+          <button
+            type="button"
+            className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => navigate('home')}
+          >
+            {uiStrings.nav.backHomeBtn}
+          </button>
+        </div>
       </div>
 
       {/* Word of the Day spotlight */}
@@ -563,6 +694,21 @@ export const DictionaryView: React.FC = () => {
             }}
           >
             {copy.tabSaved(savedEntries.length)}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'CUSTOM'}
+            data-testid="dict-tab-custom"
+            className={`chip ${tab === 'CUSTOM' ? 'selected' : ''} ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => {
+              sfx.playClick();
+              setTab('CUSTOM');
+            }}
+          >
+            {isArabic
+              ? `كلماتي (${customEntries.length})`
+              : `My Words (${customEntries.length})`}
           </button>
           <button
             type="button"
@@ -736,22 +882,36 @@ export const DictionaryView: React.FC = () => {
                   ? 'جرّب كلمة أخرى أو أعد ضبط الفلاتر.'
                   : 'Try another word or clear active filters.'}
               </span>
-              {(query || cefrFilter !== 'ALL' || categoryFilter !== 'ALL') ? (
-                <button
-                  type="button"
-                  data-testid="dict-reset-filters-btn"
-                  className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                  onClick={() => {
-                    sfx.playClick();
-                    setQuery('');
-                    setCefrFilter('ALL');
-                    setCategoryFilter('ALL');
-                    setLimit(40);
-                  }}
-                >
-                  {isArabic ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
-                </button>
-              ) : null}
+              <div className="row-wrap" style={{ gap: 8, justifyContent: 'center' }}>
+                {query.trim() ? (
+                  <button
+                    type="button"
+                    data-testid="dict-empty-add-word-btn"
+                    className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                    onClick={() => openAddWordModal(query.trim())}
+                  >
+                    {isArabic
+                      ? `+ إضافة «${query.trim()}» للقاموس`
+                      : `+ Add "${query.trim()}" to Dictionary`}
+                  </button>
+                ) : null}
+                {(query || cefrFilter !== 'ALL' || categoryFilter !== 'ALL') ? (
+                  <button
+                    type="button"
+                    data-testid="dict-reset-filters-btn"
+                    className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                    onClick={() => {
+                      sfx.playClick();
+                      setQuery('');
+                      setCefrFilter('ALL');
+                      setCategoryFilter('ALL');
+                      setLimit(40);
+                    }}
+                  >
+                    {isArabic ? 'إعادة ضبط الفلاتر' : 'Reset Filters'}
+                  </button>
+                ) : null}
+              </div>
             </div>
           ) : (
             <div className="grid-2">{visible.map((e) => renderEntryCard(e, 'browse'))}</div>
@@ -806,6 +966,57 @@ export const DictionaryView: React.FC = () => {
                 }}
               >
                 {isArabic ? 'تصفح الكلمات' : 'Browse Words'}
+              </button>
+            </div>
+          )}
+        </div>
+      ) : tab === 'CUSTOM' ? (
+        <div key="dict-custom-tab" className="stack-sm stage-enter" data-testid="dict-custom-panel">
+          {customEntries.length > 0 ? (
+            <>
+              <div className="row-between row-wrap" style={{ gap: 8 }}>
+                <span className={`small muted ${isArabic ? 'arabic-text' : ''}`}>
+                  {isArabic
+                    ? `${customEntries.length} كلمة مضافة بواسطتك (متاحة في البحث والاختبارات والترجمة الفورية)`
+                    : `${customEntries.length} custom word${customEntries.length === 1 ? '' : 's'} (live in Browse, Quiz & tap-to-translate)`}
+                </span>
+                <div className="row-wrap" style={{ gap: 6 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                    onClick={() => void handleCreateDeckFromCustom()}
+                  >
+                    {isArabic ? '🗂 إنشاء مجموعة' : '🗂 Make Deck'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                    onClick={() => openAddWordModal('')}
+                  >
+                    {isArabic ? '+ إضافة كلمة' : '+ Add Word'}
+                  </button>
+                </div>
+              </div>
+              <div className="grid-2">{customEntries.map((e) => renderEntryCard(e, 'custom'))}</div>
+            </>
+          ) : (
+            <div className="card stack-sm" style={{ textAlign: 'center', alignItems: 'center', padding: '28px 18px' }}>
+              <span aria-hidden="true" style={{ fontSize: '1.8rem' }}>✍️</span>
+              <strong className={`small ${isArabic ? 'arabic-text' : ''}`}>
+                {isArabic ? 'لا توجد كلمات مخصّصة بعد' : 'No custom words yet'}
+              </strong>
+              <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ maxWidth: 420 }}>
+                {isArabic
+                  ? 'أضف أي كلمة أو عبارة أو اصطلاح مع عدة معانٍ عربية ومثال ونطق، وستُحفظ تلقائياً وتظهر في كامل التطبيق.'
+                  : 'Add any word, phrase, or idiom with multiple Arabic meanings, IPA, and examples. Saved automatically across sessions.'}
+              </span>
+              <button
+                type="button"
+                data-testid="dict-custom-empty-add-btn"
+                className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                onClick={() => openAddWordModal('')}
+              >
+                {isArabic ? '+ إضافة أول كلمة' : '+ Add First Word'}
               </button>
             </div>
           )}
@@ -1008,6 +1219,74 @@ export const DictionaryView: React.FC = () => {
           ) : null}
         </section>
       )}
+
+      {addModalOpen ? (
+        <AddDictionaryWordModal
+          isArabic={isArabic}
+          initialWord={editingCustomWord}
+          prefillEnglish={prefillEnglish}
+          onClose={() => {
+            setAddModalOpen(false);
+            setEditingCustomWord(null);
+            setPrefillEnglish('');
+          }}
+          onSave={handleSaveCustomWord}
+        />
+      ) : null}
+
+      {confirmDeleteWord
+        ? createPortal(
+            <div
+              className="modal-root"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="confirm-del-dict-title"
+              dir={isArabic ? 'rtl' : 'ltr'}
+              data-testid="dict-confirm-delete-modal"
+              onClick={() => setConfirmDeleteWord(null)}
+            >
+              <div
+                className="modal-card stack-md"
+                style={{ maxWidth: 420 }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="stack-xs" style={{ gap: 4 }}>
+                  <h2 id="confirm-del-dict-title" className={`card-title ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0 }}>
+                    {isArabic ? 'حذف الكلمة المخصّصة؟' : 'Delete custom word?'}
+                  </h2>
+                  <p className={`small muted ${isArabic ? 'arabic-text' : ''}`} style={{ margin: 0, lineHeight: 1.55 }}>
+                    {isArabic
+                      ? `سيتم حذف «${confirmDeleteWord.english}» من كلماتك المخصّصة.`
+                      : `Remove "${confirmDeleteWord.english}" from your custom dictionary words?`}
+                  </p>
+                </div>
+                <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+                  <button
+                    type="button"
+                    className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                    onClick={() => setConfirmDeleteWord(null)}
+                  >
+                    {isArabic ? 'إلغاء' : 'Cancel'}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="dict-confirm-delete-btn"
+                    className={`btn btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                    style={{
+                      background: 'var(--secondary)',
+                      color: '#FFFFFF',
+                      borderColor: 'var(--secondary)',
+                    }}
+                    onClick={() => void handleConfirmDeleteCustomWord()}
+                  >
+                    {isArabic ? 'حذف' : 'Delete'}
+                  </button>
+                </div>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 };

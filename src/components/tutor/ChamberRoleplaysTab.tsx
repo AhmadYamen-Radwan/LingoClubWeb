@@ -337,9 +337,24 @@ export const ChamberRoleplaysTab: React.FC<{
       <section className="stack-sm">
         <strong className="small">{copy.savedRoleplaysHeading}</strong>
         {roleplays.length === 0 ? (
-          <div className="card tutor-empty-card" style={{ padding: 26 }}>
-            <Theater size={28} style={{ color: 'var(--primary)' }} />
-            <p className="small muted" style={{ margin: 0 }}>{copy.noRoleplays}</p>
+          <div className="card tutor-empty-card" style={{ padding: 26 }} data-testid="roleplays-empty-state">
+            <Theater size={32} style={{ color: 'var(--primary)' }} aria-hidden="true" />
+            <div className="stack-xs" style={{ gap: 4, maxWidth: 420 }}>
+              <strong className="small">{isArabic ? 'لا توجد مشاهد تمثيل أدوار بعد' : 'No saved roleplays yet'}</strong>
+              <p className="xs muted" style={{ margin: 0, lineHeight: 1.6 }}>
+                {isManager
+                  ? (isArabic
+                      ? 'أنشئ مشهد تمثيل أدوار لتوزيع الشخصيات على الطلاب أو إرفاقه مباشرة داخل قوائم الدروس التفاعلية.'
+                      : 'Create a roleplay to assign speaking parts to students or attach it directly inside your lesson playlists.')
+                  : copy.noRoleplays}
+              </p>
+            </div>
+            {isManager ? (
+              <button type="button" className="btn btn-primary" onClick={openNew}>
+                <Plus size={15} />
+                <span>{copy.newRoleplay}</span>
+              </button>
+            ) : null}
           </div>
         ) : (
           <div className="grid-2" style={{ gap: 12 }}>

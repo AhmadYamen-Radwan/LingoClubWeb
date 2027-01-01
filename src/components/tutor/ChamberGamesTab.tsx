@@ -253,12 +253,22 @@ export const ChamberGamesTab: React.FC<{
         </div>
 
         {games.length === 0 ? (
-          <div className="card tutor-empty-card" style={{ padding: 26 }}>
-            <p className="small muted" style={{ margin: 0 }}>{copy.noGamesYet}</p>
+          <div className="card tutor-empty-card" style={{ padding: 26 }} data-testid="games-empty-state">
+            <Gamepad2 size={32} style={{ color: 'var(--primary)' }} aria-hidden="true" />
+            <div className="stack-xs" style={{ gap: 4, maxWidth: 420 }}>
+              <strong className="small">{isArabic ? 'لا توجد ألعاب مخصصة بعد' : 'No custom games yet'}</strong>
+              <p className="xs muted" style={{ margin: 0, lineHeight: 1.6 }}>
+                {isManager
+                  ? (isArabic
+                      ? 'يمكنك اللعب فوراً باستخدام مفردات الدروس بالأعلى، أو إنشاء لعبة مخصصة وربطها بدرس لإدراجها تلقائياً في البث المباشر.'
+                      : 'Launch instant games from lesson vocabulary above, or create a custom game linked to a lesson for live playlists.')
+                  : copy.noGamesYet}
+              </p>
+            </div>
             {isManager ? (
               <button
                 type="button"
-                className="btn btn-outline"
+                className="btn btn-primary"
                 onClick={() => {
                   setEditingGame(null);
                   setBuilderOpen(true);

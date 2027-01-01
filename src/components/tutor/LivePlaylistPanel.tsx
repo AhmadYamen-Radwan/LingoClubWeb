@@ -5,7 +5,9 @@ import {
   ArrowUp,
   BookMarked,
   BookOpen,
+  BookmarkPlus,
   Captions,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -17,6 +19,7 @@ import {
   Image as ImageIcon,
   Layers,
   ListChecks,
+  ListMusic,
   Lock,
   Mic,
   MicOff,
@@ -25,6 +28,7 @@ import {
   Plus,
   Presentation,
   Sparkles,
+  Square,
   Theater,
   Trash2,
   Volume2,
@@ -40,6 +44,7 @@ import type {
   ClassroomSpeakingAccess,
   TutorGamePack,
   TutorLesson,
+  TutorPlaylistPreset,
   TutorQuiz,
   TutorRoleplay,
 } from '../../types/tutor';
@@ -56,10 +61,12 @@ import {
 import {
   PLAYLIST_STEP_ORDER,
   buildPlaylistFromLesson,
+  getGamesForLesson,
   getPlaylistProgressSummary,
   getQuizzesForLesson,
   getStepTagMeta,
   inferStepTagFromKind,
+  mergePlaylistPresets,
 } from '../../utils/lessonPlaylistLinks';
 import { TranslatableText } from '../TranslatableText';
 import { useUnknownWords } from '../../services/unknownWordsService';
@@ -151,6 +158,12 @@ export const LivePlaylistPanel: React.FC<{
   quizzes: TutorQuiz[];
   roleplays: TutorRoleplay[];
   games: TutorGamePack[];
+  presets?: TutorPlaylistPreset[];
+  onSaveAsPreset?: (
+    title: string,
+    linkedLessonId: string,
+    items: ClassroomPlaylistItem[],
+  ) => Promise<string | void>;
   myHandRaised: boolean;
   onToggleHand: () => void;
   onOpenUnknownWords: () => void;
@@ -173,6 +186,8 @@ export const LivePlaylistPanel: React.FC<{
   quizzes,
   roleplays,
   games,
+  presets = [],
+  onSaveAsPreset,
   myHandRaised,
   onToggleHand,
   onOpenUnknownWords,
@@ -187,7 +202,15 @@ export const LivePlaylistPanel: React.FC<{
   const [draft, setDraft] = useState<PlaylistEditorDraft>(BLANK_DRAFT);
   const [packModalOpen, setPackModalOpen] = useState(false);
   const [fromLessonOpen, setFromLessonOpen] = useState(false);
+  const [savePresetOpen, setSavePresetOpen] = useState(false);
+  const [presetTitleDraft, setPresetTitleDraft] = useState('');
+  const [presetLessonIdDraft, setPresetLessonIdDraft] = useState('');
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [loadSavedOpen, setLoadSavedOpen] = useState(false);
+  const [selectedPresetIds, setSelectedPresetIds] = useState<string[]>([]);
+  const [replaceWithSaved, setReplaceWithSaved] = useState(false);
   const [selectedBundleLessonId, setSelectedBundleLessonId] = useState('');
+  const [selectedBundleRoleplayId, setSelectedBundleRoleplayId] = useState('');
   const [bundleRevealNow, setBundleRevealNow] = useState(true);
   const [bundleReplaceExisting, setBundleReplaceExisting] = useState(false);
   const [lessonFilterId, setLessonFilterId] = useState<string>('ALL');
@@ -249,6 +272,10 @@ export const LivePlaylistPanel: React.FC<{
     const lesson = lessons.find((l) => l.id === selectedBundleLessonId) || lessons[0];
     if (!lesson) return;
     const linkedQuizzes = getQuizzesForLesson(quizzes, lesson.id);
+    const linkedGames = getGamesForLesson(games, lesson.id);
+    const linkedRoleplay = selectedBundleRoleplayId
+      ? roleplays.find((r) => r.id === selectedBundleRoleplayId)
+      : undefined;
     if (bundleReplaceExisting) {
       if (spotlightItemId) sendWs({ type: 'playlist:spotlight', itemId: '' });
       for (const existing of items) {
@@ -259,6 +286,8 @@ export const LivePlaylistPanel: React.FC<{
       authorUid: currentUid,
       startOrder: bundleReplaceExisting ? 0 : items.length,
       revealImmediately: bundleRevealNow,
+      linkedGames,
+      linkedRoleplays: linkedRoleplay ? [linkedRoleplay] : [],
       isArabic,
     });
     generated.forEach((item) => {
@@ -266,11 +295,79 @@ export const LivePlaylistPanel: React.FC<{
     });
     setFromLessonOpen(false);
     setSelectedBundleLessonId('');
+    setSelectedBundleRoleplayId('');
     setBundleReplaceExisting(false);
     onNotify?.(
       isArabic
         ? `تمت إضافة ${generated.length} خطوات من درس "${lesson.title}"`
         : `Added ${generated.length} interactive steps from "${lesson.title}"`,
+      'badge',
+    );
+  };
+
+  const handleSaveAsPreset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isManager || !onSaveAsPreset || items.length === 0) return;
+    const cleanTitle = presetTitleDraft.trim().slice(0, 80);
+    if (!cleanTitle) return;
+    setSavingPreset(true);
+    try {
+      await onSaveAsPreset(cleanTitle, presetLessonIdDraft, sortedAllItems);
+      setSavePresetOpen(false);
+      setPresetTitleDraft('');
+      setPresetLessonIdDraft('');
+      onNotify?.(
+        isArabic
+          ? `تم حفظ "${cleanTitle}" في تبويب قوائم التشغيل ولن تُفقد بعد إنهاء الجلسة.`
+          : `Saved "${cleanTitle}" to the Playlists tab — it stays intact after ending this session.`,
+        'badge',
+      );
+    } catch {
+      onNotify?.(
+        isArabic ? 'تعذّر حفظ القائمة. حاول مرة أخرى.' : 'Could not save playlist preset. Please try again.',
+        'error',
+      );
+    } finally {
+      setSavingPreset(false);
+    }
+  };
+
+  const toggleSavedPresetId = (presetId: string) => {
+    setSelectedPresetIds((prev) =>
+      prev.includes(presetId) ? prev.filter((id) => id !== presetId) : [...prev, presetId],
+    );
+  };
+
+  const handleLoadSavedPresets = () => {
+    if (!isManager || selectedPresetIds.length === 0) return;
+    const orderedPresets = selectedPresetIds
+      .map((id) => presets.find((p) => p.id === id))
+      .filter((p): p is TutorPlaylistPreset => Boolean(p));
+    if (orderedPresets.length === 0) return;
+    if (replaceWithSaved) {
+      if (spotlightItemId) sendWs({ type: 'playlist:spotlight', itemId: '' });
+      for (const existing of items) {
+        sendWs({ type: 'playlist:delete', itemId: existing.id });
+      }
+    }
+    const merged = mergePlaylistPresets(orderedPresets, currentUid);
+    const baseOrder = replaceWithSaved ? 0 : items.length;
+    merged.forEach((item, idx) => {
+      sendWs({
+        type: 'playlist:upsert',
+        item: {
+          ...item,
+          order: baseOrder + idx,
+        },
+      });
+    });
+    setLoadSavedOpen(false);
+    setSelectedPresetIds([]);
+    setReplaceWithSaved(false);
+    onNotify?.(
+      isArabic
+        ? `تم تحميل ${merged.length} عنصر من ${orderedPresets.length} قوائم محفوظة.`
+        : `Loaded ${merged.length} items from ${orderedPresets.length} saved playlist${orderedPresets.length === 1 ? '' : 's'}.`,
       'badge',
     );
   };
@@ -397,6 +494,7 @@ export const LivePlaylistPanel: React.FC<{
                 ...prev,
                 refId: e.target.value,
                 title: prev.title || rp?.title || '',
+                stepTag: prev.stepTag || 'PRACTICE',
               }));
             }}
           >
@@ -421,13 +519,20 @@ export const LivePlaylistPanel: React.FC<{
                 ...prev,
                 refId: e.target.value,
                 title: prev.title || gm?.title || '',
+                lessonId: prev.lessonId || gm?.linkedLessonId || '',
+                stepTag: prev.stepTag || 'PRACTICE',
               }));
             }}
           >
             <option value="">{isArabic ? 'اختياري...' : 'Optional...'}</option>
-            {games.map((g) => (
-              <option key={g.id} value={g.id}>{g.title}</option>
-            ))}
+            {games.map((g) => {
+              const lsn = g.linkedLessonId ? lessonById.get(g.linkedLessonId) : undefined;
+              return (
+                <option key={g.id} value={g.id}>
+                  {g.title}{lsn ? ` — [${lsn.title}]` : ''}
+                </option>
+              );
+            })}
           </select>
         </label>
       );
@@ -548,6 +653,42 @@ export const LivePlaylistPanel: React.FC<{
                   <span>{isArabic ? '+ من درس' : '+ From Lesson'}</span>
                 </button>
               ) : null}
+              {presets.length > 0 ? (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ minHeight: 40, padding: '4px 11px', fontSize: 12 }}
+                  data-testid="playlist-load-saved-btn"
+                  onClick={() => {
+                    setSavePresetOpen(false);
+                    setFromLessonOpen(false);
+                    setLoadSavedOpen((v) => !v);
+                  }}
+                >
+                  <ListMusic size={14} aria-hidden="true" />
+                  <span>{isArabic ? '+ قائمة محفوظة' : '+ Load Saved'}</span>
+                </button>
+              ) : null}
+              {onSaveAsPreset && items.length > 0 ? (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  style={{ minHeight: 40, padding: '4px 11px', fontSize: 12, borderColor: 'var(--tertiary)', color: 'var(--tertiary)' }}
+                  data-testid="playlist-save-preset-btn"
+                  onClick={() => {
+                    setLoadSavedOpen(false);
+                    setFromLessonOpen(false);
+                    setPresetTitleDraft((prev) => prev || sessionTitle.slice(0, 80));
+                    if (!presetLessonIdDraft && linkedLessonIdsInPlaylist.length === 1) {
+                      setPresetLessonIdDraft(linkedLessonIdsInPlaylist[0]);
+                    }
+                    setSavePresetOpen((v) => !v);
+                  }}
+                >
+                  <BookmarkPlus size={14} aria-hidden="true" />
+                  <span>{isArabic ? 'حفظ كقائمة' : 'Save as Playlist'}</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 className="btn btn-primary"
@@ -646,6 +787,182 @@ export const LivePlaylistPanel: React.FC<{
         </div>
       ) : null}
 
+      {/* Inline "Save Current Session Playlist as Permanent Preset" Drawer */}
+      {isManager && savePresetOpen && onSaveAsPreset ? (
+        <form
+          onSubmit={handleSaveAsPreset}
+          className="surface-soft stack-sm"
+          data-testid="playlist-save-preset-drawer"
+          style={{ padding: 14, borderRadius: 12, border: '1px solid var(--tertiary)' }}
+        >
+          <div className="row-between">
+            <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+              <BookmarkPlus size={15} style={{ color: 'var(--tertiary)' }} aria-hidden="true" />
+              <strong className="small">
+                {isArabic ? 'حفظ القائمة بشكل دائم' : 'Save as Reusable Playlist'}
+              </strong>
+            </div>
+            <button
+              type="button"
+              className="btn-icon"
+              aria-label={isArabic ? 'إغلاق' : 'Close'}
+              onClick={() => setSavePresetOpen(false)}
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <span className="xs muted">
+            {isArabic
+              ? `سيتم حفظ ${items.length} عناصر في تبويب "قوائم التشغيل" لتبقى متاحة بعد إنهاء الجلسة.`
+              : `Saves all ${items.length} current items into the Playlists tab so nothing is lost when ending this session.`}
+          </span>
+          <div className={lessons.length > 0 ? 'grid-2' : 'stack-xs'} style={{ gap: 8 }}>
+            <label className="stack-xs">
+              <span className="xs strong">{isArabic ? 'اسم القائمة' : 'Playlist Name'}</span>
+              <input
+                className="field"
+                dir="auto"
+                maxLength={80}
+                required
+                data-testid="playlist-save-preset-title-input"
+                value={presetTitleDraft}
+                onChange={(e) => setPresetTitleDraft(e.target.value)}
+                placeholder={isArabic ? 'مثال: خطة الأسبوع الثاني' : 'e.g. Week 2 Travel Class'}
+              />
+            </label>
+            {lessons.length > 0 ? (
+              <label className="stack-xs">
+                <span className="xs strong">{isArabic ? 'ربط بدرس (اختياري)' : 'Assign to Lesson (optional)'}</span>
+                <select
+                  className="field"
+                  value={presetLessonIdDraft}
+                  onChange={(e) => setPresetLessonIdDraft(e.target.value)}
+                >
+                  <option value="">{isArabic ? 'بدون ربط بدرس' : 'General (no lesson)'}</option>
+                  {lessons.map((l) => (
+                    <option key={l.id} value={l.id}>{l.title}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </div>
+          <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-outline" onClick={() => setSavePresetOpen(false)}>
+              {isArabic ? 'إلغاء' : 'Cancel'}
+            </button>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={savingPreset || !presetTitleDraft.trim()}
+              data-testid="playlist-save-preset-confirm-btn"
+            >
+              <BookmarkPlus size={14} aria-hidden="true" />
+              <span>{savingPreset ? (isArabic ? 'جارٍ الحفظ...' : 'Saving...') : (isArabic ? 'حفظ دائم' : 'Save Playlist')}</span>
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      {/* Inline "Load Saved Playlists" Multi-Select Drawer */}
+      {isManager && loadSavedOpen && presets.length > 0 ? (
+        <div
+          className="surface-soft stack-sm"
+          data-testid="playlist-load-saved-drawer"
+          style={{ padding: 14, borderRadius: 12, border: '1px solid var(--primary)' }}
+        >
+          <div className="row-between">
+            <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+              <ListMusic size={15} style={{ color: 'var(--primary)' }} aria-hidden="true" />
+              <strong className="small">
+                {isArabic ? 'إضافة قوائم محفوظة إلى الجلسة' : 'Load Saved Playlists into Session'}
+              </strong>
+            </div>
+            <button
+              type="button"
+              className="btn-icon"
+              aria-label={isArabic ? 'إغلاق' : 'Close'}
+              onClick={() => setLoadSavedOpen(false)}
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <div className="stack-xs" style={{ maxHeight: 220, overflowY: 'auto', gap: 6 }}>
+            {presets.map((preset) => {
+              const orderIdx = selectedPresetIds.indexOf(preset.id);
+              const isSelected = orderIdx >= 0;
+              const linkedLsn = preset.linkedLessonId ? lessonById.get(preset.linkedLessonId) : undefined;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => toggleSavedPresetId(preset.id)}
+                  className="row-between"
+                  style={{
+                    width: '100%',
+                    textAlign: isArabic ? 'right' : 'left',
+                    padding: '9px 11px',
+                    borderRadius: 10,
+                    border: `1px solid ${isSelected ? 'var(--primary)' : 'var(--border)'}`,
+                    background: isSelected ? 'var(--primary-soft)' : 'var(--surface)',
+                    cursor: 'pointer',
+                    gap: 8,
+                  }}
+                >
+                  <div className="row" style={{ gap: 8, minWidth: 0, alignItems: 'center' }}>
+                    {isSelected ? (
+                      <CheckSquare size={16} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+                    ) : (
+                      <Square size={16} style={{ color: 'var(--muted)', flexShrink: 0 }} />
+                    )}
+                    <div className="stack-xs" style={{ gap: 1, minWidth: 0 }}>
+                      <strong className="xs" dir="auto">{preset.title}</strong>
+                      <span className="xs muted">
+                        {preset.items.length} {isArabic ? 'عنصر' : preset.items.length === 1 ? 'item' : 'items'}
+                        {linkedLsn ? ` · ${linkedLsn.title}` : ''}
+                      </span>
+                    </div>
+                  </div>
+                  {isSelected ? (
+                    <span className="badge-pill mono" style={{ background: 'var(--primary)', color: '#fff' }}>
+                      #{orderIdx + 1}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+          {items.length > 0 ? (
+            <label className="row xs" style={{ gap: 6, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={replaceWithSaved}
+                onChange={(e) => setReplaceWithSaved(e.target.checked)}
+              />
+              <span>{isArabic ? 'استبدال العناصر الحالية' : 'Replace current session items'}</span>
+            </label>
+          ) : null}
+          <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-outline" onClick={() => setLoadSavedOpen(false)}>
+              {isArabic ? 'إلغاء' : 'Cancel'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={selectedPresetIds.length === 0}
+              data-testid="playlist-load-saved-confirm-btn"
+              onClick={handleLoadSavedPresets}
+            >
+              <ListMusic size={14} aria-hidden="true" />
+              <span>
+                {isArabic
+                  ? `إدراج (${selectedPresetIds.length})`
+                  : `Load Selected (${selectedPresetIds.length})`}
+              </span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* Inline "Generate Playlist From Lesson" Drawer */}
       {isManager && fromLessonOpen && lessons.length > 0 ? (
         <div
@@ -673,28 +990,55 @@ export const LivePlaylistPanel: React.FC<{
           {(() => {
             const activeLesson = lessons.find((l) => l.id === selectedBundleLessonId) || lessons[0];
             const linkedQ = activeLesson ? getQuizzesForLesson(quizzes, activeLesson.id) : [];
+            const linkedG = activeLesson ? getGamesForLesson(games, activeLesson.id) : [];
+            const selectedRp = selectedBundleRoleplayId
+              ? roleplays.find((r) => r.id === selectedBundleRoleplayId)
+              : undefined;
             const preview = activeLesson
-              ? buildPlaylistFromLesson(activeLesson, linkedQ, { isArabic })
+              ? buildPlaylistFromLesson(activeLesson, linkedQ, {
+                  linkedGames: linkedG,
+                  linkedRoleplays: selectedRp ? [selectedRp] : [],
+                  isArabic,
+                })
               : [];
             return (
               <>
-                <label className="stack-xs">
-                  <span className="xs strong">{isArabic ? 'اختر الدرس' : 'Choose Lesson'}</span>
-                  <select
-                    className="field"
-                    value={activeLesson?.id || ''}
-                    onChange={(e) => setSelectedBundleLessonId(e.target.value)}
-                  >
-                    {lessons.map((l) => {
-                      const qCount = getQuizzesForLesson(quizzes, l.id).length;
-                      return (
-                        <option key={l.id} value={l.id}>
-                          {l.title} ({l.vocab.length} {isArabic ? 'مفردات' : 'vocab'} · {qCount} {isArabic ? 'اختبار' : qCount === 1 ? 'quiz' : 'quizzes'})
-                        </option>
-                      );
-                    })}
-                  </select>
-                </label>
+                <div className={roleplays.length > 0 ? 'grid-2' : 'stack-xs'} style={{ gap: 8 }}>
+                  <label className="stack-xs">
+                    <span className="xs strong">{isArabic ? 'اختر الدرس' : 'Choose Lesson'}</span>
+                    <select
+                      className="field"
+                      value={activeLesson?.id || ''}
+                      onChange={(e) => setSelectedBundleLessonId(e.target.value)}
+                    >
+                      {lessons.map((l) => {
+                        const qCount = getQuizzesForLesson(quizzes, l.id).length;
+                        const gCount = getGamesForLesson(games, l.id).length;
+                        return (
+                          <option key={l.id} value={l.id}>
+                            {l.title} ({l.vocab.length} {isArabic ? 'مفردات' : 'vocab'} · {gCount} {isArabic ? 'لعبة' : gCount === 1 ? 'game' : 'games'} · {qCount} {isArabic ? 'اختبار' : qCount === 1 ? 'quiz' : 'quizzes'})
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
+
+                  {roleplays.length > 0 ? (
+                    <label className="stack-xs">
+                      <span className="xs strong">{isArabic ? 'إضافة تمثيل أدوار (اختياري)' : 'Include Roleplay (optional)'}</span>
+                      <select
+                        className="field"
+                        value={selectedBundleRoleplayId}
+                        onChange={(e) => setSelectedBundleRoleplayId(e.target.value)}
+                      >
+                        <option value="">{isArabic ? 'بدون' : 'None'}</option>
+                        {roleplays.map((rp) => (
+                          <option key={rp.id} value={rp.id}>{rp.title}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+                </div>
 
                 <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                   {preview.map((step) => {
@@ -989,18 +1333,38 @@ export const LivePlaylistPanel: React.FC<{
 
       {visibleItems.length === 0 ? (
         <div
-          className="surface-soft"
-          style={{ padding: '16px 14px', borderRadius: 12, textAlign: 'center' }}
+          className="surface-soft stack-xs"
+          style={{ padding: '22px 16px', borderRadius: 12, textAlign: 'center', alignItems: 'center' }}
         >
-          <span className="xs muted">
+          <Layers size={26} style={{ color: 'var(--primary)', opacity: 0.85 }} aria-hidden="true" />
+          <strong className="small">
+            {isManager
+              ? (isArabic ? 'قائمة الجلسة فارغة حالياً' : 'Your session playlist is empty')
+              : (isArabic ? 'بانتظار الأنشطة من المعلم' : 'Waiting for tutor activities')}
+          </strong>
+          <span className="xs muted" style={{ maxWidth: 420, lineHeight: 1.6 }}>
             {isManager
               ? (isArabic
-                  ? 'لا توجد عناصر بعد — أضف نصاً صوتياً مباشراً أو اختباراً أو مهمة تحدث لبناء تسلسل الجلسة.'
-                  : 'No session items yet — add a live transcript, quiz, speaking prompt, or note to build your mixed session flow.')
+                  ? 'أضف شرائح عرض أو نصاً صوتياً مباشراً أو اختر درساً لتوليد خطة متكاملة مع تمثيل الأدوار والألعاب والاختبارات.'
+                  : 'Add slides, a live transcript, or generate a full flow from a lesson with roleplays, games, and quizzes.')
               : (isArabic
-                  ? 'سيشارك المعلم النصوص والأنشطة هنا عندما يحين وقتها.'
-                  : 'Your tutor will reveal transcripts and activities here as the session progresses.')}
+                  ? 'سيشارك المعلم الشرائح والنصوص والأنشطة هنا عندما يحين وقتها.'
+                  : 'Your tutor will reveal slides, transcripts, and activities here as the session progresses.')}
           </span>
+          {isManager && lessons.length > 0 ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ minHeight: 36, fontSize: 12, marginTop: 4 }}
+              onClick={() => {
+                setSelectedBundleLessonId((prev) => prev || lessons[0]?.id || '');
+                setFromLessonOpen(true);
+              }}
+            >
+              <Layers size={14} aria-hidden="true" />
+              <span>{isArabic ? 'توليد من درس' : 'Generate from Lesson'}</span>
+            </button>
+          ) : null}
         </div>
       ) : (
         <div className="stack-xs" style={{ gap: 10 }}>
@@ -1182,7 +1546,12 @@ export const LivePlaylistPanel: React.FC<{
                   </p>
                 ) : null}
 
-                <PlaylistMediaViewer item={item} isManager={isManager} isArabic={isArabic} />
+                <PlaylistMediaViewer
+                  item={item}
+                  isManager={isManager}
+                  isArabic={isArabic}
+                  sessionTitle={sessionTitle}
+                />
 
                 {item.kind === 'SPEAKING' ? (
                   <div className="stack-xs" style={{ marginTop: 10, gap: 6 }}>

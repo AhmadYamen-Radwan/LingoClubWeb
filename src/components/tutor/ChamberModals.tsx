@@ -5,10 +5,12 @@ import type {
   ClassroomPlaylistItem,
   TutorJoinCodePreview,
   TutorLanguageMode,
+  TutorLesson,
   TutorPlaylistPreset,
 } from '../../types/tutor';
 import { CEFR_LEVELS } from '../../utils/constants';
 import { formatTutorChamberError, isValidJoinCode, normalizeJoinCode } from '../../utils/tutorChamber';
+import { mergePlaylistPresets } from '../../utils/lessonPlaylistLinks';
 import { lookupJoinCode } from '../../services/tutorChamberService';
 import { getTutorCopy } from './tutorCopy';
 
@@ -337,25 +339,39 @@ export const StartSessionModal: React.FC<{
   defaultTitle: string;
   defaultStudentWrite: boolean;
   presets?: TutorPlaylistPreset[];
+  lessons?: TutorLesson[];
   onClose: () => void;
   onStart: (
     title: string,
     studentCanWrite: boolean,
     presetItems?: ClassroomPlaylistItem[],
   ) => Promise<void>;
-}> = ({ isArabic, defaultTitle, defaultStudentWrite, presets, onClose, onStart }) => {
+}> = ({ isArabic, defaultTitle, defaultStudentWrite, presets, lessons = [], onClose, onStart }) => {
   const copy = getTutorCopy(isArabic);
   const [title, setTitle] = useState(defaultTitle);
   const [studentCanWrite, setStudentCanWrite] = useState(defaultStudentWrite);
-  const [selectedPresetId, setSelectedPresetId] = useState('');
+  const [selectedPresetIds, setSelectedPresetIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+
+  const lessonById = new Map(lessons.map((l) => [l.id, l]));
+  const selectedPresets = (selectedPresetIds || [])
+    .map((id) => presets?.find((p) => p.id === id))
+    .filter((p): p is TutorPlaylistPreset => Boolean(p));
+  const totalSelectedSteps = selectedPresets.reduce((sum, p) => sum + p.items.length, 0);
+
+  const togglePreset = (id: string) => {
+    setSelectedPresetIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const chosenPreset = presets?.find((p) => p.id === selectedPresetId);
-      await onStart(title.trim() || defaultTitle, studentCanWrite, chosenPreset?.items);
+      const mergedItems =
+        selectedPresets.length > 0 ? mergePlaylistPresets(selectedPresets) : undefined;
+      await onStart(title.trim() || defaultTitle, studentCanWrite, mergedItems);
       onClose();
     } finally {
       setBusy(false);
@@ -364,7 +380,7 @@ export const StartSessionModal: React.FC<{
 
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" aria-labelledby="start-ses-title" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 440 }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 480, maxHeight: '90vh', overflowY: 'auto' }}>
         <div className="row-between">
           <h2 id="start-ses-title" className="card-title" style={{ margin: 0 }}>
             {copy.startLiveSession}
@@ -397,26 +413,96 @@ export const StartSessionModal: React.FC<{
           </label>
 
           {presets && presets.length > 0 ? (
-            <label className="stack-xs">
-              <span className="small strong">
-                {isArabic ? 'قائمة الجلسة المحفوظة (اختياري)' : 'Session Playlist Preset (optional)'}
-              </span>
-              <select
-                className="field"
-                value={selectedPresetId}
-                onChange={(e) => setSelectedPresetId(e.target.value)}
-                data-testid="start-session-preset-select"
+            <div className="stack-xs" data-testid="start-session-preset-checklist">
+              <div className="row-between" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <span className="small strong">
+                  {isArabic ? 'ادمج قوائم التشغيل في الجلسة (اختياري)' : 'Combine Playlists (optional)'}
+                </span>
+                <div className="row" style={{ gap: 8 }}>
+                  {selectedPresetIds.length < presets.length ? (
+                    <button
+                      type="button"
+                      className="xs strong"
+                      style={{ background: 'none', border: 'none', color: 'var(--primary)', cursor: 'pointer', padding: 0 }}
+                      onClick={() => setSelectedPresetIds(presets.map((p) => p.id))}
+                    >
+                      {isArabic ? 'تحديد الكل' : 'Select all'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="xs strong"
+                      style={{ background: 'none', border: 'none', color: 'var(--on-surface-muted)', cursor: 'pointer', padding: 0 }}
+                      onClick={() => setSelectedPresetIds([])}
+                    >
+                      {isArabic ? 'مسح' : 'Clear'}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div
+                className="stack-xs"
+                style={{
+                  maxHeight: 200,
+                  overflowY: 'auto',
+                  padding: 8,
+                  borderRadius: 12,
+                  border: '1px solid var(--outline-soft)',
+                  background: 'var(--surface-soft)',
+                  gap: 6,
+                }}
               >
-                <option value="">
-                  {isArabic ? 'بدء بجلسة فارغة' : 'Start with an empty playlist'}
-                </option>
-                {presets.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title} ({p.items.length} {isArabic ? 'عنصر' : p.items.length === 1 ? 'item' : 'items'})
-                  </option>
-                ))}
-              </select>
-            </label>
+                {presets.map((p) => {
+                  const checked = selectedPresetIds.includes(p.id);
+                  const orderNo = selectedPresetIds.indexOf(p.id);
+                  const lsn = p.linkedLessonId ? lessonById.get(p.linkedLessonId) : undefined;
+                  return (
+                    <label
+                      key={p.id}
+                      className="row-between"
+                      style={{
+                        gap: 8,
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        border: `1px solid ${checked ? 'var(--primary)' : 'var(--outline-soft)'}`,
+                        background: checked ? 'var(--primary-soft)' : 'var(--surface)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div className="row" style={{ gap: 8, alignItems: 'center', minWidth: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => togglePreset(p.id)}
+                          data-testid={`start-session-preset-${p.id}`}
+                        />
+                        <div className="stack-xs" style={{ gap: 1, minWidth: 0 }}>
+                          <strong className="xs" dir="auto" style={{ overflowWrap: 'anywhere' }}>{p.title}</strong>
+                          <span className="xs muted">
+                            {p.items.length} {isArabic ? 'خطوة' : p.items.length === 1 ? 'step' : 'steps'}
+                            {lsn ? ` · ${lsn.title}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                      {checked ? (
+                        <span className="badge-pill" style={{ background: 'var(--primary)', color: '#fff', flexShrink: 0 }}>
+                          #{orderNo + 1}
+                        </span>
+                      ) : null}
+                    </label>
+                  );
+                })}
+              </div>
+              <span className="xs muted">
+                {selectedPresets.length > 0
+                  ? (isArabic
+                      ? `سيتم دمج ${selectedPresets.length} قائمة (${Math.min(40, totalSelectedSteps)} خطوة) دون حذف القوائم المحفوظة.`
+                      : `Bringing together ${selectedPresets.length} playlist${selectedPresets.length === 1 ? '' : 's'} (${Math.min(40, totalSelectedSteps)} steps). Saved playlists stay intact.`)
+                  : (isArabic
+                      ? 'اتركها فارغة لبدء جلسة بدون قائمة تشغيل.'
+                      : 'Leave unchecked to start with an empty playlist.')}
+              </span>
+            </div>
           ) : null}
 
           <p className="xs muted" style={{ margin: 0 }}>

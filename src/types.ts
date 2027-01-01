@@ -346,6 +346,7 @@ export interface DictionaryEntry {
   example?: string;
   exampleEn?: string;
   exampleAr?: string;
+  isCustom?: boolean;
 }
 
 export interface CrimeSuspect {

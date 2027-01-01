@@ -1574,7 +1574,7 @@ export function subscribeChamberPlaylistPresets(
   const q = query(
     collection(db, 'tutor_chambers', chamberId, 'playlist_presets'),
     orderBy('updatedAtMs', 'desc'),
-    limit(30),
+    limit(50),
   );
   return onSnapshot(
     q,
@@ -1586,6 +1586,7 @@ export function subscribeChamberPlaylistPresets(
           chamberId: String(d.chamberId || chamberId),
           authorUid: String(d.authorUid || ''),
           title: String(d.title || 'Session Preset'),
+          linkedLessonId: typeof d.linkedLessonId === 'string' && d.linkedLessonId.trim() ? d.linkedLessonId.trim().slice(0, 128) : '',
           items: sanitizePlaylistItems(d.items),
           createdAtMs: Number(d.createdAtMs) || tsToMs(d.createdAt),
           updatedAtMs: Number(d.updatedAtMs) || tsToMs(d.updatedAt),
@@ -1604,6 +1605,7 @@ export async function saveChamberPlaylistPreset(params: {
   authorUid: string;
   presetId?: string;
   title: string;
+  linkedLessonId?: string;
   items: ClassroomPlaylistItem[];
 }): Promise<string> {
   const cleanItems = sanitizePlaylistPresetItems(params.items, params.authorUid);
@@ -1613,13 +1615,18 @@ export async function saveChamberPlaylistPreset(params: {
   const isEdit = Boolean(params.presetId);
   const id = params.presetId || makeDocId('pre');
   const title = params.title.trim().slice(0, 80) || 'Session Preset';
+  const linkedLessonId = String(params.linkedLessonId || '').trim().slice(0, 128);
+  const itemsWithLesson = linkedLessonId
+    ? cleanItems.map((it) => (it.lessonId ? it : { ...it, lessonId: linkedLessonId }))
+    : cleanItems;
   const now = Date.now();
   const ref = doc(db, 'tutor_chambers', params.chamberId, 'playlist_presets', id);
   try {
     if (isEdit) {
       await updateDoc(ref, {
         title,
-        items: cleanItems,
+        linkedLessonId,
+        items: itemsWithLesson,
         updatedAtMs: now,
         updatedAt: serverTimestamp(),
       });
@@ -1628,7 +1635,8 @@ export async function saveChamberPlaylistPreset(params: {
         chamberId: params.chamberId,
         authorUid: params.authorUid,
         title,
-        items: cleanItems,
+        linkedLessonId,
+        items: itemsWithLesson,
         createdAtMs: now,
         updatedAtMs: now,
         createdAt: serverTimestamp(),
@@ -1819,6 +1827,7 @@ export async function startServerLiveSession(params: {
   sessionId: string;
   initialNotes?: string;
   studentCanWrite?: boolean;
+  initialPlaylistItems?: ClassroomPlaylistItem[];
 }): Promise<{
   audioConfigured: boolean;
   provider?: string;

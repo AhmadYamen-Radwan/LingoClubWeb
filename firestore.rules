@@ -214,6 +214,7 @@ service cloud.firestore {
              data.chamberId is string && data.chamberId == chamberId &&
              data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             (!('linkedLessonId' in data) || (data.linkedLessonId is string && data.linkedLessonId.size() <= 128)) &&
              data.items is list && data.items.size() >= 1 && data.items.size() <= 40 &&
              data.createdAtMs is int && data.createdAtMs >= 0 &&
              data.updatedAtMs is int && data.updatedAtMs >= 0 &&
@@ -382,6 +383,42 @@ service cloud.firestore {
                          request.resource.data.updatedAtMs is int && request.resource.data.updatedAtMs >= 0 &&
                          request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['arabic', 'phonetic', 'partOfSpeech', 'levelLabel', 'topic', 'contextSnippet', 'sourceSessionTitle', 'status', 'updatedAtMs', 'updatedAt']);
+      }
+
+      match /custom_dictionary/{wordId} {
+        allow get, list, delete: if request.auth != null && request.auth.uid == userId;
+
+        allow create: if wordId.size() >= 3 && wordId.size() <= 80 &&
+                         wordId.matches('^[a-zA-Z0-9_\\-]+$') &&
+                         request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.keys().hasAll(['english', 'arabic', 'cefrLevel', 'category', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['english', 'arabic', 'phonetic', 'partOfSpeech', 'cefrLevel', 'category', 'exampleEn', 'exampleAr', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.english is string && request.resource.data.english.size() >= 1 && request.resource.data.english.size() <= 80 &&
+                         request.resource.data.arabic is string && request.resource.data.arabic.size() >= 1 && request.resource.data.arabic.size() <= 180 &&
+                         (!('phonetic' in request.resource.data) || (request.resource.data.phonetic is string && request.resource.data.phonetic.size() <= 80)) &&
+                         (!('partOfSpeech' in request.resource.data) || (request.resource.data.partOfSpeech is string && request.resource.data.partOfSpeech.size() <= 40)) &&
+                         request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] &&
+                         request.resource.data.category is string && request.resource.data.category.size() >= 1 && request.resource.data.category.size() <= 40 &&
+                         (!('exampleEn' in request.resource.data) || (request.resource.data.exampleEn is string && request.resource.data.exampleEn.size() <= 220)) &&
+                         (!('exampleAr' in request.resource.data) || (request.resource.data.exampleAr is string && request.resource.data.exampleAr.size() <= 220)) &&
+                         request.resource.data.createdAtMs is int && request.resource.data.createdAtMs >= 0 &&
+                         request.resource.data.updatedAtMs is int && request.resource.data.updatedAtMs >= 0 &&
+                         request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time;
+
+        allow update: if request.auth != null && request.auth.uid == userId &&
+                         request.resource.data.createdAt == resource.data.createdAt &&
+                         request.resource.data.english is string && request.resource.data.english.size() >= 1 && request.resource.data.english.size() <= 80 &&
+                         request.resource.data.arabic is string && request.resource.data.arabic.size() >= 1 && request.resource.data.arabic.size() <= 180 &&
+                         (!('phonetic' in request.resource.data) || (request.resource.data.phonetic is string && request.resource.data.phonetic.size() <= 80)) &&
+                         (!('partOfSpeech' in request.resource.data) || (request.resource.data.partOfSpeech is string && request.resource.data.partOfSpeech.size() <= 40)) &&
+                         request.resource.data.cefrLevel in ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] &&
+                         request.resource.data.category is string && request.resource.data.category.size() >= 1 && request.resource.data.category.size() <= 40 &&
+                         (!('exampleEn' in request.resource.data) || (request.resource.data.exampleEn is string && request.resource.data.exampleEn.size() <= 220)) &&
+                         (!('exampleAr' in request.resource.data) || (request.resource.data.exampleAr is string && request.resource.data.exampleAr.size() <= 220)) &&
+                         request.resource.data.updatedAtMs is int && request.resource.data.updatedAtMs >= 0 &&
+                         request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['english', 'arabic', 'phonetic', 'partOfSpeech', 'cefrLevel', 'category', 'exampleEn', 'exampleAr', 'createdAtMs', 'updatedAtMs', 'updatedAt']);
       }
 
       match /custom_decks/{deckId} {
@@ -1298,7 +1335,7 @@ service cloud.firestore {
         allow create: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(presetId) &&
                          request.resource.data.authorUid == request.auth.uid &&
                          request.resource.data.keys().hasAll(['chamberId', 'authorUid', 'title', 'items', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt']) &&
-                         request.resource.data.keys().hasOnly(['chamberId', 'authorUid', 'title', 'items', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt']) &&
+                         request.resource.data.keys().hasOnly(['chamberId', 'authorUid', 'title', 'linkedLessonId', 'items', 'createdAtMs', 'updatedAtMs', 'createdAt', 'updatedAt']) &&
                          isValidTutorPlaylistPreset(request.resource.data, chamberId) &&
                          isTutorChamberManager(chamberId);
 
@@ -1309,7 +1346,7 @@ service cloud.firestore {
                          request.resource.data.authorUid == resource.data.authorUid &&
                          request.resource.data.createdAt == resource.data.createdAt &&
                          request.resource.data.createdAtMs == resource.data.createdAtMs &&
-                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'items', 'updatedAtMs', 'updatedAt']);
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'linkedLessonId', 'items', 'updatedAtMs', 'updatedAt']);
 
         allow delete: if request.auth != null && isValidTutorId(chamberId) && isValidTutorId(presetId) && isTutorChamberManager(chamberId);
       }

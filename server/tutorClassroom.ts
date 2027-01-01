@@ -479,6 +479,12 @@ export function registerTutorClassroomRoutes(app: Express, rootDir: string): voi
     if (typeof req.body?.studentCanWrite === 'boolean') {
       room.studentCanWrite = req.body.studentCanWrite;
     }
+    if (Array.isArray(req.body?.initialPlaylistItems) && room.playlistItems.length === 0) {
+      const sanitized = sanitizePlaylistItems(req.body.initialPlaylistItems);
+      if (sanitized.length > 0) {
+        room.playlistItems = sanitized;
+      }
+    }
     room.updatedAtMs = Date.now();
 
     const creds = getAgoraCreds();

@@ -25,6 +25,8 @@ interface DictionaryEntryCardProps {
   onClosePractice: () => void;
   onLookupSynonym: (word: string) => void;
   onPlayClick: () => void;
+  onEditCustom?: (entry: DictionaryEntry) => void;
+  onDeleteCustom?: (entry: DictionaryEntry) => void;
 }
 
 export const DictionaryEntryCard: React.FC<DictionaryEntryCardProps> = ({
@@ -41,6 +43,8 @@ export const DictionaryEntryCard: React.FC<DictionaryEntryCardProps> = ({
   onClosePractice,
   onLookupSynonym,
   onPlayClick,
+  onEditCustom,
+  onDeleteCustom,
 }) => {
   const cid = getEntryCategoryId(entry);
   const catMeta = getDictionaryCategoryMeta(cid);
@@ -60,6 +64,11 @@ export const DictionaryEntryCard: React.FC<DictionaryEntryCardProps> = ({
             <strong className="card-title" style={{ margin: 0 }}>
               <bdi dir="ltr">{entry.english}</bdi>
             </strong>
+            {entry.isCustom ? (
+              <span className={`dict-custom-badge ${isArabic ? 'arabic-text' : ''}`}>
+                {isArabic ? 'مخصصة' : 'Custom'}
+              </span>
+            ) : null}
             {entry.partOfSpeech ? (
               <span className="xs muted">
                 <bdi dir="ltr">({entry.partOfSpeech})</bdi>
@@ -95,6 +104,28 @@ export const DictionaryEntryCard: React.FC<DictionaryEntryCardProps> = ({
           >
             {isSaved ? savedBtnLabel : saveBtnLabel}
           </button>
+          {entry.isCustom && onEditCustom ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              style={{ minHeight: 30, padding: '2px 8px', fontSize: '0.72rem' }}
+              aria-label={isArabic ? `تعديل ${entry.english}` : `Edit ${entry.english}`}
+              onClick={() => onEditCustom(entry)}
+            >
+              ✏️
+            </button>
+          ) : null}
+          {entry.isCustom && onDeleteCustom ? (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              style={{ minHeight: 30, padding: '2px 8px', fontSize: '0.72rem', color: 'var(--secondary)' }}
+              aria-label={isArabic ? `حذف ${entry.english}` : `Delete ${entry.english}`}
+              onClick={() => onDeleteCustom(entry)}
+            >
+              🗑️
+            </button>
+          ) : null}
         </div>
       </div>
 

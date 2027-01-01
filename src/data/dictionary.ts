@@ -270,6 +270,12 @@ export interface GlossaryMatch {
 
 let glossaryIndex: Map<string, GlossaryMatch> | null = null;
 let fullDictionaryCache: DictionaryEntry[] | null = null;
+let customDictionaryCache: DictionaryEntry[] = [];
+
+export function setCustomDictionaryEntries(entries: DictionaryEntry[]): void {
+  customDictionaryCache = Array.isArray(entries) ? entries : [];
+  glossaryIndex = null;
+}
 
 function buildGlossaryIndex(): Map<string, GlossaryMatch> {
   if (glossaryIndex) return glossaryIndex;
@@ -280,6 +286,17 @@ function buildGlossaryIndex(): Map<string, GlossaryMatch> {
       map.set(norm, match);
     }
   };
+
+  for (const entry of customDictionaryCache) {
+    putIfAbsent(entry.english, {
+      word: entry.english,
+      arabic: entry.arabic,
+      phonetic: entry.phonetic,
+      partOfSpeech: entry.partOfSpeech,
+      meaning: entry.exampleEn || `${entry.topic || 'Custom'} (${entry.levelLabel || entry.cefrLevel})`,
+      exampleAr: entry.exampleAr || '',
+    });
+  }
 
   for (const item of EXTRA_VOCABULARY) {
     putIfAbsent(item.word, item);

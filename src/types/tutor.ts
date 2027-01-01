@@ -394,6 +394,8 @@ export interface TutorPlaylistPreset {
   chamberId: string;
   authorUid: string;
   title: string;
+  /** Optional lesson assignment so playlists stay organized and appear on that lesson */
+  linkedLessonId?: string;
   items: ClassroomPlaylistItem[];
   createdAtMs: number;
   updatedAtMs: number;

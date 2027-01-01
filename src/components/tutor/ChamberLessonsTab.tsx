@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
@@ -12,31 +12,50 @@ import {
   EyeOff,
   FileJson,
   FileQuestion,
+  Gamepad2,
+  Headphones,
   Layers,
   ListVideo,
   Pencil,
   Play,
   Plus,
+  Presentation,
   RotateCcw,
   Search,
   Sparkles,
+  Theater,
   Trash2,
   Volume2,
   X,
 } from 'lucide-react';
 import type {
   TutorContentStatus,
+  TutorGamePack,
+  TutorGameScore,
   TutorLesson,
   TutorPlaylistPreset,
   TutorQuiz,
+  TutorQuizSubmission,
+  TutorRoleplay,
   TutorVocabItem,
 } from '../../types/tutor';
 import {
   buildLessonLearningPath,
   buildPlaylistFromLesson,
+  getGamesForLesson,
   getQuizzesForLesson,
   getStepTagMeta,
+  isDirectAudioUrl,
 } from '../../utils/lessonPlaylistLinks';
+import {
+  type ChamberVocabMasteryMap,
+  type LessonMasterySummary,
+  computeChamberMasteryOverview,
+  computeLessonMasterySummary,
+  loadChamberVocabMastery,
+  normalizeVocabTermKey,
+  saveLessonVocabMastery,
+} from '../../utils/lessonMastery';
 import {
   filterAndSortChamberLessons,
   parseBoardSnapshot,
@@ -51,6 +70,7 @@ import {
 } from '../../services/tutorChamberService';
 import { ConfirmDeleteModal } from './ChamberModals';
 import { LazyWhiteboardCanvas } from './LazyWhiteboardCanvas';
+import { PlaylistMediaViewer } from './PlaylistMediaViewer';
 import { getTutorCopy } from './tutorCopy';
 
 const TutorPackIOModal = lazy(() =>
@@ -85,11 +105,27 @@ export const ChamberLessonsTab: React.FC<{
   isArabic: boolean;
   lessons: TutorLesson[];
   quizzes?: TutorQuiz[];
+  games?: TutorGamePack[];
+  roleplays?: TutorRoleplay[];
   presets?: TutorPlaylistPreset[];
+  submissions?: TutorQuizSubmission[];
+  gameScores?: TutorGameScore[];
   completedLessonIds: string[];
   onOpenQuizzes?: (lessonId?: string) => void;
-  onStartLiveWithLesson?: (lesson: TutorLesson, linkedQuizzes: TutorQuiz[]) => void;
-  onSaveLessonPreset?: (lesson: TutorLesson, linkedQuizzes: TutorQuiz[]) => Promise<void>;
+  onOpenGames?: () => void;
+  onAutoCompleteLesson?: (lessonId: string, reason: 'QUIZ' | 'VOCAB') => Promise<void>;
+  onStartLiveWithLesson?: (
+    lesson: TutorLesson,
+    linkedQuizzes: TutorQuiz[],
+    linkedGames: TutorGamePack[],
+    linkedRoleplays: TutorRoleplay[],
+  ) => void;
+  onSaveLessonPreset?: (
+    lesson: TutorLesson,
+    linkedQuizzes: TutorQuiz[],
+    linkedGames: TutorGamePack[],
+    linkedRoleplays: TutorRoleplay[],
+  ) => Promise<void>;
   toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
 }> = ({
   chamberId,
@@ -99,9 +135,15 @@ export const ChamberLessonsTab: React.FC<{
   isArabic,
   lessons,
   quizzes = [],
+  games = [],
+  roleplays = [],
   presets = [],
+  submissions = [],
+  gameScores = [],
   completedLessonIds,
   onOpenQuizzes,
+  onOpenGames,
+  onAutoCompleteLesson,
   onStartLiveWithLesson,
   onSaveLessonPreset,
   toast,
@@ -115,14 +157,54 @@ export const ChamberLessonsTab: React.FC<{
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteLesson, setConfirmDeleteLesson] = useState<TutorLesson | null>(null);
   const [packModalOpen, setPackModalOpen] = useState(false);
+  const [vocabMasteryMap, setVocabMasteryMap] = useState<ChamberVocabMasteryMap>(() =>
+    loadChamberVocabMastery(currentUid, chamberId),
+  );
+
+  useEffect(() => {
+    setVocabMasteryMap(loadChamberVocabMastery(currentUid, chamberId));
+  }, [currentUid, chamberId]);
+
+  const handleMasteredTermsChange = (lessonId: string, masteredTerms: string[]) => {
+    const updated = saveLessonVocabMastery(currentUid, chamberId, lessonId, masteredTerms);
+    setVocabMasteryMap(updated);
+  };
 
   const learningPathByLesson = useMemo(() => {
     const map = new Map<string, ReturnType<typeof buildLessonLearningPath>>();
     for (const l of lessons) {
-      map.set(l.id, buildLessonLearningPath(l, quizzes, presets));
+      map.set(l.id, buildLessonLearningPath(l, quizzes, presets, games));
     }
     return map;
-  }, [lessons, quizzes, presets]);
+  }, [lessons, quizzes, presets, games]);
+
+  const masteryByLesson = useMemo(() => {
+    const map = new Map<string, LessonMasterySummary>();
+    for (const l of lessons) {
+      map.set(
+        l.id,
+        computeLessonMasterySummary({
+          lesson: l,
+          quizzes,
+          submissions,
+          games,
+          gameScores,
+          vocabMasteryMap,
+          completedLessonIds,
+          currentUid,
+        }),
+      );
+    }
+    return map;
+  }, [lessons, quizzes, submissions, games, gameScores, vocabMasteryMap, completedLessonIds, currentUid]);
+
+  const chamberOverview = useMemo(() => {
+    const publishedSummaries = lessons
+      .filter((l) => l.status === 'PUBLISHED')
+      .map((l) => masteryByLesson.get(l.id))
+      .filter((s): s is LessonMasterySummary => Boolean(s));
+    return computeChamberMasteryOverview(publishedSummaries);
+  }, [lessons, masteryByLesson]);
 
   const boardPresenceByLesson = useMemo(() => {
     const map = new Map<string, boolean>();
@@ -302,8 +384,32 @@ export const ChamberLessonsTab: React.FC<{
         </div>
 
         {!isManager && publishedCount > 0 ? (
-          <div className="tutor-progress-track" aria-label={isArabic ? 'نسبة إكمال الدروس' : 'Lesson completion progress'}>
-            <div className="tutor-progress-fill" style={{ width: `${completionPct}%` }} />
+          <div className="chamber-mastery-overview" data-testid="chamber-mastery-overview">
+            <div className="row-between" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span className="xs strong">
+                {isArabic ? 'تقدّمك التلقائي عبر الجلسات' : 'Automatic Progress Across Sessions'}
+              </span>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span className="lesson-mastery-pill is-mastered">
+                  {isArabic
+                    ? `${chamberOverview.masteredLessons}/${chamberOverview.totalLessons} مُتقَن`
+                    : `${chamberOverview.masteredLessons}/${chamberOverview.totalLessons} mastered`}
+                </span>
+                {chamberOverview.totalVocabCount > 0 ? (
+                  <span className="lesson-mastery-pill">
+                    {isArabic
+                      ? `المفردات ${chamberOverview.totalVocabMastered}/${chamberOverview.totalVocabCount}`
+                      : `Vocab ${chamberOverview.totalVocabMastered}/${chamberOverview.totalVocabCount}`}
+                  </span>
+                ) : null}
+                <span className="xs strong mono tabular-nums" style={{ color: 'var(--primary)' }}>
+                  {chamberOverview.avgMasteryPct}%
+                </span>
+              </div>
+            </div>
+            <div className="tutor-progress-track" aria-label={isArabic ? 'نسبة إتقان الدروس' : 'Overall lesson mastery'}>
+              <div className="tutor-progress-fill" style={{ width: `${chamberOverview.avgMasteryPct}%` }} />
+            </div>
           </div>
         ) : null}
 
@@ -360,21 +466,53 @@ export const ChamberLessonsTab: React.FC<{
       </div>
 
       {lessons.length === 0 ? (
-        <div className="card tutor-empty-card">
-          <BookOpen size={30} style={{ color: 'var(--primary)' }} />
-          <p className="small muted" style={{ margin: 0 }}>{copy.noLessons}</p>
+        <div className="card tutor-empty-card" data-testid="lessons-empty-state">
+          <BookOpen size={34} style={{ color: 'var(--primary)' }} aria-hidden="true" />
+          <div className="stack-xs" style={{ gap: 4, maxWidth: 420 }}>
+            <strong className="small">
+              {isArabic ? 'لا توجد دروس بعد' : 'No lessons yet'}
+            </strong>
+            <p className="xs muted" style={{ margin: 0, lineHeight: 1.6 }}>
+              {isManager
+                ? (isArabic
+                    ? 'ابدأ بإضافة أول درس أو استيراد حزمة JSON لتوليد الشرائح والمفردات والاختبارات تلقائياً في البث المباشر.'
+                    : 'Create your first lesson or import a JSON pack to automatically generate live slides, vocab lab cards, and linked playlists.')
+                : (isArabic
+                    ? 'سيشارك معلمك الدروس والمفردات هنا قريباً. كل تقدّمك يُحفظ تلقائياً عبر الجلسات.'
+                    : 'Your tutor will publish lessons and vocabulary here soon. All your progress saves automatically across sessions.')}
+            </p>
+          </div>
           {isManager ? (
-            <button type="button" className="btn btn-primary" onClick={openNew}>
-              <Plus size={15} />
-              <span>{copy.addLesson}</span>
-            </button>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button type="button" className="btn btn-primary" onClick={openNew}>
+                <Plus size={15} />
+                <span>{copy.addLesson}</span>
+              </button>
+              <button type="button" className="btn btn-outline" onClick={() => setPackModalOpen(true)}>
+                <FileJson size={15} />
+                <span>{isArabic ? 'استيراد حزمة' : 'Import Pack'}</span>
+              </button>
+            </div>
           ) : null}
         </div>
       ) : visibleLessons.length === 0 ? (
         <div className="card tutor-empty-card" style={{ padding: 24 }}>
+          <Search size={24} style={{ color: 'var(--muted)' }} aria-hidden="true" />
           <p className="small muted" style={{ margin: 0 }}>
             {isArabic ? 'لا توجد دروس مطابقة لبحثك.' : 'No lessons match your filter.'}
           </p>
+          <button
+            type="button"
+            className="btn btn-outline"
+            style={{ minHeight: 34, fontSize: 12 }}
+            onClick={() => {
+              setSearch('');
+              setFilter('ALL');
+            }}
+          >
+            <RotateCcw size={13} />
+            <span>{isArabic ? 'إعادة تعيين البحث' : 'Reset filters'}</span>
+          </button>
         </div>
       ) : (
         <div className="stack-sm">
@@ -382,10 +520,12 @@ export const ChamberLessonsTab: React.FC<{
             const isDone = completedLessonIds.includes(lesson.id);
             const hasBoard = boardPresenceByLesson.get(lesson.id) || false;
             const pathInfo = learningPathByLesson.get(lesson.id);
+            const mastery = masteryByLesson.get(lesson.id);
             const linkedQuizCount = pathInfo?.linkedQuizzes.length || 0;
+            const linkedGameCount = pathInfo?.linkedGames.length || 0;
             const presetCount = pathInfo?.matchingPresets.length || 0;
             const busy = busyId === lesson.id;
-            const cardTone = isDone ? 'is-done' : lesson.status === 'DRAFT' ? 'is-draft' : '';
+            const cardTone = isDone || mastery?.tier === 'MASTERED' ? 'is-done' : lesson.status === 'DRAFT' ? 'is-draft' : '';
 
             return (
               <div
@@ -467,6 +607,22 @@ export const ChamberLessonsTab: React.FC<{
                         <span>{linkedQuizCount} {isArabic ? 'اختبار مرتبط' : linkedQuizCount === 1 ? 'linked quiz' : 'linked quizzes'}</span>
                       </button>
                     ) : null}
+                    {linkedGameCount > 0 ? (
+                      <button
+                        type="button"
+                        className="tutor-meta-chip tutor-meta-chip-action"
+                        onClick={() => onOpenGames?.()}
+                      >
+                        <Gamepad2 size={11} />
+                        <span>{linkedGameCount} {isArabic ? 'لعبة مرتبطة' : linkedGameCount === 1 ? 'game' : 'games'}</span>
+                      </button>
+                    ) : null}
+                    {lesson.resourceUrl && isDirectAudioUrl(lesson.resourceUrl) ? (
+                      <span className="tutor-meta-chip">
+                        <Headphones size={11} />
+                        <span>{isArabic ? 'صوت مرفق' : 'Audio clip'}</span>
+                      </span>
+                    ) : null}
                     {isManager && presetCount > 0 ? (
                       <span className="tutor-meta-chip" style={{ borderColor: 'var(--tertiary)', color: 'var(--tertiary)' }}>
                         <ListVideo size={11} />
@@ -479,6 +635,34 @@ export const ChamberLessonsTab: React.FC<{
                       </span>
                     ) : null}
                   </div>
+
+                  {!isManager && mastery && (mastery.vocabMastered > 0 || mastery.bestQuizPct !== null || mastery.bestGamePct !== null) ? (
+                    <div className="lesson-mastery-strip">
+                      {mastery.vocabTotal > 0 ? (
+                        <span className={`lesson-mastery-pill${mastery.vocabPct === 100 ? ' is-mastered' : ''}`}>
+                          {isArabic
+                            ? `مفردات ${mastery.vocabMastered}/${mastery.vocabTotal}`
+                            : `Vocab ${mastery.vocabMastered}/${mastery.vocabTotal}`}
+                        </span>
+                      ) : null}
+                      {mastery.bestQuizPct !== null ? (
+                        <span className={`lesson-mastery-pill${mastery.passedQuiz ? ' is-mastered' : ''}`}>
+                          {isArabic ? `أفضل اختبار ${mastery.bestQuizPct}%` : `Quiz ${mastery.bestQuizPct}%`}
+                        </span>
+                      ) : null}
+                      {mastery.bestGamePct !== null ? (
+                        <span className="lesson-mastery-pill">
+                          {isArabic ? `لعبة ${mastery.bestGamePct}%` : `Game ${mastery.bestGamePct}%`}
+                        </span>
+                      ) : null}
+                      <div className="lesson-progress-track" style={{ flex: '1 1 80px', maxWidth: 140, height: 6 }} aria-hidden="true">
+                        <div className="lesson-progress-fill" style={{ width: `${mastery.overallPct}%` }} />
+                      </div>
+                      <span className="xs mono tabular-nums strong" style={{ color: mastery.tier === 'MASTERED' ? 'var(--tertiary)' : 'var(--primary)' }}>
+                        {mastery.overallPct}%
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -491,7 +675,14 @@ export const ChamberLessonsTab: React.FC<{
                       type="button"
                       className="btn btn-primary"
                       data-testid={`teach-lesson-live-${lesson.id}`}
-                      onClick={() => onStartLiveWithLesson(lesson, pathInfo?.linkedQuizzes || [])}
+                      onClick={() =>
+                        onStartLiveWithLesson(
+                          lesson,
+                          pathInfo?.linkedQuizzes || [],
+                          pathInfo?.linkedGames || [],
+                          [],
+                        )
+                      }
                     >
                       <Play size={14} />
                       <span>{isArabic ? 'بث مباشر' : 'Teach Live'}</span>
@@ -575,7 +766,16 @@ export const ChamberLessonsTab: React.FC<{
         <LessonReaderModal
           lesson={selectedLesson}
           linkedQuizzes={getQuizzesForLesson(quizzes, selectedLesson.id)}
+          linkedGames={getGamesForLesson(games, selectedLesson.id)}
+          roleplays={roleplays}
           matchingPresets={learningPathByLesson.get(selectedLesson.id)?.matchingPresets || []}
+          submissions={submissions}
+          gameScores={gameScores}
+          currentUid={currentUid}
+          masterySummary={masteryByLesson.get(selectedLesson.id)}
+          savedMasteredTerms={vocabMasteryMap[selectedLesson.id]?.masteredTerms || []}
+          onMasteredTermsChange={(terms) => handleMasteredTermsChange(selectedLesson.id, terms)}
+          onAutoCompleteLesson={onAutoCompleteLesson}
           isArabic={isArabic}
           isDone={completedLessonIds.includes(selectedLesson.id)}
           isManager={isManager}
@@ -589,21 +789,31 @@ export const ChamberLessonsTab: React.FC<{
                 }
               : undefined
           }
+          onOpenGames={
+            onOpenGames
+              ? () => {
+                  setSelectedLesson(null);
+                  onOpenGames();
+                }
+              : undefined
+          }
           onStartLiveWithLesson={
             onStartLiveWithLesson
-              ? () => {
+              ? (selectedRps) => {
                   const target = selectedLesson;
                   const lq = getQuizzesForLesson(quizzes, target.id);
+                  const lg = getGamesForLesson(games, target.id);
                   setSelectedLesson(null);
-                  onStartLiveWithLesson(target, lq);
+                  onStartLiveWithLesson(target, lq, lg, selectedRps);
                 }
               : undefined
           }
           onSaveLessonPreset={
             onSaveLessonPreset
-              ? async () => {
+              ? async (selectedRps) => {
                   const lq = getQuizzesForLesson(quizzes, selectedLesson.id);
-                  await onSaveLessonPreset(selectedLesson, lq);
+                  const lg = getGamesForLesson(games, selectedLesson.id);
+                  await onSaveLessonPreset(selectedLesson, lq, lg, selectedRps);
                 }
               : undefined
           }
@@ -693,26 +903,46 @@ type ReaderTab = 'OVERVIEW' | 'VOCAB' | 'QUIZZES';
 const LessonReaderModal: React.FC<{
   lesson: TutorLesson;
   linkedQuizzes: TutorQuiz[];
+  linkedGames: TutorGamePack[];
+  roleplays: TutorRoleplay[];
   matchingPresets: TutorPlaylistPreset[];
+  submissions: TutorQuizSubmission[];
+  gameScores: TutorGameScore[];
+  currentUid: string;
+  masterySummary?: LessonMasterySummary;
+  savedMasteredTerms: string[];
+  onMasteredTermsChange: (terms: string[]) => void;
+  onAutoCompleteLesson?: (lessonId: string, reason: 'QUIZ' | 'VOCAB') => Promise<void>;
   isArabic: boolean;
   isDone: boolean;
   isManager: boolean;
   onClose: () => void;
   onOpenQuizzes?: () => void;
-  onStartLiveWithLesson?: () => void;
-  onSaveLessonPreset?: () => Promise<void>;
+  onOpenGames?: () => void;
+  onStartLiveWithLesson?: (selectedRoleplays: TutorRoleplay[]) => void;
+  onSaveLessonPreset?: (selectedRoleplays: TutorRoleplay[]) => Promise<void>;
   onEdit?: () => void;
   onDelete?: () => void;
   onToggleComplete: () => void;
 }> = ({
   lesson,
   linkedQuizzes,
+  linkedGames,
+  roleplays,
   matchingPresets,
+  submissions,
+  gameScores,
+  currentUid,
+  masterySummary,
+  savedMasteredTerms,
+  onMasteredTermsChange,
+  onAutoCompleteLesson,
   isArabic,
   isDone,
   isManager,
   onClose,
   onOpenQuizzes,
+  onOpenGames,
   onStartLiveWithLesson,
   onSaveLessonPreset,
   onEdit,
@@ -725,13 +955,62 @@ const LessonReaderModal: React.FC<{
   const [readerTab, setReaderTab] = useState<ReaderTab>('OVERVIEW');
   const [practiceHideMeanings, setPracticeHideMeanings] = useState(false);
   const [revealedIndices, setRevealedIndices] = useState<Set<number>>(() => new Set());
-  const [masteredIndices, setMasteredIndices] = useState<Set<number>>(() => new Set());
+  const [showSlidePreview, setShowSlidePreview] = useState(false);
+  const [attachedRoleplayId, setAttachedRoleplayId] = useState<string>('');
   const [savingPreset, setSavingPreset] = useState(false);
+  const autoCompletedRef = useRef(false);
+
+  const selectedRoleplays = useMemo(() => {
+    if (!attachedRoleplayId) return [];
+    const found = roleplays.find((r) => r.id === attachedRoleplayId);
+    return found ? [found] : [];
+  }, [attachedRoleplayId, roleplays]);
+
+  const masteredKeySet = useMemo(
+    () => new Set(savedMasteredTerms.map((t) => normalizeVocabTermKey(t)).filter(Boolean)),
+    [savedMasteredTerms],
+  );
+
+  const masteredCount = useMemo(() => {
+    const keys = new Set(lesson.vocab.map((v) => normalizeVocabTermKey(v.term)).filter(Boolean));
+    let count = 0;
+    keys.forEach((k) => {
+      if (masteredKeySet.has(k)) count += 1;
+    });
+    return count;
+  }, [lesson.vocab, masteredKeySet]);
 
   const previewSteps = useMemo(
-    () => buildPlaylistFromLesson(lesson, linkedQuizzes, { isArabic }),
-    [lesson, linkedQuizzes, isArabic],
+    () =>
+      buildPlaylistFromLesson(lesson, linkedQuizzes, {
+        linkedGames,
+        linkedRoleplays: selectedRoleplays,
+        isArabic,
+      }),
+    [lesson, linkedQuizzes, linkedGames, selectedRoleplays, isArabic],
   );
+
+  const bestQuizPctById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of submissions) {
+      if (s.studentUid !== currentUid) continue;
+      const cur = map.get(s.quizId);
+      const pct = Math.round(s.accuracyPct);
+      if (cur === undefined || pct > cur) map.set(s.quizId, pct);
+    }
+    return map;
+  }, [submissions, currentUid]);
+
+  const bestGamePctById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const gs of gameScores) {
+      if (gs.studentUid !== currentUid) continue;
+      const cur = map.get(gs.gameId);
+      const pct = Math.round(gs.accuracyPct);
+      if (cur === undefined || pct > cur) map.set(gs.gameId, pct);
+    }
+    return map;
+  }, [gameScores, currentUid]);
 
   const toggleReveal = (idx: number) => {
     setRevealedIndices((prev) => {
@@ -742,40 +1021,71 @@ const LessonReaderModal: React.FC<{
     });
   };
 
-  const toggleMastered = (idx: number) => {
-    setMasteredIndices((prev) => {
-      const next = new Set(prev);
-      if (next.has(idx)) next.delete(idx);
-      else next.add(idx);
-      return next;
-    });
+  const toggleMasteredTerm = (term: string) => {
+    const key = normalizeVocabTermKey(term);
+    if (!key) return;
+    const next = new Set(masteredKeySet);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    const list = Array.from(next);
+    onMasteredTermsChange(list);
+
+    if (!isManager && !isDone && !autoCompletedRef.current && onAutoCompleteLesson) {
+      const uniqueLessonKeys = Array.from(
+        new Set(lesson.vocab.map((v) => normalizeVocabTermKey(v.term)).filter(Boolean)),
+      );
+      if (uniqueLessonKeys.length >= 2 && uniqueLessonKeys.every((k) => next.has(k))) {
+        autoCompletedRef.current = true;
+        void onAutoCompleteLesson(lesson.id, 'VOCAB');
+      }
+    }
   };
 
   const handleSavePreset = async () => {
     if (!onSaveLessonPreset) return;
     setSavingPreset(true);
     try {
-      await onSaveLessonPreset();
+      await onSaveLessonPreset(selectedRoleplays);
     } finally {
       setSavingPreset(false);
     }
   };
 
+  const uniqueVocabTotal = new Set(
+    lesson.vocab.map((v) => normalizeVocabTermKey(v.term)).filter(Boolean),
+  ).size;
   const vocabMasteredPct =
-    lesson.vocab.length > 0 ? Math.round((masteredIndices.size / lesson.vocab.length) * 100) : 0;
+    uniqueVocabTotal > 0 ? Math.round((masteredCount / uniqueVocabTotal) * 100) : 0;
+  const practiceCount = linkedQuizzes.length + linkedGames.length;
+  const resourceIsAudio = Boolean(safeUrl && isDirectAudioUrl(safeUrl));
 
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" aria-labelledby="lesson-reader-title" dir={isArabic ? 'rtl' : 'ltr'}>
-      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 820 }}>
+      <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 840 }}>
         <div className="row-between" style={{ gap: 12, alignItems: 'flex-start' }}>
-          <div className="stack-xs" style={{ gap: 3, minWidth: 0 }}>
+          <div className="stack-xs" style={{ gap: 4, minWidth: 0 }}>
             <h2 id="lesson-reader-title" className="card-title" style={{ margin: 0 }} dir="auto">{lesson.title}</h2>
             <div className="row" style={{ gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               <span className="xs muted">{lesson.status === 'DRAFT' ? copy.draft : copy.published}</span>
               <span className="xs muted">·</span>
               <span className="xs muted">{lesson.vocab.length} {isArabic ? 'مفردة' : 'vocab'}</span>
               <span className="xs muted">·</span>
-              <span className="xs muted">{linkedQuizzes.length} {isArabic ? 'اختبار مرتبط' : 'linked quiz'}{!isArabic && linkedQuizzes.length !== 1 ? 'zes' : ''}</span>
+              <span className="xs muted">
+                {linkedQuizzes.length} {isArabic ? 'اختبار' : linkedQuizzes.length === 1 ? 'quiz' : 'quizzes'}
+              </span>
+              {linkedGames.length > 0 ? (
+                <>
+                  <span className="xs muted">·</span>
+                  <span className="xs muted">
+                    {linkedGames.length} {isArabic ? 'ألعاب' : linkedGames.length === 1 ? 'game' : 'games'}
+                  </span>
+                </>
+              ) : null}
+              {!isManager && masterySummary ? (
+                <span className={`lesson-mastery-pill${masterySummary.tier === 'MASTERED' ? ' is-mastered' : ''}`}>
+                  {isArabic ? `إتقان ${masterySummary.overallPct}%` : `${masterySummary.overallPct}% mastery`}
+                </span>
+              ) : null}
             </div>
           </div>
           <button type="button" className="btn-icon" aria-label={copy.cancel} onClick={onClose}>
@@ -803,7 +1113,11 @@ const LessonReaderModal: React.FC<{
             onClick={() => setReaderTab('VOCAB')}
           >
             <Sparkles size={14} aria-hidden="true" />
-            <span>{isArabic ? `المفردات (${lesson.vocab.length})` : `Vocab Lab (${lesson.vocab.length})`}</span>
+            <span>
+              {isArabic
+                ? `المفردات (${masteredCount}/${lesson.vocab.length})`
+                : `Vocab Lab (${masteredCount}/${lesson.vocab.length})`}
+            </span>
           </button>
           <button
             type="button"
@@ -813,7 +1127,11 @@ const LessonReaderModal: React.FC<{
             onClick={() => setReaderTab('QUIZZES')}
           >
             <ListVideo size={14} aria-hidden="true" />
-            <span>{isArabic ? `الاختبارات والقائمة (${linkedQuizzes.length})` : `Quizzes & Playlist (${linkedQuizzes.length})`}</span>
+            <span>
+              {isArabic
+                ? `التدريب والقائمة (${practiceCount})`
+                : `Practice & Playlist (${practiceCount})`}
+            </span>
           </button>
         </div>
 
@@ -824,11 +1142,11 @@ const LessonReaderModal: React.FC<{
               <span className="lesson-path-node is-ready">1. {isArabic ? 'الشرح' : 'Notes'}</span>
               <span className="lesson-path-arrow" aria-hidden="true">{isArabic ? '←' : '→'}</span>
               <button type="button" className={`lesson-path-node${lesson.vocab.length > 0 ? ' is-ready' : ''}`} onClick={() => setReaderTab('VOCAB')}>
-                2. {isArabic ? 'المفردات' : 'Vocab'} ({lesson.vocab.length})
+                2. {isArabic ? 'المفردات' : 'Vocab'} ({masteredCount}/{lesson.vocab.length})
               </button>
               <span className="lesson-path-arrow" aria-hidden="true">{isArabic ? '←' : '→'}</span>
-              <button type="button" className={`lesson-path-node${linkedQuizzes.length > 0 ? ' is-ready' : ''}`} onClick={() => setReaderTab('QUIZZES')}>
-                3. {isArabic ? 'الاختبارات' : 'Quizzes'} ({linkedQuizzes.length})
+              <button type="button" className={`lesson-path-node${practiceCount > 0 ? ' is-ready' : ''}`} onClick={() => setReaderTab('QUIZZES')}>
+                3. {isArabic ? 'التدريب' : 'Practice'} ({practiceCount})
               </button>
             </div>
 
@@ -838,18 +1156,70 @@ const LessonReaderModal: React.FC<{
               </div>
             ) : null}
 
+            {/* Inline Slide Deck Preview Toggle */}
+            {previewSteps[0]?.slides?.length ? (
+              <div className="stack-xs">
+                <div className="row-between" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className={showSlidePreview ? 'btn btn-primary' : 'btn btn-outline'}
+                    style={{ minHeight: 36, fontSize: 12 }}
+                    data-testid="toggle-lesson-slide-preview-btn"
+                    onClick={() => setShowSlidePreview((v) => !v)}
+                  >
+                    <Presentation size={14} aria-hidden="true" />
+                    <span>
+                      {showSlidePreview
+                        ? (isArabic ? 'إخفاء شرائح العرض' : 'Hide Interactive Slides')
+                        : (isArabic
+                            ? `معاينة الشرائح التفاعلية (${previewSteps[0].slides.length})`
+                            : `Preview Interactive Slides (${previewSteps[0].slides.length})`)}
+                    </span>
+                  </button>
+                </div>
+                {showSlidePreview ? (
+                  <PlaylistMediaViewer
+                    item={previewSteps[0]}
+                    isManager={isManager}
+                    isArabic={isArabic}
+                    sessionTitle={lesson.title}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+
             {lesson.bodyAr || lesson.bodyEn ? (
               <div className={lesson.bodyAr && lesson.bodyEn ? 'grid-2' : 'stack-xs'} style={{ gap: 12 }}>
                 {lesson.bodyEn ? (
                   <div className="surface-soft stack-xs" style={{ padding: 14, borderRadius: 12 }} dir="ltr">
-                    <span className="xs muted strong">English Notes</span>
+                    <div className="row-between" style={{ alignItems: 'center' }}>
+                      <span className="xs muted strong">English Notes</span>
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        aria-label={isArabic ? 'قراءة الشرح الإنجليزي' : 'Read English notes aloud'}
+                        onClick={() => speakWord(lesson.bodyEn)}
+                      >
+                        <Volume2 size={14} />
+                      </button>
+                    </div>
                     <p className="small" style={{ whiteSpace: 'pre-wrap', margin: 0, lineHeight: 1.65 }}>{lesson.bodyEn}</p>
                   </div>
                 ) : null}
 
                 {lesson.bodyAr ? (
                   <div className="surface-soft stack-xs arabic-text" style={{ padding: 14, borderRadius: 12 }} dir="rtl">
-                    <span className="xs muted strong">الشرح بالعربية</span>
+                    <div className="row-between" style={{ alignItems: 'center' }}>
+                      <span className="xs muted strong">الشرح بالعربية</span>
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        aria-label={isArabic ? 'قراءة الشرح العربي' : 'Read Arabic notes aloud'}
+                        onClick={() => speakWord(lesson.bodyAr)}
+                      >
+                        <Volume2 size={14} />
+                      </button>
+                    </div>
                     <p className="small" style={{ whiteSpace: 'pre-wrap', margin: 0, lineHeight: 1.78 }}>{lesson.bodyAr}</p>
                   </div>
                 ) : null}
@@ -885,16 +1255,32 @@ const LessonReaderModal: React.FC<{
             ) : null}
 
             {safeUrl ? (
-              <a
-                href={safeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-outline"
-                style={{ alignSelf: 'flex-start' }}
-              >
-                <ExternalLink size={15} />
-                <span>{isArabic ? 'فتح المصدر الخارجي' : 'Open External Resource'}</span>
-              </a>
+              resourceIsAudio ? (
+                <div className="playlist-audio-card">
+                  <div className="row-between" style={{ gap: 8, alignItems: 'center' }}>
+                    <span className="xs strong row" style={{ gap: 6, alignItems: 'center' }}>
+                      <Headphones size={14} style={{ color: 'var(--primary)' }} aria-hidden="true" />
+                      <span>{isArabic ? 'التسجيل الصوتي للدرس' : 'Lesson Audio Clip'}</span>
+                    </span>
+                    <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="xs muted row" style={{ gap: 4, textDecoration: 'none' }}>
+                      <span>{isArabic ? 'فتح' : 'Open'}</span>
+                      <ExternalLink size={11} aria-hidden="true" />
+                    </a>
+                  </div>
+                  <audio controls preload="metadata" src={safeUrl} className="playlist-audio-el" />
+                </div>
+              ) : (
+                <a
+                  href={safeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-outline"
+                  style={{ alignSelf: 'flex-start' }}
+                >
+                  <ExternalLink size={15} />
+                  <span>{isArabic ? 'فتح المصدر الخارجي' : 'Open External Resource'}</span>
+                </a>
+              )
             ) : null}
           </div>
         ) : null}
@@ -927,13 +1313,13 @@ const LessonReaderModal: React.FC<{
                           : (isArabic ? 'وضع الاختبار الذاتي' : 'Self-Check Mode')}
                       </span>
                     </button>
-                    {masteredIndices.size > 0 ? (
+                    {masteredCount > 0 ? (
                       <button
                         type="button"
                         className="btn btn-outline"
                         style={{ minHeight: 36, fontSize: 12 }}
                         onClick={() => {
-                          setMasteredIndices(new Set());
+                          onMasteredTermsChange([]);
                           setRevealedIndices(new Set());
                         }}
                       >
@@ -944,8 +1330,8 @@ const LessonReaderModal: React.FC<{
                   </div>
                   <span className="xs strong" style={{ color: vocabMasteredPct === 100 ? 'var(--tertiary)' : 'var(--muted)' }}>
                     {isArabic
-                      ? `أتقنت ${masteredIndices.size}/${lesson.vocab.length}`
-                      : `Checked ${masteredIndices.size}/${lesson.vocab.length} (${vocabMasteredPct}%)`}
+                      ? `محفوظ تلقائياً: ${masteredCount}/${uniqueVocabTotal}`
+                      : `Auto-saved: ${masteredCount}/${uniqueVocabTotal} (${vocabMasteredPct}%)`}
                   </span>
                 </div>
 
@@ -956,7 +1342,7 @@ const LessonReaderModal: React.FC<{
                 <div className="grid-2" style={{ gap: 8 }}>
                   {lesson.vocab.map((v, i) => {
                     const isHidden = practiceHideMeanings && !revealedIndices.has(i);
-                    const isMastered = masteredIndices.has(i);
+                    const isMastered = masteredKeySet.has(normalizeVocabTermKey(v.term));
                     return (
                       <div
                         key={`${v.term}_${i}`}
@@ -979,7 +1365,7 @@ const LessonReaderModal: React.FC<{
                               aria-pressed={isMastered}
                               aria-label={isArabic ? 'أتقنت هذه الكلمة' : 'Mark mastered'}
                               style={{ color: isMastered ? 'var(--tertiary)' : 'var(--muted)' }}
-                              onClick={() => toggleMastered(i)}
+                              onClick={() => toggleMasteredTerm(v.term)}
                             >
                               <CheckCircle2 size={16} />
                             </button>
@@ -1049,31 +1435,128 @@ const LessonReaderModal: React.FC<{
                 </div>
               ) : (
                 <div className="stack-xs">
-                  {linkedQuizzes.map((qz) => (
-                    <div
-                      key={qz.id}
-                      className="row-between surface-soft"
-                      style={{ padding: '10px 12px', borderRadius: 12, gap: 8, flexWrap: 'wrap' }}
-                    >
-                      <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
-                        <strong className="small" dir="auto">{qz.title}</strong>
-                        <span className="xs muted">
-                          {qz.questions.length} {isArabic ? 'سؤال' : 'questions'}
-                          {qz.language !== 'AR' ? ` · ${qz.cefrLevel}` : ''}
-                          {qz.dueDateKey ? ` · ${isArabic ? 'التسليم' : 'Due'} ${qz.dueDateKey}` : ''}
-                        </span>
+                  {linkedQuizzes.map((qz) => {
+                    const bestPct = bestQuizPctById.get(qz.id);
+                    const passed = bestPct !== undefined && bestPct >= 70;
+                    return (
+                      <div
+                        key={qz.id}
+                        className="row-between surface-soft"
+                        style={{ padding: '10px 12px', borderRadius: 12, gap: 8, flexWrap: 'wrap' }}
+                      >
+                        <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
+                          <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <strong className="small" dir="auto">{qz.title}</strong>
+                            {bestPct !== undefined ? (
+                              <span className={`lesson-mastery-pill${passed ? ' is-mastered' : ''}`}>
+                                {passed
+                                  ? (isArabic ? `ناجح ${bestPct}%` : `Passed ${bestPct}%`)
+                                  : (isArabic ? `أفضل ${bestPct}%` : `Best ${bestPct}%`)}
+                              </span>
+                            ) : null}
+                          </div>
+                          <span className="xs muted">
+                            {qz.questions.length} {isArabic ? 'سؤال' : 'questions'}
+                            {qz.language !== 'AR' ? ` · ${qz.cefrLevel}` : ''}
+                            {qz.dueDateKey ? ` · ${isArabic ? 'التسليم' : 'Due'} ${qz.dueDateKey}` : ''}
+                          </span>
+                        </div>
+                        {onOpenQuizzes ? (
+                          <button type="button" className="btn btn-primary" style={{ minHeight: 36, fontSize: 12 }} onClick={onOpenQuizzes}>
+                            <Play size={13} />
+                            <span>{isArabic ? 'ابدأ الاختبار' : 'Go to Quiz'}</span>
+                          </button>
+                        ) : null}
                       </div>
-                      {onOpenQuizzes ? (
-                        <button type="button" className="btn btn-primary" style={{ minHeight: 36, fontSize: 12 }} onClick={onOpenQuizzes}>
-                          <Play size={13} />
-                          <span>{isArabic ? 'ابدأ الاختبار' : 'Go to Quiz'}</span>
-                        </button>
-                      ) : null}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
+
+            {/* Linked Games Section */}
+            <div className="stack-xs">
+              <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <span className="small strong">
+                  {isArabic ? `الألعاب المرتبطة (${linkedGames.length})` : `Linked Games (${linkedGames.length})`}
+                </span>
+                {onOpenGames ? (
+                  <button type="button" className="btn btn-outline" style={{ minHeight: 34, fontSize: 12 }} onClick={onOpenGames}>
+                    <Gamepad2 size={13} />
+                    <span>{isArabic ? 'فتح الألعاب' : 'Open Games Tab'}</span>
+                  </button>
+                ) : null}
+              </div>
+
+              {linkedGames.length === 0 ? (
+                <div className="surface-soft" style={{ padding: 14, borderRadius: 12 }}>
+                  <span className="xs muted">
+                    {isArabic
+                      ? 'لا توجد ألعاب مخصصة مرتبطة بهذا الدرس بعد. يمكنك ربط لعبة من تبويب الألعاب لتدرج تلقائياً في قائمة الجلسة.'
+                      : 'No custom games linked to this lesson yet. Link one from the Games tab to include it automatically in live session playlists.'}
+                  </span>
+                </div>
+              ) : (
+                <div className="stack-xs">
+                  {linkedGames.map((gm) => {
+                    const bestPct = bestGamePctById.get(gm.id);
+                    return (
+                      <div
+                        key={gm.id}
+                        className="row-between surface-soft"
+                        style={{ padding: '10px 12px', borderRadius: 12, gap: 8, flexWrap: 'wrap' }}
+                      >
+                        <div className="stack-xs" style={{ gap: 2, minWidth: 0 }}>
+                          <div className="row" style={{ gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <strong className="small" dir="auto">{gm.title}</strong>
+                            {bestPct !== undefined ? (
+                              <span className="lesson-mastery-pill">
+                                {isArabic ? `أفضل ${bestPct}%` : `Best ${bestPct}%`}
+                              </span>
+                            ) : null}
+                          </div>
+                          <span className="xs muted">
+                            {gm.pairs.length} {isArabic ? 'أزواج' : 'pairs'} · {gm.timeLimitSec}s
+                          </span>
+                        </div>
+                        {onOpenGames ? (
+                          <button type="button" className="btn btn-outline" style={{ minHeight: 36, fontSize: 12 }} onClick={onOpenGames}>
+                            <Play size={13} />
+                            <span>{isArabic ? 'العب' : 'Play'}</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Optional Roleplay Attachment (Manager only) */}
+            {isManager && roleplays.length > 0 ? (
+              <div className="surface-soft stack-xs" style={{ padding: 12, borderRadius: 12 }}>
+                <label className="stack-xs">
+                  <span className="xs strong row" style={{ gap: 6, alignItems: 'center' }}>
+                    <Theater size={13} style={{ color: 'var(--primary)' }} aria-hidden="true" />
+                    <span>
+                      {isArabic ? 'إرفاق تمثيل أدوار داخل القائمة (اختياري)' : 'Attach a Roleplay into the Playlist (optional)'}
+                    </span>
+                  </span>
+                  <select
+                    className="field"
+                    value={attachedRoleplayId}
+                    onChange={(e) => setAttachedRoleplayId(e.target.value)}
+                  >
+                    <option value="">{isArabic ? 'بدون تمثيل أدوار' : 'None'}</option>
+                    {roleplays.map((rp) => (
+                      <option key={rp.id} value={rp.id}>
+                        {rp.title} ({rp.roles.length} {isArabic ? 'أدوار' : 'roles'})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            ) : null}
 
             {/* Interactive Playlist Flow Preview */}
             <div className="stack-xs">
@@ -1137,7 +1620,11 @@ const LessonReaderModal: React.FC<{
                     </button>
                   ) : null}
                   {onStartLiveWithLesson ? (
-                    <button type="button" className="btn btn-primary" onClick={onStartLiveWithLesson}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => onStartLiveWithLesson(selectedRoleplays)}
+                    >
                       <Play size={15} />
                       <span>{isArabic ? 'تشغيل في البث المباشر' : 'Teach Live with Playlist'}</span>
                     </button>

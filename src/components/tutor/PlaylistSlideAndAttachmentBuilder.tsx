@@ -432,8 +432,8 @@ export const PlaylistSlideAndAttachmentBuilder: React.FC<{
         {attachments.length === 0 ? (
           <span className="xs muted" style={{ padding: '4px 2px' }}>
             {isArabic
-              ? 'أضف روابط لشرائح Google Slides أو PDF أو صوت أو فيديو أو مستندات.'
-              : 'Attach links to Google Slides, PDFs, audio clips, videos, images, or docs.'}
+              ? 'أضف روابط لشرائح Google Slides أو PDF أو مقاطع صوتية (.mp3/.wav تُشغّل مباشرة) أو فيديو أو مستندات.'
+              : 'Attach links to Google Slides, PDFs, audio clips (.mp3/.wav play inline), videos, images, or docs.'}
           </span>
         ) : (
           <div className="stack-xs" style={{ gap: 6 }}>
@@ -453,11 +453,11 @@ export const PlaylistSlideAndAttachmentBuilder: React.FC<{
                       style={{ flex: '1 1 120px', minWidth: 110 }}
                       value={att.label}
                       onChange={(e) => updateAttachment(idx, { label: e.target.value })}
-                      placeholder={isArabic ? 'اسم الملف / الرابط' : 'Label (e.g. Worksheet)'}
+                      placeholder={isArabic ? 'اسم الملف / الرابط' : 'Label (e.g. Listening Clip 1)'}
                     />
                     <select
                       className="field"
-                      style={{ flex: '0 0 112px' }}
+                      style={{ flex: '0 0 120px' }}
                       value={att.type || 'LINK'}
                       aria-label={isArabic ? 'نوع المرفق' : 'Attachment type'}
                       onChange={(e) =>
@@ -465,7 +465,9 @@ export const PlaylistSlideAndAttachmentBuilder: React.FC<{
                       }
                     >
                       {ATTACHMENT_TYPES.map((t) => (
-                        <option key={t} value={t}>{t}</option>
+                        <option key={t} value={t}>
+                          {t === 'AUDIO' && isArabic ? 'صوت (AUDIO)' : t}
+                        </option>
                       ))}
                     </select>
                     <div className="row" style={{ gap: 2 }}>
