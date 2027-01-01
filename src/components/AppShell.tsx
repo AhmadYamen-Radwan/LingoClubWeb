@@ -222,6 +222,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           {MOBILE_TABS.map((item) => {
             const isActive =
               item.id === 'home' ? HOME_GROUPED_ROUTES.has(route) : route === item.id;
+            const hasLiveBadge =
+              (item.id === 'quiz' && Boolean(roomSession?.room)) ||
+              (item.id === 'arcade' && Boolean(hostArcadeRoom));
             return (
               <button
                 key={item.id}
@@ -231,8 +234,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 aria-current={isActive ? 'page' : undefined}
                 onClick={() => navigate(item.id as AppRoute)}
               >
-                <span className="nav-pill" aria-hidden="true">
+                <span className="nav-pill" aria-hidden="true" style={{ position: 'relative' }}>
                   {item.icon}
+                  {hasLiveBadge ? <span className="nav-live-dot" aria-hidden="true" /> : null}
                 </span>
                 <span className={`bnav-label ${isArabic ? 'arabic-text' : ''}`}>
                   {navStrings.mobileLabels[item.id]}

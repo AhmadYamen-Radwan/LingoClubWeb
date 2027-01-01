@@ -635,3 +635,186 @@ export function computeVoiceSessionStats(attempts: readonly VoiceAttemptRecord[]
     bestAccuracyByDrill,
   };
 }
+
+export interface PronunciationSoundTip {
+  id: string;
+  label: string;
+  tip: string;
+}
+
+export interface PronunciationCoachingSummary {
+  syllableBeats: number;
+  wordCount: number;
+  focusTips: PronunciationSoundTip[];
+  missedWords: string[];
+  actionTip: string;
+}
+
+const SOUND_TRAP_RULES: Array<{
+  id: string;
+  regex: RegExp;
+  labelEn: string;
+  labelAr: string;
+  tipEn: string;
+  tipAr: string;
+}> = [
+  {
+    id: 'th',
+    regex: /th/i,
+    labelEn: 'TH sound',
+    labelAr: 'صوت TH',
+    tipEn: 'Place your tongue tip gently between your teeth — avoid replacing TH with S or Z.',
+    tipAr: 'ضع طرف لسانك بلطف بين الأسنان الأمامية ولا تبدّل صوت TH بحرف S أو Z.',
+  },
+  {
+    id: 'p_b',
+    regex: /\bp/i,
+    labelEn: 'Crisp P',
+    labelAr: 'حرف P واضح',
+    tipEn: 'Release a light puff of air on P so it sounds clearly distinct from B.',
+    tipAr: 'أخرج دفقاً خفيفاً من الهواء عند نطق حرف P ليمتاز بوضوح عن حرف B.',
+  },
+  {
+    id: 'v_f',
+    regex: /v/i,
+    labelEn: 'Voiced V',
+    labelAr: 'اهتزاز V',
+    tipEn: 'Touch top teeth lightly to your bottom lip and buzz your voice on V.',
+    tipAr: 'لامس أسنانك العلوية شفتك السفلية واشعر باهتزاز خفيف عند نطق V.',
+  },
+  {
+    id: 'sh_ch',
+    regex: /(sh|ch)/i,
+    labelEn: 'CH / SH clarity',
+    labelAr: 'وضوح CH / SH',
+    tipEn: 'Round your lips slightly: hold air smoothly for SH, tap sharply for CH.',
+    tipAr: 'استدر شفتيك قليلاً: مدّ الهواء بنعومة لـ SH واضرب الصوت بوضوح لـ CH.',
+  },
+  {
+    id: 'ed_end',
+    regex: /[a-z]{3,}ed\b/i,
+    labelEn: '-ed ending',
+    labelAr: 'نهاية -ed',
+    tipEn: 'Keep the final -ed crisp (/t/, /d/, or /ɪd/) without adding an extra vowel.',
+    tipAr: 'اختم الكلمة بصوت -ed واضح دون إضافة حركة زائدة في النهاية.',
+  },
+  {
+    id: 'ing_end',
+    regex: /[a-z]{2,}ing\b/i,
+    labelEn: '-ing nose sound',
+    labelAr: 'نهاية -ing',
+    tipEn: 'Soften the final G into a smooth nasal /ŋ/ instead of a hard G.',
+    tipAr: 'انطق نهاية -ing بصوت أنفي ناعم دون تشديد حرف G في النهاية.',
+  },
+];
+
+export function estimateSyllableCount(rawWord: string): number {
+  const cleaned = String(rawWord || '')
+    .toLowerCase()
+    .replace(/[^a-z]/g, '');
+  if (!cleaned) return 0;
+  if (cleaned.length <= 3) return 1;
+  const trimmed = cleaned.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, '').replace(/^y/, '');
+  const groups = trimmed.match(/[aeiouy]{1,2}/g);
+  return Math.max(1, groups ? groups.length : 1);
+}
+
+export function buildPronunciationCoaching(
+  targetPhrase: string,
+  evaluation: VoiceAttemptEvaluation | null,
+  isArabic = false
+): PronunciationCoachingSummary {
+  const words = String(targetPhrase || '')
+    .split(/\s+/)
+    .map((w) => w.replace(/[^a-zA-Z'-]/g, ''))
+    .filter(Boolean);
+  const syllableBeats = words.reduce((sum, w) => sum + estimateSyllableCount(w), 0);
+
+  const focusTips: PronunciationSoundTip[] = [];
+  for (const rule of SOUND_TRAP_RULES) {
+    if (rule.regex.test(targetPhrase)) {
+      focusTips.push({
+        id: rule.id,
+        label: isArabic ? rule.labelAr : rule.labelEn,
+        tip: isArabic ? rule.tipAr : rule.tipEn,
+      });
+    }
+    if (focusTips.length >= 2) break;
+  }
+
+  const missedWords = evaluation
+    ? evaluation.wordResults
+        .filter((r) => r.status === 'MISSED' || r.status === 'CLOSE')
+        .map((r) => r.targetWord)
+    : [];
+
+  let actionTip: string;
+  if (!evaluation) {
+    actionTip = focusTips[0]
+      ? focusTips[0].tip
+      : isArabic
+        ? 'استمع للنطق البطيء أولاً ثم كرّر بهدوء وبنفس الإيقاع.'
+        : 'Listen at 0.72x first, then shadow the rhythm calmly.';
+  } else if (evaluation.pronunciationScore >= 85) {
+    actionTip = isArabic
+      ? 'إيقاع ومخارج ممتازة — جرّب الآن نطقها بسرعة طبيعية في جملة.'
+      : 'Crisp clarity and rhythm — try using it naturally in a short sentence.';
+  } else if (missedWords.length > 0) {
+    const focus = missedWords.slice(0, 2).join(', ');
+    actionTip = isArabic
+      ? `ركّز على: ${focus}. شغّل السرعة البطيئة (0.72x) وأعد المحاولة.`
+      : `Focus on: ${focus}. Replay at 0.72x slow speed and try once more.`;
+  } else {
+    actionTip = evaluation.coachTip;
+  }
+
+  return {
+    syllableBeats,
+    wordCount: words.length,
+    focusTips,
+    missedWords,
+    actionTip,
+  };
+}
+
+const PRONUNCIATION_BEST_KEY = 'lingoclub_pron_best_v1';
+
+export function loadBestPronunciationScores(): Record<string, number> {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(PRONUNCIATION_BEST_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100) {
+        out[k] = Math.round(v);
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveBestPronunciationScore(word: string, score: number): number {
+  const key = String(word || '').trim().toLowerCase();
+  const safe = Math.max(0, Math.min(100, Math.round(score)));
+  if (!key) return safe;
+  const all = loadBestPronunciationScores();
+  const nextBest = Math.max(all[key] || 0, safe);
+  all[key] = nextBest;
+  if (typeof localStorage !== 'undefined') {
+    try {
+      const keys = Object.keys(all);
+      if (keys.length > 300) {
+        delete all[keys[0]];
+      }
+      localStorage.setItem(PRONUNCIATION_BEST_KEY, JSON.stringify(all));
+    } catch {
+      // ignore quota errors
+    }
+  }
+  return nextBest;
+}
+

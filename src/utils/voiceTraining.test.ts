@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { CefrLevel } from '../types';
 import {
   VOICE_TRAINING_DRILLS,
+  buildPronunciationCoaching,
   buildVoiceDrillFromText,
   computeVoiceSessionStats,
+  estimateSyllableCount,
   evaluateVoiceTrainingAttempt,
   filterVoiceDrills,
   getVoiceCategoryLabel,
@@ -93,4 +95,25 @@ test('buildVoiceDrillFromText and computeVoiceSessionStats handle custom flashca
   assert.equal(stats.averageAccuracyPct, 74);
   assert.equal(stats.totalXpEarned, 84);
   assert.equal(stats.bestAccuracyByDrill.vt_1, 94);
+});
+
+test('estimateSyllableCount and buildPronunciationCoaching detect sound traps and missed words cleanly', () => {
+  assert.equal(estimateSyllableCount('cat'), 1);
+  assert.equal(estimateSyllableCount('paper'), 2);
+  assert.ok(estimateSyllableCount('serendipity') >= 4);
+
+  const preCoach = buildPronunciationCoaching('think very carefully', null, false);
+  assert.ok(preCoach.syllableBeats >= 5);
+  assert.ok(preCoach.focusTips.some((t) => t.id === 'th'));
+  assert.ok(preCoach.focusTips.some((t) => t.id === 'v_f'));
+
+  const attempt = evaluateVoiceTrainingAttempt({
+    targetPhrase: 'think very carefully',
+    spokenText: 'sink very',
+    lang: 'ar',
+    isFinalCheck: true,
+  });
+  const postCoachAr = buildPronunciationCoaching('think very carefully', attempt, true);
+  assert.ok(postCoachAr.missedWords.length >= 1);
+  assert.ok(/[\u0600-\u06FF]/.test(postCoachAr.actionTip));
 });

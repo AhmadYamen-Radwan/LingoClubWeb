@@ -4,7 +4,12 @@ import {
   SpeechInputController,
   ttsSpeaker,
 } from '../services/speechMedia';
-import { evaluateVoiceTrainingAttempt } from '../utils/voiceTraining';
+import {
+  buildPronunciationCoaching,
+  evaluateVoiceTrainingAttempt,
+  loadBestPronunciationScores,
+  saveBestPronunciationScore,
+} from '../utils/voiceTraining';
 
 interface DictionaryPronunciationPracticeProps {
   word: string;
@@ -20,6 +25,10 @@ export const DictionaryPronunciationPractice: React.FC<
   const [transcript, setTranscript] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [bestScore, setBestScore] = useState<number>(() => {
+    const key = String(word || '').trim().toLowerCase();
+    return loadBestPronunciationScores()[key] || 0;
+  });
   const supported = useMemo(() => isSpeechRecognitionAvailable(), []);
 
   useEffect(() => {
@@ -27,6 +36,8 @@ export const DictionaryPronunciationPractice: React.FC<
     setTranscript('');
     setErrorMsg('');
     setSubmitted(false);
+    const key = String(word || '').trim().toLowerCase();
+    setBestScore(loadBestPronunciationScores()[key] || 0);
     return () => {
       controllerRef.current?.stop();
     };
@@ -85,8 +96,20 @@ export const DictionaryPronunciationPractice: React.FC<
     });
   }, [isArabic, submitted, transcript, word]);
 
+  const coaching = useMemo(
+    () => buildPronunciationCoaching(word, evaluation, isArabic),
+    [word, evaluation, isArabic]
+  );
+
   const scorePct = evaluation?.pronunciationScore ?? 0;
   const passed = scorePct >= 80;
+
+  useEffect(() => {
+    if (evaluation && transcript.trim()) {
+      const updated = saveBestPronunciationScore(word, evaluation.pronunciationScore);
+      setBestScore(updated);
+    }
+  }, [evaluation, transcript, word]);
 
   return (
     <div
@@ -102,12 +125,29 @@ export const DictionaryPronunciationPractice: React.FC<
       onClick={(e) => e.stopPropagation()}
     >
       <div className="row-between row-wrap" style={{ gap: 6 }}>
-        <span
-          className={`xs ${isArabic ? 'arabic-text' : ''}`}
-          style={{ fontWeight: 800 }}
-        >
-          {isArabic ? '🎤 تمرين النطق الأمريكي' : '🎤 US Pronunciation Check'}
-        </span>
+        <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+          <span
+            className={`xs ${isArabic ? 'arabic-text' : ''}`}
+            style={{ fontWeight: 800 }}
+          >
+            {isArabic ? 'تمرين النطق الأمريكي' : 'US Pronunciation Check'}
+          </span>
+          {coaching.syllableBeats > 0 ? (
+            <span className="xs muted mono" dir="ltr" data-testid="pron-syllable-badge">
+              {coaching.syllableBeats} {coaching.syllableBeats === 1 ? 'beat' : 'beats'}
+            </span>
+          ) : null}
+          {bestScore > 0 ? (
+            <span
+              className="badge-pill card-soft-mint xs mono"
+              dir="ltr"
+              data-testid="pron-best-badge"
+              style={{ padding: '1px 7px', fontSize: '0.68rem' }}
+            >
+              {isArabic ? `الأفضل ${bestScore}%` : `Best ${bestScore}%`}
+            </span>
+          ) : null}
+        </div>
         <div className="row" style={{ gap: 5 }}>
           <button
             type="button"
@@ -115,7 +155,15 @@ export const DictionaryPronunciationPractice: React.FC<
             style={{ minHeight: 28, padding: '2px 8px', fontSize: '0.72rem' }}
             onClick={() => ttsSpeaker.speak(word, { lang: 'en-US', rate: 0.72 })}
           >
-            🐢 0.72x
+            0.72x
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            style={{ minHeight: 28, padding: '2px 8px', fontSize: '0.72rem' }}
+            onClick={() => ttsSpeaker.speak(word, { lang: 'en-US', rate: 1.0 })}
+          >
+            1.0x
           </button>
           <button
             type="button"
@@ -125,11 +173,11 @@ export const DictionaryPronunciationPractice: React.FC<
           >
             {recording
               ? isArabic
-                ? '⏹ إيقاف'
-                : '⏹ Stop'
+                ? 'إيقاف'
+                : 'Stop'
               : isArabic
-                ? '🎤 سجّل'
-                : '🎤 Record'}
+                ? 'سجّل'
+                : 'Record'}
           </button>
           {onClose ? (
             <button
@@ -152,6 +200,29 @@ export const DictionaryPronunciationPractice: React.FC<
           ) : null}
         </div>
       </div>
+
+      {coaching.focusTips.length > 0 && !transcript.trim() ? (
+        <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+          {coaching.focusTips.map((tip) => (
+            <span
+              key={tip.id}
+              className="xs"
+              style={{
+                padding: '2px 8px',
+                borderRadius: 999,
+                background: 'var(--surface)',
+                border: '1px solid var(--outline-soft)',
+                fontWeight: 700,
+              }}
+            >
+              {tip.label}
+            </span>
+          ))}
+          <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+            {coaching.actionTip}
+          </span>
+        </div>
+      ) : null}
 
       {!supported || errorMsg ? (
         <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
@@ -204,40 +275,86 @@ export const DictionaryPronunciationPractice: React.FC<
 
       {evaluation && transcript.trim() ? (
         <div
-          className="row-between row-wrap"
+          className="stack-xs"
+          data-testid="pron-feedback-card"
           style={{
             gap: 6,
-            padding: '6px 10px',
+            padding: '8px 10px',
             borderRadius: 'var(--r-sm)',
             background: passed ? 'var(--tertiary-soft)' : 'var(--accent-soft)',
             color: passed ? 'var(--on-tertiary-soft)' : 'var(--on-accent-soft)',
           }}
         >
-          <span
-            className={`xs ${isArabic ? 'arabic-text' : ''}`}
-            style={{ fontWeight: 800 }}
+          <div className="row-between row-wrap" style={{ gap: 6 }}>
+            <span
+              className={`xs ${isArabic ? 'arabic-text' : ''}`}
+              style={{ fontWeight: 800 }}
+            >
+              {passed
+                ? isArabic
+                  ? `نطق ممتاز (${scorePct}%)`
+                  : `Clear pronunciation (${scorePct}%)`
+                : isArabic
+                  ? `قريب جداً — أعد المحاولة (${scorePct}%)`
+                  : `Getting close — try again (${scorePct}%)`}
+            </span>
+            {coaching.missedWords.length > 0 ? (
+              <button
+                type="button"
+                className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                style={{ minHeight: 24, padding: '1px 8px', fontSize: '0.68rem', background: 'var(--surface)' }}
+                onClick={() =>
+                  ttsSpeaker.speak(coaching.missedWords.join(' '), { lang: 'en-US', rate: 0.72 })
+                }
+              >
+                {isArabic ? 'اسمع الكلمات الفائتة' : 'Hear missed'}
+              </button>
+            ) : null}
+          </div>
+
+          <div
+            aria-hidden="true"
+            style={{
+              height: 5,
+              borderRadius: 999,
+              background: 'rgba(15, 23, 42, 0.12)',
+              overflow: 'hidden',
+            }}
           >
-            {passed
-              ? isArabic
-                ? `نطق ممتاز (${scorePct}%)`
-                : `Great pronunciation (${scorePct}%)`
-              : isArabic
-                ? `جرّب مرة أخرى (${scorePct}%)`
-                : `Keep practicing (${scorePct}%)`}
-          </span>
-          <span className="xs" dir="ltr">
-            {evaluation.wordResults
-              .map((r) =>
-                r.status === 'MATCHED'
-                  ? `✓ ${r.targetWord}`
-                  : r.status === 'CLOSE'
-                    ? `~ ${r.targetWord}`
-                    : `× ${r.targetWord}`
-              )
-              .join(' · ')}
+            <div
+              style={{
+                width: `${Math.max(4, scorePct)}%`,
+                height: '100%',
+                borderRadius: 999,
+                background: passed ? 'var(--tertiary)' : 'var(--primary)',
+                transition: 'width 200ms ease',
+              }}
+            />
+          </div>
+
+          <div className="row-wrap" style={{ gap: 4 }} dir="ltr">
+            {evaluation.wordResults.map((r) => (
+              <span
+                key={`${r.targetWord}-${r.index}`}
+                className="xs mono"
+                style={{
+                  padding: '2px 7px',
+                  borderRadius: 6,
+                  background: 'rgba(255,255,255,0.65)',
+                  fontWeight: 700,
+                }}
+              >
+                {r.status === 'MATCHED' ? '✓' : r.status === 'CLOSE' ? '~' : '×'} {r.targetWord}
+              </span>
+            ))}
+          </div>
+
+          <span className={`xs ${isArabic ? 'arabic-text' : ''}`} style={{ opacity: 0.92, lineHeight: 1.45 }}>
+            {coaching.actionTip}
           </span>
         </div>
       ) : null}
     </div>
   );
 };
+

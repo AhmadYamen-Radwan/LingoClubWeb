@@ -53,8 +53,20 @@ export const AudiobooksView: React.FC = () => {
   const tr = (en: string, ar: string) => (isArabic ? ar : en);
 
   const [cefrFilter, setCefrFilter] = useState<string>('ALL');
-  const [bookId, setBookId] = useState(CURATED_AUDIOBOOKS[0]?.id || '');
-  const [chapIdx, setChapIdx] = useState(0);
+  const [bookId, setBookId] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const qBook = new URLSearchParams(window.location.search).get('book');
+      if (qBook && CURATED_AUDIOBOOKS.some((b) => b.id === qBook)) return qBook;
+    }
+    return CURATED_AUDIOBOOKS[0]?.id || '';
+  });
+  const [chapIdx, setChapIdx] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const qCh = Number(new URLSearchParams(window.location.search).get('ch'));
+      if (Number.isInteger(qCh) && qCh >= 1) return qCh - 1;
+    }
+    return 0;
+  });
   const [rate, setRate] = useState(1.0);
   const [showArabic, setShowArabic] = useState(true);
   const [autoAdvance, setAutoAdvance] = useState(true);
@@ -411,13 +423,44 @@ export const AudiobooksView: React.FC = () => {
             {uiStrings.views.audiobooksSubtitle(CURATED_AUDIOBOOKS.length, totalChaptersCount)}
           </span>
         </div>
-        <button
-          type="button"
-          className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
-          onClick={() => navigate('home')}
-        >
-          {uiStrings.nav.backHomeBtn}
-        </button>
+        <div className="row-wrap" style={{ gap: 6 }}>
+          <button
+            type="button"
+            data-testid="audiobook-share-btn"
+            className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => {
+              sfx.playClick();
+              const shareUrl =
+                typeof window !== 'undefined'
+                  ? `${window.location.origin}${window.location.pathname}?view=audiobooks&book=${encodeURIComponent(book.id)}&ch=${safeChapIdx + 1}`
+                  : '';
+              if (shareUrl && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                void navigator.clipboard.writeText(shareUrl).then(
+                  () =>
+                    toast(
+                      tr(
+                        'Story link copied! Share it with friends to read & quiz together.',
+                        'تم نسخ رابط القصة! شاركه مع أصدقائك للقراءة والتحدي معاً.'
+                      ),
+                      'info'
+                    ),
+                  () => toast(tr('Could not copy link.', 'تعذّر نسخ الرابط.'), 'error')
+                );
+              } else {
+                toast(tr('Copy the page address to share with friends.', 'انسخ رابط الصفحة لمشاركتها مع أصدقائك.'), 'info');
+              }
+            }}
+          >
+            {tr('Share Story', 'شارك القصة')}
+          </button>
+          <button
+            type="button"
+            className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+            onClick={() => navigate('home')}
+          >
+            {uiStrings.nav.backHomeBtn}
+          </button>
+        </div>
       </div>
 
       {/* Filter & Story Picker */}

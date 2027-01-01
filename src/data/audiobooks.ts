@@ -1085,5 +1085,200 @@ export const CURATED_AUDIOBOOKS: AudiobookItem[] = [
       },
     ],
   },
+  {
+    id: 'ab_a2_gamenight',
+    title: "Game Night at Samir's Flat",
+    arabicTitle: 'ليلة الألعاب في شقة سمير',
+    subtitle: 'Four friends, one missing rulebook, and a hilarious English word showdown.',
+    narrator: 'Samir, Lina & Tariq',
+    cefrLevel: 'A2',
+    genre: 'Friends & Comedy',
+    chapters: [
+      {
+        id: 'ab_a2_gn_c1',
+        chapterNumber: 1,
+        title: 'Pizza Arrives Before the Rules',
+        durationMin: 3,
+        paragraphs: [
+          {
+            id: 'ab_a2_gn_c1_p1',
+            english:
+              "Every Thursday night, four friends meet at Samir's flat to play word games and practice English together. This evening, Tariq brings a brand-new board game, while Lina carries two warm boxes of margherita pizza.",
+            arabic:
+              'كل ليلة خميس، يلتقي أربعة أصدقاء في شقة سمير للعب ألعاب الكلمات وممارسة الإنجليزية معاً. هذا المساء، يحضر طارق لعبة طاولة جديدة تماماً، بينما تحمل لينا علبتين دافئتين من بيتزا المارغريتا.',
+            keyVocabulary: ['brand-new', 'board game', 'together'],
+          },
+          {
+            id: 'ab_a2_gn_c1_p2',
+            english:
+              "Samir opens the colorful box and looks around with a puzzled smile. 'Wait a second,' he says. 'There are cards, wooden dice, and a tiny sand timer—but where is the instruction booklet?'",
+            arabic:
+              'يفتح سمير العلبة الملونة وينظر حوله بابتسامة حائرة. يقول: «انتظروا لحظة! هناك بطاقات ونرد خشبي وساعة رملية صغيرة، لكن أين كتيّب التعليمات؟».',
+            keyVocabulary: ['puzzled', 'sand timer', 'instruction'],
+          },
+          {
+            id: 'ab_a2_gn_c1_p3',
+            english:
+              "Instead of giving up, Lina laughs and suggests a clever plan. 'Let's invent our own rules in English! Whoever explains a secret word without saying it wins a slice of pizza.'",
+            arabic:
+              'بدلاً من الاستسلام، تضحك لينا وتقترح خطة ذكية: «لنبتكر قواعدنا الخاصة بالإنجليزية! من يشرح كلمة سرية دون ذكرها يفوز بشريحة بيتزا».',
+            keyVocabulary: ['give up', 'clever', 'secret word'],
+          },
+        ],
+        reflectionPrompt:
+          'Play this with your friends: describe the word "umbrella" in English without saying "rain" or "wet"!',
+      },
+      {
+        id: 'ab_a2_gn_c2',
+        chapterNumber: 2,
+        title: 'The Sixty-Second Clue',
+        durationMin: 3,
+        paragraphs: [
+          {
+            id: 'ab_a2_gn_c2_p1',
+            english:
+              "Tariq flips the sand timer and draws the card 'airport'. He waves both arms like wings and shouts, 'Big noisy birds made of metal! You pack your suitcase and show a passport!'",
+            arabic:
+              'يقلب طارق الساعة الرملية ويسحب بطاقة «المطار». يلوّح بذراعيه مثل الأجنحة ويصيح: «طيور معدنية كبيرة وصاخبة! تحزم حقيبتك وتُظهر جواز سفرك!».',
+            keyVocabulary: ['flips', 'suitcase', 'passport'],
+          },
+          {
+            id: 'ab_a2_gn_c2_p2',
+            english:
+              "Everyone guesses 'airplane' first, then 'pilot', until Nadia jumps off the sofa and yells 'Airport!' with three seconds left on the clock. The whole room bursts into cheers.",
+            arabic:
+              'يخمّن الجميع «طائرة» أولاً ثم «طيار»، حتى تقفز نادية من الأريكة وتصرخ «المطار!» قبل ثلاث ثوانٍ من انتهاء الوقت. تنفجر الغرفة كلها بالهتاف.',
+            keyVocabulary: ['guesses', 'three seconds left', 'cheers'],
+          },
+        ],
+        reflectionPrompt:
+          'Which English word would be the funniest to act out in sixty seconds with your group?',
+      },
+      {
+        id: 'ab_a2_gn_c3',
+        chapterNumber: 3,
+        title: 'The Real Rulebook Appears',
+        durationMin: 3,
+        paragraphs: [
+          {
+            id: 'ab_a2_gn_c3_p1',
+            english:
+              "An hour later, when Samir lifts the empty pizza box, he spots the missing rulebook hiding underneath the cardboard. They read the first page and realize their homemade rules were almost identical—except for the pizza prize.",
+            arabic:
+              'بعد ساعة، عندما يرفع سمير علبة البيتزا الفارغة، يلمح كتيّب التعليمات المفقود مخبأً تحتها. يقرؤون الصفحة الأولى ويدركون أن قواعدهم المبتكرة كانت مطابقة تقريباً — باستثناء جائزة البيتزا.',
+            keyVocabulary: ['underneath', 'missing', 'almost identical'],
+          },
+          {
+            id: 'ab_a2_gn_c3_p2',
+            english:
+              "They vote unanimously to keep their own Thursday version. After all, the best way to remember new vocabulary is when you are laughing too hard to notice you are studying.",
+            arabic:
+              'يصوّتون بالإجماع على الإبقاء على نسختهم الخاصة ليوم الخميس. ففي النهاية، أفضل طريقة لتذكّر المفردات الجديدة هي عندما تضحك كثيراً لدرجة لا تشعر معها أنك تدرس.',
+            keyVocabulary: ['unanimously', 'version', 'remember'],
+          },
+        ],
+        reflectionPrompt:
+          'Do you learn new English words better from quiet study or loud games with friends? Why?',
+      },
+    ],
+  },
+  {
+    id: 'ab_b1_postcard',
+    title: 'The Mystery of the Library Postcard',
+    arabicTitle: 'لغز بطاقة المكتبة البريدية',
+    subtitle: 'A forgotten 1998 postcard tucked inside an old travel book sends three friends across town.',
+    narrator: 'Rania & Karim',
+    cefrLevel: 'B1',
+    genre: 'Cozy Mystery',
+    chapters: [
+      {
+        id: 'ab_b1_pc_c1',
+        chapterNumber: 1,
+        title: 'Tucked Inside Chapter Four',
+        durationMin: 4,
+        paragraphs: [
+          {
+            id: 'ab_b1_pc_c1_p1',
+            english:
+              "While preparing a weekend quiz on world landmarks, Rania borrowed a faded paperback from the neighborhood library. As she flipped to chapter four, a crisp postcard slipped onto the desk with a gentle thud.",
+            arabic:
+              'أثناء تحضير مسابقة عطلة نهاية الأسبوع عن معالم العالم، استعارت رانيا كتاباً قديماً من مكتبة الحيّ. وعندما فتحت الفصل الرابع، انزلقت بطاقة بريدية متماسكة إلى المكتب بصوت خافت.',
+            keyVocabulary: ['landmarks', 'faded', 'slipped'],
+          },
+          {
+            id: 'ab_b1_pc_c1_p2',
+            english:
+              "The stamp was dated autumn 1998, yet the handwriting looked surprisingly clear: 'Meet me under the blue clock tower before sunset. Bring the lantern key, and do not tell the baker.'",
+            arabic:
+              'كان الختم يعود إلى خريف عام 1998، لكن خط اليد بدا واضحاً بشكل مفاجئ: «قابلني تحت برج الساعة الأزرق قبل الغروب. أحضر مفتاح الفانوس، ولا تخبر الخباز».',
+            keyVocabulary: ['handwriting', 'sunset', 'lantern'],
+          },
+          {
+            id: 'ab_b1_pc_c1_p3',
+            english:
+              "Rania snapped a photo and sent it to her group chat. Within two minutes, Karim replied, 'Forget Netflix tonight—we have a real-life mystery to solve.'",
+            arabic:
+              'التقطت رانيا صورة وأرسلتها إلى مجموعة الدردشة. وخلال دقيقتين ردّ كريم: «انسوا مشاهدة الأفلام الليلة — لدينا لغز حقيقي لنحلّه».',
+            keyVocabulary: ['group chat', 'within two minutes', 'mystery'],
+          },
+        ],
+        reflectionPrompt:
+          'Imagine finding a mysterious note inside a library book. What would your first clue-checking step be?',
+      },
+      {
+        id: 'ab_b1_pc_c2',
+        chapterNumber: 2,
+        title: 'The Baker Remembers',
+        durationMin: 4,
+        paragraphs: [
+          {
+            id: 'ab_b1_pc_c2_p1',
+            english:
+              "The friends discovered that the old town square still had a cobalt-blue clock tower—standing directly across from a tiny bakery that had been run by the same family for forty years.",
+            arabic:
+              'اكتشف الأصدقاء أن ساحة المدينة القديمة ما زالت تضم برج ساعة أزرق داكناً — يقف مباشرة أمام مخبز صغير تديره العائلة نفسها منذ أربعين عاماً.',
+            keyVocabulary: ['discovered', 'cobalt-blue', 'run by'],
+          },
+          {
+            id: 'ab_b1_pc_c2_p2',
+            english:
+              "When they showed the postcard to Mr. Haddad behind the counter, his eyes lit up with nostalgia. 'That was my brother's handwriting!' he chuckled. 'We organized a surprise rooftop dinner for our father's fiftieth birthday.'",
+            arabic:
+              'عندما أظهروا البطاقة للسيد حداد خلف المنضدة، أضاءت عيناه بالحنين. ضحك وقال: «هذا خط أخي! كنا نرتّب عشاءً مفاجئاً على السطح بمناسبة عيد ميلاد والدنا الخمسين».',
+            keyVocabulary: ['nostalgia', 'chuckled', 'surprise'],
+          },
+        ],
+        reflectionPrompt:
+          'Share a warm memory about a surprise your family or friends planned together.',
+      },
+      {
+        id: 'ab_b1_pc_c3',
+        chapterNumber: 3,
+        title: 'A New Note for Future Readers',
+        durationMin: 4,
+        paragraphs: [
+          {
+            id: 'ab_b1_pc_c3_p1',
+            english:
+              "Mr. Haddad gifted them warm sesame rolls and insisted they keep the postcard as a souvenir—if they promised to tuck a cheerful new card back inside the same travel book.",
+            arabic:
+              'أهداهم السيد حداد لفائف سمسم دافئة وأصرّ على أن يحتفظوا بالبطاقة كتذكار — بشرط أن يضعوا بطاقة جديدة مبهجة داخل كتاب السفر نفسه.',
+            keyVocabulary: ['souvenir', 'promised', 'cheerful'],
+          },
+          {
+            id: 'ab_b1_pc_c3_p2',
+            english:
+              "Before leaving, Rania wrote on a fresh index card: 'If you find this note, gather two friends, pick a new word to learn today, and visit the bakery across the square. Adventure starts with curiosity.'",
+            arabic:
+              'قبل المغادرة، كتبت رانيا على بطاقة جديدة: «إذا وجدت هذه الرسالة، اجمع صديقين، واختر كلمة جديدة تتعلّمها اليوم، وزُر المخبز المقابل للساحة. المغامرة تبدأ بالفضول».',
+            keyVocabulary: ['gather', 'adventure', 'curiosity'],
+          },
+        ],
+        reflectionPrompt:
+          'If you hid a short encouraging English note inside a library book, what would you write?',
+      },
+    ],
+  },
 ];
+
 

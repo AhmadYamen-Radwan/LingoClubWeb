@@ -3,13 +3,17 @@ import assert from 'node:assert/strict';
 import {
   LEARNED_WEEKLY_DECK_ID,
   MISTAKES_SRS_DECK_ID,
+  SAVED_WORDS_SRS_DECK_ID,
   SMART_DUE_QUEUE_ID,
   SRS_AGAIN_DELAY_MS,
   SRS_DEFAULT_EASE_FACTOR,
   SRS_MIN_EASE_FACTOR,
+  UNKNOWN_WORDS_SRS_DECK_ID,
   buildLearnedWeeklyDeck,
   buildMistakeSrsDeck,
+  buildSavedDictionaryDeck,
   buildUnifiedSrsQueue,
+  buildUnknownWordsSrsDeck,
   computeSrsReview,
   evaluateTypedRecall,
   formatSrsInterval,
@@ -219,4 +223,70 @@ test('buildMistakeSrsDeck and evaluateTypedRecall sync mistakes into SRS and gra
   assert.equal(evaluateTypedRecall('I would like!', 'I would like').feedbackKind, 'EXACT');
   assert.equal(evaluateTypedRecall('clarify', 'clarify (to make clear)').feedbackKind, 'CLOSE');
   assert.equal(evaluateTypedRecall('banana', 'resilient').isMatch, false);
+});
+
+test('buildSavedDictionaryDeck and buildUnknownWordsSrsDeck auto-sync into smart SRS queue and skip mastered unknown words', () => {
+  const savedEntries = [
+    {
+      id: 'dict_1',
+      english: 'Serendipity',
+      arabic: 'مصادفة سعيدة',
+      cefrLevel: 'C1' as const,
+      exampleEn: 'Pure serendipity.',
+      exampleAr: 'صدفة سعيدة خالصة.',
+      phonetic: '/ˌserənˈdɪpɪti/',
+      partOfSpeech: 'Noun',
+      topic: 'Daily Life',
+      levelLabel: 'C1',
+      transliteration: '',
+    },
+  ];
+  const unknownWords = [
+    {
+      id: 'uw_1',
+      word: 'lantern',
+      arabicMeaning: 'فانوس',
+      status: 'NEW' as const,
+      savedAtMs: 1000,
+      updatedAtMs: 1000,
+      lookupsCount: 1,
+      sourceSessionTitle: 'Library Postcard',
+    },
+    {
+      id: 'uw_2',
+      word: 'already_done',
+      arabicMeaning: 'متقنة',
+      status: 'MASTERED' as const,
+      savedAtMs: 900,
+      updatedAtMs: 900,
+      lookupsCount: 2,
+    },
+  ];
+
+  const savedDeck = buildSavedDictionaryDeck(savedEntries, 'en');
+  assert.ok(savedDeck);
+  assert.equal(savedDeck?.id, SAVED_WORDS_SRS_DECK_ID);
+  assert.equal(savedDeck?.cards.length, 1);
+
+  const unknownDeck = buildUnknownWordsSrsDeck(unknownWords, 'en');
+  assert.ok(unknownDeck);
+  assert.equal(unknownDeck?.id, UNKNOWN_WORDS_SRS_DECK_ID);
+  assert.equal(unknownDeck?.cards.length, 1);
+  assert.equal(unknownDeck?.cards[0].unknownWordId, 'uw_1');
+
+  const smartQueue = buildUnifiedSrsQueue({
+    decks: [],
+    weeklyProgress: {},
+    weekCurriculum: [],
+    masteryMap: {},
+    savedEntries,
+    unknownWords,
+    scope: SMART_DUE_QUEUE_ID,
+    onlyDue: true,
+  });
+  assert.equal(smartQueue.length, 2);
+  assert.deepEqual(
+    smartQueue.map((c) => c.source).sort(),
+    ['SAVED_WORDS', 'UNKNOWN_WORDS']
+  );
 });

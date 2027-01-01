@@ -1,5 +1,6 @@
 import React from 'react';
 import { ChapterQuestion } from '../../utils/studyChallenges';
+import { TranslatableText } from '../TranslatableText';
 
 interface AudiobookChallengePanelProps {
   questions: ChapterQuestion[];
@@ -149,13 +150,22 @@ export const AudiobookChallengePanel: React.FC<AudiobookChallengePanelProps> = (
                 style={{ width: `${Math.round(((qIdx + (selectedOpt !== null ? 1 : 0)) / Math.max(1, questions.length)) * 100)}%` }}
               />
             </div>
-            <p
+            <div
               className="small ltr-text"
               dir="ltr"
-              style={{ margin: 0, fontWeight: 700, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}
+              data-testid="audiobook-quiz-prompt"
+              style={{ margin: 0, fontWeight: 700, whiteSpace: 'pre-line', overflowWrap: 'anywhere', lineHeight: 1.65 }}
             >
-              {currentQuestion.prompt}
-            </p>
+              <TranslatableText
+                text={currentQuestion.prompt}
+                bindFullDictionary
+                allowSaveUnknown
+                sourceSessionTitle={title}
+              />
+            </div>
+            <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ opacity: 0.85 }}>
+              {isArabic ? 'اضغط على أي كلمة إنجليزية لترجمتها أو حفظها في بطاقاتك.' : 'Tap any English word above to translate or save to flashcards.'}
+            </span>
             {showArabic && currentQuestion.promptArabic ? (
               <p className="xs muted arabic-text" dir="rtl" style={{ margin: 0 }}>
                 {currentQuestion.promptArabic}
@@ -205,23 +215,39 @@ export const AudiobookChallengePanel: React.FC<AudiobookChallengePanelProps> = (
               })}
             </div>
             {selectedOpt !== null ? (
-              <div className="row-between row-wrap" style={{ gap: 8 }}>
-                <span
-                  className={`small ${isArabic ? 'arabic-text' : ''}`}
-                  style={{
-                    fontWeight: 700,
-                    color: selectedOpt === currentQuestion.correctIndex ? 'var(--tertiary)' : 'var(--secondary)',
-                  }}
-                >
-                  {selectedOpt === currentQuestion.correctIndex ? correctTag : wrongTag}
-                </span>
-                <button
-                  type="button"
-                  className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
-                  onClick={onNextStep}
-                >
-                  {qIdx + 1 < questions.length ? nextQuestionBtnLabel : finishChallengeBtnLabel}
-                </button>
+              <div className="stack-xs" style={{ gap: 8 }}>
+                {currentQuestion.kind !== 'MEANING' && currentQuestion.options[currentQuestion.correctIndex] ? (
+                  <div
+                    className="surface-soft xs ltr-text"
+                    dir="ltr"
+                    style={{ padding: '6px 10px', borderRadius: 10, lineHeight: 1.5 }}
+                  >
+                    <TranslatableText
+                      text={currentQuestion.options[currentQuestion.correctIndex]}
+                      bindFullDictionary
+                      allowSaveUnknown
+                      sourceSessionTitle={title}
+                    />
+                  </div>
+                ) : null}
+                <div className="row-between row-wrap" style={{ gap: 8 }}>
+                  <span
+                    className={`small ${isArabic ? 'arabic-text' : ''}`}
+                    style={{
+                      fontWeight: 700,
+                      color: selectedOpt === currentQuestion.correctIndex ? 'var(--tertiary)' : 'var(--secondary)',
+                    }}
+                  >
+                    {selectedOpt === currentQuestion.correctIndex ? correctTag : wrongTag}
+                  </span>
+                  <button
+                    type="button"
+                    className={`btn btn-primary btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                    onClick={onNextStep}
+                  >
+                    {qIdx + 1 < questions.length ? nextQuestionBtnLabel : finishChallengeBtnLabel}
+                  </button>
+                </div>
               </div>
             ) : null}
           </div>

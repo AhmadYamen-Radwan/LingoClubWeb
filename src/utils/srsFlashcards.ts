@@ -1,5 +1,6 @@
 import {
   CardMasteryState,
+  DictionaryEntry,
   FlashcardDeck,
   FlashcardItem,
   MistakeReviewItem,
@@ -7,6 +8,7 @@ import {
   WeeklyCurriculumWeek,
   WeeklyProgressRecord,
 } from '../types';
+import type { UnknownWordEntry } from '../types/tutor';
 import { sanitizeId } from './constants';
 import { resolveWeeklyWordIpa } from './weeklyIpa';
 
@@ -16,6 +18,8 @@ export const SRS_MAX_EASE_FACTOR = 3.2;
 export const SRS_AGAIN_DELAY_MS = 10 * 60 * 1000;
 export const LEARNED_WEEKLY_DECK_ID = 'learned-weekly-words';
 export const MISTAKES_SRS_DECK_ID = 'mistake-bank-srs';
+export const SAVED_WORDS_SRS_DECK_ID = 'saved-dictionary-words';
+export const UNKNOWN_WORDS_SRS_DECK_ID = 'unknown-words-srs';
 export const SMART_DUE_QUEUE_ID = '__smart_srs_queue__';
 
 const BOX_FALLBACK_HOURS = [0, 12, 24, 72, 168, 336];
@@ -268,14 +272,111 @@ export function buildMistakeSrsDeck(
   };
 }
 
+export interface UnknownFlashcardItem extends FlashcardItem {
+  unknownWordId: string;
+  sourceSessionTitle?: string;
+}
+
+export function buildSavedDictionaryDeck(
+  entries: readonly DictionaryEntry[],
+  lang: 'en' | 'ar' = 'en'
+): FlashcardDeck | null {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+  const cards: FlashcardItem[] = [];
+  const seen = new Set<string>();
+
+  for (const e of entries) {
+    const term = String(e.english || '').trim();
+    const translation = String(e.arabic || '').trim();
+    if (!term || !translation) continue;
+    const key = term.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cards.push({
+      term,
+      translation,
+      meaning: translation,
+      phonetic: e.phonetic || '',
+      partOfSpeech: e.partOfSpeech || e.topic || 'Dictionary',
+      exampleSentence: e.exampleEn || '',
+      teachingTip: e.exampleAr
+        ? `${e.exampleAr}`
+        : lang === 'ar'
+          ? 'كلمة محفوظة من القاموس الثنائي'
+          : 'Auto-synced from your saved dictionary bookmarks',
+    });
+  }
+
+  if (cards.length === 0) return null;
+  return {
+    id: SAVED_WORDS_SRS_DECK_ID,
+    title: lang === 'ar' ? 'كلمات القاموس المحفوظة' : 'Saved Dictionary Words',
+    subtitle:
+      lang === 'ar'
+        ? `${cards.length} كلمة محفوظة جاهزة للمراجعة المتباعدة`
+        : `${cards.length} bookmarked words auto-synced for review`,
+    cefrLevel: 'B1',
+    cards,
+  };
+}
+
+export function buildUnknownWordsSrsDeck(
+  unknownWords: readonly UnknownWordEntry[],
+  lang: 'en' | 'ar' = 'en'
+): (FlashcardDeck & { cards: UnknownFlashcardItem[] }) | null {
+  if (!Array.isArray(unknownWords) || unknownWords.length === 0) return null;
+  const cards: UnknownFlashcardItem[] = [];
+  const seen = new Set<string>();
+
+  for (const w of unknownWords) {
+    if (w.status === 'MASTERED') continue;
+    const term = String(w.word || '').trim();
+    const translation = String(w.arabicMeaning || '').trim();
+    if (!term || !translation) continue;
+    const key = term.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cards.push({
+      unknownWordId: w.id,
+      sourceSessionTitle: w.sourceSessionTitle,
+      term,
+      translation,
+      meaning: translation,
+      phonetic: w.phonetic || '',
+      partOfSpeech: w.partOfSpeech || (lang === 'ar' ? 'كلمة غير معروفة' : 'Unknown Word'),
+      exampleSentence: w.contextSnippet || '',
+      teachingTip: w.sourceSessionTitle
+        ? lang === 'ar'
+          ? `من: ${w.sourceSessionTitle} — التقييم السهل يحوّلها إلى متقنة`
+          : `From: ${w.sourceSessionTitle} — rating Easy marks this word mastered`
+        : lang === 'ar'
+          ? 'التقييم السهل يحوّل هذه الكلمة إلى متقنة تلقائياً'
+          : 'Rating Easy automatically marks this word mastered',
+    });
+  }
+
+  if (cards.length === 0) return null;
+  return {
+    id: UNKNOWN_WORDS_SRS_DECK_ID,
+    title: lang === 'ar' ? 'كلماتي غير المعروفة' : 'Unknown Words Review',
+    subtitle:
+      lang === 'ar'
+        ? `${cards.length} كلمة التقطتها أثناء القراءة والاستماع`
+        : `${cards.length} words captured from reading, quizzes, and live classes`,
+    cefrLevel: 'B1',
+    cards,
+  };
+}
+
 export interface SrsQueueCard {
   cardKey: string;
   deckId: string;
   deckTitle: string;
   cefrLevel: string;
   card: FlashcardItem;
-  source: 'DECK' | 'WEEKLY_LEARNED' | 'MISTAKE_SYNC';
+  source: 'DECK' | 'WEEKLY_LEARNED' | 'MISTAKE_SYNC' | 'SAVED_WORDS' | 'UNKNOWN_WORDS';
   mistakeId?: string;
+  unknownWordId?: string;
   state?: CardMasteryState;
   isDue: boolean;
   overdueMs: number;
@@ -287,6 +388,8 @@ export function buildUnifiedSrsQueue({
   weekCurriculum,
   masteryMap,
   mistakes = [],
+  savedEntries = [],
+  unknownWords = [],
   scope,
   onlyDue,
   nowMs = Date.now(),
@@ -297,6 +400,8 @@ export function buildUnifiedSrsQueue({
   weekCurriculum: readonly WeeklyCurriculumWeek[];
   masteryMap: Record<string, CardMasteryState>;
   mistakes?: readonly MistakeReviewItem[];
+  savedEntries?: readonly DictionaryEntry[];
+  unknownWords?: readonly UnknownWordEntry[];
   scope: string;
   onlyDue: boolean;
   nowMs?: number;
@@ -304,40 +409,59 @@ export function buildUnifiedSrsQueue({
 }): SrsQueueCard[] {
   const learnedDeck = buildLearnedWeeklyDeck(weeklyProgress, weekCurriculum, lang);
   const mistakeDeck = buildMistakeSrsDeck(mistakes, lang);
+  const savedDeck = buildSavedDictionaryDeck(savedEntries, lang);
+  const unknownDeck = buildUnknownWordsSrsDeck(unknownWords, lang);
 
   const candidateDecks: FlashcardDeck[] =
     scope === SMART_DUE_QUEUE_ID
       ? [
+          ...(unknownDeck ? [unknownDeck] : []),
+          ...(savedDeck ? [savedDeck] : []),
           ...(mistakeDeck ? [mistakeDeck] : []),
           ...(learnedDeck ? [learnedDeck] : []),
           ...decks,
         ]
-      : scope === LEARNED_WEEKLY_DECK_ID
-        ? learnedDeck
-          ? [learnedDeck]
+      : scope === UNKNOWN_WORDS_SRS_DECK_ID
+        ? unknownDeck
+          ? [unknownDeck]
           : []
-        : scope === MISTAKES_SRS_DECK_ID
-          ? mistakeDeck
-            ? [mistakeDeck]
+        : scope === SAVED_WORDS_SRS_DECK_ID
+          ? savedDeck
+            ? [savedDeck]
             : []
-          : decks.filter((d) => d.id === scope);
+          : scope === LEARNED_WEEKLY_DECK_ID
+            ? learnedDeck
+              ? [learnedDeck]
+              : []
+            : scope === MISTAKES_SRS_DECK_ID
+              ? mistakeDeck
+                ? [mistakeDeck]
+                : []
+              : decks.filter((d) => d.id === scope);
 
   const items: SrsQueueCard[] = [];
   const seenKeys = new Set<string>();
 
   for (const deck of candidateDecks) {
     const source: SrsQueueCard['source'] =
-      deck.id === LEARNED_WEEKLY_DECK_ID
-        ? 'WEEKLY_LEARNED'
-        : deck.id === MISTAKES_SRS_DECK_ID
-          ? 'MISTAKE_SYNC'
-          : 'DECK';
+      deck.id === UNKNOWN_WORDS_SRS_DECK_ID
+        ? 'UNKNOWN_WORDS'
+        : deck.id === SAVED_WORDS_SRS_DECK_ID
+          ? 'SAVED_WORDS'
+          : deck.id === LEARNED_WEEKLY_DECK_ID
+            ? 'WEEKLY_LEARNED'
+            : deck.id === MISTAKES_SRS_DECK_ID
+              ? 'MISTAKE_SYNC'
+              : 'DECK';
     for (const card of deck.cards) {
       const mCard = card as Partial<MistakeFlashcardItem>;
+      const uCard = card as Partial<UnknownFlashcardItem>;
       const cardKey = sanitizeId(
         source === 'MISTAKE_SYNC' && mCard.mistakeId
           ? `${deck.id}::${mCard.mistakeId}`
-          : `${deck.id}::${card.term}`
+          : source === 'UNKNOWN_WORDS' && uCard.unknownWordId
+            ? `${deck.id}::${uCard.unknownWordId}`
+            : `${deck.id}::${card.term}`
       );
       if (seenKeys.has(cardKey)) continue;
       seenKeys.add(cardKey);
@@ -354,6 +478,7 @@ export function buildUnifiedSrsQueue({
         card,
         source,
         mistakeId: mCard.mistakeId,
+        unknownWordId: uCard.unknownWordId,
         state,
         isDue,
         overdueMs,
@@ -362,12 +487,21 @@ export function buildUnifiedSrsQueue({
   }
 
   if (scope === SMART_DUE_QUEUE_ID) {
-    // Prioritize previously seen due cards & synced mistakes first, then brand-new due cards,
-    // then upcoming cards sorted by soonest due timestamp.
+    // Prioritize previously seen due cards, unknown/saved words, and synced mistakes first.
     items.sort((a, b) => {
       if (a.isDue !== b.isDue) return a.isDue ? -1 : 1;
-      const aPriority = Boolean((a.state && a.state.reviewCount > 0) || a.source === 'MISTAKE_SYNC');
-      const bPriority = Boolean((b.state && b.state.reviewCount > 0) || b.source === 'MISTAKE_SYNC');
+      const aPriority = Boolean(
+        (a.state && a.state.reviewCount > 0) ||
+          a.source === 'MISTAKE_SYNC' ||
+          a.source === 'UNKNOWN_WORDS' ||
+          a.source === 'SAVED_WORDS'
+      );
+      const bPriority = Boolean(
+        (b.state && b.state.reviewCount > 0) ||
+          b.source === 'MISTAKE_SYNC' ||
+          b.source === 'UNKNOWN_WORDS' ||
+          b.source === 'SAVED_WORDS'
+      );
       if (a.isDue && aPriority !== bPriority) return aPriority ? -1 : 1;
       if (a.isDue) {
         return b.overdueMs - a.overdueMs;

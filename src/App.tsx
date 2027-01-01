@@ -59,16 +59,21 @@ const ActiveRouteView: React.FC = () => {
     if (typeof window === 'undefined') return;
     const nav = navigator as Navigator & {
       connection?: { saveData?: boolean; effectiveType?: string };
+      deviceMemory?: number;
     };
     const conn = nav.connection;
     if (conn?.saveData || conn?.effectiveType === '2g' || conn?.effectiveType === 'slow-2g') {
       return;
     }
+    const isConstrained =
+      conn?.effectiveType === '3g' ||
+      (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 2);
     const prefetchCore = () => {
       void loadHomeView();
+      if (isConstrained) return;
       void loadCurriculumView();
-      void loadSpeakingView();
-      if (conn?.effectiveType !== '3g') {
+      if (window.innerWidth >= 768) {
+        void loadSpeakingView();
         void loadQuizArenaView();
         void loadArcadeView();
       }
@@ -78,10 +83,10 @@ const ActiveRouteView: React.FC = () => {
       cancelIdleCallback?: (id: number) => void;
     };
     if (typeof w.requestIdleCallback === 'function') {
-      const id = w.requestIdleCallback(prefetchCore, { timeout: 2200 });
+      const id = w.requestIdleCallback(prefetchCore, { timeout: 2400 });
       return () => w.cancelIdleCallback?.(id);
     }
-    const timer = window.setTimeout(prefetchCore, 1200);
+    const timer = window.setTimeout(prefetchCore, 1500);
     return () => window.clearTimeout(timer);
   }, []);
 

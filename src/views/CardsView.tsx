@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityType, CefrLevel, FlashcardDeck, FlashcardItem, SrsRating } from '../types';
+import { ActivityType, CefrLevel, DictionaryEntry, FlashcardDeck, FlashcardItem, SrsRating } from '../types';
 import { useApp } from '../context/AppContext';
 import { formatAmericanIpa } from '../utils/dictionaryCategories';
 import { FLASHCARD_DECKS } from '../data/curatedContent';
+import { CURATED_DICTIONARY, getLoadedDictionarySync, loadFullDictionary } from '../data/dictionary';
 import { WEEKLY_CURRICULUM } from '../data/weeklyCurriculum';
 import { CEFR_LEVELS } from '../utils/constants';
 import {
@@ -12,10 +13,15 @@ import {
   formatSrsInterval,
   LEARNED_WEEKLY_DECK_ID,
   MISTAKES_SRS_DECK_ID,
+  SAVED_WORDS_SRS_DECK_ID,
   SMART_DUE_QUEUE_ID,
   SrsQueueCard,
   summarizeSrsProgress,
+  UNKNOWN_WORDS_SRS_DECK_ID,
 } from '../utils/srsFlashcards';
+import { updateUnknownWordStatus, useUnknownWords } from '../services/unknownWordsService';
+import { useCustomDictionaryWords } from '../services/customDictionaryService';
+import { customWordToDictionaryEntry } from '../utils/customDictionary';
 import { buildSpeedMatchPairs, SpeedMatchTile } from '../utils/studyChallenges';
 import {
   isStreakMilestone,
@@ -55,6 +61,7 @@ export const CardsView: React.FC = () => {
     mistakes,
     resolveMistake,
     profile,
+    currentUid,
     sfx,
     toast,
     triggerConfetti,
@@ -63,6 +70,64 @@ export const CardsView: React.FC = () => {
     isArabic,
     uiStrings,
   } = useApp();
+
+  const { words: unknownWords } = useUnknownWords(currentUid || undefined);
+  const { words: customDictWords } = useCustomDictionaryWords(currentUid || undefined);
+  const [savedWordIds, setSavedWordIds] = useState<string[]>(() => {
+    try {
+      if (typeof localStorage === 'undefined') return [];
+      const raw = localStorage.getItem('lingoclub_v1_dict_bookmarks');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [dictPool, setDictPool] = useState<DictionaryEntry[]>(() => {
+    const loaded = getLoadedDictionarySync();
+    return loaded.length > 0 ? loaded : CURATED_DICTIONARY;
+  });
+
+  useEffect(() => {
+    if (savedWordIds.length === 0) return;
+    let active = true;
+    void loadFullDictionary().then((all) => {
+      if (active && all.length > 0) setDictPool(all);
+    });
+    return () => {
+      active = false;
+    };
+  }, [savedWordIds.length]);
+
+  useEffect(() => {
+    const onFocus = () => {
+      try {
+        const raw = localStorage.getItem('lingoclub_v1_dict_bookmarks');
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(parsed)) {
+          setSavedWordIds(parsed.filter((x): x is string => typeof x === 'string'));
+        }
+      } catch {
+        // ignore storage errors
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
+
+  const savedEntries = useMemo(() => {
+    if (savedWordIds.length === 0) return [];
+    const customEntries = customDictWords.map(customWordToDictionaryEntry);
+    const byId = new Map<string, DictionaryEntry>();
+    for (const e of dictPool) byId.set(e.id, e);
+    for (const e of customEntries) byId.set(e.id, e);
+    return savedWordIds.map((id) => byId.get(id)).filter((e): e is DictionaryEntry => Boolean(e));
+  }, [customDictWords, dictPool, savedWordIds]);
+
+  const activeUnknownCount = useMemo(
+    () => unknownWords.filter((w) => w.status !== 'MASTERED').length,
+    [unknownWords]
+  );
 
   const copy = useMemo(() => getStudioCopy(language).cards, [language]);
   const allDecks = useMemo(() => [...customDecks, ...FLASHCARD_DECKS], [customDecks]);
@@ -117,12 +182,14 @@ export const CardsView: React.FC = () => {
         weekCurriculum: WEEKLY_CURRICULUM,
         masteryMap: cardMasteryMap,
         mistakes,
+        savedEntries,
+        unknownWords,
         scope,
         onlyDue: false,
         nowMs,
         lang: language,
       }),
-    [allDecks, cardMasteryMap, language, mistakes, nowMs, scope, weeklyProgress]
+    [allDecks, cardMasteryMap, language, mistakes, nowMs, savedEntries, scope, unknownWords, weeklyProgress]
   );
 
   const queue = useMemo(() => {
@@ -205,6 +272,12 @@ export const CardsView: React.FC = () => {
       if (curItem.source === 'MISTAKE_SYNC' && curItem.mistakeId && rating === 'EASY') {
         resolveMistake(curItem.mistakeId);
         toast(copy.mistakeResolvedToast, 'info');
+      } else if (curItem.source === 'UNKNOWN_WORDS' && curItem.unknownWordId && rating === 'EASY') {
+        void updateUnknownWordStatus(curItem.unknownWordId, 'MASTERED', currentUid || undefined);
+        toast(
+          isArabic ? 'تم وسم الكلمة كمتقنة!' : 'Unknown word marked mastered!',
+          'info'
+        );
       }
 
       setSessionReviewed((c) => c + 1);
@@ -237,6 +310,8 @@ export const CardsView: React.FC = () => {
       curCard,
       curIsDue,
       curItem,
+      currentUid,
+      isArabic,
       language,
       queue.length,
       recordCardMastery,
@@ -424,6 +499,18 @@ export const CardsView: React.FC = () => {
   const scopeOptions: { id: string; label: string }[] = useMemo(
     () => [
       { id: SMART_DUE_QUEUE_ID, label: copy.smartQueueLabel },
+      {
+        id: UNKNOWN_WORDS_SRS_DECK_ID,
+        label: isArabic
+          ? `غير معروفة (${activeUnknownCount})`
+          : `Unknown Words (${activeUnknownCount})`,
+      },
+      {
+        id: SAVED_WORDS_SRS_DECK_ID,
+        label: isArabic
+          ? `المحفوظة (${savedEntries.length})`
+          : `Saved Words (${savedEntries.length})`,
+      },
       { id: MISTAKES_SRS_DECK_ID, label: `${copy.mistakeBankLabel} (${mistakes.length})` },
       { id: LEARNED_WEEKLY_DECK_ID, label: copy.weeklyLearnedLabel },
       ...filteredDecks.map((d: FlashcardDeck) => ({
@@ -431,7 +518,16 @@ export const CardsView: React.FC = () => {
         label: `[${d.cefrLevel}] ${d.title} (${d.cards.length})`,
       })),
     ],
-    [copy.mistakeBankLabel, copy.smartQueueLabel, copy.weeklyLearnedLabel, filteredDecks, mistakes.length]
+    [
+      activeUnknownCount,
+      copy.mistakeBankLabel,
+      copy.smartQueueLabel,
+      copy.weeklyLearnedLabel,
+      filteredDecks,
+      isArabic,
+      mistakes.length,
+      savedEntries.length,
+    ]
   );
 
   const handleStartDueReview = () => {
