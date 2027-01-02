@@ -1877,7 +1877,11 @@ export class TutorRoomDO {
     }
 
     if (type === 'poll:create' && manager) {
-      const checked = sanitizePollDraft({ question: msg.question, options: msg.options });
+      const checked = sanitizePollDraft({
+        question: msg.question,
+        options: msg.options,
+        maxSelections: msg.maxSelections,
+      });
       if (!checked.ok) {
         this.sendError(ws, 'INVALID_POLL', checked.error);
         return;
@@ -1887,6 +1891,8 @@ export class TutorRoomDO {
         question: checked.question,
         options: checked.options,
         votes: {},
+        maxSelections: checked.maxSelections,
+        multiVotes: {},
         closed: false,
         createdByUid: meta.uid,
         createdAtMs: Date.now(),
@@ -1901,9 +1907,19 @@ export class TutorRoomDO {
       const poll = room.activePoll;
       if (!poll || poll.closed) return;
       if (msg.pollId && String(msg.pollId) !== poll.id) return;
-      const optionId = String(msg.optionId || '').trim();
-      if (!poll.options.some((o) => o.id === optionId)) return;
-      poll.votes = { ...poll.votes, [meta.uid]: optionId };
+      const validIds = new Set(poll.options.map((o) => o.id));
+      const maxSel = Math.max(1, Math.min(poll.options.length, Math.round(Number(poll.maxSelections) || 1)));
+      const rawList = Array.isArray(msg.optionIds)
+        ? msg.optionIds.map((v: unknown) => String(v || '').trim())
+        : msg.optionId
+          ? [String(msg.optionId).trim()]
+          : [];
+      const picked = Array.from(new Set<string>(rawList.filter((id: string) => validIds.has(id)))).slice(0, maxSel);
+      if (picked.length === 0) return;
+      const nextMulti = { ...(poll.multiVotes || {}) };
+      nextMulti[meta.uid] = picked;
+      poll.multiVotes = nextMulti;
+      poll.votes = { ...poll.votes, [meta.uid]: picked[0] };
       room.activePoll = { ...poll };
       await this.saveRoom(room);
       this.broadcast({ type: 'poll:update', poll: room.activePoll });

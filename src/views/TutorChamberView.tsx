@@ -22,6 +22,8 @@ import {
   Upload,
   Users,
   AlertCircle,
+  Check,
+  X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import type {
@@ -78,8 +80,10 @@ import {
   subscribeMyMemberships,
   subscribeMyStudentRecord,
   subscribeQuizSubmissions,
+  quickReviewChamberJoinRequest,
   toggleLessonCompleted,
 } from '../services/tutorChamberService';
+import { canAccessDocs, canCreateChamber, canJoinTutorChamber } from '../utils/accountRole';
 import { getTutorCopy } from '../components/tutor/tutorCopy';
 import {
   ConfirmDeleteModal,
@@ -92,6 +96,9 @@ import { getLatestSessionWithNextSteps } from '../utils/afterClassHelpers';
 
 const ChamberLessonsTab = lazy(() =>
   import('../components/tutor/ChamberLessonsTab').then((m) => ({ default: m.ChamberLessonsTab })),
+);
+const ChamberVocabsTab = lazy(() =>
+  import('../components/tutor/ChamberVocabsTab').then((m) => ({ default: m.ChamberVocabsTab })),
 );
 const ChamberPlaylistsTab = lazy(() =>
   import('../components/tutor/ChamberPlaylistsTab').then((m) => ({ default: m.ChamberPlaylistsTab })),
@@ -151,12 +158,27 @@ const TabLoadingFallback: React.FC = () => (
   </div>
 );
 
-type ChamberTab = 'OVERVIEW' | 'LESSONS' | 'PLAYLISTS' | 'QUIZZES' | 'GAMES' | 'ROLEPLAYS' | 'ROSTER' | 'PROGRESS' | 'HISTORY';
+type ChamberTab = 'OVERVIEW' | 'LESSONS' | 'VOCABS' | 'PLAYLISTS' | 'QUIZZES' | 'GAMES' | 'ROLEPLAYS' | 'ROSTER' | 'PROGRESS' | 'HISTORY';
 
 export const TutorChamberView: React.FC = () => {
-  const { currentUid, profile, isOfflineMode, isArabic, toast, signInWithGoogle, navigate } = useApp();
+  const {
+    currentUid,
+    profile,
+    accountRole,
+    setRolePickerOpen,
+    pendingJoinRequests,
+    isOfflineMode,
+    isArabic,
+    toast,
+    signInWithGoogle,
+    navigate,
+  } = useApp();
   const copy = getTutorCopy(isArabic);
   const isSignedIn = Boolean(currentUid && !isOfflineMode);
+  const allowCreateChamber = canCreateChamber(accountRole);
+  const allowDocs = canAccessDocs(accountRole, isSignedIn);
+  const allowJoinChamber = canJoinTutorChamber(accountRole);
+  const [reviewingKey, setReviewingKey] = useState<string | null>(null);
 
   const [memberships, setMemberships] = useState<TutorMembershipPointer[]>([]);
   const [membershipsError, setMembershipsError] = useState('');
@@ -1055,6 +1077,10 @@ export const TutorChamberView: React.FC = () => {
             {([
               { id: 'OVERVIEW', label: copy.tabs.overview },
               { id: 'LESSONS', label: `${copy.tabs.lessons} (${lessons.length})` },
+              {
+                id: 'VOCABS' as ChamberTab,
+                label: `${copy.tabs.vocabs} (${lessons.reduce((sum, l) => sum + (Array.isArray(l.vocab) ? l.vocab.length : 0), 0)})`,
+              },
               ...(isManager
                 ? [{ id: 'PLAYLISTS' as ChamberTab, label: `${copy.tabs.playlists} (${playlistPresets.length})` }]
                 : []),
@@ -1609,6 +1635,7 @@ export const TutorChamberView: React.FC = () => {
             {tab === 'LESSONS' ? (
               <ChamberLessonsTab
                 chamberId={activeChamber.id}
+                chamberTitle={activeChamber.title}
                 currentUid={currentUid!}
                 displayName={profile.displayName || 'Learner'}
                 isManager={isManager}
@@ -1676,6 +1703,23 @@ export const TutorChamberView: React.FC = () => {
                       }
                     : undefined
                 }
+                toast={toast}
+              />
+            ) : null}
+
+            {tab === 'VOCABS' ? (
+              <ChamberVocabsTab
+                chamberId={activeChamber.id}
+                chamberTitle={activeChamber.title}
+                currentUid={currentUid!}
+                isManager={isManager}
+                isArabic={isArabic}
+                lessons={lessons}
+                quizzes={quizzes}
+                games={games}
+                roleplays={roleplays}
+                presets={playlistPresets}
+                onOpenLessons={() => setTab('LESSONS')}
                 toast={toast}
               />
             ) : null}
@@ -1971,6 +2015,59 @@ export const TutorChamberView: React.FC = () => {
     );
   }
 
+  const handleQuickReviewRequest = async (
+    chamberId: string,
+    member: TutorEnrollment,
+    nextStatus: 'APPROVED' | 'DECLINED',
+  ) => {
+    const key = `${chamberId}:${member.memberUid}`;
+    setReviewingKey(key);
+    try {
+      await quickReviewChamberJoinRequest({ chamberId, member, nextStatus });
+      toast(
+        nextStatus === 'APPROVED'
+          ? isArabic ? `تم قبول ${member.displayName}` : `Approved ${member.displayName}`
+          : isArabic ? `تم رفض ${member.displayName}` : `Declined ${member.displayName}`,
+        nextStatus === 'APPROVED' ? 'badge' : 'info',
+      );
+    } catch (err) {
+      toast(formatTutorChamberError(err, isArabic, undefined, { isManager: true }), 'error');
+    } finally {
+      setReviewingKey((prev) => (prev === key ? null : prev));
+    }
+  };
+
+  // Hobbyist accounts with no existing memberships get a clean redirect notice instead of classroom setup clutter
+  if (
+    isSignedIn &&
+    accountRole === 'HOBBYIST' &&
+    memberships.length === 0
+  ) {
+    return (
+      <div className="stack-lg" dir={isArabic ? 'rtl' : 'ltr'} data-testid="tutor-hobbyist-notice">
+        <div className="card stack-md" style={{ maxWidth: 560, margin: '24px auto', textAlign: 'center', padding: 28 }}>
+          <div style={{ fontSize: '2.2rem', lineHeight: 1 }} aria-hidden="true">🎮</div>
+          <h1 className="card-title" style={{ margin: 0 }}>
+            {isArabic ? 'أنت في وضع الهاوي للتعلم' : 'You Are in Hobbyist Mode'}
+          </h1>
+          <p className="small muted" style={{ margin: 0, lineHeight: 1.6 }}>
+            {isArabic
+              ? 'يمكنك الاستمتاع بجميع الألعاب والاختبارات والغرف العامة بدون أدوات التدريس. إذا كنت طالباً أو معلماً يمكنك تغيير نوع حسابك.'
+              : 'Enjoy all games, quizzes, and public rooms without teaching clutter. Switch your account role anytime if you want to join or run classrooms.'}
+          </p>
+          <div className="row" style={{ justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" onClick={() => navigate('arcade')}>
+              {isArabic ? 'فتح الأركيد' : 'Play Arcade'}
+            </button>
+            <button type="button" className="btn btn-outline" onClick={() => setRolePickerOpen(true)}>
+              {isArabic ? 'تغيير نوع الحساب' : 'Switch Role'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // Main Tutor Chamber Hub
   return (
     <div className="stack-lg" dir={isArabic ? 'rtl' : 'ltr'} data-testid="tutor-chamber-hub">
@@ -1982,30 +2079,107 @@ export const TutorChamberView: React.FC = () => {
             </div>
             <div className="stack-xs" style={{ gap: 4, minWidth: 0 }}>
               <h1 className="display-title" style={{ margin: 0, fontSize: '1.55rem' }}>{copy.hubTitle}</h1>
-              <p className="small muted" style={{ margin: 0, lineHeight: 1.55 }}>{copy.hubSubtitle}</p>
+              <p className="small muted" style={{ margin: 0, lineHeight: 1.55 }}>
+                {allowCreateChamber
+                  ? copy.hubSubtitle
+                  : isArabic
+                    ? 'انضم لقاعة معلمك بالرمز أو امسح رمز QR للمشاركة في الجلسات والاختبارات المباشرة.'
+                    : 'Join your tutor’s classroom with a code or QR link to attend live sessions and quizzes.'}
+              </p>
             </div>
           </div>
           <div className="row tutor-hub-actions" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn btn-outline"
-              data-testid="tutor-hub-docs-btn"
-              onClick={() => navigate('docs')}
-            >
-              <BookOpen size={16} />
-              <span>{copy.docsLabel}</span>
-            </button>
-            <button type="button" className="btn btn-outline" onClick={() => setJoinOpen(true)}>
-              <KeyRound size={16} />
-              <span>{copy.joinWithCode}</span>
-            </button>
-            <button type="button" className="btn btn-primary" onClick={() => setCreateOpen(true)}>
-              <Plus size={16} />
-              <span>{copy.createChamber}</span>
-            </button>
+            {allowDocs ? (
+              <button
+                type="button"
+                className="btn btn-outline"
+                data-testid="tutor-hub-docs-btn"
+                onClick={() => navigate('docs')}
+              >
+                <BookOpen size={16} />
+                <span>{copy.docsLabel}</span>
+              </button>
+            ) : null}
+            {allowJoinChamber ? (
+              <button type="button" className="btn btn-outline" data-testid="tutor-hub-join-btn" onClick={() => setJoinOpen(true)}>
+                <KeyRound size={16} />
+                <span>{copy.joinWithCode}</span>
+              </button>
+            ) : null}
+            {allowCreateChamber ? (
+              <button type="button" className="btn btn-primary" data-testid="tutor-hub-create-btn" onClick={() => setCreateOpen(true)}>
+                <Plus size={16} />
+                <span>{copy.createChamber}</span>
+              </button>
+            ) : null}
           </div>
         </div>
       </section>
+
+      {pendingJoinRequests.length > 0 ? (
+        <section
+          className="card stack-sm"
+          style={{ borderColor: 'var(--accent)', background: 'var(--accent-soft)' }}
+          data-testid="hub-live-pending-requests"
+        >
+          <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+            <strong className="small" style={{ color: 'var(--on-accent-soft)' }}>
+              {isArabic
+                ? `طلبات انضمام فورية (${pendingJoinRequests.length})`
+                : `Incoming Join Requests (${pendingJoinRequests.length})`}
+            </strong>
+            <span className="xs muted">
+              {isArabic ? 'يتحدث تلقائياً بدون إعادة تحميل' : 'Updates live without reloading'}
+            </span>
+          </div>
+          <div className="stack-xs">
+            {pendingJoinRequests.map((req) => {
+              const key = `${req.chamberId}:${req.enrollment.memberUid}`;
+              const busy = reviewingKey === key;
+              return (
+                <div
+                  key={key}
+                  className="surface-card row-between"
+                  style={{ padding: '10px 12px', gap: 10, flexWrap: 'wrap', borderRadius: 12 }}
+                  data-testid={`hub-pending-req-${req.enrollment.memberUid}`}
+                >
+                  <div className="stack-xs" style={{ gap: 2, minWidth: 0, flex: '1 1 180px' }}>
+                    <strong className="small" dir="auto">{req.enrollment.displayName}</strong>
+                    <span className="xs muted" dir="auto">
+                      {req.chamberTitle}
+                      {req.enrollment.note ? ` · ${req.enrollment.note}` : ''}
+                    </span>
+                  </div>
+                  <div className="row" style={{ gap: 6, flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ minHeight: 40 }}
+                      disabled={busy}
+                      data-testid={`hub-approve-${req.enrollment.memberUid}`}
+                      onClick={() => void handleQuickReviewRequest(req.chamberId, req.enrollment, 'APPROVED')}
+                    >
+                      <Check size={14} aria-hidden="true" />
+                      <span>{copy.approve}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ minHeight: 40 }}
+                      disabled={busy}
+                      data-testid={`hub-decline-${req.enrollment.memberUid}`}
+                      onClick={() => void handleQuickReviewRequest(req.chamberId, req.enrollment, 'DECLINED')}
+                    >
+                      <X size={14} aria-hidden="true" />
+                      <span>{copy.decline}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       {membershipsError ? (
         <div

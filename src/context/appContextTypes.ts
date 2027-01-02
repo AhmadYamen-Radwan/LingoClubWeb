@@ -41,6 +41,14 @@ import { AppLanguage, UiStrings } from '../utils/i18n';
 import { CloudSyncSnapshot } from '../utils/syncStatus';
 import { ConfettiPreset } from '../utils/confetti';
 import { OWNER_ROUTE_ID, isGenericVisitorName } from '../utils/visitorTracking';
+import type { AccountRole } from '../utils/accountRole';
+import type { TutorEnrollment, TutorMembershipPointer } from '../types/tutor';
+
+export interface PendingJoinRequestItem {
+  chamberId: string;
+  chamberTitle: string;
+  enrollment: TutorEnrollment;
+}
 
 export { resolveInitialRouteFromSearch };
 
@@ -162,6 +170,14 @@ export interface AppContextValue {
     triggerMode: VisitorDigestTriggerMode;
   }) => Promise<VisitorDigestRecord>;
   profile: UserProfile;
+  accountRole: AccountRole | null;
+  roleReady: boolean;
+  rolePickerOpen: boolean;
+  setRolePickerOpen: (open: boolean) => void;
+  setAccountRole: (role: AccountRole, options?: { silent?: boolean }) => Promise<void>;
+  teachingMemberships: TutorMembershipPointer[];
+  pendingJoinRequests: PendingJoinRequestItem[];
+  pendingJoinCount: number;
   sessions: SessionRecord[];
   weeklyProgress: Record<string, WeeklyProgressRecord>;
   cardMasteryMap: Record<string, CardMasteryState>;

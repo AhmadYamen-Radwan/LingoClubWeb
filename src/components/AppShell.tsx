@@ -2,10 +2,12 @@ import React from 'react';
 import { AppRoute } from '../types';
 import { useApp } from '../context/AppContext';
 import { CEFR_LEVELS } from '../utils/constants';
+import { shouldShowTutorNav } from '../utils/accountRole';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguageToggle } from './LanguageToggle';
 import { CloudSyncIndicator } from './CloudSyncIndicator';
 import { ConfettiOverlay } from './ConfettiOverlay';
+import { AccountRolePickerModal } from './AccountRolePickerModal';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
 
 interface RailItem {
@@ -58,6 +60,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     sfx,
     toggleSfxMuted,
     profile,
+    accountRole,
+    roleReady,
+    rolePickerOpen,
+    setRolePickerOpen,
+    setAccountRole,
+    pendingJoinCount,
+    user,
     setLearningLevel,
     isOfflineMode,
     currentUid,
@@ -74,6 +83,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const showNav = route !== 'auth';
   const navStrings = uiStrings.nav;
+  const visibleRailItems = RAIL_ITEMS.filter(
+    (item) => item.id !== 'tutor' || shouldShowTutorNav(accountRole)
+  );
+  const visibleMobileTabs = MOBILE_TABS.filter(
+    (item) => item.id !== 'tutor' || shouldShowTutorNav(accountRole)
+  );
 
   return (
     <div className="app-shell" dir={isArabic ? 'rtl' : 'ltr'}>
@@ -87,7 +102,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           >
             LC
           </button>
-          {RAIL_ITEMS.map((item) => {
+          {visibleRailItems.map((item) => {
             const isRailActive =
               item.id === 'home'
                 ? route === 'home' ||
@@ -102,6 +117,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             const hasLiveBadge =
               (item.id === 'quiz' && Boolean(roomSession?.room)) ||
               (item.id === 'arcade' && Boolean(hostArcadeRoom));
+            const tutorBadge = item.id === 'tutor' && pendingJoinCount > 0 ? pendingJoinCount : 0;
             return (
               <button
                 key={item.id}
@@ -112,7 +128,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               >
                 <span className="nav-ic" aria-hidden="true">
                   {item.icon}
-                  {hasLiveBadge ? <span className="nav-live-dot" aria-hidden="true" /> : null}
+                  {tutorBadge > 0 ? (
+                    <span className="nav-count-badge" data-testid="rail-tutor-pending-badge">
+                      {tutorBadge > 99 ? '99+' : tutorBadge}
+                    </span>
+                  ) : hasLiveBadge ? (
+                    <span className="nav-live-dot" aria-hidden="true" />
+                  ) : null}
                 </span>
                 <span className={`rail-label ${isArabic ? 'arabic-text' : ''}`}>
                   {navStrings.railLabels[item.id]}
@@ -219,12 +241,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       {showNav ? (
         <nav className="bottom-nav" aria-label={navStrings.mobileAria} dir={isArabic ? 'rtl' : 'ltr'}>
-          {MOBILE_TABS.map((item) => {
+          {visibleMobileTabs.map((item) => {
             const isActive =
               item.id === 'home' ? HOME_GROUPED_ROUTES.has(route) : route === item.id;
             const hasLiveBadge =
               (item.id === 'quiz' && Boolean(roomSession?.room)) ||
               (item.id === 'arcade' && Boolean(hostArcadeRoom));
+            const tutorBadge = item.id === 'tutor' && pendingJoinCount > 0 ? pendingJoinCount : 0;
             return (
               <button
                 key={item.id}
@@ -236,7 +259,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               >
                 <span className="nav-pill" aria-hidden="true" style={{ position: 'relative' }}>
                   {item.icon}
-                  {hasLiveBadge ? <span className="nav-live-dot" aria-hidden="true" /> : null}
+                  {tutorBadge > 0 ? (
+                    <span className="nav-count-badge" data-testid="mobile-tutor-pending-badge">
+                      {tutorBadge > 99 ? '99+' : tutorBadge}
+                    </span>
+                  ) : hasLiveBadge ? (
+                    <span className="nav-live-dot" aria-hidden="true" />
+                  ) : null}
                 </span>
                 <span className={`bnav-label ${isArabic ? 'arabic-text' : ''}`}>
                   {navStrings.mobileLabels[item.id]}
@@ -301,6 +330,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </div>
           ))}
         </div>
+      ) : null}
+
+      {rolePickerOpen && !isOfflineMode && Boolean(user) ? (
+        <AccountRolePickerModal
+          isArabic={isArabic}
+          initialRole={accountRole}
+          allowClose={roleReady && Boolean(accountRole)}
+          onSelect={(role) => setAccountRole(role)}
+          onClose={() => setRolePickerOpen(false)}
+        />
       ) : null}
 
       <ConfettiOverlay trigger={confettiVersion} preset={confettiPreset} />

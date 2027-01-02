@@ -417,6 +417,7 @@ export interface UserProfile {
   dailyXpEpochDay?: number;
   pronunciationStreak?: number;
   completedAudiobookChapters?: string[];
+  accountRole?: 'TUTOR' | 'STUDENT' | 'HOBBYIST';
   lastActiveEpochDay: number;
 }
 

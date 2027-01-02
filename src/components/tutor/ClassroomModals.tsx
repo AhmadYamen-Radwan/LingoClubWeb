@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BarChart3, BookOpen, Gamepad2, Play, Plus, Save, Send, Timer, X } from 'lucide-react';
 import type {
@@ -228,7 +228,7 @@ export const QuickPollModal: React.FC<{
   isArabic: boolean;
   onQuestionChange: (v: string) => void;
   onOptionsChange: React.Dispatch<React.SetStateAction<string[]>>;
-  onLaunch: (questionRaw?: string, optionsRaw?: string[]) => void;
+  onLaunch: (questionRaw?: string, optionsRaw?: string[], maxSelections?: number) => void;
   onClose: () => void;
 }> = ({
   pollQuestion,
@@ -240,6 +240,9 @@ export const QuickPollModal: React.FC<{
   onClose,
 }) => {
   const copy = getTutorCopy(isArabic);
+  const [maxSelections, setMaxSelections] = useState(1);
+  const validOptionCount = Math.max(2, pollOptions.filter((o) => o.trim()).length || pollOptions.length);
+  const effectiveMax = Math.min(maxSelections, Math.max(1, validOptionCount));
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" dir={isArabic ? 'rtl' : 'ltr'}>
       <div className="modal-card tutor-modal-card stack-md" style={{ maxWidth: 460 }}>
@@ -333,11 +336,32 @@ export const QuickPollModal: React.FC<{
             </button>
           ) : null}
         </div>
+        <div className="stack-xs" style={{ gap: 6 }}>
+          <span className="xs muted strong">
+            {isArabic ? 'عدد الاختيارات المسموحة للطالب:' : 'Max choices per student:'}
+          </span>
+          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }} role="group" aria-label={isArabic ? 'الحد الأقصى للاختيارات' : 'Maximum choices'}>
+            {Array.from({ length: Math.min(MAX_POLL_OPTIONS, Math.max(2, pollOptions.length)) }, (_, i) => i + 1).map((n) => (
+              <button
+                key={n}
+                type="button"
+                className={`chip ${effectiveMax === n ? 'selected' : ''}`}
+                style={{ minHeight: 38, padding: '4px 12px' }}
+                data-testid={`poll-max-choice-${n}`}
+                onClick={() => setMaxSelections(n)}
+              >
+                {n === 1
+                  ? isArabic ? 'اختيار واحد' : '1 choice'
+                  : isArabic ? `حتى ${n}` : `Up to ${n}`}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="tutor-modal-footer">
           <button type="button" className="btn btn-outline" onClick={onClose}>
             {copy.cancel}
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => onLaunch()}>
+          <button type="button" className="btn btn-primary" onClick={() => onLaunch(undefined, undefined, effectiveMax)}>
             <BarChart3 size={15} />
             <span>{copy.launchPoll}</span>
           </button>

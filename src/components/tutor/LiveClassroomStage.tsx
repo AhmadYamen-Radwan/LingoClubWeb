@@ -11,6 +11,7 @@ import {
   BarChart3,
   Bell,
   BellOff,
+  Check,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -19,7 +20,9 @@ import {
   Hand,
   Headphones,
   Keyboard,
+  ListMusic,
   Maximize2,
+  MessageSquare,
   Minimize2,
   Mic,
   MicOff,
@@ -34,8 +37,10 @@ import {
   Save,
   Send,
   Signal,
+  Smile,
   Theater,
   Timer,
+  UserPlus,
   Volume2,
   VolumeX,
   X,
@@ -76,6 +81,7 @@ import {
   applyStrokeAdd,
   applyStrokeRemove,
   buildRaisedHandQueue,
+  clampPollMaxSelections,
   classifyAudioNetworkQuality,
   computePollTally,
   createDefaultBoardPages,
@@ -84,6 +90,7 @@ import {
   formatCountdownMmSs,
   formatTutorChamberError,
   getBoardStrokesForPage,
+  getPollVoterSelections,
   getRemainingTimerMs,
   isChamberManagerRole,
   isFatalClassroomWsErrorCode,
@@ -99,6 +106,7 @@ import {
   endServerLiveSession,
   fetchAudioJoinToken,
   getCurrentIdToken,
+  quickReviewChamberJoinRequest,
   recordLiveSessionAttendance,
   saveChamberPlaylistPreset,
 } from '../../services/tutorChamberService';
@@ -127,6 +135,7 @@ import {
 } from './ClassroomModals';
 import {
   isClassroomCuesMuted,
+  playRaiseHandChime,
   playRevealChime,
   playRoleAssignedChime,
   playTimerDoneChime,
@@ -310,6 +319,11 @@ export const LiveClassroomStage: React.FC<{
     session.boardVisible ? 'BOARD' : 'NOTES',
   );
   const [unreadChatCount, setUnreadChatCount] = useState(0);
+  const [dockDrawer, setDockDrawer] = useState<'NONE' | 'CHAT' | 'PLAYLIST' | 'REACTIONS' | 'REQUESTS'>('NONE');
+  const [handBouncePulse, setHandBouncePulse] = useState(false);
+  const [handRaiseAlert, setHandRaiseAlert] = useState<{ uid: string; displayName: string; atMs: number } | null>(null);
+  const prevRaisedUidsRef = useRef<Set<string> | null>(null);
+  const [reviewingReqUid, setReviewingReqUid] = useState<string | null>(null);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [lessonCardModalOpen, setLessonCardModalOpen] = useState(false);
   const [quizPickerOpen, setQuizPickerOpen] = useState(false);
@@ -1232,12 +1246,14 @@ export const LiveClassroomStage: React.FC<{
     };
 
     window.addEventListener('online', handleOnlineOrVisible);
+    window.addEventListener('pageshow', handleOnlineOrVisible);
     document.addEventListener('visibilitychange', handleOnlineOrVisible);
     void connect();
 
     return () => {
       cancelled = true;
       window.removeEventListener('online', handleOnlineOrVisible);
+      window.removeEventListener('pageshow', handleOnlineOrVisible);
       document.removeEventListener('visibilitychange', handleOnlineOrVisible);
       if (heartbeatTimer) window.clearInterval(heartbeatTimer);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
@@ -1845,7 +1861,7 @@ export const LiveClassroomStage: React.FC<{
     sendWs({ type: 'reaction:send', emoji });
   };
 
-  const handleLaunchPoll = (questionRaw?: string, optionsRaw?: string[]) => {
+  const handleLaunchPoll = (questionRaw?: string, optionsRaw?: string[], maxSelectionsRaw = 1) => {
     if (!isManager) return;
     const question = (questionRaw ?? pollQuestion).trim();
     const options = (optionsRaw ?? pollOptions).map((o) => o.trim()).filter(Boolean);
@@ -1856,7 +1872,8 @@ export const LiveClassroomStage: React.FC<{
       );
       return;
     }
-    sendWs({ type: 'poll:create', question, options });
+    const maxSelections = clampPollMaxSelections(maxSelectionsRaw, options.length);
+    sendWs({ type: 'poll:create', question, options, maxSelections });
     setPollQuestion('');
     setPollOptions(['', '']);
     setPollModalOpen(false);
@@ -1957,7 +1974,71 @@ export const LiveClassroomStage: React.FC<{
   });
 
   const pollTally = useMemo(() => (activePoll ? computePollTally(activePoll) : null), [activePoll]);
-  const myPollVote = activePoll?.votes?.[currentUid] || '';
+  const myPollSelections = useMemo(
+    () => (activePoll ? getPollVoterSelections(activePoll, currentUid) : []),
+    [activePoll, currentUid],
+  );
+  const pollMaxSelections = activePoll
+    ? clampPollMaxSelections(activePoll.maxSelections, activePoll.options.length)
+    : 1;
+  const pendingJoinRequests = useMemo(
+    () => (isManager ? roster.filter((r) => r.status === 'PENDING') : []),
+    [isManager, roster],
+  );
+
+  useEffect(() => {
+    if (dockDrawer === 'NONE') return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDockDrawer('NONE');
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [dockDrawer]);
+
+  const handleTogglePollOption = (optId: string) => {
+    if (!activePoll || activePoll.closed) return;
+    if (pollMaxSelections <= 1) {
+      sendWs({ type: 'poll:vote', pollId: activePoll.id, optionId: optId, optionIds: [optId] });
+      return;
+    }
+    const exists = myPollSelections.includes(optId);
+    let next: string[];
+    if (exists) {
+      next = myPollSelections.filter((id) => id !== optId);
+      if (next.length === 0) return;
+    } else if (myPollSelections.length >= pollMaxSelections) {
+      toast(
+        isArabic
+          ? `الحد الأقصى ${pollMaxSelections} اختيارات لهذا التصويت.`
+          : `You can choose up to ${pollMaxSelections} options in this poll.`,
+        'info',
+      );
+      return;
+    } else {
+      next = [...myPollSelections, optId];
+    }
+    sendWs({ type: 'poll:vote', pollId: activePoll.id, optionIds: next, optionId: next[0] });
+  };
+
+  const handleQuickReviewInStage = async (
+    member: TutorEnrollment,
+    nextStatus: 'APPROVED' | 'DECLINED',
+  ) => {
+    setReviewingReqUid(member.memberUid);
+    try {
+      await quickReviewChamberJoinRequest({ chamberId: chamber.id, member, nextStatus });
+      toast(
+        nextStatus === 'APPROVED'
+          ? isArabic ? `تم قبول ${member.displayName}` : `Approved ${member.displayName}`
+          : isArabic ? `تم رفض ${member.displayName}` : `Declined ${member.displayName}`,
+        nextStatus === 'APPROVED' ? 'badge' : 'info',
+      );
+    } catch (err) {
+      toast(formatTutorChamberError(err, isArabic, undefined, { isManager: true }), 'error');
+    } finally {
+      setReviewingReqUid((prev) => (prev === member.memberUid ? null : prev));
+    }
+  };
 
   const handleEndSession = async () => {
     if (!isManager || ending) return;
@@ -2034,6 +2115,43 @@ export const LiveClassroomStage: React.FC<{
 
   const raisedQueue = useMemo(() => buildRaisedHandQueue(presence), [presence]);
   const raisedCount = raisedQueue.length;
+
+  // Play a warm chime and trigger a smooth bouncing alert whenever a student newly raises their hand
+  useEffect(() => {
+    const currentUids = new Set(raisedQueue.map((u) => u.uid));
+    const prev = prevRaisedUidsRef.current;
+    prevRaisedUidsRef.current = currentUids;
+    if (!prev) return;
+
+    const newlyRaised = raisedQueue.find((u) => !prev.has(u.uid));
+    if (!newlyRaised) return;
+
+    playRaiseHandChime();
+    setHandBouncePulse(true);
+    setHandRaiseAlert({
+      uid: newlyRaised.uid,
+      displayName: newlyRaised.displayName,
+      atMs: Date.now(),
+    });
+    const pulseTimer = window.setTimeout(() => setHandBouncePulse(false), 2200);
+    const alertTimer = window.setTimeout(() => {
+      setHandRaiseAlert((cur) => (cur && cur.uid === newlyRaised.uid ? null : cur));
+    }, 5200);
+    return () => {
+      window.clearTimeout(pulseTimer);
+      window.clearTimeout(alertTimer);
+    };
+  }, [raisedQueue]);
+
+  // Allow keyboard Escape to close any open quick-dock drawer or reactions tray
+  useEffect(() => {
+    if (dockDrawer === 'NONE') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDockDrawer('NONE');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [dockDrawer]);
   const canUndo = Boolean(findUndoTargetStroke(activePageStrokes, currentUid, isManager));
 
   const notesPane = (
@@ -2131,6 +2249,9 @@ export const LiveClassroomStage: React.FC<{
       chat={chat}
       chatDraft={chatDraft}
       isArabic={isArabic}
+      raisedQueue={raisedQueue}
+      isManager={isManager}
+      onAllowMic={(uid) => sendWs({ type: 'speaker:promote', targetUid: uid })}
       onDraftChange={setChatDraft}
       onSend={handleSendChat}
     />
@@ -2138,7 +2259,7 @@ export const LiveClassroomStage: React.FC<{
 
   return (
     <div
-      className={`stack-md${focusMode ? ' tutor-stage-focus' : ''}`}
+      className={`stack-md tutor-stage-has-dock${focusMode ? ' tutor-stage-focus' : ''}`}
       dir={isArabic ? 'rtl' : 'ltr'}
       data-testid="live-classroom-stage"
       data-focus-mode={focusMode ? 'true' : 'false'}
@@ -2736,20 +2857,29 @@ export const LiveClassroomStage: React.FC<{
           style={{ borderColor: 'var(--primary)', padding: '12px 14px' }}
         >
           <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
-            <div className="row" style={{ gap: 6, minWidth: 0 }}>
+            <div className="row" style={{ gap: 6, minWidth: 0, flexWrap: 'wrap' }}>
               <BarChart3 size={16} style={{ color: 'var(--primary)', flexShrink: 0 }} />
               <strong className="small" dir="auto">{activePoll.question}</strong>
+              {pollMaxSelections > 1 ? (
+                <span className="badge-pill xs" data-testid="poll-multi-badge">
+                  {isArabic
+                    ? `اختر حتى ${pollMaxSelections} (${myPollSelections.length}/${pollMaxSelections})`
+                    : `Pick up to ${pollMaxSelections} (${myPollSelections.length}/${pollMaxSelections})`}
+                </span>
+              ) : null}
             </div>
             <div className="row" style={{ gap: 6 }}>
               <span className="xs muted mono tabular-nums">
-                {copy.votesLabel(pollTally.totalVotes)}
+                {pollMaxSelections > 1
+                  ? isArabic ? `${pollTally.totalVoters} مشارك` : `${pollTally.totalVoters} voters`
+                  : copy.votesLabel(pollTally.totalVotes)}
                 {activePoll.closed ? ` · ${copy.pollClosed}` : ''}
               </span>
               {isManager && !activePoll.closed ? (
                 <button
                   type="button"
                   className="btn btn-outline"
-                  style={{ minHeight: 28, padding: '2px 8px', fontSize: 11 }}
+                  style={{ minHeight: 32, padding: '2px 10px', fontSize: 12 }}
                   onClick={() => sendWs({ type: 'poll:close' })}
                 >
                   {copy.closePoll}
@@ -2759,7 +2889,7 @@ export const LiveClassroomStage: React.FC<{
                 <button
                   type="button"
                   className="btn-icon"
-                  style={{ width: 32, height: 32, minHeight: 32, padding: 0 }}
+                  style={{ width: 36, height: 36, minHeight: 36, padding: 0 }}
                   aria-label={copy.cancel}
                   onClick={() => sendWs({ type: 'poll:clear' })}
                 >
@@ -2770,18 +2900,22 @@ export const LiveClassroomStage: React.FC<{
           </div>
           <div className="stack-xs" style={{ gap: 6 }}>
             {pollTally.rows.map((opt) => {
-              const selected = myPollVote === opt.id;
+              const selected = myPollSelections.includes(opt.id);
               return (
                 <button
                   key={opt.id}
                   type="button"
                   disabled={activePoll.closed}
+                  aria-pressed={selected}
                   className={`classroom-poll-option ${selected ? 'is-selected' : ''}`}
-                  onClick={() => sendWs({ type: 'poll:vote', pollId: activePoll.id, optionId: opt.id })}
+                  data-testid={`poll-option-${opt.id}`}
+                  onClick={() => handleTogglePollOption(opt.id)}
                 >
                   <span className="classroom-poll-option-fill" style={{ width: `${opt.pct}%` }} />
                   <span className="classroom-poll-option-content">
-                    <span className="small strong" dir="auto">{opt.label}</span>
+                    <span className="small strong" dir="auto">
+                      {pollMaxSelections > 1 ? (selected ? '☑ ' : '☐ ') : ''}{opt.label}
+                    </span>
                     <span className="xs mono tabular-nums muted">
                       {opt.count} ({opt.pct}%)
                     </span>
@@ -3354,6 +3488,345 @@ export const LiveClassroomStage: React.FC<{
           />
         </Suspense>
       ) : null}
+
+      {/* Pinned Quick-Access Dock (always reachable on mobile & laptop without scrolling) */}
+      {typeof document !== 'undefined'
+        ? createPortal(
+            <>
+              {dockDrawer !== 'NONE' && dockDrawer !== 'REACTIONS' ? (
+                <div
+                  className="lc-dock-backdrop"
+                  dir={isArabic ? 'rtl' : 'ltr'}
+                  data-testid={`dock-drawer-${dockDrawer.toLowerCase()}`}
+                  onClick={(e) => {
+                    if (e.target === e.currentTarget) setDockDrawer('NONE');
+                  }}
+                >
+                  <div
+                    className="lc-dock-drawer card stack-sm"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={
+                      dockDrawer === 'CHAT'
+                        ? isArabic ? 'الدردشة' : 'Chat'
+                        : dockDrawer === 'PLAYLIST'
+                          ? isArabic ? 'قائمة الدرس المباشرة' : 'Live Lesson Playlist'
+                          : isArabic
+                            ? 'طلبات الانضمام'
+                            : 'Join Requests'
+                    }
+                  >
+                    <div className="row-between" style={{ gap: 8 }}>
+                      <strong className="card-title" style={{ margin: 0 }}>
+                        {dockDrawer === 'CHAT'
+                          ? isArabic ? 'الدردشة' : 'Chat'
+                          : dockDrawer === 'PLAYLIST'
+                            ? isArabic ? 'قائمة الدرس المباشرة' : 'Live Lesson Playlist'
+                            : isArabic
+                              ? `طلبات الانضمام (${pendingJoinRequests.length})`
+                              : `Join Requests (${pendingJoinRequests.length})`}
+                      </strong>
+                      <button
+                        type="button"
+                        className="btn-icon"
+                        style={{ minWidth: 44, minHeight: 44 }}
+                        aria-label={isArabic ? 'إغلاق' : 'Close'}
+                        onClick={() => setDockDrawer('NONE')}
+                      >
+                        <X size={18} />
+                      </button>
+                    </div>
+                    <div className="lc-dock-drawer-body">
+                      {dockDrawer === 'CHAT' ? chatPane : null}
+                      {dockDrawer === 'PLAYLIST' ? (
+                        <Suspense
+                          fallback={
+                            <div className="card tutor-chunk-skeleton" style={{ minHeight: 80, padding: 16 }}>
+                              <span className="small muted">...</span>
+                            </div>
+                          }
+                        >
+                          <LivePlaylistPanel
+                            sessionTitle={session.title}
+                            items={playlistItems}
+                            spotlightItemId={spotlightItemId}
+                            presence={presence}
+                            allowedSpeakers={allowedSpeakers}
+                            openMic={openMic}
+                            currentUid={currentUid}
+                            isManager={isManager}
+                            isArabic={isArabic}
+                            lessons={lessons}
+                            quizzes={quizzes}
+                            roleplays={roleplays}
+                            games={games}
+                            presets={playlistPresets}
+                            myHandRaised={myHandRaised}
+                            onToggleHand={() => sendWs({ type: 'hand:toggle', raised: !myHandRaised })}
+                            onOpenUnknownWords={() => {
+                              setDockDrawer('NONE');
+                              setUnknownWordsOpen(true);
+                            }}
+                            onLaunchQuiz={(q) => {
+                              if (isManager) {
+                                const firstQ = q.questions[0];
+                                sendWs({
+                                  type: 'quiz:turn:start',
+                                  quizId: q.id,
+                                  title: q.title,
+                                  language: q.language,
+                                  totalQuestions: q.questions.length,
+                                  currentMaxSelections: firstQ ? getQuestionMaxSelections(firstQ) : 1,
+                                  queue: raisedQueue.map((u) => ({ uid: u.uid, displayName: u.displayName })),
+                                });
+                              } else {
+                                setActiveQuizModal(q);
+                              }
+                              setDockDrawer('NONE');
+                            }}
+                            onLaunchRoleplay={(rp) => {
+                              sendWs({
+                                type: 'roleplay:start',
+                                roleplayId: rp.id,
+                                title: rp.title,
+                                goal: rp.goal,
+                                language: rp.language,
+                                roles: rp.roles,
+                                lines: rp.lines,
+                                plotTwists: rp.plotTwists,
+                                assignments: rp.assignedStudents || {},
+                              });
+                              setDockDrawer('NONE');
+                            }}
+                            onLaunchGame={(gm) => {
+                              sendWs({
+                                type: 'game:start',
+                                gameId: gm.id,
+                                title: gm.title,
+                                gameKind: gm.gameKind,
+                                language: gm.language,
+                                pairs: gm.pairs,
+                                timeLimitSec: gm.timeLimitSec,
+                                startNow: false,
+                              });
+                              setDockDrawer('NONE');
+                            }}
+                            sendWs={sendWs}
+                            onNotify={toast}
+                          />
+                        </Suspense>
+                      ) : null}
+                      {dockDrawer === 'REQUESTS' ? (
+                        pendingJoinRequests.length === 0 ? (
+                          <p className="small muted" style={{ margin: 0, textAlign: 'center', padding: 16 }}>
+                            {isArabic ? 'لا توجد طلبات انضمام معلقة حالياً.' : 'No pending join requests right now.'}
+                          </p>
+                        ) : (
+                          <div className="stack-xs">
+                            {pendingJoinRequests.map((req) => {
+                              const busy = reviewingReqUid === req.memberUid;
+                              return (
+                                <div
+                                  key={req.memberUid}
+                                  className="surface-soft row-between"
+                                  style={{ padding: '10px 12px', gap: 10, borderRadius: 12, flexWrap: 'wrap' }}
+                                >
+                                  <div className="stack-xs" style={{ gap: 2, minWidth: 0, flex: '1 1 150px' }}>
+                                    <strong className="small" dir="auto">{req.displayName}</strong>
+                                    {req.note ? <span className="xs muted" dir="auto">{req.note}</span> : null}
+                                  </div>
+                                  <div className="row" style={{ gap: 6 }}>
+                                    <button
+                                      type="button"
+                                      className="btn btn-primary"
+                                      style={{ minHeight: 40 }}
+                                      disabled={busy}
+                                      data-testid={`stage-approve-${req.memberUid}`}
+                                      onClick={() => void handleQuickReviewInStage(req, 'APPROVED')}
+                                    >
+                                      <Check size={14} aria-hidden="true" />
+                                      <span>{copy.approve}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="btn btn-outline"
+                                      style={{ minHeight: 40 }}
+                                      disabled={busy}
+                                      data-testid={`stage-decline-${req.memberUid}`}
+                                      onClick={() => void handleQuickReviewInStage(req, 'DECLINED')}
+                                    >
+                                      <X size={14} aria-hidden="true" />
+                                      <span>{copy.decline}</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {dockDrawer === 'REACTIONS' ? (
+                <div
+                  className="lc-dock-reactions-tray card"
+                  dir={isArabic ? 'rtl' : 'ltr'}
+                  data-testid="dock-reactions-tray"
+                  role="toolbar"
+                  aria-label={isArabic ? 'التفاعلات السريعة' : 'Quick reactions'}
+                >
+                  {ALLOWED_CLASSROOM_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      className="lc-dock-reaction-btn"
+                      aria-label={emoji}
+                      onClick={() => {
+                        handleSendReaction(emoji);
+                        setDockDrawer('NONE');
+                      }}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ minWidth: 38, minHeight: 38 }}
+                    aria-label={isArabic ? 'إغلاق' : 'Close'}
+                    onClick={() => setDockDrawer('NONE')}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              ) : null}
+
+              {handRaiseAlert ? (
+                <div
+                  key={`${handRaiseAlert.uid}-${handRaiseAlert.atMs}`}
+                  className="lc-hand-banner"
+                  dir={isArabic ? 'rtl' : 'ltr'}
+                  role="status"
+                  aria-live="polite"
+                  data-testid="raise-hand-live-banner"
+                >
+                  <span className="lc-hand-banner-icon" aria-hidden="true">
+                    <Hand size={16} className="lc-hand-icon-bounce" />
+                  </span>
+                  <span className="small strong" dir="auto" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                    {isArabic
+                      ? `${handRaiseAlert.displayName} رفع يده!`
+                      : `${handRaiseAlert.displayName} raised their hand!`}
+                  </span>
+                  {isManager ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      style={{ minHeight: 36, padding: '2px 10px', fontSize: 12, flexShrink: 0 }}
+                      onClick={() => {
+                        sendWs({ type: 'speaker:promote', targetUid: handRaiseAlert.uid });
+                        setHandRaiseAlert(null);
+                      }}
+                    >
+                      {isArabic ? 'مايك' : 'Allow Mic'}
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    style={{ minWidth: 36, minHeight: 36 }}
+                    aria-label={isArabic ? 'إغلاق الإشعار' : 'Dismiss alert'}
+                    onClick={() => setHandRaiseAlert(null)}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ) : null}
+
+              <nav
+                className="lc-quick-dock"
+                dir={isArabic ? 'rtl' : 'ltr'}
+                aria-label={isArabic ? 'أدوات الجلسة السريعة' : 'Live session quick actions'}
+                data-testid="live-quick-dock"
+              >
+                <button
+                  type="button"
+                  className={`lc-dock-btn ${myHandRaised ? 'is-active' : ''} ${handBouncePulse ? 'is-hand-bounce' : ''}`}
+                  aria-pressed={myHandRaised}
+                  data-testid="dock-hand-btn"
+                  onClick={() => sendWs({ type: 'hand:toggle', raised: !myHandRaised })}
+                >
+                  <Hand size={18} className={raisedCount > 0 ? 'lc-hand-icon-bounce' : undefined} aria-hidden="true" />
+                  <span>{isArabic ? (myHandRaised ? 'إنزال' : 'ارفع يدك') : myHandRaised ? 'Lower' : 'Hand'}</span>
+                  {raisedCount > 0 ? <span className="lc-dock-badge">{raisedCount}</span> : null}
+                </button>
+
+                <button
+                  type="button"
+                  className={`lc-dock-btn ${dockDrawer === 'PLAYLIST' ? 'is-active' : ''}`}
+                  aria-expanded={dockDrawer === 'PLAYLIST'}
+                  data-testid="dock-playlist-btn"
+                  onClick={() => setDockDrawer((d) => (d === 'PLAYLIST' ? 'NONE' : 'PLAYLIST'))}
+                >
+                  <ListMusic size={18} aria-hidden="true" />
+                  <span>{isArabic ? 'القائمة' : 'Playlist'}</span>
+                  {playlistItems.length > 0 ? (
+                    <span className="lc-dock-badge is-soft">{playlistItems.length}</span>
+                  ) : null}
+                </button>
+
+                <button
+                  type="button"
+                  className={`lc-dock-btn ${dockDrawer === 'CHAT' ? 'is-active' : ''}`}
+                  aria-expanded={dockDrawer === 'CHAT'}
+                  data-testid="dock-chat-btn"
+                  onClick={() => {
+                    setDockDrawer((d) => {
+                      const next = d === 'CHAT' ? 'NONE' : 'CHAT';
+                      if (next === 'CHAT') setUnreadChatCount(0);
+                      return next;
+                    });
+                  }}
+                >
+                  <MessageSquare size={18} aria-hidden="true" />
+                  <span>{isArabic ? 'الدردشة' : 'Chat'}</span>
+                  {unreadChatCount > 0 ? (
+                    <span className="lc-dock-badge is-alert">{unreadChatCount > 99 ? '99+' : unreadChatCount}</span>
+                  ) : null}
+                </button>
+
+                <button
+                  type="button"
+                  className={`lc-dock-btn ${dockDrawer === 'REACTIONS' ? 'is-active' : ''}`}
+                  aria-expanded={dockDrawer === 'REACTIONS'}
+                  data-testid="dock-reactions-btn"
+                  onClick={() => setDockDrawer((d) => (d === 'REACTIONS' ? 'NONE' : 'REACTIONS'))}
+                >
+                  <Smile size={18} aria-hidden="true" />
+                  <span>{isArabic ? 'تفاعل' : 'React'}</span>
+                </button>
+
+                {isManager && pendingJoinRequests.length > 0 ? (
+                  <button
+                    type="button"
+                    className={`lc-dock-btn is-alert-btn ${dockDrawer === 'REQUESTS' ? 'is-active' : ''}`}
+                    aria-expanded={dockDrawer === 'REQUESTS'}
+                    data-testid="dock-requests-btn"
+                    onClick={() => setDockDrawer((d) => (d === 'REQUESTS' ? 'NONE' : 'REQUESTS'))}
+                  >
+                    <UserPlus size={18} aria-hidden="true" />
+                    <span>{isArabic ? 'الطلبات' : 'Requests'}</span>
+                    <span className="lc-dock-badge is-alert">{pendingJoinRequests.length}</span>
+                  </button>
+                ) : null}
+              </nav>
+            </>,
+            document.body,
+          )
+        : null}
     </div>
   );
 };

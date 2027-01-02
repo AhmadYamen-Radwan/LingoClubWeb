@@ -47,7 +47,7 @@ const sampleQuiz: TutorQuiz = {
   maxAttempts: 3,
   linkedLessonId: 'lsn_1',
   status: 'PUBLISHED',
-  questions: [{ id: 'q1', prompt: 'To go?', options: ['Takeaway', 'Receipt'], correctIndex: 0 }],
+  questions: [{ prompt: 'To go?', options: ['Takeaway', 'Receipt'], correctIndex: 0 }],
   createdAtMs: 1000,
   updatedAtMs: 1000,
 };

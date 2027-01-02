@@ -176,6 +176,13 @@ export const DictionaryView: React.FC = () => {
 
   const handleSaveCustomWord = async (draft: CustomDictionaryDraft, alsoBookmark: boolean) => {
     const saved = await saveCustomWord(draft);
+    if (!saved) {
+      toast(
+        isArabic ? 'تعذّر حفظ الكلمة. حاول مرة أخرى.' : 'Could not save this word. Please try again.',
+        'error',
+      );
+      return;
+    }
     if (alsoBookmark) {
       setSavedIds((prev) => {
         if (prev.includes(saved.id)) return prev;

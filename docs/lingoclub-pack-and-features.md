@@ -166,7 +166,19 @@ This document mirrors the interactive in-app reference available at **`/docs`** 
 - **Hosts only:** `B` board visibility, `P` quick poll, `T` timer, `Q` quiz picker, `R` roleplay picker, `G` live game picker, `Alt+← / →` step playlist spotlight
 
 ### URL Paths & Deep Links
-- `/docs` (or `/?view=docs` or `#/docs`) — Interactive documentation reference
+- `/docs` (or `/?view=docs` or `#/docs`) — **Tutor-only** interactive documentation reference (blocked for Students, Hobbyists, and signed-out visitors)
 - `/schemas/lingoclub-pack.schema.json` — Draft-07 JSON Schema
 - `/?view=tutor&join=ABCDEF` — Direct chamber invite link (encoded in QR codes)
 - `/?autostart=1` — Opens Home directly
+
+### Account Roles, Quick Dock, Choice Limits & iPhone Fixes
+- **Account Roles (`TUTOR` | `STUDENT` | `HOBBYIST`)**:
+  - `TUTOR`: Full access including Create Chamber, live teaching tools, and Docs.
+  - `STUDENT`: Can join tutor chambers (code/QR), participate in live sessions, and play Arcade & quizzes — cannot create chambers or access Docs.
+  - `HOBBYIST`: Full access to Arcade, quizzes, public rooms, dictionary, flashcards, audiobooks, and speaking drills without teaching clutter.
+  - **Legacy Chamber Migration**: Existing chambers remain intact. Accounts owning/managing a chamber (`TUTOR`/`CO_HOST`) are automatically assigned `TUTOR`; enrolled accounts (`APPROVED`/`PENDING`) are automatically assigned `STUDENT`. Brand-new accounts with no chamber ties pick a role on first sign-in and can switch anytime in Profile.
+- **Zero-Reload Join-Request Sync**: Global real-time listeners watch every managed chamber across the Hub, navigation badges, and inside the Live Classroom Stage with toast alerts and 1-tap Approve/Decline.
+- **Pinned Live Quick-Access Dock**: Persistent floating bar above the mobile bottom navigation and along the bottom edge on laptop providing instant Raise Hand, Playlist drawer, Chat drawer (with unread badge), Reactions tray, and Tutor-only Requests drawer.
+- **Multi-Select Choice Limits (`maxSelections`)**: Both turn-based live quizzes and Quick Polls let tutors cap how many choices each student can pick, enforced server-side on Express/ws and Cloudflare Durable Objects.
+- **iPhone Audio & Reliability**: Pronunciation routes through iOS-safe `ttsSpeaker` with stuck-queue recovery (`resume()` before `speak()` and 60ms cancel delay), `persistentSingleTabManager` prevents Safari multi-tab IndexedDB stalls, `pageshow` listeners trigger instant resync after backgrounding, `16px` mobile inputs prevent Safari auto-zoom, and Home Screen standalone PWA users receive a helpful dictation tip when WebKit disables `SpeechRecognition`.
+

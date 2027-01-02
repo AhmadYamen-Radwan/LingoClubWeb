@@ -331,7 +331,7 @@ export function buildUnknownWordsSrsDeck(
   for (const w of unknownWords) {
     if (w.status === 'MASTERED') continue;
     const term = String(w.word || '').trim();
-    const translation = String(w.arabicMeaning || '').trim();
+    const translation = String(w.arabic || '').trim();
     if (!term || !translation) continue;
     const key = term.toLowerCase();
     if (seen.has(key)) continue;

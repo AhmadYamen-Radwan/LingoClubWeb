@@ -15,6 +15,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { canAccessDocs } from '../utils/accountRole';
 import {
   APP_URL_ROUTES,
   BUILT_IN_FEATURE_GROUPS,
@@ -37,7 +38,8 @@ type DocsTab = 'ALL' | 'SCHEMA' | 'ENUMS' | 'EXAMPLES' | 'FEATURES' | 'URLS';
 type ExampleKind = 'BUNDLE' | 'LESSON' | 'QUIZ' | 'PLAYLIST';
 
 export const DocsView: React.FC = () => {
-  const { isArabic, navigate, toast, currentUid, isOfflineMode } = useApp();
+  const { isArabic, navigate, toast, currentUid, isOfflineMode, accountRole, roleReady, authReady, user } = useApp();
+  const isSignedIn = !isOfflineMode && Boolean(user);
   const [query, setQuery] = useState('');
   const [activeTab, setActiveTab] = useState<DocsTab>('ALL');
   const [exampleKind, setExampleKind] = useState<ExampleKind>('BUNDLE');
@@ -184,6 +186,36 @@ export const DocsView: React.FC = () => {
     showExamples ||
     (showFeatures && (filteredFeatureGroups.length > 0 || filteredShortcuts.length > 0)) ||
     (showUrls && filteredUrls.length > 0);
+
+  if (!authReady || (isSignedIn && !roleReady)) {
+    return null;
+  }
+
+  if (!canAccessDocs(accountRole, isSignedIn)) {
+    return (
+      <div
+        className="card stack-md"
+        dir={isArabic ? 'rtl' : 'ltr'}
+        data-testid="docs-tutor-only-guard"
+        style={{ maxWidth: 520, margin: '32px auto', textAlign: 'center', padding: 28 }}
+      >
+        <div style={{ fontSize: '2rem', lineHeight: 1 }} aria-hidden="true">🔒</div>
+        <h1 className="card-title" style={{ margin: 0 }}>
+          {isArabic ? 'التوثيق مخصص للمعلمين فقط' : 'Docs Are for Tutors Only'}
+        </h1>
+        <p className="small muted" style={{ margin: 0, lineHeight: 1.6 }}>
+          {isArabic
+            ? 'يرجى تسجيل الدخول بحساب معلم للوصول إلى التوثيق.'
+            : 'Please sign in with a Tutor account to access Docs.'}
+        </p>
+        <div className="row" style={{ justifyContent: 'center' }}>
+          <button type="button" className="btn btn-primary" onClick={() => navigate('home')}>
+            {isArabic ? 'العودة للرئيسية' : 'Back to Home'}
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="docs-page stack-lg" dir={isArabic ? 'rtl' : 'ltr'} data-testid="docs-view">

@@ -249,8 +249,12 @@ export interface ClassroomPoll {
   id: string;
   question: string;
   options: ClassroomPollOption[];
-  /** Map of voterUid -> optionId */
+  /** Map of voterUid -> primary/single optionId (kept for backward compatibility) */
   votes: Record<string, string>;
+  /** Maximum number of options each student may choose (defaults to 1) */
+  maxSelections?: number;
+  /** Map of voterUid -> selected optionIds when maxSelections > 1 */
+  multiVotes?: Record<string, string[]>;
   closed: boolean;
   createdByUid: string;
   createdAtMs: number;

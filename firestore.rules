@@ -261,7 +261,8 @@ service cloud.firestore {
                        request.auth != null && request.auth.uid == userId &&
                        request.resource.data.userId == request.auth.uid &&
                        request.resource.data.keys().hasAll(['userId', 'displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'teamId', 'teamName', 'lastActiveEpochDay', 'createdAt', 'updatedAt']) &&
-                       request.resource.data.keys().hasOnly(['userId', 'displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'pinnedEvidenceIds', 'completedAudiobookChapters', 'teamId', 'teamName', 'sfxMuted', 'sfxVolume', 'reduceEffects', 'dailyXp', 'dailyXpEpochDay', 'pronunciationStreak', 'lastActiveEpochDay', 'createdAt', 'updatedAt']) &&
+                       request.resource.data.keys().hasOnly(['userId', 'displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'pinnedEvidenceIds', 'completedAudiobookChapters', 'teamId', 'teamName', 'sfxMuted', 'sfxVolume', 'reduceEffects', 'dailyXp', 'dailyXpEpochDay', 'pronunciationStreak', 'accountRole', 'lastActiveEpochDay', 'createdAt', 'updatedAt']) &&
+                       (!('accountRole' in request.resource.data) || request.resource.data.accountRole in ['TUTOR', 'STUDENT', 'HOBBYIST']) &&
                        request.resource.data.displayName is string && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 50 &&
                        request.resource.data.learningLevel in ['A1', 'A2', 'B1', 'B2'] &&
                        request.resource.data.xp is int && request.resource.data.xp >= 0 &&
@@ -274,9 +275,10 @@ service cloud.firestore {
                        request.resource.data.createdAt == resource.data.createdAt &&
                        request.resource.data.displayName is string && request.resource.data.displayName.size() >= 1 && request.resource.data.displayName.size() <= 50 &&
                        (!('learningLevel' in request.resource.data) || request.resource.data.learningLevel in ['A1', 'A2', 'B1', 'B2']) &&
+                       (!('accountRole' in request.resource.data) || request.resource.data.accountRole in ['TUTOR', 'STUDENT', 'HOBBYIST']) &&
                        request.resource.data.xp is int && request.resource.data.xp >= 0 &&
                        request.resource.data.updatedAt is timestamp && request.resource.data.updatedAt <= request.time &&
-                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'pinnedEvidenceIds', 'completedAudiobookChapters', 'teamId', 'teamName', 'sfxMuted', 'sfxVolume', 'reduceEffects', 'dailyXp', 'dailyXpEpochDay', 'pronunciationStreak', 'lastActiveEpochDay', 'updatedAt']);
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'learningLevel', 'xp', 'streak', 'quizzesHosted', 'quizzesPlayed', 'cardsMastered', 'sessionsCompleted', 'audiobooksFinished', 'weeklyWordsMastered', 'bestLiveQuizScore', 'earnedBadges', 'pinnedEvidenceIds', 'completedAudiobookChapters', 'teamId', 'teamName', 'sfxMuted', 'sfxVolume', 'reduceEffects', 'dailyXp', 'dailyXpEpochDay', 'pronunciationStreak', 'accountRole', 'lastActiveEpochDay', 'updatedAt']);
 
       match /session_history/{recordId} {
         allow get, list, delete: if request.auth != null && request.auth.uid == userId;

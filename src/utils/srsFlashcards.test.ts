@@ -245,21 +245,19 @@ test('buildSavedDictionaryDeck and buildUnknownWordsSrsDeck auto-sync into smart
     {
       id: 'uw_1',
       word: 'lantern',
-      arabicMeaning: 'فانوس',
-      status: 'NEW' as const,
+      arabic: 'فانوس',
+      status: 'UNKNOWN' as const,
       savedAtMs: 1000,
       updatedAtMs: 1000,
-      lookupsCount: 1,
       sourceSessionTitle: 'Library Postcard',
     },
     {
       id: 'uw_2',
       word: 'already_done',
-      arabicMeaning: 'متقنة',
+      arabic: 'متقنة',
       status: 'MASTERED' as const,
       savedAtMs: 900,
       updatedAtMs: 900,
-      lookupsCount: 2,
     },
   ];
 

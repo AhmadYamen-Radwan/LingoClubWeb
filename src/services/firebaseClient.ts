@@ -648,6 +648,22 @@ class FirebaseClient {
     }
   }
 
+  async updateAccountRole(role: 'TUTOR' | 'STUDENT' | 'HOBBYIST'): Promise<void> {
+    const uid = this.requireUid();
+    if (role !== 'TUTOR' && role !== 'STUDENT' && role !== 'HOBBYIST') {
+      throw new Error('Invalid account role.');
+    }
+    const path = `users/${uid}`;
+    try {
+      await updateDoc(doc(db, 'users', uid), {
+        accountRole: role,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }
+
   async updateSoundPreferences({
     sfxMuted,
     sfxVolume,

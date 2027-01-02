@@ -18,6 +18,10 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
     };
   }
 
+  componentDidCatch(err: unknown, info: React.ErrorInfo) {
+    console.error('[ErrorBoundary] Uncaught UI error:', err, info.componentStack);
+  }
+
   render() {
     if (this.state.hasError) {
       const isArabic =
@@ -30,15 +34,22 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
           className={`app-root ${isArabic ? 'arabic-text' : ''}`}
           style={{ paddingTop: 48 }}
         >
-          <div className="card stack-md" role="alert">
+          <div className="card stack-md" role="alert" aria-live="assertive">
             <h1 className="section-title">
               {isArabic ? 'حدث خلل مؤقت في الواجهة' : 'Something slipped out of sync'}
             </h1>
             <p className="muted bidi-auto" dir="auto">{this.state.message}</p>
-            <div className="row-wrap">
+            <div className="row-wrap" style={{ gap: 8 }}>
               <button
                 type="button"
                 className="btn btn-primary"
+                onClick={() => this.setState({ hasError: false, message: '' })}
+              >
+                {isArabic ? 'المحاولة مرة أخرى' : 'Try Again'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
                 onClick={() => {
                   this.setState({ hasError: false, message: '' });
                   window.location.href = '/?view=home';

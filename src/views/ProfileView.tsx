@@ -12,11 +12,14 @@ import { ProfileBadgesSection } from '../components/profile/ProfileBadgesSection
 import { ProfileActivitySection } from '../components/profile/ProfileActivitySection';
 import { useTheme } from '../hooks/useTheme';
 import { hasArabicChars, resolveTextDirection } from '../utils/gameLogic';
+import { getAccountRoleCopy } from '../utils/accountRole';
 import { AuthPopupBlockedError, isEmbeddedIframe } from '../services/firebaseClient';
 
 export const ProfileView: React.FC = () => {
   const {
     profile,
+    accountRole,
+    setRolePickerOpen,
     isOfflineMode,
     user,
     sessions,
@@ -144,6 +147,12 @@ export const ProfileView: React.FC = () => {
               <span className={`badge-pill card-soft-amber ${isArabic ? 'arabic-text' : ''}`}>
                 {p.streakBadge(profile.streak)}
               </span>
+              {accountRole ? (
+                <span className={`badge-pill ${isArabic ? 'arabic-text' : ''}`} data-testid="profile-role-badge">
+                  {getAccountRoleCopy(accountRole, isArabic).icon}{' '}
+                  {getAccountRoleCopy(accountRole, isArabic).title}
+                </span>
+              ) : null}
             </div>
             <h2
               dir={resolveTextDirection(displayNameForUI)}
@@ -298,6 +307,16 @@ export const ProfileView: React.FC = () => {
               </span>
               <div className="row-wrap" style={{ gap: 8 }}>
                 <PWAInstallButton variant="chip" testId="profile-pwa-install-btn" />
+                {!isOfflineMode && user ? (
+                  <button
+                    type="button"
+                    className={`btn btn-outline btn-sm ${isArabic ? 'arabic-text' : ''}`}
+                    data-testid="profile-change-role-btn"
+                    onClick={() => setRolePickerOpen(true)}
+                  >
+                    {isArabic ? 'تغيير نوع الحساب' : 'Change Role'}
+                  </button>
+                ) : null}
                 {isOfflineMode ? (
                   <button
                     type="button"

@@ -1547,7 +1547,11 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
       }
 
       if (type === 'poll:create' && isManager) {
-        const checked = sanitizePollDraft({ question: msg.question, options: msg.options });
+        const checked = sanitizePollDraft({
+          question: msg.question,
+          options: msg.options,
+          maxSelections: msg.maxSelections,
+        });
         if (!checked.ok) {
           sendError('INVALID_POLL', checked.error);
           return;
@@ -1557,6 +1561,8 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
           question: checked.question,
           options: checked.options,
           votes: {},
+          maxSelections: checked.maxSelections,
+          multiVotes: {},
           closed: false,
           createdByUid: clientMeta.uid,
           createdAtMs: Date.now(),
@@ -1571,9 +1577,19 @@ export function attachTutorWebSocketServer(server: http.Server, rootDir: string)
         const poll = room.activePoll;
         if (!poll || poll.closed) return;
         if (msg.pollId && String(msg.pollId) !== poll.id) return;
-        const optionId = String(msg.optionId || '').trim();
-        if (!poll.options.some((o) => o.id === optionId)) return;
-        poll.votes = { ...poll.votes, [clientMeta.uid]: optionId };
+        const validIds = new Set(poll.options.map((o) => o.id));
+        const maxSel = Math.max(1, Math.min(poll.options.length, Math.round(Number(poll.maxSelections) || 1)));
+        const rawList = Array.isArray(msg.optionIds)
+          ? msg.optionIds.map((v: unknown) => String(v || '').trim())
+          : msg.optionId
+            ? [String(msg.optionId).trim()]
+            : [];
+        const picked = Array.from(new Set<string>(rawList.filter((id: string) => validIds.has(id)))).slice(0, maxSel);
+        if (picked.length === 0) return;
+        const nextMulti = { ...(poll.multiVotes || {}) };
+        nextMulti[clientMeta.uid] = picked;
+        poll.multiVotes = nextMulti;
+        poll.votes = { ...poll.votes, [clientMeta.uid]: picked[0] };
         room.activePoll = { ...poll };
         room.updatedAtMs = Date.now();
         broadcast(room, { type: 'poll:update', poll: room.activePoll });

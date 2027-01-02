@@ -54,8 +54,8 @@ function makeQuiz(overrides: Partial<TutorQuiz> = {}): TutorQuiz {
     linkedLessonId: 'lesson_travel_01',
     status: 'PUBLISHED',
     questions: [
-      { id: 'q1', prompt: 'Where do you show your passport?', options: ['Gate', 'Check-in'], correctIndex: 1 },
-      { id: 'q2', prompt: 'What is a short wait between flights?', options: ['Layover', 'Luggage'], correctIndex: 0 },
+      { prompt: 'Where do you show your passport?', options: ['Gate', 'Check-in'], correctIndex: 1 },
+      { prompt: 'What is a short wait between flights?', options: ['Layover', 'Luggage'], correctIndex: 0 },
     ],
     createdAtMs: 2000,
     updatedAtMs: 2000,

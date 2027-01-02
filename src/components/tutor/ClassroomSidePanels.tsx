@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Mic, MicOff, PenTool, Search, SendHorizontal, VolumeX, X } from 'lucide-react';
+import { Hand, Mic, MicOff, PenTool, Search, SendHorizontal, VolumeX, X } from 'lucide-react';
 import type { ClassroomChatEntry, ClassroomPresenceUser } from '../../types/tutor';
 import { isChamberManagerRole } from '../../utils/tutorChamber';
 import {
@@ -99,14 +99,17 @@ export const ClassroomPeoplePane: React.FC<{
           }}
         >
           <div className="row-between" style={{ gap: 6 }}>
-            <span className="xs strong" style={{ color: 'var(--accent)' }}>
-              ✋ {copy.speakingQueue} · <bdi dir="ltr" className="mono tabular-nums">{raisedQueue.length}</bdi>
+            <span className="xs strong row" style={{ color: 'var(--accent)', gap: 5, alignItems: 'center' }}>
+              <Hand size={14} className="lc-hand-icon-bounce" aria-hidden="true" />
+              <span>
+                {copy.speakingQueue} · <bdi dir="ltr" className="mono tabular-nums">{raisedQueue.length}</bdi>
+              </span>
             </span>
             {isManager ? (
               <button
                 type="button"
                 className="btn btn-primary"
-                style={{ minHeight: 30, padding: '2px 10px', fontSize: 11 }}
+                style={{ minHeight: 36, padding: '2px 10px', fontSize: 12 }}
                 onClick={() => sendWs({ type: 'speaker:promote', targetUid: raisedQueue[0].uid })}
               >
                 {copy.callNext}
@@ -208,8 +211,8 @@ export const ClassroomPeoplePane: React.FC<{
                     <span className="xs muted row" style={{ gap: 4, flexWrap: 'wrap' }}>
                       <span>{copy.roles[u.role]}</span>
                       {u.handRaised ? (
-                        <span style={{ color: 'var(--accent)', fontWeight: 700 }}>
-                          · {isArabic ? 'يد مرفوعة' : 'Hand up'}
+                        <span className="row" style={{ color: 'var(--accent)', fontWeight: 700, gap: 3, alignItems: 'center' }}>
+                          · <Hand size={11} className="lc-hand-icon-bounce" aria-hidden="true" /> {isArabic ? 'يد مرفوعة' : 'Hand up'}
                         </span>
                       ) : null}
                       {isSpeaking ? (
@@ -297,9 +300,21 @@ export const ClassroomChatPane: React.FC<{
   chat: ClassroomChatEntry[];
   chatDraft: string;
   isArabic: boolean;
+  raisedQueue?: ClassroomPresenceUser[];
+  isManager?: boolean;
+  onAllowMic?: (uid: string) => void;
   onDraftChange: (value: string) => void;
   onSend: (e: React.FormEvent) => void;
-}> = ({ chat, chatDraft, isArabic, onDraftChange, onSend }) => {
+}> = ({
+  chat,
+  chatDraft,
+  isArabic,
+  raisedQueue = [],
+  isManager = false,
+  onAllowMic,
+  onDraftChange,
+  onSend,
+}) => {
   const copy = getTutorCopy(isArabic);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -317,9 +332,44 @@ export const ClassroomChatPane: React.FC<{
           <span className="xs muted mono tabular-nums" dir="ltr">{chat.length}</span>
         ) : null}
       </div>
+
+      {raisedQueue.length > 0 ? (
+        <div
+          className="lc-chat-hand-strip"
+          role="status"
+          aria-live="polite"
+          data-testid="chat-raised-hand-strip"
+        >
+          <Hand size={16} className="lc-hand-icon-bounce" aria-hidden="true" style={{ flexShrink: 0 }} />
+          <span className="xs strong" dir="auto" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+            {raisedQueue.length === 1
+              ? isArabic
+                ? `${raisedQueue[0].displayName} رفع يده`
+                : `${raisedQueue[0].displayName} raised their hand`
+              : isArabic
+                ? `${raisedQueue.length} طلاب يرفعون أيديهم: ${raisedQueue.slice(0, 2).map((u) => u.displayName).join('، ')}`
+                : `${raisedQueue.length} hands raised: ${raisedQueue.slice(0, 2).map((u) => u.displayName).join(', ')}`}
+          </span>
+          {isManager && onAllowMic ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ minHeight: 36, padding: '2px 10px', fontSize: 12, flexShrink: 0 }}
+              onClick={() => onAllowMic(raisedQueue[0].uid)}
+            >
+              {isArabic ? 'سماح بالمايك' : 'Allow Mic'}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       <div
         ref={scrollRef}
         className="stack-xs"
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions text"
+        aria-label={isArabic ? 'رسائل غرفة الدردشة' : 'Live classroom chat messages'}
         style={{
           flex: 1,
           minHeight: 150,
@@ -354,15 +404,16 @@ export const ClassroomChatPane: React.FC<{
           value={chatDraft}
           onChange={(e) => onDraftChange(e.target.value)}
           maxLength={400}
+          aria-label={isArabic ? 'كتابة رسالة إلى الصف' : 'Type a message to the class'}
           placeholder={isArabic ? 'اكتب رسالة...' : 'Message class...'}
-          style={{ flex: 1, minHeight: 42 }}
+          style={{ flex: 1, minHeight: 44 }}
         />
         <button
           type="submit"
           className="btn-icon"
           aria-label={isArabic ? 'إرسال' : 'Send'}
           disabled={!chatDraft.trim()}
-          style={{ background: 'var(--primary)', color: '#fff', minWidth: 42, minHeight: 42 }}
+          style={{ background: 'var(--primary)', color: '#fff', minWidth: 44, minHeight: 44 }}
         >
           <SendHorizontal size={16} />
         </button>

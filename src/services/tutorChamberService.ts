@@ -583,6 +583,47 @@ export function subscribeChamberRoster(
   );
 }
 
+export function subscribeChamberPendingRequests(
+  chamberId: string,
+  onData: (rows: TutorEnrollment[]) => void,
+  onError?: (err: unknown) => void,
+): () => void {
+  return onSnapshot(
+    query(
+      collection(db, 'tutor_chambers', chamberId, 'enrollments'),
+      where('status', '==', 'PENDING'),
+      limit(50),
+    ),
+    (snap) => {
+      const rows = snap.docs
+        .map((d) => mapEnrollment(d.data()))
+        .sort((a, b) => (b.joinedAtMs || 0) - (a.joinedAtMs || 0));
+      onData(rows);
+    },
+    (err) => {
+      onError?.(err);
+    },
+  );
+}
+
+export async function quickReviewChamberJoinRequest(params: {
+  chamberId: string;
+  member: TutorEnrollment;
+  nextStatus: 'APPROVED' | 'DECLINED';
+}): Promise<void> {
+  const chamberSnap = await getDoc(doc(db, 'tutor_chambers', params.chamberId));
+  if (!chamberSnap.exists()) {
+    throw new Error('Classroom could not be found.');
+  }
+  const chamber = mapChamber(chamberSnap.id, chamberSnap.data());
+  await reviewChamberEnrollment({
+    chamber,
+    member: params.member,
+    nextStatus: params.nextStatus,
+    nextRole: params.member.role === 'CO_HOST' ? 'CO_HOST' : 'STUDENT',
+  });
+}
+
 export function subscribeMyEnrollment(
   chamberId: string,
   uid: string,

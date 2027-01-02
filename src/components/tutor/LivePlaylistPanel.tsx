@@ -70,6 +70,7 @@ import {
 } from '../../utils/lessonPlaylistLinks';
 import { TranslatableText } from '../TranslatableText';
 import { useUnknownWords } from '../../services/unknownWordsService';
+import { ttsSpeaker } from '../../services/speechMedia';
 import { PlaylistMediaViewer } from './PlaylistMediaViewer';
 import { PlaylistSlideAndAttachmentBuilder } from './PlaylistSlideAndAttachmentBuilder';
 
@@ -78,16 +79,10 @@ const TutorPackIOModal = lazy(() =>
 );
 
 function speakPreviewWord(text: string): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = /[\u0600-\u06FF]/.test(text) ? 'ar-SA' : 'en-US';
-    utter.rate = 0.92;
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // ignore speech synthesis errors
-  }
+  const clean = String(text || '').trim();
+  if (!clean) return;
+  const lang = /[\u0600-\u06FF]/.test(clean) ? 'ar-SA' : 'en-US';
+  ttsSpeaker.speak(clean, { lang, rate: 0.92 });
 }
 
 interface PlaylistEditorDraft {

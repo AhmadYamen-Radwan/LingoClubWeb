@@ -4,6 +4,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { AppShell } from './components/AppShell';
 import { StartupSplash } from './components/StartupSplash';
 import { AuthView } from './views/AuthView';
+import { canAccessDocs } from './utils/accountRole';
 
 const loadHomeView = () => import('./views/HomeView');
 const loadQuizArenaView = () => import('./views/QuizArenaView');
@@ -40,7 +41,7 @@ const RouteLoadingFallback: React.FC = () => (
 );
 
 const ActiveRouteView: React.FC = () => {
-  const { route, autostart, navigate } = useApp();
+  const { route, autostart, navigate, accountRole, roleReady, authReady, isOfflineMode, user, isArabic } = useApp();
 
   useEffect(() => {
     if (autostart && route === 'auth') {
@@ -122,8 +123,38 @@ const ActiveRouteView: React.FC = () => {
         return <DictionaryView />;
       case 'tutor':
         return <TutorChamberView />;
-      case 'docs':
+      case 'docs': {
+        const isSignedIn = !isOfflineMode && Boolean(user);
+        if (!authReady || (isSignedIn && !roleReady)) {
+          return <RouteLoadingFallback />;
+        }
+        if (!canAccessDocs(accountRole, isSignedIn)) {
+          return (
+            <div
+              className="card stack-md"
+              dir={isArabic ? 'rtl' : 'ltr'}
+              data-testid="docs-tutor-only-guard"
+              style={{ maxWidth: 520, margin: '32px auto', textAlign: 'center', padding: 28 }}
+            >
+              <div style={{ fontSize: '2rem', lineHeight: 1 }} aria-hidden="true">🔒</div>
+              <h1 className="card-title" style={{ margin: 0 }}>
+                {isArabic ? 'التوثيق مخصص للمعلمين فقط' : 'Docs Are for Tutors Only'}
+              </h1>
+              <p className="small muted" style={{ margin: 0, lineHeight: 1.6 }}>
+                {isArabic
+                  ? 'هذه الصفحة تحتوي على أدلة إعداد القاعات وملفات .lingoclub.json لحسابات المعلمين فقط.'
+                  : 'This documentation hub covers classroom setup and .lingoclub.json authoring for Tutor accounts only.'}
+              </p>
+              <div className="row" style={{ justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-primary" onClick={() => navigate('home')}>
+                  {isArabic ? 'العودة للرئيسية' : 'Back to Home'}
+                </button>
+              </div>
+            </div>
+          );
+        }
         return <DocsView />;
+      }
       case 'owner_visits':
         return <OwnerVisitorsView />;
       default:

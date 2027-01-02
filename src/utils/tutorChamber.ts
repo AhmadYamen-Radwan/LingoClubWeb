@@ -501,10 +501,20 @@ export function sanitizeClassroomReaction(raw?: unknown): string | null {
   return (ALLOWED_CLASSROOM_REACTIONS as readonly string[]).includes(trimmed) ? trimmed : null;
 }
 
+export function clampPollMaxSelections(raw: unknown, optionCount: number): number {
+  const maxAllowed = Math.max(1, Math.min(MAX_POLL_OPTIONS, Math.round(Number(optionCount) || 1)));
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(maxAllowed, n);
+}
+
 export function sanitizePollDraft(raw: {
   question?: unknown;
   options?: unknown;
-}): { ok: true; question: string; options: Array<{ id: string; label: string }> } | { ok: false; error: string } {
+  maxSelections?: unknown;
+}):
+  | { ok: true; question: string; options: Array<{ id: string; label: string }>; maxSelections: number }
+  | { ok: false; error: string } {
   const question = String(raw.question || '').trim().slice(0, 140);
   if (question.length < 2) {
     return { ok: false, error: 'Poll question must be at least 2 characters.' };
@@ -520,28 +530,54 @@ export function sanitizePollDraft(raw: {
   if (cleaned.length < MIN_POLL_OPTIONS) {
     return { ok: false, error: 'Provide at least 2 poll options.' };
   }
-  return { ok: true, question, options: cleaned };
+  const maxSelections = clampPollMaxSelections(raw.maxSelections, cleaned.length);
+  return { ok: true, question, options: cleaned, maxSelections };
+}
+
+export function getPollVoterSelections(poll: ClassroomPoll, uid: string): string[] {
+  const validIds = new Set(poll.options.map((o) => o.id));
+  const multi = poll.multiVotes?.[uid];
+  if (Array.isArray(multi)) {
+    const maxSel = clampPollMaxSelections(poll.maxSelections, poll.options.length);
+    return Array.from(new Set(multi.filter((id) => validIds.has(id)))).slice(0, maxSel);
+  }
+  const single = poll.votes?.[uid];
+  return single && validIds.has(single) ? [single] : [];
 }
 
 export function computePollTally(poll: ClassroomPoll): {
   totalVotes: number;
+  totalVoters: number;
   rows: Array<{ id: string; label: string; count: number; pct: number }>;
 } {
   const counts = new Map<string, number>();
   for (const opt of poll.options) counts.set(opt.id, 0);
+  const voterIds = new Set<string>([
+    ...Object.keys(poll.votes || {}),
+    ...Object.keys(poll.multiVotes || {}),
+  ]);
   let totalVotes = 0;
-  for (const chosenId of Object.values(poll.votes || {})) {
-    if (counts.has(chosenId)) {
-      counts.set(chosenId, (counts.get(chosenId) || 0) + 1);
-      totalVotes += 1;
+  let totalVoters = 0;
+  const maxSel = clampPollMaxSelections(poll.maxSelections, poll.options.length);
+  for (const uid of voterIds) {
+    const picks = getPollVoterSelections(poll, uid).slice(0, maxSel);
+    if (picks.length > 0) {
+      totalVoters += 1;
+      for (const chosenId of picks) {
+        if (counts.has(chosenId)) {
+          counts.set(chosenId, (counts.get(chosenId) || 0) + 1);
+          totalVotes += 1;
+        }
+      }
     }
   }
+  const denom = maxSel > 1 ? totalVoters : totalVotes;
   const rows = poll.options.map((opt) => {
     const count = counts.get(opt.id) || 0;
-    const pct = totalVotes > 0 ? Math.round((count / totalVotes) * 100) : 0;
+    const pct = denom > 0 ? Math.min(100, Math.round((count / denom) * 100)) : 0;
     return { id: opt.id, label: opt.label, count, pct };
   });
-  return { totalVotes, rows };
+  return { totalVotes, totalVoters, rows };
 }
 
 export function clampTimerDurationSec(raw: unknown): number {

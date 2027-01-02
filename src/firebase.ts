@@ -16,9 +16,11 @@ import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  persistentSingleTabManager,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import { buildGoogleOAuthCustomParams, extractGoogleOAuthClientId } from './utils/authConfig';
+import { isIosDevice } from './utils/iosCompat';
 
 export const hasConfiguredFirestoreDatabase = Boolean(
   (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId?.trim()
@@ -29,13 +31,14 @@ const app = initializeApp(firebaseConfig);
 function createFirestoreDb() {
   const databaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
   try {
+    const tabManager = isIosDevice()
+      ? persistentSingleTabManager({ forceOwnership: true })
+      : persistentMultipleTabManager();
     return initializeFirestore(
       app,
       {
         experimentalAutoDetectLongPolling: true,
-        localCache: persistentLocalCache({
-          tabManager: persistentMultipleTabManager(),
-        }),
+        localCache: persistentLocalCache({ tabManager }),
       },
       databaseId
     );

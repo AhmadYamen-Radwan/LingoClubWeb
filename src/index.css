@@ -12988,5 +12988,430 @@ button.lesson-path-node {
   }
 }
 
+/* =====================================================================
+   Account Role Picker (Student / Hobbyist / Tutor)
+   ===================================================================== */
+.role-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
 
+.role-picker-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 2px solid var(--outline-soft);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  min-height: 150px;
+  text-align: start;
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
 
+.role-picker-card:hover {
+  border-color: var(--primary);
+  background: var(--surface-variant);
+}
+
+.role-picker-card.is-selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.role-picker-bullets {
+  margin: 4px 0 0;
+  padding-inline-start: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--muted);
+  text-align: start;
+}
+
+.badge-pill.is-active-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: var(--primary);
+  color: #ffffff;
+}
+
+@media (max-width: 680px) {
+  .role-picker-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .role-picker-card {
+    min-height: auto;
+  }
+}
+
+/* Live numeric badge on Rail & Mobile Tutor tab */
+.nav-count-badge {
+  position: absolute;
+  top: -5px;
+  inset-inline-end: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--secondary);
+  color: #ffffff;
+  font-size: 0.65rem;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+
+/* =====================================================================
+   Pinned Live Classroom Quick-Access Dock & Drawers (Mobile + Laptop)
+   ===================================================================== */
+.tutor-stage-has-dock {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+.lc-quick-dock {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(14px, env(safe-area-inset-bottom, 0px));
+  z-index: 940;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.2);
+  max-width: calc(100vw - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.lc-quick-dock::-webkit-scrollbar {
+  display: none;
+}
+
+.lc-dock-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-size: 0.8rem;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.lc-dock-btn:hover {
+  background: var(--surface-variant);
+}
+
+.lc-dock-btn.is-active {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.lc-dock-btn.is-alert-btn:not(.is-active) {
+  background: var(--accent-soft);
+  color: var(--on-accent-soft, var(--ink));
+  border-color: var(--accent);
+}
+
+.lc-dock-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.lc-dock-btn.is-active .lc-dock-badge {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+
+.lc-dock-badge.is-soft {
+  background: var(--surface-variant);
+  color: var(--ink);
+}
+
+.lc-dock-badge.is-alert {
+  background: var(--secondary);
+  color: #ffffff;
+}
+
+.lc-dock-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+}
+
+.lc-dock-drawer {
+  width: min(680px, 100%);
+  max-height: min(82dvh, 720px);
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  box-shadow: 0 20px 52px rgba(15, 23, 42, 0.32);
+}
+
+.lc-dock-drawer-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.lc-dock-reactions-tray {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  z-index: 945;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.24);
+  max-width: calc(100vw - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lc-dock-reaction-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid var(--outline-soft);
+  background: var(--surface-variant);
+  font-size: 1.35rem;
+  cursor: pointer;
+}
+
+.lc-dock-reaction-btn:active {
+  transform: scale(0.92);
+}
+
+@media (max-width: 899px) {
+  .tutor-stage-has-dock {
+    padding-bottom: calc(156px + env(safe-area-inset-bottom, 0px));
+  }
+  .lc-quick-dock {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    border-radius: 18px;
+    padding: 5px 6px;
+    gap: 4px;
+  }
+  .lc-dock-btn {
+    flex-direction: column;
+    gap: 2px;
+    padding: 5px 10px;
+    font-size: 0.68rem;
+    min-height: 48px;
+    border-radius: 12px;
+  }
+  .lc-dock-btn .lc-dock-badge {
+    position: absolute;
+    top: 2px;
+    inset-inline-end: 4px;
+    min-width: 16px;
+    height: 16px;
+    font-size: 0.6rem;
+    padding: 0 4px;
+  }
+  .lc-dock-reactions-tray {
+    bottom: calc(136px + env(safe-area-inset-bottom, 0px));
+  }
+  .lc-dock-backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+  .lc-dock-drawer {
+    width: 100%;
+    max-height: 82dvh;
+    border-radius: 22px 22px 0 0;
+    padding-bottom: max(18px, env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Prevent iOS Safari auto-zoom on focused form controls (< 16px triggers zoom) */
+@media (max-width: 639px) {
+  input:not([type='checkbox']):not([type='radio']),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
+
+/* Keep modal overlays within iOS dynamic viewport height */
+.modal-card.tutor-modal-card {
+  max-height: 90dvh;
+}
+
+/* Smooth bouncing raise-hand animations (live room chat, quick dock, people list) */
+@keyframes lcHandBounce {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg) scale(1);
+  }
+  20% {
+    transform: translateY(-5px) rotate(-14deg) scale(1.1);
+  }
+  40% {
+    transform: translateY(0) rotate(8deg) scale(1.04);
+  }
+  60% {
+    transform: translateY(-3px) rotate(-8deg) scale(1.07);
+  }
+  80% {
+    transform: translateY(0) rotate(3deg) scale(1);
+  }
+}
+
+@keyframes lcHandBadgePop {
+  0% {
+    transform: scale(0.75);
+  }
+  45% {
+    transform: scale(1.25);
+  }
+  75% {
+    transform: scale(0.95);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes lcHandBannerIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 14px) scale(0.92);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(-50%, -4px) scale(1.02);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+.lc-hand-icon-bounce {
+  display: inline-flex;
+  transform-origin: 50% 80%;
+  animation: lcHandBounce 1.15s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+
+.lc-dock-btn.is-hand-bounce {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.lc-dock-btn.is-hand-bounce svg {
+  transform-origin: 50% 80%;
+  animation: lcHandBounce 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) 2;
+}
+
+.lc-dock-btn.is-hand-bounce .lc-dock-badge {
+  animation: lcHandBadgePop 420ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.lc-chat-hand-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--on-accent-soft, var(--ink));
+}
+
+.lc-hand-banner {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  z-index: 945;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(92vw, 440px);
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  animation: lcHandBannerIn 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.lc-hand-banner-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--on-accent-soft, var(--accent));
+  flex-shrink: 0;
+}
+
+@media (max-width: 639px) {
+  .lc-hand-banner {
+    bottom: calc(138px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lc-hand-icon-bounce,
+  .lc-dock-btn.is-hand-bounce svg,
+  .lc-dock-btn.is-hand-bounce .lc-dock-badge,
+  .lc-hand-banner {
+    animation: none;
+  }
+}

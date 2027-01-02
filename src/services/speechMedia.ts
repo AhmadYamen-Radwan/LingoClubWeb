@@ -1,4 +1,4 @@
-import { isIosDevice } from '../utils/iosCompat';
+import { isIosDevice, isIosStandaloneMode } from '../utils/iosCompat';
 
 interface SpeakOptions {
   lang?: string;
@@ -66,6 +66,10 @@ function getSpeechRecCtor(): SpeechRecognitionCtor | undefined {
 
 export function isSpeechRecognitionAvailable(): boolean {
   return Boolean(getSpeechRecCtor());
+}
+
+export function isIosPwaDictationUnavailable(): boolean {
+  return isIosStandaloneMode() && !isSpeechRecognitionAvailable();
 }
 
 export function computeSyntheticVoiceBands(
@@ -170,6 +174,21 @@ class TtsService {
     }
   }
 
+  /** Unlocks/warms iOS WebKit speech synthesis inside a direct user gesture. */
+  prewarm(): void {
+    if (!this.synth) return;
+    try {
+      if (this.synth.paused) {
+        this.synth.resume();
+      }
+      if (!this.voices.length) {
+        this.voices = this.synth.getVoices() || [];
+      }
+    } catch {
+      // Ignore browser synth quirks
+    }
+  }
+
   speak(text: string, { lang = 'en-US', rate = 1.0, onEnd }: SpeakOptions = {}): void {
     const clean = String(text || '').trim();
     if (!clean || !this.synth) {
@@ -178,6 +197,7 @@ class TtsService {
     }
     this.seqCancelled = true;
     this.clearPendingSpeakTimer();
+    const ios = isIosDevice();
     const wasActive = Boolean(this.synth.speaking || this.synth.pending);
     if (wasActive) {
       try {
@@ -194,28 +214,35 @@ class TtsService {
     if (voice) utt.voice = voice;
 
     this.isSpeaking = true;
-    utt.onend = () => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
       this.isSpeaking = false;
       onEnd?.();
     };
-    utt.onerror = () => {
-      this.isSpeaking = false;
-      onEnd?.();
-    };
+    utt.onend = finish;
+    utt.onerror = finish;
 
     const runSpeak = () => {
       this.pendingSpeakTimer = null;
       try {
+        if (this.synth?.paused) {
+          this.synth.resume();
+        }
         this.synth?.speak(utt);
+        // iOS WebKit sometimes pauses the synthesis queue after backgrounding/tab switch
+        if (ios && this.synth?.paused) {
+          this.synth.resume();
+        }
       } catch {
-        this.isSpeaking = false;
-        onEnd?.();
+        finish();
       }
     };
 
     // On iOS WebKit, calling speak() synchronously in the same tick as cancel() drops the new utterance.
-    if (wasActive && isIosDevice()) {
-      this.pendingSpeakTimer = setTimeout(runSpeak, 40);
+    if (wasActive && ios) {
+      this.pendingSpeakTimer = setTimeout(runSpeak, 60);
     } else {
       runSpeak();
     }

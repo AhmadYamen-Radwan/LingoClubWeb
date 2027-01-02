@@ -113,7 +113,21 @@ import {
 
 import { computeSrsReview } from '../utils/srsFlashcards';
 import {
+  AccountRole,
+  canAccessDocs,
+  inferLegacyAccountRole,
+  isAccountRole,
+  readStoredAccountRole,
+  writeStoredAccountRole,
+} from '../utils/accountRole';
+import {
+  subscribeChamberPendingRequests,
+  subscribeMyMemberships,
+} from '../services/tutorChamberService';
+import type { TutorEnrollment, TutorMembershipPointer } from '../types/tutor';
+import {
   AppContextValue,
+  PendingJoinRequestItem,
   readInitialRoute,
   readPendingRoute,
   writePendingRoute,
@@ -178,6 +192,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [user, setUser] = useState<User | null>(null);
   const [isOfflineMode, setIsOfflineMode] = useState<boolean>(true);
+
+  const [accountRole, setAccountRoleState] = useState<AccountRole | null>(() => readStoredAccountRole());
+  const [roleReady, setRoleReady] = useState<boolean>(false);
+  const [rolePickerOpen, setRolePickerOpen] = useState<boolean>(false);
+  const [tutorMemberships, setTutorMemberships] = useState<TutorMembershipPointer[]>([]);
+  const [membershipsLoadedForUid, setMembershipsLoadedForUid] = useState<string | null>(null);
+  const [pendingByChamber, setPendingByChamber] = useState<Record<string, TutorEnrollment[]>>({});
+  const [chamberSyncEpoch, setChamberSyncEpoch] = useState<number>(0);
+  const seenPendingKeysRef = useRef<Set<string>>(new Set());
+  const initializedPendingChambersRef = useRef<Set<string>>(new Set());
+  const autoMigratingRoleUidRef = useRef<string | null>(null);
 
   const [profile, setProfile] = useState<UserProfile>(() => offlineStore.getProfile());
   const profileRef = useRef<UserProfile>(profile);
@@ -387,8 +412,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
 
 
+  const accountRoleRef = useRef<AccountRole | null>(accountRole);
+  accountRoleRef.current = accountRole;
+  const roleReadyRef = useRef<boolean>(roleReady);
+  roleReadyRef.current = roleReady;
+  const isArabicRef = useRef<boolean>(isArabic);
+  isArabicRef.current = isArabic;
+
   const navigate = useCallback(
     (next: AppRoute) => {
+      if (
+        next === 'docs' &&
+        roleReadyRef.current &&
+        !canAccessDocs(accountRoleRef.current, !isOfflineModeRef.current && Boolean(userUidRef.current))
+      ) {
+        toastRef.current(
+          isArabicRef.current
+            ? 'قسم التوثيق مخصص لحسابات المعلمين فقط.'
+            : 'Docs are restricted to Tutor accounts only.',
+          'info'
+        );
+        return;
+      }
       setRoute(next);
       sfxRef.current.playClick();
       if (next !== OWNER_ROUTE_ID) {
@@ -2022,6 +2067,245 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [browserOnline, enqueueCloudMutation, firestoreConnected, isArabic, isOfflineMode, setFirestoreConnected, toast]
   );
+
+  const setAccountRole = useCallback(
+    async (role: AccountRole, options?: { silent?: boolean }) => {
+      setAccountRoleState(role);
+      setRoleReady(true);
+      setRolePickerOpen(false);
+      const uid = userUidRef.current || undefined;
+      writeStoredAccountRole(role, uid);
+      if (!uid) {
+        writeStoredAccountRole(role);
+      }
+      const next = { ...profileRef.current, accountRole: role };
+      profileRef.current = next;
+      offlineStore.saveProfile(next);
+      setProfile(next);
+
+      if (!isOfflineModeRef.current && userUidRef.current) {
+        try {
+          await firebaseClient.updateAccountRole(role);
+        } catch (err) {
+          if (!isTransientNetworkOrOfflineError(err)) {
+            toastRef.current(
+              isArabicRef.current
+                ? 'تعذّر حفظ نوع الحساب سحابياً الآن.'
+                : 'Could not save account role to cloud right now.',
+              'error'
+            );
+          }
+        }
+      }
+
+      if (role !== 'TUTOR' && route === 'docs') {
+        setRoute('home');
+        if (typeof window !== 'undefined') {
+          const url = new URL(window.location.href);
+          if (url.pathname.replace(/\/+$/, '').endsWith('/docs')) {
+            url.pathname = '/';
+          }
+          url.searchParams.set('view', 'home');
+          window.history.replaceState({}, '', url.toString());
+        }
+      }
+
+      if (!options?.silent) {
+        const label =
+          role === 'TUTOR'
+            ? isArabicRef.current ? 'معلم' : 'Tutor'
+            : role === 'HOBBYIST'
+              ? isArabicRef.current ? 'هاوٍ للتعلم' : 'Hobbyist'
+              : isArabicRef.current ? 'طالب' : 'Student';
+        toastRef.current(
+          isArabicRef.current ? `تم ضبط الحساب كـ ${label}` : `Account mode set to ${label}`,
+          'badge'
+        );
+      }
+    },
+    [route]
+  );
+
+  // Live subscription to the signed-in user's Tutor Chamber memberships (drives role migration + global join-request watcher)
+  useEffect(() => {
+    const uid = !isOfflineMode && user?.uid ? user.uid : null;
+    if (!uid || !browserOnline || !firestoreConnected || !isFirestoreAvailable()) {
+      setTutorMemberships([]);
+      setPendingByChamber({});
+      seenPendingKeysRef.current.clear();
+      initializedPendingChambersRef.current.clear();
+      if (!uid) {
+        setMembershipsLoadedForUid(null);
+      }
+      return;
+    }
+
+    const unsub = subscribeMyMemberships(
+      uid,
+      (rows) => {
+        setTutorMemberships(rows);
+        setMembershipsLoadedForUid(uid);
+      },
+      () => {
+        setMembershipsLoadedForUid(uid);
+      }
+    );
+    return () => unsub();
+  }, [browserOnline, chamberSyncEpoch, firestoreConnected, isOfflineMode, user?.uid]);
+
+  // Automatic legacy role migration for existing accounts + onboarding role picker for brand-new accounts
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user || isOfflineMode) {
+      const fallback = readStoredAccountRole() || 'HOBBYIST';
+      setAccountRoleState(fallback);
+      setRoleReady(true);
+      setRolePickerOpen(false);
+      autoMigratingRoleUidRef.current = null;
+      return;
+    }
+
+    const uid = user.uid;
+    const storedForUid = readStoredAccountRole(uid);
+    const profRole = profile.userId === uid ? profile.accountRole : undefined;
+
+    if (isAccountRole(profRole)) {
+      setAccountRoleState(profRole);
+      writeStoredAccountRole(profRole, uid);
+      setRoleReady(true);
+      setRolePickerOpen(false);
+      autoMigratingRoleUidRef.current = null;
+      return;
+    }
+
+    if (profile.userId !== uid) {
+      if (storedForUid) {
+        setAccountRoleState(storedForUid);
+      }
+      setRoleReady(false);
+      return;
+    }
+
+    // Profile loaded without accountRole yet -> wait for memberships to auto-assign existing chamber creators/students
+    if (membershipsLoadedForUid !== uid && browserOnline && firestoreConnected && isFirestoreAvailable()) {
+      return;
+    }
+
+    const inferred = inferLegacyAccountRole(tutorMemberships);
+    if (inferred) {
+      if (autoMigratingRoleUidRef.current !== uid) {
+        autoMigratingRoleUidRef.current = uid;
+        void setAccountRole(inferred, { silent: true });
+      }
+      return;
+    }
+
+    if (storedForUid) {
+      if (autoMigratingRoleUidRef.current !== uid) {
+        autoMigratingRoleUidRef.current = uid;
+        void setAccountRole(storedForUid, { silent: true });
+      }
+      return;
+    }
+
+    setRoleReady(true);
+    setRolePickerOpen(true);
+  }, [
+    authReady,
+    browserOnline,
+    firestoreConnected,
+    isOfflineMode,
+    membershipsLoadedForUid,
+    profile.accountRole,
+    profile.userId,
+    setAccountRole,
+    tutorMemberships,
+    user,
+  ]);
+
+  const teachingMemberships = useMemo<TutorMembershipPointer[]>(
+    () =>
+      tutorMemberships.filter(
+        (m) =>
+          (m.role === 'TUTOR' || m.role === 'CO_HOST') &&
+          (m.status === 'APPROVED' || !m.status)
+      ),
+    [tutorMemberships]
+  );
+
+  // Global real-time watcher for PENDING student join requests across ALL chambers managed by this tutor
+  useEffect(() => {
+    const uid = !isOfflineMode && user?.uid ? user.uid : null;
+    if (!uid || !browserOnline || !firestoreConnected || !isFirestoreAvailable() || teachingMemberships.length === 0) {
+      setPendingByChamber({});
+      return;
+    }
+
+    const activeIds = new Set(teachingMemberships.map((m) => m.chamberId));
+    setPendingByChamber((prev) => {
+      const next: Record<string, TutorEnrollment[]> = {};
+      for (const [cid, rows] of Object.entries(prev)) {
+        if (activeIds.has(cid)) next[cid] = rows;
+      }
+      return next;
+    });
+
+    const unsubs = teachingMemberships.map((m) =>
+      subscribeChamberPendingRequests(
+        m.chamberId,
+        (rows) => {
+          const isInitial = !initializedPendingChambersRef.current.has(m.chamberId);
+          initializedPendingChambersRef.current.add(m.chamberId);
+          const nextKeys = new Set<string>();
+          rows.forEach((r) => {
+            const key = `${m.chamberId}:${r.memberUid}`;
+            nextKeys.add(key);
+            if (!isInitial && !seenPendingKeysRef.current.has(key)) {
+              const name = r.displayName || (isArabicRef.current ? 'طالب' : 'A student');
+              toastRef.current(
+                isArabicRef.current
+                  ? `طلب انضمام جديد من ${name} في «${m.title}»`
+                  : `New join request from ${name} in "${m.title}"`,
+                'info'
+              );
+              sfxRef.current.playSuccess();
+            }
+            seenPendingKeysRef.current.add(key);
+          });
+          // Prune resolved keys for this chamber so re-requests alert again
+          for (const existing of Array.from(seenPendingKeysRef.current)) {
+            if (existing.startsWith(`${m.chamberId}:`) && !nextKeys.has(existing)) {
+              seenPendingKeysRef.current.delete(existing);
+            }
+          }
+          setPendingByChamber((prev) => ({ ...prev, [m.chamberId]: rows }));
+        },
+        () => {
+          // Ignore transient listener disconnects; resumeSync bumps chamberSyncEpoch
+        }
+      )
+    );
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [browserOnline, chamberSyncEpoch, firestoreConnected, isOfflineMode, teachingMemberships, user?.uid]);
+
+  const pendingJoinRequests = useMemo<PendingJoinRequestItem[]>(() => {
+    const titleById = new Map(teachingMemberships.map((m) => [m.chamberId, m.title]));
+    const items: PendingJoinRequestItem[] = [];
+    for (const [chamberId, rows] of Object.entries(pendingByChamber)) {
+      const chamberTitle = titleById.get(chamberId) || 'Classroom';
+      for (const enrollment of rows) {
+        if (enrollment.status === 'PENDING') {
+          items.push({ chamberId, chamberTitle, enrollment });
+        }
+      }
+    }
+    return items.sort((a, b) => (b.enrollment.joinedAtMs || 0) - (a.enrollment.joinedAtMs || 0));
+  }, [pendingByChamber, teachingMemberships]);
+
+  const pendingJoinCount = pendingJoinRequests.length;
 
   const toggleReduceEffects = useCallback(() => {
     const next = !reduceEffects;
@@ -4342,6 +4626,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       try {
         const tasks: Promise<unknown>[] = [recheckCloudConnection(true)];
+        if (shouldBumpEpoch && !isOfflineModeRef.current && userUidRef.current) {
+          setChamberSyncEpoch((n) => n + 1);
+        }
         if (!isOfflineModeRef.current && userUidRef.current && pendingSyncCountRef.current > 0) {
           tasks.push(flushPendingSyncQueue());
         }
@@ -5559,6 +5846,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       fetchOwnerDigestHistory,
       sendOwnerVisitorDigest,
       profile,
+      accountRole,
+      roleReady,
+      rolePickerOpen,
+      setRolePickerOpen,
+      setAccountRole,
+      teachingMemberships,
+      pendingJoinRequests,
+      pendingJoinCount,
       sessions,
       weeklyProgress,
       cardMasteryMap,
@@ -5727,8 +6022,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       mistakes,
       navigate,
       pendingSyncCount,
+      pendingJoinCount,
+      pendingJoinRequests,
       prepareEnterRoomSession,
       profile,
+      accountRole,
+      roleReady,
+      rolePickerOpen,
+      setAccountRole,
+      teachingMemberships,
       recheckCloudConnection,
       recentStickers,
       recordCardMastery,

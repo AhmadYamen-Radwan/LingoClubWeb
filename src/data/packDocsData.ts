@@ -954,6 +954,50 @@ export const BUILT_IN_FEATURE_GROUPS: BuiltInFeatureGroup[] = [
       },
     ],
   },
+  {
+    id: 'roles_sync_ios',
+    titleEn: 'Account Roles, Quick Dock, Choice Limits & iPhone Sync',
+    titleAr: 'أدوار الحسابات، الشريط السريع، حدود الاختيارات وتوافق آيفون',
+    summaryEn: 'Key updates for Tutor-only governance, zero-reload join requests, live accessibility, and iOS reliability.',
+    summaryAr: 'ملخص التحديثات لحوكمة حسابات المعلمين، قبول الطلاب الفوري، الشريط السريع، وتحسينات آيفون.',
+    items: [
+      {
+        nameEn: 'Tutor, Student & Hobbyist Roles',
+        nameAr: 'أدوار المعلم والطالب والهاوي',
+        codeTag: 'accountRole: TUTOR | STUDENT | HOBBYIST',
+        detailEn: 'Tutors have full access including Create Chamber & Docs. Students can join chambers and play Arcade/quizzes without creating chambers. Hobbyists play all games, quizzes, and public rooms without teaching clutter. Existing chamber creators auto-migrate to TUTOR and enrolled learners to STUDENT.',
+        detailAr: 'المعلم يملك جميع الصلاحيات مع التوثيق. الطالب ينضم للقاعات ويلعب الأركيد بدون إنشاء قاعات. الهاوي يستمتع بالألعاب والاختبارات بدون أدوات التدريس. الحسابات السابقة تُصنّف تلقائياً معلم/طالب حسب قاعاتها.',
+      },
+      {
+        nameEn: 'Zero-Reload Join Requests',
+        nameAr: 'طلبات الانضمام الفورية بدون إعادة تحميل',
+        codeTag: 'pendingJoinRequests',
+        detailEn: 'A global real-time watcher listens to all chambers you manage across the Hub, navigation badges, and inside the Live Classroom Stage with 1-tap Approve/Decline and instant toast alerts.',
+        detailAr: 'مراقب لحظي يتابع طلبات الانضمام في جميع القاعات ويعرض شارة عدّاد وتنبيه فوري مع أزرار قبول/رفض مباشرة داخل الغرفة أو الصفحة الرئيسية.',
+      },
+      {
+        nameEn: 'Pinned Live Quick-Access Dock',
+        nameAr: 'الشريط السريع المثبّت في الجلسة',
+        codeTag: '.lc-quick-dock',
+        detailEn: 'Stays above the mobile bottom bar and laptop viewport edge so students and tutors always have 1-tap Raise Hand, Playlist drawer, Chat drawer (with unread badge), Reactions tray, and Tutor Requests.',
+        detailAr: 'شريط عائم يثبت أسفل الشاشة على الجوال والحاسوب للوصول الفوري إلى رفع اليد، القائمة، الدردشة مع عدّاد غير المقروء، التفاعلات، وطلبات الطلاب.',
+      },
+      {
+        nameEn: 'Multi-Select Quiz & Poll Choice Limits',
+        nameAr: 'حدود عدد الاختيارات في الاختبارات والتصويت',
+        codeTag: 'maxSelections',
+        detailEn: 'Both turn-based live quizzes and Quick Polls support tutor-defined maxSelections enforced server-side on Express/ws and Cloudflare Durable Objects, with live "Selected X of Y" indicators.',
+        detailAr: 'يدعم كل من الاختبارات المباشرة والتصويت السريع تحديد الحد الأقصى لاختيارات الطالب مع فرض الحد على الخادم وعرض عدّاد واضح.',
+      },
+      {
+        nameEn: 'iPhone Pronunciation & Cache Recovery',
+        nameAr: 'تحسين النطق والتخزين المؤقت على آيفون',
+        codeTag: 'ttsSpeaker + persistentSingleTabManager',
+        detailEn: 'All pronunciation triggers route through iOS-safe ttsSpeaker with stuck-queue resume recovery, 16px mobile inputs prevent Safari auto-zoom, pageshow listeners resync after switching apps, and iOS Home Screen standalone users see a helpful dictation tip.',
+        detailAr: 'يمر النطق عبر ttsSpeaker الآمن لـ iOS مع استئناف قائمة النطق العالقة، ومنع التكبير التلقائي في Safari، ومزامنة فورية عند العودة للتطبيق عبر pageshow.',
+      },
+    ],
+  },
 ];
 
 export const LIVE_STAGE_SHORTCUTS: ShortcutDocItem[] = [
@@ -972,8 +1016,8 @@ export const LIVE_STAGE_SHORTCUTS: ShortcutDocItem[] = [
 export const APP_URL_ROUTES: UrlDocItem[] = [
   {
     path: '/docs  (or /?view=docs  or #/docs)',
-    descriptionEn: 'Opens this interactive JSON pack attribute & built-in functionalities reference (works signed in or signed out).',
-    descriptionAr: 'يفتح صفحة التوثيق التفاعلية لخصائص ملفات JSON والمزايا المدمجة (متاحة قبل وبعد تسجيل الدخول).',
+    descriptionEn: 'Tutor-only interactive reference for .lingoclub.json packs, built-in features, account roles, Quick Dock, and live tools (hidden and blocked for Students, Hobbyists, and signed-out visitors).',
+    descriptionAr: 'مرجع تفاعلي مخصص لحسابات المعلمين فقط يشرح ملفات .lingoclub.json والمزايا والأدوار والأدوات المباشرة (مغلق أمام الطلاب والهواة والزوار).',
   },
   {
     path: '/schemas/lingoclub-pack.schema.json',

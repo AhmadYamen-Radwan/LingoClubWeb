@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -71,6 +72,8 @@ import {
 import { ConfirmDeleteModal } from './ChamberModals';
 import { LazyWhiteboardCanvas } from './LazyWhiteboardCanvas';
 import { PlaylistMediaViewer } from './PlaylistMediaViewer';
+import { ttsSpeaker } from '../../services/speechMedia';
+import { exportLessonAsPdf } from '../../utils/lessonPdfExport';
 import { getTutorCopy } from './tutorCopy';
 
 const TutorPackIOModal = lazy(() =>
@@ -83,22 +86,17 @@ function hasBoardData(raw?: string | null): boolean {
 }
 
 function speakWord(text: string): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = /[\u0600-\u06FF]/.test(text) ? 'ar-SA' : 'en-US';
-    utter.rate = 0.92;
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // ignore speech synthesis failures
-  }
+  const clean = String(text || '').trim();
+  if (!clean) return;
+  const lang = /[\u0600-\u06FF]/.test(clean) ? 'ar-SA' : 'en-US';
+  ttsSpeaker.speak(clean, { lang, rate: 0.92 });
 }
 
 type LessonFilter = 'ALL' | 'PUBLISHED' | 'DRAFT' | 'COMPLETED' | 'INCOMPLETE';
 
 export const ChamberLessonsTab: React.FC<{
   chamberId: string;
+  chamberTitle?: string;
   currentUid: string;
   displayName: string;
   isManager: boolean;
@@ -129,6 +127,7 @@ export const ChamberLessonsTab: React.FC<{
   toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
 }> = ({
   chamberId,
+  chamberTitle = '',
   currentUid,
   displayName,
   isManager,
@@ -764,6 +763,7 @@ export const ChamberLessonsTab: React.FC<{
 
       {selectedLesson ? (
         <LessonReaderModal
+          chamberTitle={chamberTitle}
           lesson={selectedLesson}
           linkedQuizzes={getQuizzesForLesson(quizzes, selectedLesson.id)}
           linkedGames={getGamesForLesson(games, selectedLesson.id)}
@@ -779,6 +779,7 @@ export const ChamberLessonsTab: React.FC<{
           isArabic={isArabic}
           isDone={completedLessonIds.includes(selectedLesson.id)}
           isManager={isManager}
+          toast={toast}
           onClose={() => setSelectedLesson(null)}
           onOpenQuizzes={
             onOpenQuizzes
@@ -901,6 +902,7 @@ export const ChamberLessonsTab: React.FC<{
 type ReaderTab = 'OVERVIEW' | 'VOCAB' | 'QUIZZES';
 
 const LessonReaderModal: React.FC<{
+  chamberTitle?: string;
   lesson: TutorLesson;
   linkedQuizzes: TutorQuiz[];
   linkedGames: TutorGamePack[];
@@ -916,6 +918,7 @@ const LessonReaderModal: React.FC<{
   isArabic: boolean;
   isDone: boolean;
   isManager: boolean;
+  toast: (msg: string, kind?: 'info' | 'badge' | 'error') => void;
   onClose: () => void;
   onOpenQuizzes?: () => void;
   onOpenGames?: () => void;
@@ -925,6 +928,7 @@ const LessonReaderModal: React.FC<{
   onDelete?: () => void;
   onToggleComplete: () => void;
 }> = ({
+  chamberTitle = '',
   lesson,
   linkedQuizzes,
   linkedGames,
@@ -940,6 +944,7 @@ const LessonReaderModal: React.FC<{
   isArabic,
   isDone,
   isManager,
+  toast,
   onClose,
   onOpenQuizzes,
   onOpenGames,
@@ -1058,6 +1063,31 @@ const LessonReaderModal: React.FC<{
     uniqueVocabTotal > 0 ? Math.round((masteredCount / uniqueVocabTotal) * 100) : 0;
   const practiceCount = linkedQuizzes.length + linkedGames.length;
   const resourceIsAudio = Boolean(safeUrl && isDirectAudioUrl(safeUrl));
+
+  const handleDownloadPdf = () => {
+    const result = exportLessonAsPdf({
+      chamberTitle,
+      lesson,
+      quizzes: linkedQuizzes.filter((qz) => isManager || qz.status === 'PUBLISHED'),
+      games: linkedGames.filter((gm) => isManager || gm.status === 'PUBLISHED'),
+      roleplays: selectedRoleplays.length > 0
+        ? selectedRoleplays
+        : roleplays.filter((rp) => isManager || rp.status === 'PUBLISHED'),
+      presets: matchingPresets,
+      isArabic,
+      includeAnswers: isManager,
+    });
+    toast(
+      result === 'PRINT'
+        ? isArabic
+          ? 'اختر "حفظ كـ PDF" من نافذة الطباعة.'
+          : 'Choose "Save as PDF" in the print dialog.'
+        : isArabic
+          ? 'تم تحميل ملف المراجعة الجاهز للطباعة.'
+          : 'Downloaded printable review sheet.',
+      'badge',
+    );
+  };
 
   return createPortal(
     <div className="modal-root" role="dialog" aria-modal="true" aria-labelledby="lesson-reader-title" dir={isArabic ? 'rtl' : 'ltr'}>
@@ -1647,6 +1677,15 @@ const LessonReaderModal: React.FC<{
               <span>{copy.delete}</span>
             </button>
           ) : null}
+          <button
+            type="button"
+            className="btn btn-outline"
+            data-testid={`lesson-download-pdf-btn-${lesson.id}`}
+            onClick={handleDownloadPdf}
+          >
+            <Download size={15} aria-hidden="true" />
+            <span>{isArabic ? 'تحميل PDF' : 'Download PDF'}</span>
+          </button>
           {onEdit ? (
             <button type="button" className="btn btn-outline" onClick={onEdit}>
               <Pencil size={15} />

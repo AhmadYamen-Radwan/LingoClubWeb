@@ -350,7 +350,7 @@ export const ChamberRoleplaysTab: React.FC<{
               </p>
             </div>
             {isManager ? (
-              <button type="button" className="btn btn-primary" onClick={openNew}>
+              <button type="button" className="btn btn-primary" onClick={() => openNewEditor()}>
                 <Plus size={15} />
                 <span>{copy.newRoleplay}</span>
               </button>

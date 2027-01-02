@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  isIosPwaDictationUnavailable,
   isSpeechRecognitionAvailable,
   SpeechInputController,
   ttsSpeaker,
@@ -30,6 +31,7 @@ export const DictionaryPronunciationPractice: React.FC<
     return loadBestPronunciationScores()[key] || 0;
   });
   const supported = useMemo(() => isSpeechRecognitionAvailable(), []);
+  const iosStandaloneNoMic = useMemo(() => isIosPwaDictationUnavailable(), []);
 
   useEffect(() => {
     setRecording(false);
@@ -148,11 +150,11 @@ export const DictionaryPronunciationPractice: React.FC<
             </span>
           ) : null}
         </div>
-        <div className="row" style={{ gap: 5 }}>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           <button
             type="button"
             className="btn btn-outline btn-sm"
-            style={{ minHeight: 28, padding: '2px 8px', fontSize: '0.72rem' }}
+            style={{ minHeight: 40, minWidth: 44, padding: '4px 10px', fontSize: '0.78rem' }}
             onClick={() => ttsSpeaker.speak(word, { lang: 'en-US', rate: 0.72 })}
           >
             0.72x
@@ -160,7 +162,7 @@ export const DictionaryPronunciationPractice: React.FC<
           <button
             type="button"
             className="btn btn-outline btn-sm"
-            style={{ minHeight: 28, padding: '2px 8px', fontSize: '0.72rem' }}
+            style={{ minHeight: 40, minWidth: 44, padding: '4px 10px', fontSize: '0.78rem' }}
             onClick={() => ttsSpeaker.speak(word, { lang: 'en-US', rate: 1.0 })}
           >
             1.0x
@@ -168,7 +170,7 @@ export const DictionaryPronunciationPractice: React.FC<
           <button
             type="button"
             className={`btn btn-sm ${recording ? 'btn-secondary' : 'btn-primary'} ${isArabic ? 'arabic-text' : ''}`}
-            style={{ minHeight: 28, padding: '2px 10px', fontSize: '0.72rem' }}
+            style={{ minHeight: 40, padding: '4px 12px', fontSize: '0.78rem' }}
             onClick={recording ? stopRecording : startRecording}
           >
             {recording
@@ -184,12 +186,12 @@ export const DictionaryPronunciationPractice: React.FC<
               type="button"
               className="btn-icon"
               style={{
-                width: 28,
-                height: 28,
-                minWidth: 28,
-                minHeight: 28,
+                width: 40,
+                height: 40,
+                minWidth: 40,
+                minHeight: 40,
                 padding: 0,
-                fontSize: '0.78rem',
+                fontSize: '0.9rem',
                 flexShrink: 0,
               }}
               aria-label={isArabic ? 'إغلاق المسجّل' : 'Close recorder'}
@@ -225,11 +227,15 @@ export const DictionaryPronunciationPractice: React.FC<
       ) : null}
 
       {!supported || errorMsg ? (
-        <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`}>
+        <span className={`xs muted ${isArabic ? 'arabic-text' : ''}`} style={{ lineHeight: 1.45 }}>
           {errorMsg ||
-            (isArabic
-              ? 'متصفحك لا يدعم التقاط الصوت المباشر — يمكنك كتابة الكلمة للتحقّق.'
-              : 'Live mic capture is not supported here — type what you said to check.')}
+            (iosStandaloneNoMic
+              ? isArabic
+                ? 'في تطبيق الشاشة الرئيسية على آيفون يوقف Safari الإملاء الصوتي. افتح الصفحة في Safari للتسجيل أو اكتب الكلمة أدناه.'
+                : 'iPhone Home Screen mode disables live dictation. Open in Safari to record, or type below to check.'
+              : isArabic
+                ? 'متصفحك لا يدعم التقاط الصوت المباشر — يمكنك كتابة الكلمة للتحقّق.'
+                : 'Live mic capture is not supported here — type what you said to check.')}
         </span>
       ) : recording ? (
         <span
@@ -247,7 +253,7 @@ export const DictionaryPronunciationPractice: React.FC<
           type="text"
           dir={isArabic && !transcript.trim() ? 'rtl' : 'ltr'}
           className="field"
-          style={{ minHeight: 36, padding: '4px 10px', fontSize: '0.8rem', flex: 1 }}
+          style={{ minHeight: 44, padding: '6px 12px', fontSize: '1rem', flex: 1 }}
           value={transcript}
           onChange={(e) => {
             setTranscript(e.target.value);
